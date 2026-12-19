@@ -45,34 +45,7 @@ import java.util.List;
  * equal.
  */
 @SuppressWarnings("DuplicatedCode")
-public abstract class DualAbsoluteQuadricEstimator {
-
-    /**
-     * Constant defining whether zero skewness is assumed.
-     */
-    public static final boolean DEFAULT_ZERO_SKEWNESS = true;
-
-    /**
-     * Constant defining whether principal point is assumed to be at origin of
-     * coordinates.
-     */
-    public static final boolean DEFAULT_PRINCIPAL_POINT_AT_ORIGIN = true;
-
-    /**
-     * Constant defining whether aspect ratio of focal distance (i.e. vertical
-     * focal distance divided by horizontal focal distance) is known or not.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
-     * ratio of focal distances is known and equal to 1.
-     */
-    public static final boolean DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN = true;
-
-    /**
-     * Constant defining default aspect ratio of focal distances. This constant
-     * takes into account that typically LCD sensor cells are square and hence
-     * aspect ratio of focal distances is known and equal to 1.
-     */
-    public static final double DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO = 1.0;
+public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsSettings {
 
     /**
      * Constant defining whether rank 3 must be enforced in estimated Dual
@@ -98,11 +71,6 @@ public abstract class DualAbsoluteQuadricEstimator {
     public static final double DEFAULT_DETERMINANT_THRESHOLD = 1e-6;
 
     /**
-     * Minimum absolute value allowed for aspect ratio of focal distances.
-     */
-    public static final double MIN_ABS_FOCAL_DISTANCE_ASPECT_RATIO = 1e-6;
-
-    /**
      * Default type for a DAQ estimator.
      */
     public static final DualAbsoluteQuadricEstimatorType DEFAULT_ESTIMATOR_TYPE =
@@ -112,44 +80,6 @@ public abstract class DualAbsoluteQuadricEstimator {
      * Minimum number of required equations to solve DAQ.
      */
     protected static final int MIN_REQUIRED_EQUATIONS = 9;
-
-    /**
-     * Indicates whether camera skewness is assumed to be zero or not.
-     */
-    protected boolean zeroSkewness;
-
-    /**
-     * Indicates whether principal point is assumed to be at origin of
-     * coordinates or not.
-     * If false, the principal point will be estimated, otherwise it will be
-     * assumed to be at image center (i.e. origin of coordinates).
-     */
-    protected boolean principalPointAtOrigin;
-
-    /**
-     * Indicates whether aspect ratio of focal distances (i.e. vertical focal
-     * distance divided by horizontal focal distance) is known or not.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
-     * ratio of focal distances is known and equal to 1.
-     * This value is only taken into account if skewness is assumed to be zero,
-     * otherwise it is ignored.
-     */
-    protected boolean focalDistanceAspectRatioKnown;
-
-    /**
-     * Contains aspect ratio of focal distances (i.e. vertical focal distance
-     * divided by horizontal focal distance).
-     * This value is only taken into account if skewness is assumed to be zero
-     * and focal distance aspect ratio is marked as known, otherwise it is
-     * ignored.
-     * By default, this is 1.0, since it is taken into account that typically
-     * LCD sensor cells are square and hence aspect ratio focal distances is
-     * known and equal to 1.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio.
-     */
-    protected double focalDistanceAspectRatio;
 
     /**
      * Indicates whether a singular DAQ is enforced or not.
@@ -173,11 +103,6 @@ public abstract class DualAbsoluteQuadricEstimator {
     protected double determinantThreshold;
 
     /**
-     * True when an estimator is estimating the Dual Absolute Quadric (DAQ).
-     */
-    protected boolean locked;
-
-    /**
      * Listener to be notified of events such as when estimation starts, ends or
      * estimation progress changes.
      */
@@ -192,15 +117,10 @@ public abstract class DualAbsoluteQuadricEstimator {
      * Constructor.
      */
     protected DualAbsoluteQuadricEstimator() {
-        zeroSkewness = DEFAULT_ZERO_SKEWNESS;
-        principalPointAtOrigin = DEFAULT_PRINCIPAL_POINT_AT_ORIGIN;
-        focalDistanceAspectRatioKnown = DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN;
-        focalDistanceAspectRatio = DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO;
         singularityEnforced = DEFAULT_ENFORCE_SINGULARITY;
         validateEnforcedSingularity = DEFAULT_VALIDATE_ENFORCED_SINGULARITY;
         determinantThreshold = DEFAULT_DETERMINANT_THRESHOLD;
 
-        locked = false;
         listener = null;
         cameras = null;
     }
@@ -247,166 +167,6 @@ public abstract class DualAbsoluteQuadricEstimator {
                                            final DualAbsoluteQuadricEstimatorListener listener) {
         this(cameras);
         this.listener = listener;
-    }
-
-    /**
-     * Returns boolean indicating whether camera skewness is assumed to be zero
-     * or not.
-     * Skewness determines whether LCD sensor cells are properly aligned or not,
-     * where zero indicates perfect alignment.
-     * Typically, skewness is a value equal or very close to zero.
-     *
-     * @return true if camera skewness is assumed to be zero, otherwise camera
-     * skewness is estimated
-     */
-    public boolean isZeroSkewness() {
-        return zeroSkewness;
-    }
-
-    /**
-     * Sets boolean indicating whether camera skewness is assumed to be zero or
-     * not.
-     * Skewness determines whether LCD sensor cells are properly aligned or not,
-     * where zero indicates perfect alignment.
-     * Typically, skewness is a value equal or very close to zero.
-     *
-     * @param zeroSkewness true if camera skewness is assumed to be zero,
-     *                     otherwise camera skewness is estimated
-     * @throws LockedException if estimator is locked
-     */
-    public void setZeroSkewness(final boolean zeroSkewness) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        this.zeroSkewness = zeroSkewness;
-    }
-
-    /**
-     * Returns boolean indicating whether principal point is assumed to be at
-     * origin of coordinates or not.
-     * Typically principal point is located at image center (origin of
-     * coordinates), and usually matches the center of radial distortion if
-     * it is taken into account.
-     *
-     * @return true if principal point is assumed to be at origin of
-     * coordinates, false if principal point must be estimated
-     */
-    public boolean isPrincipalPointAtOrigin() {
-        return principalPointAtOrigin;
-    }
-
-    /**
-     * Sets boolean indicating whether principal point is assumed to be at
-     * origin of coordinates or not.
-     * Typically principal point is located at image center (origin of
-     * coordinates), and usually matches the center of radial distortion if it
-     * is taken into account.
-     *
-     * @param principalPointAtOrigin true if principal point is assumed to be at
-     *                               origin of coordinates, false if principal point must be estimated
-     * @throws LockedException if estimator is locked
-     */
-    public void setPrincipalPointAtOrigin(final boolean principalPointAtOrigin) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        this.principalPointAtOrigin = principalPointAtOrigin;
-    }
-
-    /**
-     * Returns boolean indicating whether aspect ratio of focal distances (i.e.
-     * vertical focal distance divided by horizontal focal distance) is known or
-     * not.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
-     * ratio of focal distances is known and equal to 1.
-     * This value is only taken into account if skewness is assumed to be zero,
-     * otherwise it is ignored.
-     *
-     * @return true if focal distance aspect ratio is known, false otherwise
-     */
-    public boolean isFocalDistanceAspectRatioKnown() {
-        return focalDistanceAspectRatioKnown;
-    }
-
-    /**
-     * Sets value indicating whether aspect ratio of focal distances (i.e.
-     * vertical focal distance divided by horizontal focal distance) is known or
-     * not.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
-     * ratio of focal distances is known and equal to 1.
-     * This value is only taken into account if skewness is assumed to be zero,
-     * otherwise it is ignored.
-     *
-     * @param focalDistanceAspectRatioKnown true if focal distance aspect ratio
-     *                                      is known, false otherwise.
-     * @throws LockedException if estimator is locked.
-     */
-    public void setFocalDistanceAspectRatioKnown(final boolean focalDistanceAspectRatioKnown) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        this.focalDistanceAspectRatioKnown = focalDistanceAspectRatioKnown;
-    }
-
-    /**
-     * Returns aspect ratio of focal distances (i.e. vertical focal distance
-     * divided by horizontal focal distance).
-     * This value is only taken into account if skewness is assumed to be zero
-     * and focal distance aspect ratio is marked as known, otherwise it is
-     * ignored.
-     * By default, this is 1.0, since it is taken into account that typically
-     * LCD sensor cells are square and hence aspect ratio focal distances is
-     * known and equal to 1.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio.
-     * Notice that a negative aspect ratio indicates that vertical axis is
-     * reversed. This can be useful in some situations where image vertical
-     * coordinates are reversed respect to the physical world (i.e. in computer
-     * graphics typically image vertical coordinates go downwards, while in
-     * physical world they go upwards).
-     *
-     * @return aspect ratio of focal distances.
-     */
-    public double getFocalDistanceAspectRatio() {
-        return focalDistanceAspectRatio;
-    }
-
-    /**
-     * Sets aspect ratio of focal distances (i.e. vertical focal distance
-     * divided by horizontal focal distance).
-     * This value is only taken into account if skewness is assumed to be zero
-     * and focal distance aspect ratio is marked as known, otherwise it is
-     * ignored.
-     * By default, this is 1.0, since it is taken into account that typically
-     * LCD sensor cells are square and hence aspect ratio focal distances is
-     * known and equal to 1.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio.
-     * Notice that a negative aspect ratio indicates that vertical axis is
-     * reversed. This can be useful in some situations where image vertical
-     * coordinates are reversed respect to the physical world (i.e. in computer
-     * graphics typically image vertical coordinates go downwards, while in
-     * physical world they go upwards).
-     *
-     * @param focalDistanceAspectRatio aspect ratio of focal distances to be set.
-     * @throws LockedException          if estimator is locked.
-     * @throws IllegalArgumentException if focal distance aspect ratio is too
-     *                                  close to zero, as it might produce numerical instabilities.
-     */
-    public void setFocalDistanceAspectRatio(final double focalDistanceAspectRatio) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (Math.abs(focalDistanceAspectRatio) < MIN_ABS_FOCAL_DISTANCE_ASPECT_RATIO) {
-            throw new IllegalArgumentException();
-        }
-
-        this.focalDistanceAspectRatio = focalDistanceAspectRatio;
     }
 
     /**
@@ -492,16 +252,6 @@ public abstract class DualAbsoluteQuadricEstimator {
             throw new IllegalArgumentException("threshold must be positive and greater than zero");
         }
         this.determinantThreshold = determinantThreshold;
-    }
-
-    /**
-     * Indicates whether this instance is locked.
-     *
-     * @return true if this estimator is busy estimating the Dual Absolute
-     * Quadric, false otherwise.
-     */
-    public boolean isLocked() {
-        return locked;
     }
 
     /**

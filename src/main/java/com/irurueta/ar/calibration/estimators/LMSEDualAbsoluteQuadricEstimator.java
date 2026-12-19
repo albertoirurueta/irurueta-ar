@@ -166,38 +166,7 @@ public class LMSEDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEstimat
     @Override
     public void estimate(final DualAbsoluteQuadric result) throws LockedException, NotReadyException,
             DualAbsoluteQuadricEstimatorException {
-
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        try {
-            locked = true;
-            if (listener != null) {
-                listener.onEstimateStart(this);
-            }
-
-            if (principalPointAtOrigin) {
-                if (zeroSkewness) {
-                    if (focalDistanceAspectRatioKnown) {
-                        estimateZeroSkewnessPrincipalPointAtOriginAndKnownFocalDistanceAspectRatio(result);
-                    } else {
-                        estimateZeroSkewnessAndPrincipalPointAtOrigin(result);
-                    }
-                } else {
-                    estimatePrincipalPointAtOrigin(result);
-                }
-            }
-
-            if (listener != null) {
-                listener.onEstimateEnd(this);
-            }
-        } finally {
-            locked = false;
-        }
+        DualAbsoluteQuadricEquations.estimate(this, kind -> estimateKind(result, kind));
     }
 
     /**
@@ -220,253 +189,24 @@ public class LMSEDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEstimat
     }
 
     /**
-     * Estimates Dual Absolute Quadric (DAQ) assuming that skewness is zero,
-     * principal point is located at origin of coordinates and that aspect ratio
-     * of focal distances is known.
+     * Estimates the Dual Absolute Quadric (DAQ) for a combination of constraints.
      *
-     * @param result instance where resulting estimated Dual Absolute Quadric
-     *               will be stored.
-     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during
-     *                                               estimation, usually because repeated cameras are
-     *                                               provided, or cameras corresponding to critical motion
-     *                                               sequences such as pure parallel translations are
-     *                                               provided, where no additional data is really provided.
+     * @param result instance where estimated DAQ will be stored.
+     * @param kind   combination of constraints.
+     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during estimation.
      */
-    private void estimateZeroSkewnessPrincipalPointAtOriginAndKnownFocalDistanceAspectRatio(
-            final DualAbsoluteQuadric result) throws DualAbsoluteQuadricEstimatorException {
-        try {
-            final var nCams = cameras.size();
-
-            final Matrix a;
-            if (isLMSESolutionAllowed()) {
-                a = new Matrix(4 * nCams, BaseQuadric.N_PARAMS);
-            } else {
-                a = new Matrix(singularityEnforced ? 8 : 12, BaseQuadric.N_PARAMS);
-            }
-
-            Matrix cameraMatrix;
-            double p11;
-            double p12;
-            double p13;
-            double p14;
-            double p21;
-            double p22;
-            double p23;
-            double p24;
-            double p31;
-            double p32;
-            double p33;
-            double p34;
-            var eqCounter = 0;
-            final var minReqEqs = getMinRequiredEquations();
-            for (final var camera : cameras) {
-
-                // normalize cameras to increase accuracy
-                camera.normalize();
-
-                cameraMatrix = camera.getInternalMatrix();
-
-                p11 = cameraMatrix.getElementAt(0, 0);
-                p21 = cameraMatrix.getElementAt(1, 0);
-                p31 = cameraMatrix.getElementAt(2, 0);
-
-                p12 = cameraMatrix.getElementAt(0, 1);
-                p22 = cameraMatrix.getElementAt(1, 1);
-                p32 = cameraMatrix.getElementAt(2, 1);
-
-                p13 = cameraMatrix.getElementAt(0, 2);
-                p23 = cameraMatrix.getElementAt(1, 2);
-                p33 = cameraMatrix.getElementAt(2, 2);
-
-                p14 = cameraMatrix.getElementAt(0, 3);
-                p24 = cameraMatrix.getElementAt(1, 3);
-                p34 = cameraMatrix.getElementAt(2, 3);
-
-                // 1st row
-                fill2ndRowAnd1stRowEquation(p11, p21, p12, p22, p13, p23, p14, p24, a, eqCounter);
-                eqCounter++;
-
-                // 2nd row
-                fill3rdRowAnd1stRowEquation(p11, p31, p12, p32, p13, p33, p14, p34, a, eqCounter);
-                eqCounter++;
-
-                // 3rd row
-                fill3rdRowAnd2ndRowEquation(p21, p31, p22, p32, p23, p33, p24, p34, a, eqCounter);
-                eqCounter++;
-
-                // 4th row
-                fill1stRowEqualTo2ndRowEquation(p11, p21, p12, p22, p13, p23, p14, p24, a, eqCounter);
-                eqCounter++;
-
-                if (!isLMSESolutionAllowed() && eqCounter >= minReqEqs) {
-                    break;
-                }
-            }
-
-            final var decomposer = new SingularValueDecomposer(a);
-            enforceRank3IfNeeded(decomposer, result);
-
-        } catch (final AlgebraException | NumericalException e) {
-            throw new DualAbsoluteQuadricEstimatorException(e);
-        }
-    }
-
-    /**
-     * Estimates Dual Absolute Quadric (DAQ) assuming that skewness is zero,
-     * and principal point is located at origin of coordinates.
-     *
-     * @param result instance where resulting estimated Dual Absolute Quadric
-     *               will be stored.
-     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during
-     *                                               estimation, usually because repeated cameras are
-     *                                               provided, or cameras corresponding to critical motion
-     *                                               sequences such as pure parallel translations are
-     *                                               provided, where no additional data is really provided.
-     */
-    private void estimateZeroSkewnessAndPrincipalPointAtOrigin(final DualAbsoluteQuadric result)
+    private void estimateKind(final DualAbsoluteQuadric result, final DualAbsoluteQuadricEquations.Kind kind)
             throws DualAbsoluteQuadricEstimatorException {
         try {
-            final var nCams = cameras.size();
+            final var a = new Matrix(isLMSESolutionAllowed() ? kind.getEquationsPerCamera() * cameras.size()
+                    : kind.exactRows(singularityEnforced), BaseQuadric.N_PARAMS);
 
-            final Matrix a;
-            if (isLMSESolutionAllowed()) {
-                a = new Matrix(3 * nCams, BaseQuadric.N_PARAMS);
-            } else {
-                a = new Matrix(9, BaseQuadric.N_PARAMS);
-            }
-
-            Matrix cameraMatrix;
-            double p11;
-            double p12;
-            double p13;
-            double p14;
-            double p21;
-            double p22;
-            double p23;
-            double p24;
-            double p31;
-            double p32;
-            double p33;
-            double p34;
+            final var equations = new DualAbsoluteQuadricEquations(this, kind);
             var eqCounter = 0;
             final var minReqEqs = getMinRequiredEquations();
             for (final var camera : cameras) {
-
-                // normalize cameras to increase accuracy
-                camera.normalize();
-
-                cameraMatrix = camera.getInternalMatrix();
-
-                p11 = cameraMatrix.getElementAt(0, 0);
-                p21 = cameraMatrix.getElementAt(1, 0);
-                p31 = cameraMatrix.getElementAt(2, 0);
-
-                p12 = cameraMatrix.getElementAt(0, 1);
-                p22 = cameraMatrix.getElementAt(1, 1);
-                p32 = cameraMatrix.getElementAt(2, 1);
-
-                p13 = cameraMatrix.getElementAt(0, 2);
-                p23 = cameraMatrix.getElementAt(1, 2);
-                p33 = cameraMatrix.getElementAt(2, 2);
-
-                p14 = cameraMatrix.getElementAt(0, 3);
-                p24 = cameraMatrix.getElementAt(1, 3);
-                p34 = cameraMatrix.getElementAt(2, 3);
-
-                // 1st row
-                fill2ndRowAnd1stRowEquation(p11, p21, p12, p22, p13, p23, p14, p24, a, eqCounter);
-                eqCounter++;
-
-                // 2nd row
-                fill3rdRowAnd1stRowEquation(p11, p31, p12, p32, p13, p33, p14, p34, a, eqCounter);
-                eqCounter++;
-
-                // 3rd row
-                fill3rdRowAnd2ndRowEquation(p21, p31, p22, p32, p23, p33, p24, p34, a, eqCounter);
-                eqCounter++;
-
-                if (!isLMSESolutionAllowed() && eqCounter >= minReqEqs) {
-                    break;
-                }
-            }
-
-            final var decomposer = new SingularValueDecomposer(a);
-            enforceRank3IfNeeded(decomposer, result);
-
-        } catch (final AlgebraException | NumericalException e) {
-            throw new DualAbsoluteQuadricEstimatorException(e);
-        }
-    }
-
-    /**
-     * Estimates Dual Absolute Quadric (DAQ) assuming that principal point is
-     * zero.
-     *
-     * @param result instance where resulting estimated Dual Absolute Quadric
-     *               will be stored.
-     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during
-     *                                               estimation, usually because repeated cameras are
-     *                                               provided, or cameras corresponding to critical motion
-     *                                               sequences such as pure parallel translations are
-     *                                               provided, where no additional data is really provided.
-     */
-    private void estimatePrincipalPointAtOrigin(final DualAbsoluteQuadric result)
-            throws DualAbsoluteQuadricEstimatorException {
-        try {
-            final var nCams = cameras.size();
-
-            final Matrix a;
-            if (isLMSESolutionAllowed()) {
-                a = new Matrix(2 * nCams, BaseQuadric.N_PARAMS);
-            } else {
-                a = new Matrix(singularityEnforced ? 8 : 10, BaseQuadric.N_PARAMS);
-            }
-
-            Matrix cameraMatrix;
-            double p11;
-            double p12;
-            double p13;
-            double p14;
-            double p21;
-            double p22;
-            double p23;
-            double p24;
-            double p31;
-            double p32;
-            double p33;
-            double p34;
-            var eqCounter = 0;
-            final var minReqEqs = getMinRequiredEquations();
-            for (final var camera : cameras) {
-
-                // normalize cameras to increase accuracy
-                camera.normalize();
-
-                cameraMatrix = camera.getInternalMatrix();
-
-                p11 = cameraMatrix.getElementAt(0, 0);
-                p21 = cameraMatrix.getElementAt(1, 0);
-                p31 = cameraMatrix.getElementAt(2, 0);
-
-                p12 = cameraMatrix.getElementAt(0, 1);
-                p22 = cameraMatrix.getElementAt(1, 1);
-                p32 = cameraMatrix.getElementAt(2, 1);
-
-                p13 = cameraMatrix.getElementAt(0, 2);
-                p23 = cameraMatrix.getElementAt(1, 2);
-                p33 = cameraMatrix.getElementAt(2, 2);
-
-                p14 = cameraMatrix.getElementAt(0, 3);
-                p24 = cameraMatrix.getElementAt(1, 3);
-                p34 = cameraMatrix.getElementAt(2, 3);
-
-                // 1st row
-                fill3rdRowAnd1stRowEquation(p11, p31, p12, p32, p13, p33, p14, p34, a, eqCounter);
-                eqCounter++;
-
-                // 2nd row
-                fill3rdRowAnd2ndRowEquation(p21, p31, p22, p32, p23, p33, p24, p34, a, eqCounter);
-                eqCounter++;
+                equations.fill(camera, a, eqCounter);
+                eqCounter += kind.getEquationsPerCamera();
 
                 if (!isLMSESolutionAllowed() && eqCounter >= minReqEqs) {
                     break;

@@ -17,7 +17,6 @@ package com.irurueta.ar.calibration.estimators;
 
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
-import com.irurueta.algebra.Utils;
 import com.irurueta.ar.calibration.RadialDistortion;
 import com.irurueta.ar.calibration.RadialDistortionException;
 import com.irurueta.geometry.Point2D;
@@ -337,7 +336,6 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @throws RadialDistortionEstimatorException if an error occurs during
      * estimation, usually because input data is not valid.
      */    
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public RadialDistortion estimate() throws LockedException, NotReadyException, RadialDistortionEstimatorException {
         if (isLocked()) {
@@ -361,139 +359,27 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
             final var aMatrix = new Matrix(2 * nPoints, numKParams);
             final var b = new double[2 * nPoints];
             
+            final var equations = new RadialDistortionEquations(this, aMatrix, b);
             final var iteratorDistorted = distortedPoints.iterator();
             final var iteratorUndistorted = undistortedPoints.iterator();
-            
-            Point2D distorted;
-            Point2D undistorted;
+
             var index = 0;
             var counter = 0;
-            
-            // undistorted normalized homogeneous coordinates
-            double uNormHomX;
-            double uNormHomY;
-            double uNormHomW;
-            // undistorted normalized inhomogeneous coordinates
-            double uNormInhomX;
-            double uNormInhomY;
-            // undistorted denormalized homogeneous coordinates
-            double uDenormHomX;
-            double uDenormHomY;
-            double uDenormHomW;
-            // undistorted denormalized inhomogeneous coordinates
-            double uDenormInhomX;
-            double uDenormInhomY;
-            // distorted inhomogeneous coordinates
-            double dInhomX;
-            double dInhomY;
-            double rowNormX;
-            double rowNormY;
-            
-            // radial distortion center
-            var centerX = 0.0;
-            var centerY = 0.0;
-            if (distortionCenter != null) {
-                centerX = distortionCenter.getInhomX();
-                centerY = distortionCenter.getInhomY();
-            }
-            
-            // radial distance of undistorted normalized (calibration independent)
-            // coordinates
-            double r2; 
-            double a;
-            double value;
-            double weight;
-
             while (iteratorDistorted.hasNext() && iteratorUndistorted.hasNext()) {
-                distorted = iteratorDistorted.next();
-                undistorted = iteratorUndistorted.next();                
-                
+                final var distorted = iteratorDistorted.next();
+                final var undistorted = iteratorUndistorted.next();
+
                 if (selected[index]) {
-                    undistorted.normalize();                    
-                    
-                    weight = weights[index];
-                    
-                    uDenormHomX = undistorted.getHomX();
-                    uDenormHomY = undistorted.getHomY();
-                    uDenormHomW = undistorted.getHomW();
-                
-                    uDenormInhomX = uDenormHomX / uDenormHomW;
-                    uDenormInhomY = uDenormHomY / uDenormHomW;
-                
-                    // multiply intrinsic parameters by undistorted point
-                    uNormHomX = kInv.getElementAt(0, 0) * uDenormHomX
-                            + kInv.getElementAt(0, 1) * uDenormHomY
-                            + kInv.getElementAt(0, 2) * uDenormHomW;
-                    uNormHomY = kInv.getElementAt(1, 0) * uDenormHomX
-                            + kInv.getElementAt(1, 1) * uDenormHomY
-                            + kInv.getElementAt(1, 2) * uDenormHomW;
-                    uNormHomW = kInv.getElementAt(2, 0) * uDenormHomX
-                            + kInv.getElementAt(2, 1) * uDenormHomY
-                            + kInv.getElementAt(2, 2) * uDenormHomW;
-                
-                    uNormInhomX = uNormHomX / uNormHomW;
-                    uNormInhomY = uNormHomY / uNormHomW;
-                
-                    r2 = uNormInhomX * uNormInhomX + uNormInhomY * uNormInhomY;
-                
-                    dInhomX = distorted.getInhomX();
-                    dInhomY = distorted.getInhomY();
-                    
-                    a = 1.0;
-                    rowNormX = rowNormY = 0.0;
-                    for (var i = 0; i < numKParams; i++) {
-                        a *= r2;
-                        
-                        // x and y coordinates generate linear dependent equations, for
-                        // that reason we need more than one point
-                    
-                        // x coordinates
-                        value = (uDenormInhomX - centerX) * a * weight;
-                        aMatrix.setElementAt(counter * 2, i, value);
-                    
-                        rowNormX += Math.pow(value, 2.0);
-                    
-                        // y coordinates
-                        value = (uDenormInhomY - centerY) * a * weight;
-                        aMatrix.setElementAt(counter * 2 + 1, i, value);
-                    
-                        rowNormY += Math.pow(value, 2.0);                        
-                    }
-                    
-                    // x coordinates
-                    value = (dInhomX - uDenormInhomX) * weight;
-                    b[counter * 2] = value;
-                
-                    rowNormX += Math.pow(value, 2.0);
-                
-                    // y coordinates
-                    value = (dInhomY - uDenormInhomY) * weight;
-                    b[counter * 2 + 1] = value;
-                
-                    rowNormY += Math.pow(value, 2.0);
-                    
-                    // normalize rows to increase accuracy
-                    for (var i = 0; i < numKParams; i++) {
-                        aMatrix.setElementAt(counter * 2, i,
-                                aMatrix.getElementAt(counter * 2, i) / rowNormX);
-                        aMatrix.setElementAt(counter * 2 + 1, i,
-                                aMatrix.getElementAt(counter * 2 + 1, i) / rowNormY);
-                    }
-                
-                    b[counter * 2] /= rowNormX;
-                    b[counter * 2 + 1] /= rowNormY;
-                                
-                    counter++;                                                            
+                    equations.fillWeighted(distorted, undistorted, counter, weights[index]);
+
+                    counter++;
                 }
 
                 index++;
             }
-            
-            final var params = Utils.solve(aMatrix, b);
-            
-            final var distortion = new RadialDistortion(params, distortionCenter, horizontalFocalLength,
-                    verticalFocalLength, skew);
-            
+
+            final var distortion = equations.solve();
+
             if (listener != null) {
                 listener.onEstimateEnd(this);
             }

@@ -552,56 +552,39 @@ public abstract class DualAbsoluteQuadricRobustEstimator
     protected double residual(final DualAbsoluteQuadric daq, final PinholeCamera camera) {
 
         daq.normalize();
-        camera.normalize();
-        final var cameraMatrix = camera.getInternalMatrix();
-
-        final var p11 = cameraMatrix.getElementAt(0, 0);
-        final var p21 = cameraMatrix.getElementAt(1, 0);
-        final var p31 = cameraMatrix.getElementAt(2, 0);
-
-        final var p12 = cameraMatrix.getElementAt(0, 1);
-        final var p22 = cameraMatrix.getElementAt(1, 1);
-        final var p32 = cameraMatrix.getElementAt(2, 1);
-
-        final var p13 = cameraMatrix.getElementAt(0, 2);
-        final var p23 = cameraMatrix.getElementAt(1, 2);
-        final var p33 = cameraMatrix.getElementAt(2, 2);
-
-        final var p14 = cameraMatrix.getElementAt(0, 3);
-        final var p24 = cameraMatrix.getElementAt(1, 3);
-        final var p34 = cameraMatrix.getElementAt(2, 3);
+        final var e = DualAbsoluteQuadricEquations.CameraElements.of(camera);
 
         var residual = 0.0;
         if (isPrincipalPointAtOrigin()) {
             if (isZeroSkewness()) {
                 if (isFocalDistanceAspectRatioKnown()) {
                     // p2T*daq*p1 = 0
-                    residual += residual2ndRowAnd1stRow(daq, p11, p21, p12, p22, p13, p23, p14, p24);
+                    residual += residual2ndRowAnd1stRow(daq, e);
 
                     // p3T*daq*p1 = 0
-                    residual += residual3rdRowAnd1stRow(daq, p11, p31, p12, p32, p13, p33, p14, p34);
+                    residual += residual3rdRowAnd1stRow(daq, e);
 
                     // p3T*daw*p2 = 0
-                    residual += residual3rdRowAnd2ndRow(daq, p21, p31, p22, p32, p23, p33, p24, p34);
+                    residual += residual3rdRowAnd2ndRow(daq, e);
 
                     // p1T*daq*p1*aspectRatio^2 = p2T*daq*p1
-                    residual += residual1stRowEqualTo2ndRow(daq, p11, p21, p12, p22, p13, p23, p14, p24);
+                    residual += residual1stRowEqualTo2ndRow(daq, e);
                 } else {
                     // p2T*daq*p1 = 0
-                    residual += residual2ndRowAnd1stRow(daq, p11, p21, p12, p22, p13, p23, p14, p24);
+                    residual += residual2ndRowAnd1stRow(daq, e);
 
                     // p3T*daq*p1 = 0
-                    residual += residual3rdRowAnd1stRow(daq, p11, p31, p12, p32, p13, p33, p14, p34);
+                    residual += residual3rdRowAnd1stRow(daq, e);
 
                     //p3T*daq*p2 = 0
-                    residual += residual3rdRowAnd2ndRow(daq, p21, p31, p22, p32, p23, p33, p24, p34);
+                    residual += residual3rdRowAnd2ndRow(daq, e);
                 }
             } else {
                 // p3T*daq*p1 = 0
-                residual += residual3rdRowAnd1stRow(daq, p11, p31, p12, p32, p13, p33, p14, p34);
+                residual += residual3rdRowAnd1stRow(daq, e);
 
                 // p3T*daq*p2 = 0
-                residual += residual3rdRowAnd2ndRow(daq, p21, p31, p22, p32, p23, p33, p24, p34);
+                residual += residual3rdRowAnd2ndRow(daq, e);
             }
         } else {
             return Double.MAX_VALUE;
@@ -614,108 +597,84 @@ public abstract class DualAbsoluteQuadricRobustEstimator
      * Computes residual for the equation p2T*daq*p1.
      *
      * @param daq estimated DAQ.
-     * @param p11 element (1,1) of camera matrix.
-     * @param p21 element (2,1) of camera matrix.
-     * @param p12 element (1,2) of camera matrix.
-     * @param p22 element (2,2) of camera matrix.
-     * @param p13 element (1,3) of camera matrix.
-     * @param p23 element (2,3) of camera matrix.
-     * @param p14 element (1,4) of camera matrix.
-     * @param p24 element (2,4) of camera matrix.
+     * @param e   elements of the normalized camera matrix.
      * @return obtained residual (ideally should be zero).
      */
-    private double residual2ndRowAnd1stRow(
-            final DualAbsoluteQuadric daq, final double p11, final double p21, final double p12, final double p22,
-            final double p13, final double p23, final double p14, final double p24) {
+    private double residual2ndRowAnd1stRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
 
         final var q = QuadricCoefficients.of(daq);
 
-        return q.a() * p21 * p11 + q.b() * p22 * p12 + q.c() * p23 * p13 + q.d() * (p22 * p11 + p21 * p12)
-                + q.e() * (p23 * p12 + p22 * p13) + q.f() * (p23 * p11 + p21 * p13)
-                + q.g() * (p24 * p11 + p21 * p14) + q.h() * (p24 * p12 + p22 * p14)
-                + q.i() * (p24 * p13 + p23 * p14) + q.j() * p24 * p14;
+        return q.a() * e.p21() * e.p11() + q.b() * e.p22() * e.p12() + q.c() * e.p23() * e.p13()
+                + q.d() * (e.p22() * e.p11() + e.p21() * e.p12())
+                + q.e() * (e.p23() * e.p12() + e.p22() * e.p13()) + q.f() * (e.p23() * e.p11() + e.p21() * e.p13())
+                + q.g() * (e.p24() * e.p11() + e.p21() * e.p14()) + q.h() * (e.p24() * e.p12() + e.p22() * e.p14())
+                + q.i() * (e.p24() * e.p13() + e.p23() * e.p14()) + q.j() * e.p24() * e.p14();
     }
 
     /**
      * Computes residual for the equation p3T*daq*p1.
      *
      * @param daq estimated DAQ.
-     * @param p11 element (1,1) of camera matrix.
-     * @param p31 element (3,1) of camera matrix.
-     * @param p12 element (1,2) of camera matrix.
-     * @param p32 element (3,2) of camera matrix.
-     * @param p13 element (1,3) of camera matrix.
-     * @param p33 element (3,3) of camera matrix.
-     * @param p14 element (1,4) of camera matrix.
-     * @param p34 element (3,4) of camera matrix.
+     * @param e   elements of the normalized camera matrix.
      * @return obtained residual (ideally should be zero).
      */
-    private double residual3rdRowAnd1stRow(
-            final DualAbsoluteQuadric daq, final double p11, final double p31, final double p12, final double p32,
-            final double p13, final double p33, final double p14, final double p34) {
+    private double residual3rdRowAnd1stRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
 
         final var q = QuadricCoefficients.of(daq);
 
-        return q.a() * p31 * p11 + q.b() * p32 * p12 + q.c() * p33 * p13 + q.d() * (p32 * p11 + p32 * p12)
-                + q.e() * (p33 * p12 + p32 * p13) + q.f() * (p33 * p11 + p31 * p13)
-                + q.g() * (p34 * p11 + p31 * p14) + q.h() * (p34 * p12 + p32 * p14)
-                + q.i() * (p34 * p13 + p13 * p14) + q.j() * p34 * p14;
+        return q.a() * e.p31() * e.p11() + q.b() * e.p32() * e.p12() + q.c() * e.p33() * e.p13()
+                + q.d() * (e.p32() * e.p11() + e.p32() * e.p12())
+                + q.e() * (e.p33() * e.p12() + e.p32() * e.p13()) + q.f() * (e.p33() * e.p11() + e.p31() * e.p13())
+                + q.g() * (e.p34() * e.p11() + e.p31() * e.p14()) + q.h() * (e.p34() * e.p12() + e.p32() * e.p14())
+                + q.i() * (e.p34() * e.p13() + e.p13() * e.p14()) + q.j() * e.p34() * e.p14();
     }
 
     /**
      * Computes residual for the equation p3T*daq*p2.
      *
      * @param daq estimated DAQ.
-     * @param p21 element (2,1) of camera matrix.
-     * @param p31 element (3,1) of camera matrix.
-     * @param p22 element (2,2) of camera matrix.
-     * @param p32 element (3,2) of camera matrix.
-     * @param p23 element (2,3) of camera matrix.
-     * @param p33 element (3,3) of camera matrix.
-     * @param p24 element (2,4) of camera matrix.
-     * @param p34 element (3,4) of camera matrix.
+     * @param e   elements of the normalized camera matrix.
      * @return obtained residual (ideally should be zero).
      */
-    private double residual3rdRowAnd2ndRow(
-            final DualAbsoluteQuadric daq, final double p21, final double p31, final double p22, final double p32,
-            final double p23, final double p33, final double p24, final double p34) {
+    private double residual3rdRowAnd2ndRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
 
         final var q = QuadricCoefficients.of(daq);
 
-        return q.a() * p31 * p21 + q.b() * p32 * p22 + q.c() * p33 * p23 + q.d() * (p32 * p21 + p31 * p22)
-                + q.e() * (p33 * p22 + p32 * p23) + q.f() * (p33 * p21 + p31 * p23)
-                + q.g() * (p34 * p21 + p31 * p24) + q.h() * (p34 * p22 + p32 * p24)
-                + q.i() * (p34 * p23 + p33 * p24) + q.j() * p34 * p24;
+        return q.a() * e.p31() * e.p21() + q.b() * e.p32() * e.p22() + q.c() * e.p33() * e.p23()
+                + q.d() * (e.p32() * e.p21() + e.p31() * e.p22())
+                + q.e() * (e.p33() * e.p22() + e.p32() * e.p23()) + q.f() * (e.p33() * e.p21() + e.p31() * e.p23())
+                + q.g() * (e.p34() * e.p21() + e.p31() * e.p24()) + q.h() * (e.p34() * e.p22() + e.p32() * e.p24())
+                + q.i() * (e.p34() * e.p23() + e.p33() * e.p24()) + q.j() * e.p34() * e.p24();
     }
 
     /**
      * Computes residual for the equation p1T*daq*p1 = r^2*p2T*daq*p2.
      *
      * @param daq estimated DAQ.
-     * @param p11 element (1,1) of camera matrix.
-     * @param p21 element (2,1) of camera matrix.
-     * @param p12 element (1,2) of camera matrix.
-     * @param p22 element (2,2) of camera matrix.
-     * @param p13 element (1,3) of camera matrix.
-     * @param p23 element (2,3) of camera matrix.
-     * @param p14 element (1,4) of camera matrix.
-     * @param p24 element (2,4) of camera matrix.
+     * @param e   elements of the normalized camera matrix.
      * @return obtained residual (ideally should be zero).
      */
-    private double residual1stRowEqualTo2ndRow(
-            final DualAbsoluteQuadric daq, final double p11, final double p21, final double p12, final double p22,
-            final double p13, final double p23, final double p14, final double p24) {
+    private double residual1stRowEqualTo2ndRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
 
         final var r = getFocalDistanceAspectRatio();
         final var r2 = r * r;
 
         final var q = QuadricCoefficients.of(daq);
 
-        return q.a() * (p11 * p11 * r2 - p21 * p21) + q.b() * (p12 * p12 * r2 - p22 * p22)
-                + q.c() * (p13 * p13 * r2 - p23 * p23) + q.d() * 2.0 * (p12 * p11 * r2 - p22 * p21)
-                + q.e() * 2.0 * (p13 * p12 * r2 - p23 * p22) + q.f() * 2.0 * (p13 * p11 * r2 - p23 * p21)
-                + q.g() * 2.0 * (p14 * p11 * r2 - p24 * p21) + q.h() * 2.0 * (p14 * p12 * r2 - p24 * p22)
-                + q.i() * 2.0 * (p14 * p13 * r2 - p24 * p23) + q.j() * (p14 * p14 * r2 - p24 * p24);
+        return q.a() * (e.p11() * e.p11() * r2 - e.p21() * e.p21()) + q.b() * (e.p12() * e.p12() * r2
+                - e.p22() * e.p22())
+                + q.c() * (e.p13() * e.p13() * r2 - e.p23() * e.p23()) + q.d() * 2.0 * (e.p12() * e.p11() * r2
+                - e.p22() * e.p21())
+                + q.e() * 2.0 * (e.p13() * e.p12() * r2 - e.p23() * e.p22())
+                + q.f() * 2.0 * (e.p13() * e.p11() * r2 - e.p23() * e.p21())
+                + q.g() * 2.0 * (e.p14() * e.p11() * r2 - e.p24() * e.p21())
+                + q.h() * 2.0 * (e.p14() * e.p12() * r2 - e.p24() * e.p22())
+                + q.i() * 2.0 * (e.p14() * e.p13() * r2 - e.p24() * e.p23()) + q.j() * (e.p14() * e.p14() * r2
+                - e.p24() * e.p24());
     }
 
     /**

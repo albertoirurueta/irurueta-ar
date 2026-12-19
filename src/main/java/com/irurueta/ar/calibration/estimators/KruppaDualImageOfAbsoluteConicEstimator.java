@@ -21,11 +21,14 @@ import com.irurueta.algebra.Complex;
 import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.ar.calibration.DualImageOfAbsoluteConic;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.NumericalException;
 import com.irurueta.numerical.polynomials.Polynomial;
+
+import java.util.function.DoubleUnaryOperator;
 
 /**
  * Estimates the DIAC (Dual Image of Absolute Conic) by solving Kruppa's
@@ -42,7 +45,7 @@ import com.irurueta.numerical.polynomials.Polynomial;
  * Sheffield.
  */
 @SuppressWarnings("DuplicatedCode")
-public class KruppaDualImageOfAbsoluteConicEstimator {
+public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings {
 
     /**
      * Default value for horizontal principal point coordinate.
@@ -53,27 +56,6 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
      * Default value for vertical principal point coordinate.
      */
     public static final double DEFAULT_PRINCIPAL_POINT_Y = 0.0;
-
-    /**
-     * Constant defining whether aspect ratio of focal distance (i.e. vertical
-     * focal distance divided by horizontal focal distance) is known or not.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
-     * ratio of focal distances is known and equal to 1.
-     */
-    public static final boolean DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN = true;
-
-    /**
-     * Constant defining default aspect ratio of focal distances. This constant
-     * takes into account that typically LCD sensor cells are square and hence
-     * aspect ratio of focal distances is known and equal to 1.
-     */
-    public static final double DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO = 1.0;
-
-    /**
-     * Minimum absolute value allowed for aspect ratio of focal distances.
-     */
-    public static final double MIN_ABS_FOCAL_DISTANCE_ASPECT_RATIO = 1e-6;
 
     /**
      * Degree of polynomial to solve Kruppa's equation when aspect ratio is
@@ -92,31 +74,6 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
     private double principalPointY;
 
     /**
-     * Indicates whether aspect ratio of focal distances (i.e. vertical focal
-     * distance divided by horizontal focal distance) is known or not.
-     * Notice that focal distance aspect ratio is not related to image aspect
-     * ratio. Typically, LCD sensor cells are square and hence aspect ratio of
-     * focal distances is known and equal to 1.
-     */
-    private boolean focalDistanceAspectRatioKnown;
-
-    /**
-     * Contains aspect ratio of focal distances (i.e. vertical focal distance
-     * divided by horizontal focal distance).
-     * By default, this is 1.0, since it is taken into account that typically
-     * LCD sensor cells are square and hence aspect ratio focal distance is
-     * known and equal to 1.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio.
-     */
-    private double focalDistanceAspectRatio;
-
-    /**
-     * True when estimator is estimating the DIAC.
-     */
-    private boolean locked;
-
-    /**
      * Listener to be notified of events such as when estimation starts, ends or
      * estimation progress changes.
      */
@@ -133,10 +90,7 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
     public KruppaDualImageOfAbsoluteConicEstimator() {
         principalPointX = DEFAULT_PRINCIPAL_POINT_X;
         principalPointY = DEFAULT_PRINCIPAL_POINT_Y;
-        focalDistanceAspectRatioKnown = DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN;
-        focalDistanceAspectRatio = DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO;
 
-        locked = false;
         listener = null;
         fundamentalMatrix = null;
     }
@@ -219,107 +173,6 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
             throw new LockedException();
         }
         this.principalPointY = principalPointY;
-    }
-
-    /**
-     * Returns boolean indicating whether aspect ratio of focal distances (i.e.
-     * vertical focal distance divided by horizontal focal distance) is known or
-     * not.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
-     * ratio of focal distances is known and equal to 1.
-     * This value is only taken into account if skewness is assumed to be zero,
-     * otherwise it is ignored.
-     *
-     * @return true if focal distance aspect ratio is known, false otherwise.
-     */
-    public boolean isFocalDistanceAspectRatioKnown() {
-        return focalDistanceAspectRatioKnown;
-    }
-
-    /**
-     * Sets value indicating whether aspect ratio of focal distances (i.e.
-     * vertical focal distance divided by horizontal focal distance) is known or
-     * not.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
-     * ratio of focal distances is known and equal to 1.
-     * This value is only taken into account if skewness is assumed to be
-     * otherwise it is ignored.
-     *
-     * @param focalDistanceAspectRatioKnown true if focal distance aspect ratio
-     *                                      is known, false otherwise.
-     * @throws LockedException if estimator is locked.
-     */
-    public void setFocalDistanceAspectRatioKnown(final boolean focalDistanceAspectRatioKnown) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        this.focalDistanceAspectRatioKnown = focalDistanceAspectRatioKnown;
-    }
-
-    /**
-     * Returns aspect ratio of focal distances (i.e. vertical focal distance
-     * divided by horizontal focal distance).
-     * By default, this is 1.0, since it is taken into account that typically
-     * LCD sensor cells are square and hence aspect ratio focal distances is
-     * known and equal to 1.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio
-     * Notice that a negative aspect ratio indicates that vertical axis is
-     * reversed. This can be useful in some situations where image vertical
-     * coordinates are reversed respect to the physical world (i.e. in computer
-     * graphics typically image vertical coordinates go downwards, while in
-     * physical world they go upwards).
-     *
-     * @return aspect ratio of focal distances.
-     */
-    public double getFocalDistanceAspectRatio() {
-        return focalDistanceAspectRatio;
-    }
-
-    /**
-     * Sets aspect ratio of focal distances (i.e. vertical focal distance
-     * divided by horizontal focal distance).
-     * This value is only taken into account if aspect ratio is marked as known,
-     * otherwise it is ignored.
-     * By default, this is 1.0, since it is taken into account that typically
-     * LCD sensor cells are square and hence aspect ratio focal distances is
-     * known and equal to 1.
-     * Notice that focal distance aspect ratio is not related to image size
-     * aspect ratio.
-     * Notice that a negative aspect ratio indicates that vertical axis is
-     * reversed. This can be useful in some situations where image vertical
-     * coordinates are reversed respect to the physical world (i.e. in computer
-     * graphics typically image vertical coordinates go downwards, while in
-     * physical world they go upwards).
-     *
-     * @param focalDistanceAspectRatio aspect ratio of focal distances to be
-     *                                 set.
-     * @throws LockedException          if estimator is locked.
-     * @throws IllegalArgumentException if focal distance aspect ratio is too
-     *                                  close to zero, as it might produce numerical instabilities.
-     */
-    public void setFocalDistanceAspectRatio(final double focalDistanceAspectRatio) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (Math.abs(focalDistanceAspectRatio) < MIN_ABS_FOCAL_DISTANCE_ASPECT_RATIO) {
-            throw new IllegalArgumentException();
-        }
-
-        this.focalDistanceAspectRatio = focalDistanceAspectRatio;
-    }
-
-    /**
-     * Indicates whether this instance is locked.
-     *
-     * @return true if this estimator is busy estimating a DIAC, false
-     * otherwise.
-     */
-    public boolean isLocked() {
-        return locked;
     }
 
     /**
@@ -443,6 +296,147 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
     }
 
     /**
+     * Builds the coefficients of Kruppa's equations from the SVD decomposition of the fundamental matrix.
+     *
+     * @return coefficients of Kruppa's equations.
+     * @throws AlgebraException      if SVD decomposition fails.
+     * @throws NotReadyException     if fundamental matrix is not ready.
+     * @throws NotAvailableException if fundamental matrix is not available.
+     */
+    private KruppaCoefficients buildCoefficients() throws AlgebraException, NotReadyException,
+            NotAvailableException {
+        final var x0 = principalPointX;
+        final var y0 = principalPointY;
+
+        // SVD decompose fundamental matrix
+        fundamentalMatrix.normalize();
+        final var decomposer = new SingularValueDecomposer(fundamentalMatrix.getInternalMatrix());
+        decomposer.decompose();
+
+        final var sigmas = decomposer.getSingularValues();
+        final var u = decomposer.getU();
+        final var v = decomposer.getV();
+
+        final var sigma1 = sigmas[0];
+        final var sigma2 = sigmas[1];
+
+        // Column u1
+        final var u11 = u.getElementAt(0, 0);
+        final var u21 = u.getElementAt(1, 0);
+        final var u31 = u.getElementAt(2, 0);
+
+        // Column u2
+        final var u12 = u.getElementAt(0, 1);
+        final var u22 = u.getElementAt(1, 1);
+        final var u32 = u.getElementAt(2, 1);
+
+        // Column v1
+        final var v11 = v.getElementAt(0, 0);
+        final var v21 = v.getElementAt(1, 0);
+        final var v31 = v.getElementAt(2, 0);
+
+        // Column v2
+        final var v12 = v.getElementAt(0, 1);
+        final var v22 = v.getElementAt(1, 1);
+        final var v32 = v.getElementAt(2, 1);
+
+        // build Kruppa equations
+        final var polyA = u12 * u11;
+        final var polyB = u22 * u21;
+        final var polyC = Math.pow(x0, 2.0) * u12 * u11 + x0 * y0 * u22 * u11 + x0 * u32 * u11
+                + x0 * y0 * u12 * u21 + Math.pow(y0, 2.0) * u22 * u21 + y0 * u32 * u21
+                + x0 * u12 * u31 + y0 * u22 * u31 + u32 * u31;
+        final var polyD = Math.pow(sigma2, 2.0) * v12 * v12;
+        final var polyE = Math.pow(sigma2, 2.0) * v22 * v22;
+        final var polyF = Math.pow(sigma2 * x0, 2.0) * v12 * v12
+                + Math.pow(sigma2, 2.0) * x0 * y0 * v22 * v12
+                + Math.pow(sigma2, 2.0) * x0 * v32 * v12
+                + Math.pow(sigma2, 2.0) * x0 * y0 * v12 * v22
+                + Math.pow(sigma2 * y0, 2.0) * v22 * v22
+                + Math.pow(sigma2, 2.0) * y0 * v32 * v22
+                + Math.pow(sigma2, 2.0) * x0 * v12 * v32
+                + Math.pow(sigma2, 2.0) * y0 * v22 * v32
+                + Math.pow(sigma2, 2.0) * v32 * v32;
+        final var polyG = u11 * u11;
+        final var polyH = u21 * u21;
+        final var polyI = Math.pow(x0, 2.0) * u11 * u11 + x0 * y0 * u21 * u11 + x0 * u31 * u11
+                + x0 * y0 * u11 * u21 + Math.pow(y0, 2.0) * u21 * u21 + y0 * u31 * u21
+                + x0 * u11 * u31 + y0 * u21 * u31 + u31 * u31;
+        final var polyJ = sigma1 * sigma2 * v12 * v11;
+        final var polyK = sigma1 * sigma2 * v22 * v21;
+        final var polyL = sigma1 * sigma2 * Math.pow(x0, 2.0) * v12 * v11
+                + sigma1 * sigma2 * x0 * y0 * v22 * v11 + sigma1 * sigma2 * x0 * v32 * v11
+                + sigma1 * sigma2 * x0 * y0 * v12 * v21
+                + sigma1 * sigma2 * Math.pow(y0, 2.0) * v22 * v21
+                + sigma1 * sigma2 * y0 * v32 * v21 + sigma1 * sigma2 * x0 * v12 * v31
+                + sigma1 * sigma2 * y0 * v22 * v31 + sigma1 * sigma2 * v32 * v31;
+        final var polyM = Math.pow(sigma1, 2.0) * v11 * v11;
+        final var polyN = Math.pow(sigma1, 2.0) * v21 * v21;
+        final var polyO = Math.pow(sigma1 * x0, 2.0) * v11 * v11
+                + Math.pow(sigma1, 2.0) * x0 * y0 * v21 * v11
+                + Math.pow(sigma1, 2.0) * x0 * v31 * v11
+                + Math.pow(sigma1, 2.0) * x0 * y0 * v11 * v21
+                + Math.pow(sigma1 * y0, 2.0) * v21 * v21
+                + Math.pow(sigma1, 2.0) * y0 * v31 * v21
+                + Math.pow(sigma1, 2.0) * x0 * v11 * v31
+                + Math.pow(sigma1, 2.0) * y0 * v21 * v31
+                + Math.pow(sigma1, 2.0) * v31 * v31;
+        final var polyP = u12 * u12;
+        final var polyQ = u22 * u22;
+        final var polyR = Math.pow(x0, 2.0) * u12 * u12 + x0 * y0 * u22 * u12 + x0 * u32 * u12
+                + x0 * y0 * u12 * u22 + Math.pow(y0, 2.0) * u22 * u22 + y0 * u32 * u22
+                + x0 * u12 * u32 + y0 * u22 * u32 + u32 * u32;
+
+        return new KruppaCoefficients(polyA, polyB, polyC, polyD, polyE, polyF, polyG, polyH, polyI, polyJ, polyK,
+                polyL, polyM, polyN, polyO, polyP, polyQ, polyR);
+    }
+
+    /**
+     * Picks the first pair of focal lengths obtained from the roots that produces a valid (positive definite) DIAC
+     * and stores it into result.
+     *
+     * @param roots      roots of the polynomial of Kruppa's equations. Only their real part is used.
+     * @param horizontal obtains the squared horizontal focal length from the real part of a root.
+     * @param vertical   obtains the squared vertical focal length from the real part of a root.
+     * @param result     instance where estimated DIAC will be stored.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if no valid DIAC could be found.
+     */
+    private void selectDiac(final Complex[] roots, final DoubleUnaryOperator horizontal,
+                            final DoubleUnaryOperator vertical, final DualImageOfAbsoluteConic result)
+            throws KruppaDualImageOfAbsoluteConicEstimatorException {
+        if (roots == null) {
+            throw new KruppaDualImageOfAbsoluteConicEstimatorException();
+        }
+
+        // pick the best x, y values that produce a positive definite DIAC matrix
+        final var diac = new DualImageOfAbsoluteConic(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        var valid = false;
+        for (final var root : roots) {
+            final var x = horizontal.applyAsDouble(root.getReal());
+            final var y = vertical.applyAsDouble(root.getReal());
+
+            // build DIAC matrix and check if it is positive definite
+            if (x >= 0.0 && y >= 0.0) {
+                final var horizontalFocalLength = Math.sqrt(x);
+                final var verticalFocalLength = Math.sqrt(y);
+                valid = buildDiac(horizontalFocalLength, verticalFocalLength, diac);
+            }
+
+            if (valid) {
+                break;
+            }
+        }
+
+        if (!valid) {
+            // no valid DIAC could be found
+            throw new KruppaDualImageOfAbsoluteConicEstimatorException();
+        }
+
+        // copy to result
+        result.setParameters(diac.getA(), diac.getB(), diac.getC(), diac.getD(), diac.getE(), diac.getF());
+    }
+
+    /**
      * Builds a DIAC from estimated focal length components and current
      * principal point assuming zero skewness.
      *
@@ -482,98 +476,18 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
     private void estimateUnknownAspectRatio(final DualImageOfAbsoluteConic result)
             throws KruppaDualImageOfAbsoluteConicEstimatorException {
         try {
-            final var x0 = principalPointX;
-            final var y0 = principalPointY;
-
-            // SVD decompose fundamental matrix
-            fundamentalMatrix.normalize();
-            final var decomposer = new SingularValueDecomposer(fundamentalMatrix.getInternalMatrix());
-            decomposer.decompose();
-
-            final var sigmas = decomposer.getSingularValues();
-            final var u = decomposer.getU();
-            final var v = decomposer.getV();
-
-            final var sigma1 = sigmas[0];
-            final var sigma2 = sigmas[1];
-
-            // Column u1
-            final var u11 = u.getElementAt(0, 0);
-            final var u21 = u.getElementAt(1, 0);
-            final var u31 = u.getElementAt(2, 0);
-
-            // Column u2
-            final var u12 = u.getElementAt(0, 1);
-            final var u22 = u.getElementAt(1, 1);
-            final var u32 = u.getElementAt(2, 1);
-
-            // Column v1
-            final var v11 = v.getElementAt(0, 0);
-            final var v21 = v.getElementAt(1, 0);
-            final var v31 = v.getElementAt(2, 0);
-
-            // Column v2
-            final var v12 = v.getElementAt(0, 1);
-            final var v22 = v.getElementAt(1, 1);
-            final var v32 = v.getElementAt(2, 1);
-
-            // build Kruppa equations
-            final var polyA = u12 * u11;
-            final var polyB = u22 * u21;
-            final var polyC = Math.pow(x0, 2.0) * u12 * u11 + x0 * y0 * u22 * u11 + x0 * u32 * u11
-                    + x0 * y0 * u12 * u21 + Math.pow(y0, 2.0) * u22 * u21 + y0 * u32 * u21
-                    + x0 * u12 * u31 + y0 * u22 * u31 + u32 * u31;
-            final var polyD = Math.pow(sigma2, 2.0) * v12 * v12;
-            final var polyE = Math.pow(sigma2, 2.0) * v22 * v22;
-            final var polyF = Math.pow(sigma2 * x0, 2.0) * v12 * v12
-                    + Math.pow(sigma2, 2.0) * x0 * y0 * v22 * v12
-                    + Math.pow(sigma2, 2.0) * x0 * v32 * v12
-                    + Math.pow(sigma2, 2.0) * x0 * y0 * v12 * v22
-                    + Math.pow(sigma2 * y0, 2.0) * v22 * v22
-                    + Math.pow(sigma2, 2.0) * y0 * v32 * v22
-                    + Math.pow(sigma2, 2.0) * x0 * v12 * v32
-                    + Math.pow(sigma2, 2.0) * y0 * v22 * v32
-                    + Math.pow(sigma2, 2.0) * v32 * v32;
-            final var polyG = u11 * u11;
-            final var polyH = u21 * u21;
-            final var polyI = Math.pow(x0, 2.0) * u11 * u11 + x0 * y0 * u21 * u11 + x0 * u31 * u11
-                    + x0 * y0 * u11 * u21 + Math.pow(y0, 2.0) * u21 * u21 + y0 * u31 * u21
-                    + x0 * u11 * u31 + y0 * u21 * u31 + u31 * u31;
-            final var polyJ = sigma1 * sigma2 * v12 * v11;
-            final var polyK = sigma1 * sigma2 * v22 * v21;
-            final var polyL = sigma1 * sigma2 * Math.pow(x0, 2.0) * v12 * v11
-                    + sigma1 * sigma2 * x0 * y0 * v22 * v11 + sigma1 * sigma2 * x0 * v32 * v11
-                    + sigma1 * sigma2 * x0 * y0 * v12 * v21
-                    + sigma1 * sigma2 * Math.pow(y0, 2.0) * v22 * v21
-                    + sigma1 * sigma2 * y0 * v32 * v21 + sigma1 * sigma2 * x0 * v12 * v31
-                    + sigma1 * sigma2 * y0 * v22 * v31 + sigma1 * sigma2 * v32 * v31;
-            final var polyM = Math.pow(sigma1, 2.0) * v11 * v11;
-            final var polyN = Math.pow(sigma1, 2.0) * v21 * v21;
-            final var polyO = Math.pow(sigma1 * x0, 2.0) * v11 * v11
-                    + Math.pow(sigma1, 2.0) * x0 * y0 * v21 * v11
-                    + Math.pow(sigma1, 2.0) * x0 * v31 * v11
-                    + Math.pow(sigma1, 2.0) * x0 * y0 * v11 * v21
-                    + Math.pow(sigma1 * y0, 2.0) * v21 * v21
-                    + Math.pow(sigma1, 2.0) * y0 * v31 * v21
-                    + Math.pow(sigma1, 2.0) * x0 * v11 * v31
-                    + Math.pow(sigma1, 2.0) * y0 * v21 * v31
-                    + Math.pow(sigma1, 2.0) * v31 * v31;
-            final var polyP = u12 * u12;
-            final var polyQ = u22 * u22;
-            final var polyR = Math.pow(x0, 2.0) * u12 * u12 + x0 * y0 * u22 * u12 + x0 * u32 * u12
-                    + x0 * y0 * u12 * u22 + Math.pow(y0, 2.0) * u22 * u22 + y0 * u32 * u22
-                    + x0 * u12 * u32 + y0 * u22 * u32 + u32 * u32;
+            final var c = buildCoefficients();
 
 
-            final var tmp = (polyP * polyJ + polyA * polyM) / (polyG * polyM - polyP * polyD);
-            final var polyS = tmp * (polyH * polyN - polyQ * polyE) - (polyQ * polyK + polyB * polyN);
-            final var polyT = tmp * (polyG * polyN + polyH * polyM - polyP * polyE - polyQ * polyD)
-                    - (polyP * polyK + polyQ * polyJ + polyA * polyN + polyB * polyM);
-            final var polyU = tmp * (polyG * polyO + polyM * polyI - polyP * polyF - polyD * polyR)
-                    - (polyP * polyL + polyJ * polyR + polyA * polyO + polyM * polyC);
-            final var polyV = tmp * (polyH * polyO + polyN * polyI - polyQ * polyF - polyE * polyR)
-                    - (polyQ * polyL + polyK * polyR + polyB * polyO + polyN * polyC);
-            final var polyW = tmp * (polyO * polyI - polyF * polyR) - (polyL * polyR + polyO * polyC);
+            final var tmp = (c.polyP * c.polyJ + c.polyA * c.polyM) / (c.polyG * c.polyM - c.polyP * c.polyD);
+            final var polyS = tmp * (c.polyH * c.polyN - c.polyQ * c.polyE) - (c.polyQ * c.polyK + c.polyB * c.polyN);
+            final var polyT = tmp * (c.polyG * c.polyN + c.polyH * c.polyM - c.polyP * c.polyE - c.polyQ * c.polyD)
+                    - (c.polyP * c.polyK + c.polyQ * c.polyJ + c.polyA * c.polyN + c.polyB * c.polyM);
+            final var polyU = tmp * (c.polyG * c.polyO + c.polyM * c.polyI - c.polyP * c.polyF - c.polyD * c.polyR)
+                    - (c.polyP * c.polyL + c.polyJ * c.polyR + c.polyA * c.polyO + c.polyM * c.polyC);
+            final var polyV = tmp * (c.polyH * c.polyO + c.polyN * c.polyI - c.polyQ * c.polyF - c.polyE * c.polyR)
+                    - (c.polyQ * c.polyL + c.polyK * c.polyR + c.polyB * c.polyO + c.polyN * c.polyC);
+            final var polyW = tmp * (c.polyO * c.polyI - c.polyF * c.polyR) - (c.polyL * c.polyR + c.polyO * c.polyC);
 
             // assuming that x = ax^2, y = ay^2 which are the horizontal and
             // vertical focal lengths, we obtain the following equations
@@ -591,43 +505,14 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
 
             // where we can solve y using any of the two latter equations, and
             // then use obtained y to solve x
-            final var roots = unknownAspectRatioRoots(polyA, polyB, polyC, polyD, polyE, polyF, polyG, polyH, polyI,
-                    polyJ, polyK, polyL, polyM, polyN, polyO, polyP, polyQ, polyR, polyS, polyT, polyU, polyV, polyW);
+            final var roots = unknownAspectRatioRoots(c.polyA, c.polyB, c.polyC, c.polyD, c.polyE, c.polyF, c.polyG,
+                    c.polyH, c.polyI,
+                    c.polyJ, c.polyK, c.polyL, c.polyM, c.polyN, c.polyO, c.polyP, c.polyQ, c.polyR, polyS, polyT,
+                            polyU, polyV, polyW);
 
             // roots contain possible y values. We use only their real part
             // and find x = (-y^2*S - y*V - W) / (y*T + U)
-
-            // pick the best x, y values that produce a positive definite DIAC
-            // matrix
-            final var diac = new DualImageOfAbsoluteConic(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-            var valid = false;
-            if (roots != null) {
-                for (final var root : roots) {
-                    final var y = root.getReal();
-                    final var x = getXFromY(y, polyS, polyT, polyU, polyV, polyW);
-
-                    // build DIAC matrix and check if it is positive definite
-                    if (x >= 0.0 && y >= 0.0) {
-                        final var horizontalFocalLength = Math.sqrt(x);
-                        final var verticalFocalLength = Math.sqrt(y);
-                        valid = buildDiac(horizontalFocalLength, verticalFocalLength, diac);
-                    }
-
-                    if (valid) {
-                        break;
-                    }
-                }
-            } else {
-                throw new KruppaDualImageOfAbsoluteConicEstimatorException();
-            }
-
-            if (valid) {
-                // copy to result
-                result.setParameters(diac.getA(), diac.getB(), diac.getC(), diac.getD(), diac.getE(), diac.getF());
-            } else {
-                // no valid DIAC could be found
-                throw new KruppaDualImageOfAbsoluteConicEstimatorException();
-            }
+            selectDiac(roots, y -> getXFromY(y, polyS, polyT, polyU, polyV, polyW), y -> y, result);
 
         } catch (final KruppaDualImageOfAbsoluteConicEstimatorException ex) {
             throw ex;
@@ -838,127 +723,17 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
     private void estimateKnownAspectRatio(final DualImageOfAbsoluteConic result)
             throws KruppaDualImageOfAbsoluteConicEstimatorException {
         try {
-            final var x0 = principalPointX;
-            final var y0 = principalPointY;
-
-            // SVD decompose fundamental matrix
-            fundamentalMatrix.normalize();
-            final var decomposer = new SingularValueDecomposer(fundamentalMatrix.getInternalMatrix());
-            decomposer.decompose();
-
-            final var sigmas = decomposer.getSingularValues();
-            final var u = decomposer.getU();
-            final var v = decomposer.getV();
-
-            final var sigma1 = sigmas[0];
-            final var sigma2 = sigmas[1];
-
-            // Column u1
-            final var u11 = u.getElementAt(0, 0);
-            final var u21 = u.getElementAt(1, 0);
-            final var u31 = u.getElementAt(2, 0);
-
-            // Column u2
-            final var u12 = u.getElementAt(0, 1);
-            final var u22 = u.getElementAt(1, 1);
-            final var u32 = u.getElementAt(2, 1);
-
-            // Column v1
-            final var v11 = v.getElementAt(0, 0);
-            final var v21 = v.getElementAt(1, 0);
-            final var v31 = v.getElementAt(2, 0);
-
-            // Column v2
-            final var v12 = v.getElementAt(0, 1);
-            final var v22 = v.getElementAt(1, 1);
-            final var v32 = v.getElementAt(2, 1);
-
-            // build Kruppa equations
-            final var polyA = u12 * u11;
-            final var polyB = u22 * u21;
-            final var polyC = Math.pow(x0, 2.0) * u12 * u11 + x0 * y0 * u22 * u11 + x0 * u32 * u11
-                    + x0 * y0 * u12 * u21 + Math.pow(y0, 2.0) * u22 * u21 + y0 * u32 * u21
-                    + x0 * u12 * u31 + y0 * u22 * u31 + u32 * u31;
-            final var polyD = Math.pow(sigma2, 2.0) * v12 * v12;
-            final var polyE = Math.pow(sigma2, 2.0) * v22 * v22;
-            final var polyF = Math.pow(sigma2 * x0, 2.0) * v12 * v12
-                    + Math.pow(sigma2, 2.0) * x0 * y0 * v22 * v12
-                    + Math.pow(sigma2, 2.0) * x0 * v32 * v12
-                    + Math.pow(sigma2, 2.0) * x0 * y0 * v12 * v22
-                    + Math.pow(sigma2 * y0, 2.0) * v22 * v22
-                    + Math.pow(sigma2, 2.0) * y0 * v32 * v22
-                    + Math.pow(sigma2, 2.0) * x0 * v12 * v32
-                    + Math.pow(sigma2, 2.0) * y0 * v22 * v32
-                    + Math.pow(sigma2, 2.0) * v32 * v32;
-            final var polyG = u11 * u11;
-            final var polyH = u21 * u21;
-            final var polyI = Math.pow(x0, 2.0) * u11 * u11 + x0 * y0 * u21 * u11 + x0 * u31 * u11
-                    + x0 * y0 * u11 * u21 + Math.pow(y0, 2.0) * u21 * u21 + y0 * u31 * u21
-                    + x0 * u11 * u31 + y0 * u21 * u31 + u31 * u31;
-            final var polyJ = sigma1 * sigma2 * v12 * v11;
-            final var polyK = sigma1 * sigma2 * v22 * v21;
-            final var polyL = sigma1 * sigma2 * Math.pow(x0, 2.0) * v12 * v11
-                    + sigma1 * sigma2 * x0 * y0 * v22 * v11 + sigma1 * sigma2 * x0 * v32 * v11
-                    + sigma1 * sigma2 * x0 * y0 * v12 * v21
-                    + sigma1 * sigma2 * Math.pow(y0, 2.0) * v22 * v21
-                    + sigma1 * sigma2 * y0 * v32 * v21 + sigma1 * sigma2 * x0 * v12 * v31
-                    + sigma1 * sigma2 * y0 * v22 * v31 + sigma1 * sigma2 * v32 * v31;
-            final var polyM = Math.pow(sigma1, 2.0) * v11 * v11;
-            final var polyN = Math.pow(sigma1, 2.0) * v21 * v21;
-            final var polyO = Math.pow(sigma1 * x0, 2.0) * v11 * v11
-                    + Math.pow(sigma1, 2.0) * x0 * y0 * v21 * v11
-                    + Math.pow(sigma1, 2.0) * x0 * v31 * v11
-                    + Math.pow(sigma1, 2.0) * x0 * y0 * v11 * v21
-                    + Math.pow(sigma1 * y0, 2.0) * v21 * v21
-                    + Math.pow(sigma1, 2.0) * y0 * v31 * v21
-                    + Math.pow(sigma1, 2.0) * x0 * v11 * v31
-                    + Math.pow(sigma1, 2.0) * y0 * v21 * v31
-                    + Math.pow(sigma1, 2.0) * v31 * v31;
-            final var polyP = u12 * u12;
-            final var polyQ = u22 * u22;
-            final var polyR = Math.pow(x0, 2.0) * u12 * u12 + x0 * y0 * u22 * u12 + x0 * u32 * u12
-                    + x0 * y0 * u12 * u22 + Math.pow(y0, 2.0) * u22 * u22 + y0 * u32 * u22
-                    + x0 * u12 * u32 + y0 * u22 * u32 + u32 * u32;
+            final var c = buildCoefficients();
 
             // try to solve any of Kruppa's equations
-            final var roots = knownAspectRatioRoots(polyA, polyB, polyC, polyD, polyE, polyF, polyG, polyH, polyI,
-                    polyJ, polyK, polyL, polyM, polyN, polyO, polyP, polyQ, polyR);
+            final var roots = knownAspectRatioRoots(c.polyA, c.polyB, c.polyC, c.polyD, c.polyE, c.polyF, c.polyG,
+                    c.polyH, c.polyI,
+                    c.polyJ, c.polyK, c.polyL, c.polyM, c.polyN, c.polyO, c.polyP, c.polyQ, c.polyR);
 
             // roots contain possible x values. We use only their real part
-
-            // pick the best x, y values that produce a positive definite DIAC
-            // matrix
-            final var diac = new DualImageOfAbsoluteConic(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-            var valid = false;
-            if (roots != null) {
-                final var r = focalDistanceAspectRatio;
-                final var r2 = r * r;
-                for (final var root : roots) {
-                    final var x = root.getReal();
-                    final var y = r2 * x;
-
-                    // build DIAC matrix and check if it is positive definite
-                    if (x >= 0.0 && y >= 0.0) {
-                        final var horizontalFocalLength = Math.sqrt(x);
-                        final var verticalFocalLength = Math.sqrt(y);
-                        valid = buildDiac(horizontalFocalLength, verticalFocalLength, diac);
-                    }
-
-                    if (valid) {
-                        break;
-                    }
-                }
-            } else {
-                throw new KruppaDualImageOfAbsoluteConicEstimatorException();
-            }
-
-            if (valid) {
-                // copy to result
-                result.setParameters(diac.getA(), diac.getB(), diac.getC(), diac.getD(), diac.getE(), diac.getF());
-            } else {
-                // no valid DIAC could be found
-                throw new KruppaDualImageOfAbsoluteConicEstimatorException();
-            }
+            final var r = focalDistanceAspectRatio;
+            final var r2 = r * r;
+            selectDiac(roots, x -> x, x -> r2 * x, result);
 
         } catch (final KruppaDualImageOfAbsoluteConicEstimatorException ex) {
             throw ex;
@@ -1172,5 +947,33 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
         }
 
         return roots;
+    }
+
+    /**
+     * Coefficients of Kruppa's equations.
+     *
+     * @param polyA coefficient A.
+     * @param polyB coefficient B.
+     * @param polyC coefficient C.
+     * @param polyD coefficient D.
+     * @param polyE coefficient E.
+     * @param polyF coefficient F.
+     * @param polyG coefficient G.
+     * @param polyH coefficient H.
+     * @param polyI coefficient I.
+     * @param polyJ coefficient J.
+     * @param polyK coefficient K.
+     * @param polyL coefficient L.
+     * @param polyM coefficient M.
+     * @param polyN coefficient N.
+     * @param polyO coefficient O.
+     * @param polyP coefficient P.
+     * @param polyQ coefficient Q.
+     * @param polyR coefficient R.
+     */
+    private record KruppaCoefficients(double polyA, double polyB, double polyC, double polyD, double polyE,
+                                      double polyF, double polyG, double polyH, double polyI, double polyJ,
+                                      double polyK, double polyL, double polyM, double polyN, double polyO,
+                                      double polyP, double polyQ, double polyR) {
     }
 }

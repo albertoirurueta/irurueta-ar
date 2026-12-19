@@ -17,13 +17,6 @@ package com.irurueta.ar.calibration;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
-import com.irurueta.ar.calibration.estimators.LMedSRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.MSACRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.PROMedSRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.PROSACRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.RANSACRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.RadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.RadialDistortionRobustEstimatorListener;
 import com.irurueta.geometry.AxisRotation3D;
 import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.HomogeneousPoint3D;
@@ -41,10 +34,7 @@ import com.irurueta.numerical.fitting.LevenbergMarquardtMultiVariateFunctionEval
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Calibrates a camera in order to find its intrinsic parameters and radial
@@ -58,13 +48,7 @@ import java.util.logging.Logger;
  * Report. MSR-TR-98-71. December 2, 1998.
  */
 @SuppressWarnings("DuplicatedCode")
-public class ErrorOptimizationCameraCalibrator extends CameraCalibrator {
-
-    /**
-     * Default robust estimator method to be used for radial distortion
-     * estimation.
-     */
-    public static final RobustEstimatorMethod DEFAULT_RADIAL_DISTORTION_METHOD = RobustEstimatorMethod.PROSAC;
+public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCalibrator {
 
     /**
      * Indicates whether an initial radial distortion guess is estimated based
@@ -98,11 +82,6 @@ public class ErrorOptimizationCameraCalibrator extends CameraCalibrator {
     private double levenbergMarquardtTolerance;
 
     /**
-     * Robust estimator method to be used for radial distortion estimation.
-     */
-    private RobustEstimatorMethod distortionMethod;
-
-    /**
      * Indicates whether an initial radial distortion guess is estimated based
      * on sampled data and estimated camera poses before starting the actual
      * radial distortion optimization process.
@@ -110,29 +89,9 @@ public class ErrorOptimizationCameraCalibrator extends CameraCalibrator {
     private final boolean estimateInitialRadialDistortion;
 
     /**
-     * Robust estimator of radial distortion.
-     */
-    private RadialDistortionRobustEstimator distortionEstimator;
-
-    /**
-     * Listener for robust estimator of radial distortion.
-     */
-    private RadialDistortionRobustEstimatorListener distortionEstimatorListener;
-
-    /**
-     * Indicates progress of radial distortion estimation.
-     */
-    private float radialDistortionProgress;
-
-    /**
      * Indicates progress of Levenberg-Marquardt fitting.
      */
     private float fittingProgress;
-
-    /**
-     * Previously notified progress.
-     */
-    private float previousNotifiedProgress;
 
     /**
      * Array to keep a relation between each point at index i-th and the sample
@@ -244,182 +203,6 @@ public class ErrorOptimizationCameraCalibrator extends CameraCalibrator {
             throw new IllegalArgumentException();
         }
         this.levenbergMarquardtTolerance = levenbergMarquardtTolerance;
-    }
-
-    /**
-     * Returns robust estimator method to be used for radial distortion
-     * estimation.
-     *
-     * @return robust estimator method to be used for radial distortion
-     * estimation.
-     */
-    public RobustEstimatorMethod getDistortionMethod() {
-        return distortionMethod;
-    }
-
-    /**
-     * Sets robust estimator method to be used for radial distortion
-     * estimation.
-     *
-     * @param distortionMethod robust estimator method to be used for
-     *                         radial distortion estimation.
-     * @throws LockedException if this instance is locked.
-     */
-    public void setDistortionMethod(final RobustEstimatorMethod distortionMethod) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        internalSetDistortionMethod(distortionMethod);
-    }
-
-    /**
-     * Returns radial distortion estimator, which can be retrieved in case
-     * that some additional parameter needed to be adjusted.
-     * It is discouraged to directly access the distortion estimator during
-     * camera calibration, as it might interfere with the results.
-     *
-     * @return radial distortion estimator.
-     */
-    public RadialDistortionRobustEstimator getDistortionEstimator() {
-        return distortionEstimator;
-    }
-
-    /**
-     * Returns threshold to robustly estimate radial distortion.
-     * Usually the default value is good enough for most situations, but this
-     * setting can be changed for finer adjustments.
-     *
-     * @return threshold to robustly estimate radial distortion.
-     */
-    public double getDistortionEstimatorThreshold() {
-        return switch (distortionEstimator.getMethod()) {
-            case LMEDS -> ((LMedSRadialDistortionRobustEstimator) distortionEstimator).getStopThreshold();
-            case MSAC -> ((MSACRadialDistortionRobustEstimator) distortionEstimator).getThreshold();
-            case PROSAC -> ((PROSACRadialDistortionRobustEstimator) distortionEstimator).getThreshold();
-            case PROMEDS -> ((PROMedSRadialDistortionRobustEstimator) distortionEstimator).getStopThreshold();
-            default -> ((RANSACRadialDistortionRobustEstimator) distortionEstimator).getThreshold();
-        };
-    }
-
-    /**
-     * Sets threshold to robustly estimate radial distortion.
-     * Usually the default value is good enough for most situations, but this
-     * setting can be changed for finder adjustments.
-     *
-     * @param distortionEstimatorThreshold threshold to robustly estimate
-     *                                     radial distortion .
-     * @throws LockedException          if this instance is locked.
-     * @throws IllegalArgumentException if provided value is zero or negative.
-     */
-    public void setDistortionEstimatorThreshold(final double distortionEstimatorThreshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        switch (distortionEstimator.getMethod()) {
-            case LMEDS:
-                ((LMedSRadialDistortionRobustEstimator) distortionEstimator).setStopThreshold(
-                        distortionEstimatorThreshold);
-                break;
-            case MSAC:
-                ((MSACRadialDistortionRobustEstimator) distortionEstimator).setThreshold(distortionEstimatorThreshold);
-                break;
-            case PROSAC:
-                ((PROSACRadialDistortionRobustEstimator) distortionEstimator).setThreshold(
-                        distortionEstimatorThreshold);
-                break;
-            case PROMEDS:
-                ((PROMedSRadialDistortionRobustEstimator) distortionEstimator).setStopThreshold(
-                        distortionEstimatorThreshold);
-                break;
-            case RANSAC:
-            default:
-                ((RANSACRadialDistortionRobustEstimator) distortionEstimator).setThreshold(
-                        distortionEstimatorThreshold);
-                break;
-        }
-    }
-
-    /**
-     * Returns confidence to robustly estimate radial distortion.
-     * Usually the default value is good enough for most situations, but this
-     * setting can be changed for finer adjustments.
-     * Confidence is expressed as a value between 0.0 (0%) and 1.0 (100%). The
-     * amount of confidence indicates the probability that the estimated
-     * homography is correct (i.e. no outliers were used for the estimation,
-     * because they were successfully discarded).
-     * Typically, this value will be close to 1.0, but not exactly 1.0, because
-     * a 100% confidence would require an infinite number of iterations.
-     * Usually the default value is good enough for most situations, but this
-     * setting can be changed for finer adjustments.
-     *
-     * @return confidence to robustly estimate homographies.
-     */
-    public double getDistortionEstimatorConfidence() {
-        return distortionEstimator.getConfidence();
-    }
-
-    /**
-     * Sets confidence to robustly estimate radial distortion.
-     * Usually the default value is good enough for most situations, but this
-     * setting can be changed for finer adjustments.
-     * Confidence is expressed as a value between 0.0 (0%) and 1.0 (100%). The
-     * amount of confidence indicates the probability that the estimated
-     * homography is correct (i.e. no outliers were used for the estimation,
-     * because they were successfully discarded).
-     * Typically, this value will be close to 1.0, but not exactly 1.0, because
-     * a 100% confidence would require an infinite number of iterations.
-     * Usually the default value is good enough for most situations, but this
-     * setting can be changed for finer adjustments.
-     *
-     * @param distortionEstimatorConfidence confidence to robustly estimate
-     *                                      radial distortion.
-     * @throws LockedException          if this instance is locked.
-     * @throws IllegalArgumentException if provided value is not between 0.0 and
-     *                                  1.0.
-     */
-    public void setDistortionEstimatorConfidence(final double distortionEstimatorConfidence) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        distortionEstimator.setConfidence(distortionEstimatorConfidence);
-    }
-
-    /**
-     * Returns the maximum number of iterations to be done when estimating
-     * the radial distortion.
-     * If the maximum allowed number of iterations is reached, resulting
-     * estimation might not have desired confidence.
-     * Usually the default value is good enough for most situations, but this
-     * setting can be changed for finer adjustments.
-     *
-     * @return maximum number of iterations to be done when estimating the
-     * homographies.
-     */
-    public int getDistortionEstimatorMaxIterations() {
-        return distortionEstimator.getMaxIterations();
-    }
-
-    /**
-     * Sets the maximum number of iterations to be done when estimating the
-     * radial distortion.
-     * If the maximum allowed number of iterations is reached, resulting
-     * estimation might not have desired confidence.
-     * Usually the default value is good enough for most situations, but this
-     * setting can be changed for finer adjustments.
-     *
-     * @param distortionEstimatorMaxIterations maximum number of iterations to
-     *                                         be done when estimating radial distortion.
-     * @throws LockedException          if this instance is locked.
-     * @throws IllegalArgumentException if provided value is negative or zero.
-     */
-    public void setDistortionEstimatorMaxIterations(final int distortionEstimatorMaxIterations) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        distortionEstimator.setMaxIterations(distortionEstimatorMaxIterations);
     }
 
     /**
@@ -547,60 +330,8 @@ public class ErrorOptimizationCameraCalibrator extends CameraCalibrator {
             final var distortedPoints = new ArrayList<Point2D>();
             final var undistortedPoints = new ArrayList<Point2D>();
 
-            double[] qualityScores = null;
-            if (distortionMethod == RobustEstimatorMethod.PROSAC || distortionMethod == RobustEstimatorMethod.PROMEDS) {
-                qualityScores = new double[totalPoints];
-            }
-
-            // estimate camera pose for each sample
-            var pointCounter = 0;
-            var sampleCounter = 0;
-            for (final var sample : samples) {
-                if (sample.getHomography() == null) {
-                    // homography computation failed, so we cannot compute camera
-                    // pose for this sample
-                    continue;
-                }
-                sample.computeCameraPose(intrinsic);
-
-                // transform ideal pattern markers using estimated homography
-                final List<Point2D> idealPatternMarkers;
-                if (sample.getPattern() != null) {
-                    // use points generated by pattern in sample
-                    idealPatternMarkers = sample.getPattern().getIdealPoints();
-                } else {
-                    // use fallback pattern points
-                    idealPatternMarkers = idealFallbackPatternMarkers;
-                }
-
-                final var transformedIdealPatternMarkers = sample.getHomography().transformPointsAndReturnNew(
-                        idealPatternMarkers);
-
-                distortedPoints.addAll(sample.getSampledMarkers());
-                undistortedPoints.addAll(transformedIdealPatternMarkers);
-
-                final var markersSize = transformedIdealPatternMarkers.size();
-
-                // fills array indicating to which sample (i.e. view) each point
-                // belongs to
-                Arrays.fill(indexToView, pointCounter, pointCounter + markersSize, sampleCounter);
-
-                // if distortion estimator requires quality scores, set them
-                if (qualityScores != null && (distortionMethod == RobustEstimatorMethod.PROSAC
-                        || distortionMethod == RobustEstimatorMethod.PROMEDS)) {
-
-                    final var sampleQuality = homographyQualityScores[sampleCounter];
-
-                    // assign to all points (markers) in the sample the same sample
-                    // quality
-                    for (var i = pointCounter; i < pointCounter + markersSize; i++) {
-                        qualityScores[i] = sampleQuality;
-                    }
-
-                    pointCounter += markersSize;
-                    sampleCounter++;
-                }
-            }
+            final var qualityScores = gatherPoints(idealFallbackPatternMarkers, distortedPoints, undistortedPoints,
+                    totalPoints, indexToView);
 
             // estimate radial distortion
             try {
@@ -729,49 +460,6 @@ public class ErrorOptimizationCameraCalibrator extends CameraCalibrator {
 
         } catch (Exception e) {
             throw new CalibrationException(e);
-        }
-    }
-
-    /**
-     * Refreshes listener of distortion estimator when robust estimator method
-     * is changed for the distortion estimator.
-     */
-    protected void refreshDistortionEstimatorListener() {
-        if (distortionEstimatorListener == null) {
-            distortionEstimatorListener = new RadialDistortionRobustEstimatorListener() {
-
-                @Override
-                public void onEstimateStart(final RadialDistortionRobustEstimator estimator) {
-                    radialDistortionProgress = 0.0f;
-                    notifyProgress();
-                }
-
-                @Override
-                public void onEstimateEnd(final RadialDistortionRobustEstimator estimator) {
-                    radialDistortionProgress = 1.0f;
-                    notifyProgress();
-                }
-
-                @Override
-                public void onEstimateNextIteration(
-                        final RadialDistortionRobustEstimator estimator, final int iteration) {
-                    // not used
-                }
-
-                @Override
-                public void onEstimateProgressChange(
-                        final RadialDistortionRobustEstimator estimator, final float progress) {
-                    radialDistortionProgress = progress;
-                    notifyProgress();
-                }
-            };
-        }
-
-        try {
-            distortionEstimator.setListener(distortionEstimatorListener);
-        } catch (final LockedException e) {
-            Logger.getLogger(AlternatingCameraCalibrator.class.getName()).log(Level.WARNING,
-                    "Could not set radial distortion estimator listener", e);
         }
     }
 
@@ -1148,46 +836,6 @@ public class ErrorOptimizationCameraCalibrator extends CameraCalibrator {
         }
 
         return avgError;
-    }
-
-    /**
-     * Sets robust estimator method to be used for radial distortion estimation.
-     * If method changes, then a new radial distortion estimator is created and
-     * configured.
-     *
-     * @param distortionMethod robust estimator method to be used for
-     *                         radial distortion estimation.
-     */
-    private void internalSetDistortionMethod(final RobustEstimatorMethod distortionMethod) {
-        // if method changes, recreate estimator
-        if (distortionMethod != this.distortionMethod) {
-            final var previousAvailable = this.distortionMethod != null;
-            var threshold = 0.0;
-            var confidence = 0.0;
-            var maxIterations = 0;
-            if (previousAvailable) {
-                threshold = getDistortionEstimatorThreshold();
-                confidence = getDistortionEstimatorConfidence();
-                maxIterations = getDistortionEstimatorMaxIterations();
-            }
-
-            distortionEstimator = RadialDistortionRobustEstimator.create(distortionMethod);
-
-            // configure new estimator
-            refreshDistortionEstimatorListener();
-            if (previousAvailable) {
-                try {
-                    setDistortionEstimatorThreshold(threshold);
-                    setDistortionEstimatorConfidence(confidence);
-                    setDistortionEstimatorMaxIterations(maxIterations);
-                } catch (final LockedException e) {
-                    Logger.getLogger(AlternatingCameraCalibrator.class.getName()).log(Level.WARNING,
-                            "Could not reconfigure distortion estimator", e);
-                }
-            }
-        }
-
-        this.distortionMethod = distortionMethod;
     }
 
     /**
