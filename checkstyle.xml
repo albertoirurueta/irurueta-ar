@@ -4,6 +4,10 @@
      "http://www.puppycrawl.com/dtds/configuration_1_3.dtd"> 
 <module name="Checker">
 	<!-- find more modules at: http://checkstyle.sourceforge.net/checks.html -->
+
+	<!-- Allows @SuppressWarnings("checkstyle:CheckName") on declarations that cannot be changed without
+	     breaking the public API (needs SuppressWarningsHolder inside TreeWalker). -->
+	<module name="SuppressWarningsFilter"/>
 		
 	<!-- Javadoc -->
 	<module name="JavadocPackage"/>
@@ -21,6 +25,9 @@
 	</module>
 
 	<module name="TreeWalker">
+		<!-- records @SuppressWarnings values so that SuppressWarningsFilter can apply them -->
+		<module name="SuppressWarningsHolder"/>
+
 		<!-- annotations -->
 		<module name="AnnotationUseStyle"/>
 		<module name="MissingDeprecated"/>
@@ -40,15 +47,22 @@
 		</module>
 		<module name="HideUtilityClassConstructor"/>
 		<module name="MutableException"/>
+		<!-- max raised from 2 to 4: public methods already declare up to 4 checked exceptions, and narrowing the
+		     throws clauses would break callers -->
 		<module name="ThrowsCount">
-		    <property name="max" value="2"/>
+		    <property name="max" value="4"/>
 		</module>
 		<module name="InnerTypeLast"/>	
 			
 		<!-- coding -->
 		<module name="EmptyStatement"/>
 		<module name="EqualsHashCode"/>
-		<module name="HiddenField"/>
+		<!-- constructor parameters and (fluent) setters intentionally reuse the name of the field they assign -->
+		<module name="HiddenField">
+			<property name="ignoreConstructorParameter" value="true"/>
+			<property name="ignoreSetter" value="true"/>
+			<property name="setterCanReturnItsClass" value="true"/>
+		</module>
 		<module name="MagicNumber"/>
 		<module name="MissingSwitchDefault"/>
 		<module name="ModifiedControlVariable"/>
@@ -60,6 +74,10 @@
 		<module name="PackageDeclaration"/>
 		<module name="DeclarationOrder"/>
 		<module name="ParameterAssignment"/>
+		<!-- parameters must be final, aligned with irurueta-numerical -->
+		<module name="FinalParameters"/>
+		<!-- overloaded methods must be grouped together, aligned with irurueta-numerical -->
+		<module name="OverloadMethodsDeclarationOrder"/>
 		<module name="ExplicitInitialization"/>
 		<module name="DefaultComesLast"/>
 		<module name="FallThrough"/>
@@ -70,7 +88,13 @@
 		<module name="IllegalImport"/>
 		<module name="RedundantImport"/>		
     	<module name="UnusedImports"/> 
-    	<module name="ImportOrder"/>
+    	<!-- project layout: com.irurueta imports first, a blank line, then java imports; no static imports are used,
+    	     and if any is added it goes below the regular imports -->
+    	<module name="ImportOrder">
+    		<property name="groups" value="com.irurueta,java"/>
+    		<property name="separated" value="true"/>
+    		<property name="option" value="under"/>
+    	</module>
     	
     	<!-- Javadoc -->
     	<module name="JavadocType"/>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs exclude filter.
+
+  Only the three design-driven patterns below are excluded project-wide. NEW CLASSES ARE NOT CHECKED FOR THEM, so
+  constructor validation and array or matrix sharing must be reviewed by hand. Any other exclusion must be scoped to
+  a class and method and carry a rationale.
+-->
+<FindBugsFilter>
+    <!-- Constructors validate their arguments and throw on invalid values by design. -->
+    <Match>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+    <!-- Getters of matrices, arrays and points return internal state by design, to avoid copying numerical data. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <!-- Setters and constructors store matrices, arrays and points without copying, by design. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+</FindBugsFilter>
