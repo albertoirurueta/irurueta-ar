@@ -765,7 +765,7 @@ public abstract class CameraCalibrator {
     }
 
     /**
-     * Indicates whether this instance is ready to start camera calibration
+     * Indicates whether this instance is ready to start camera calibration.
      *
      * @return true if this instance has enough data to start camera
      * calibration, false otherwise.
@@ -1286,7 +1286,7 @@ public abstract class CameraCalibrator {
                 }
                 // counter of homography estimation successes
                 counter++;
-            } catch (final NumericalException | GeometryException ignore) {
+            } catch (final NumericalException | GeometryException ignored) {
                 // homographies are attempted to be estimated. It's ok if some fail
             }
 
@@ -1380,7 +1380,7 @@ public abstract class CameraCalibrator {
 
                 @Override
                 public void onEstimateNextIteration(
-                        final ProjectiveTransformation2DRobustEstimator estimator, int iteration) {
+                        final ProjectiveTransformation2DRobustEstimator estimator, final int iteration) {
                     // not used
                 }
 

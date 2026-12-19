@@ -30,7 +30,7 @@ public interface PlanarFundamentalMatrixEstimatorListener {
      *
      * @param estimator a planar fundamental matrix estimator.
      */
-    void onEstimateStart(final PlanarFundamentalMatrixEstimator estimator);
+    void onEstimateStart(PlanarFundamentalMatrixEstimator estimator);
 
     /**
      * Called when fundamental matrix estimation ends.
@@ -38,6 +38,6 @@ public interface PlanarFundamentalMatrixEstimatorListener {
      * @param estimator           a planar fundamental matrix estimator.
      * @param fundamentalMatrices estimated fundamental matrices.
      */
-    void onEstimateEnd(final PlanarFundamentalMatrixEstimator estimator,
-                       final List<FundamentalMatrix> fundamentalMatrices);
+    void onEstimateEnd(PlanarFundamentalMatrixEstimator estimator,
+                       List<FundamentalMatrix> fundamentalMatrices);
 }

@@ -45,12 +45,6 @@ import com.irurueta.numerical.polynomials.Polynomial;
 public class KruppaDualImageOfAbsoluteConicEstimator {
 
     /**
-     * Degree of polynomial to solve Kruppa's equation when aspect ratio is
-     * known.
-     */
-    private static final int POLY_DEGREE_UNKNOWN_ASPECT_RATIO = 4;
-
-    /**
      * Default value for horizontal principal point coordinate.
      */
     public static final double DEFAULT_PRINCIPAL_POINT_X = 0.0;
@@ -80,6 +74,12 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
      * Minimum absolute value allowed for aspect ratio of focal distances.
      */
     public static final double MIN_ABS_FOCAL_DISTANCE_ASPECT_RATIO = 1e-6;
+
+    /**
+     * Degree of polynomial to solve Kruppa's equation when aspect ratio is
+     * known.
+     */
+    private static final int POLY_DEGREE_UNKNOWN_ASPECT_RATIO = 4;
 
     /**
      * Known horizontal principal point coordinate.
@@ -566,14 +566,14 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
 
 
             final var tmp = (polyP * polyJ + polyA * polyM) / (polyG * polyM - polyP * polyD);
-            final var polyS = (tmp * (polyH * polyN - polyQ * polyE) - (polyQ * polyK + polyB * polyN));
-            final var polyT = (tmp * (polyG * polyN + polyH * polyM - polyP * polyE - polyQ * polyD)
-                    - (polyP * polyK + polyQ * polyJ + polyA * polyN + polyB * polyM));
-            final var polyU = (tmp * (polyG * polyO + polyM * polyI - polyP * polyF - polyD * polyR)
-                    - (polyP * polyL + polyJ * polyR + polyA * polyO + polyM * polyC));
-            final var polyV = (tmp * (polyH * polyO + polyN * polyI - polyQ * polyF - polyE * polyR)
-                    - (polyQ * polyL + polyK * polyR + polyB * polyO + polyN * polyC));
-            final var polyW = (tmp * (polyO * polyI - polyF * polyR) - (polyL * polyR + polyO * polyC));
+            final var polyS = tmp * (polyH * polyN - polyQ * polyE) - (polyQ * polyK + polyB * polyN);
+            final var polyT = tmp * (polyG * polyN + polyH * polyM - polyP * polyE - polyQ * polyD)
+                    - (polyP * polyK + polyQ * polyJ + polyA * polyN + polyB * polyM);
+            final var polyU = tmp * (polyG * polyO + polyM * polyI - polyP * polyF - polyD * polyR)
+                    - (polyP * polyL + polyJ * polyR + polyA * polyO + polyM * polyC);
+            final var polyV = tmp * (polyH * polyO + polyN * polyI - polyQ * polyF - polyE * polyR)
+                    - (polyQ * polyL + polyK * polyR + polyB * polyO + polyN * polyC);
+            final var polyW = tmp * (polyO * polyI - polyF * polyR) - (polyL * polyR + polyO * polyC);
 
             // assuming that x = ax^2, y = ay^2 which are the horizontal and
             // vertical focal lengths, we obtain the following equations
@@ -998,8 +998,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
         final var r2 = r * r;
         final var r4 = r2 * r2;
         return new Polynomial(-f * c - l * i,
-                (-a * f - d * c - g * l - j * i) + r2 * (-b * f - e * c - h * l - k * i),
-                ((-a * d - g * j) + r4 * (-b * e - h * k) + r2 * (-a * e - b * d - g * k - h * j)));
+                -a * f - d * c - g * l - j * i + r2 * (-b * f - e * c - h * l - k * i),
+                -a * d - g * j + r4 * (-b * e - h * k) + r2 * (-a * e - b * d - g * k - h * j));
     }
 
     /**
@@ -1033,8 +1033,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
         final var r2 = r1 * r1;
         final var r4 = r2 * r2;
         return new Polynomial(o * i - f * r,
-                (g * o + m * i - p * f - d * r) + r2 * (h * o + n * i - q * f - e * r),
-                (g * m - p * d) + r4 * (h * n - q * e) + r2 * (g * n + h * m - p * e - q * d));
+                g * o + m * i - p * f - d * r + r2 * (h * o + n * i - q * f - e * r),
+                g * m - p * d + r4 * (h * n - q * e) + r2 * (g * n + h * m - p * e - q * d));
     }
 
     /**
@@ -1068,12 +1068,12 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
         final var r2 = r1 * r1;
         final var r4 = r2 * r2;
         return new Polynomial(l * r + o * c,
-                (p * l + j * r + a * o + m * c) + r2 * (q * l + k * r + b * o + n * c),
-                (p * j + a * m) + r4 * (q * k + b * n) + r2 * (p * k + q * j + a * n + b * m));
+                p * l + j * r + a * o + m * c + r2 * (q * l + k * r + b * o + n * c),
+                p * j + a * m + r4 * (q * k + b * n) + r2 * (p * k + q * j + a * n + b * m));
     }
 
     /**
-     * Solves Kruppa's equations when aspect ratio is unknown
+     * Solves Kruppa's equations when aspect ratio is unknown.
      *
      * @param polyA A parameter of Kruppa's polynomial equation.
      * @param polyB B parameter of Kruppa's polynomial equation.
@@ -1124,7 +1124,7 @@ public class KruppaDualImageOfAbsoluteConicEstimator {
     }
 
     /**
-     * Solves Kruppa's equations when aspect ratio is known
+     * Solves Kruppa's equations when aspect ratio is known.
      *
      * @param polyA A parameter of Kruppa's polynomial equation.
      * @param polyB B parameter of Kruppa's polynomial equation.

@@ -386,7 +386,7 @@ public class HomographyDecomposer {
                 r2 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
                 r3 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
                 r4 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
-            } catch (final AlgebraException ignore) {
+            } catch (final AlgebraException ignored) {
                 // never thrown
             }
 
@@ -435,7 +435,7 @@ public class HomographyDecomposer {
             try {
                 r1 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
                 r2 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
-            } catch (final AlgebraException ignore) {
+            } catch (final AlgebraException ignored) {
                 // never thrown
             }
 
@@ -501,7 +501,7 @@ public class HomographyDecomposer {
     }
 
     /**
-     * Decomposes one possible solution using provided singular values and signs
+     * Decomposes one possible solution using provided singular values and signs.
      *
      * @param singularValues singular values to use for
      * @param n              array where plane normal will be store.

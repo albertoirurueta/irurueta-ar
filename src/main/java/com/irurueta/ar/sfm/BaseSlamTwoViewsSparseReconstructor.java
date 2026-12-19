@@ -168,7 +168,7 @@ public abstract class BaseSlamTwoViewsSparseReconstructor<
     }
 
     /**
-     * Configures listener of SLAM estimator
+     * Configures listener of SLAM estimator.
      */
     protected void setUpSlamEstimatorListener() {
         slamEstimator.setListener(new BaseSlamEstimator.BaseSlamEstimatorListener<>() {

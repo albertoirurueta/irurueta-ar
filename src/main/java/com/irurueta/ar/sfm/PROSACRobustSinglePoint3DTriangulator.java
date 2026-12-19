@@ -335,7 +335,7 @@ public class PROSACRobustSinglePoint3DTriangulator extends RobustSinglePoint3DTr
                     triangulator.setPointsAndCameras(subsetPoints, subsetCameras);
                     final var triangulated = triangulator.triangulate();
                     solutions.add(triangulated);
-                } catch (final Exception e) {
+                } catch (final Exception ignored) {
                     // if anything fails, no solution is added
                 }
             }

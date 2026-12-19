@@ -33,7 +33,7 @@ import java.util.logging.Logger;
 
 /**
  * Finds the best radial distortion for provided collection of 2D points using
- * LMedS algorithm
+ * LMedS algorithm.
  */
 public class LMedSRadialDistortionRobustEstimator extends RadialDistortionRobustEstimator {
 
@@ -270,7 +270,7 @@ public class LMedSRadialDistortionRobustEstimator extends RadialDistortionRobust
 
             @Override
             public int getSubsetSize() {
-                return RadialDistortionRobustEstimator.MIN_NUMBER_OF_POINTS;
+                return MIN_NUMBER_OF_POINTS;
             }
 
             @Override
@@ -290,7 +290,7 @@ public class LMedSRadialDistortionRobustEstimator extends RadialDistortionRobust
 
                     final var distortion = radialDistortionEstimator.estimate();
                     solutions.add(distortion);
-                } catch (final Exception e) {
+                } catch (final Exception ignored) {
                     // if anything fails, no solution is added
                 }
             }
@@ -366,7 +366,7 @@ public class LMedSRadialDistortionRobustEstimator extends RadialDistortionRobust
     }
 
     /**
-     * Returns method being used for robust estimation
+     * Returns method being used for robust estimation.
      *
      * @return method being used for robust estimation
      */

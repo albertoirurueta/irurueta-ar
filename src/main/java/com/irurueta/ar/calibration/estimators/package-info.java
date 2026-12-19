@@ -16,6 +16,6 @@
 
 /**
  * This package contains classes needed to estimate structures needed for camera
- * calibration
+ * calibration.
  */
 package com.irurueta.ar.calibration.estimators;

@@ -740,7 +740,7 @@ public class PlanarBestFundamentalMatrixEstimatorAndReconstructor {
                     prosacEstimator.setQualityScores(qualityScores);
                 }
             }
-        } catch (final LockedException ignore) {
+        } catch (final LockedException ignored) {
             // never happens
         }
     }
@@ -761,7 +761,7 @@ public class PlanarBestFundamentalMatrixEstimatorAndReconstructor {
                 prosacHomographyEstimator.setComputeAndKeepInliersEnabled(true);
                 prosacHomographyEstimator.setComputeAndKeepResidualsEnabled(true);
             }
-        } catch (final LockedException ignore) {
+        } catch (final LockedException ignored) {
             // never happens
         }
     }

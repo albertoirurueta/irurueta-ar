@@ -198,7 +198,7 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
             setParameters(t);
         } catch (final NonSymmetricMatrixException e) {
             throw new InvalidTransformationException(e);
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
     }
@@ -430,11 +430,11 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
             final var f = getF();
             final var j = getJ();
             final var polyParams = new double[]{
-                    planeA * (a * planeA + d * planeB + f * planeC)
-                            + planeB * (d * planeA + b * planeB + e * planeC)
-                            + planeC * (f * planeA + e * planeB + c * planeC),
-                    2.0 * (g * planeA + h * planeB + i * planeC),
-                    j
+                planeA * (a * planeA + d * planeB + f * planeC)
+                        + planeB * (d * planeA + b * planeB + e * planeC)
+                        + planeC * (f * planeA + e * planeB + c * planeC),
+                2.0 * (g * planeA + h * planeB + i * planeC),
+                j
             };
 
             double planeD;

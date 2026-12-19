@@ -78,33 +78,6 @@ public class CameraPoseEstimator {
     }
 
     /**
-     * Returns estimated camera rotation.
-     *
-     * @return estimated camera rotation.
-     */
-    public Rotation3D getRotation() {
-        return rotation;
-    }
-
-    /**
-     * Returns estimated camera center.
-     *
-     * @return estimated camera center.
-     */
-    public Point3D getCameraCenter() {
-        return cameraCenter;
-    }
-
-    /**
-     * Returns estimated camera.
-     *
-     * @return estimated camera.
-     */
-    public PinholeCamera getCamera() {
-        return camera;
-    }
-
-    /**
      * Estimates camera pose based on provided intrinsic parameters and
      * 2D homography.
      *
@@ -212,5 +185,32 @@ public class CameraPoseEstimator {
         // pattern points) is located in front of the camera, otherwise
         // fix camera
         estimatedCamera.setIntrinsicAndExtrinsicParameters(intrinsic, estimatedRotation, estimatedCameraCenter);
+    }
+
+    /**
+     * Returns estimated camera rotation.
+     *
+     * @return estimated camera rotation.
+     */
+    public Rotation3D getRotation() {
+        return rotation;
+    }
+
+    /**
+     * Returns estimated camera center.
+     *
+     * @return estimated camera center.
+     */
+    public Point3D getCameraCenter() {
+        return cameraCenter;
+    }
+
+    /**
+     * Returns estimated camera.
+     *
+     * @return estimated camera.
+     */
+    public PinholeCamera getCamera() {
+        return camera;
     }
 }

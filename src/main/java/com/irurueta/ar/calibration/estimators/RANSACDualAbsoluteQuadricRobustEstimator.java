@@ -191,7 +191,7 @@ public class RANSACDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadri
 
                             final var daq = daqEstimator.estimate();
                             solutions.add(daq);
-                        } catch (final Exception e) {
+                        } catch (final Exception ignored) {
                             // if anything fails, no solution is added
                         }
                     }

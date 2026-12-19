@@ -119,6 +119,12 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
     public static final float MAX_PROGRESS_DELTA = 1.0f;
 
     /**
+     * Amount of progress variation before notifying a progress change during
+     * comparison.
+     */
+    protected float progressDelta;
+
+    /**
      * Minimum horizontal coordinate when generating random samples.
      */
     private double minX;
@@ -192,12 +198,6 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * number of samples to compute comparison.
      */
     private double maxIterationsFactor;
-
-    /**
-     * Amount of progress variation before notifying a progress change during
-     * comparison.
-     */
-    protected float progressDelta;
 
     /**
      * Constructor.

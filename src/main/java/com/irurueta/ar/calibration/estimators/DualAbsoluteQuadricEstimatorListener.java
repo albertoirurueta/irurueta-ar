@@ -27,7 +27,7 @@ public interface DualAbsoluteQuadricEstimatorListener {
      *
      * @param estimator reference to a DAQ estimator.
      */
-    void onEstimateStart(final DualAbsoluteQuadricEstimator estimator);
+    void onEstimateStart(DualAbsoluteQuadricEstimator estimator);
 
     /**
      * Called when an estimator ends the Dual Absolute Quadric estimation
@@ -35,7 +35,7 @@ public interface DualAbsoluteQuadricEstimatorListener {
      *
      * @param estimator reference to a DAQ estimator.
      */
-    void onEstimateEnd(final DualAbsoluteQuadricEstimator estimator);
+    void onEstimateEnd(DualAbsoluteQuadricEstimator estimator);
 
     /**
      * Called to notify changes in DAQ estimation progress.
@@ -44,5 +44,5 @@ public interface DualAbsoluteQuadricEstimatorListener {
      * @param progress  current percentage of progress expressed as a value
      *                  between 0.0f and 1.0f.
      */
-    void onEstimationProgressChange(final DualAbsoluteQuadricEstimator estimator, final float progress);
+    void onEstimationProgressChange(DualAbsoluteQuadricEstimator estimator, float progress);
 }

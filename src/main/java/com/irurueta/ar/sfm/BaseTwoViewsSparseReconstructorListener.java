@@ -32,7 +32,7 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
      * @param reconstructor re-constructor raising this event.
      * @return true if there are more views available, false otherwise.
      */
-    boolean hasMoreViewsAvailable(final R reconstructor);
+    boolean hasMoreViewsAvailable(R reconstructor);
 
     /**
      * Called when samples containing points of interest for current view must
@@ -43,7 +43,7 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
      * @param samples       samples containing points of interest for current view to
      *                      test.
      */
-    void onRequestSamplesForCurrentView(final R reconstructor, final int viewId, final List<Sample2D> samples);
+    void onRequestSamplesForCurrentView(R reconstructor, int viewId, List<Sample2D> samples);
 
     /**
      * Called when requested samples have been accepted.
@@ -54,7 +54,7 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
      * @param viewId        id of view whose samples have been accepted.
      * @param samples       accepted samples.
      */
-    void onSamplesAccepted(final R reconstructor, final int viewId, final List<Sample2D> samples);
+    void onSamplesAccepted(R reconstructor, int viewId, List<Sample2D> samples);
 
     /**
      * Called when requested samples have been rejected.
@@ -64,7 +64,7 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
      * @param viewId        id of view whose samples have been rejected.
      * @param samples       rejected samples.
      */
-    void onSamplesRejected(final R reconstructor, final int viewId, final List<Sample2D> samples);
+    void onSamplesRejected(R reconstructor, int viewId, List<Sample2D> samples);
 
     /**
      * Finds matches for provided samples.
@@ -76,8 +76,8 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
      * @param viewId2       id of second view.
      * @param matches       instance where matches must be stored.
      */
-    void onRequestMatches(final R reconstructor, final List<Sample2D> samples1, final List<Sample2D> samples2,
-                          final int viewId1, final int viewId2, final List<MatchedSamples> matches);
+    void onRequestMatches(R reconstructor, List<Sample2D> samples1, List<Sample2D> samples2,
+                          int viewId1, int viewId2, List<MatchedSamples> matches);
 
     /**
      * Called when a fundamental matrix relating two views has been estimated.
@@ -87,8 +87,8 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
      * @param reconstructor              re-constructor raising this event.
      * @param estimatedFundamentalMatrix estimated fundamental matrix.
      */
-    void onFundamentalMatrixEstimated(final R reconstructor,
-                                      final EstimatedFundamentalMatrix estimatedFundamentalMatrix);
+    void onFundamentalMatrixEstimated(R reconstructor,
+                                      EstimatedFundamentalMatrix estimatedFundamentalMatrix);
 
     /**
      * Notifies when cameras for provided matched pair of views have been
@@ -101,8 +101,8 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
      * @param camera1       estimated camera for first view.
      * @param camera2       estimated camera for second view.
      */
-    void onCamerasEstimated(final R reconstructor, final int viewId1, final int viewId2, final EstimatedCamera camera1,
-                            final EstimatedCamera camera2);
+    void onCamerasEstimated(R reconstructor, int viewId1, int viewId2, EstimatedCamera camera1,
+                            EstimatedCamera camera2);
 
     /**
      * Called when reconstructed points have been estimated from a series of 2D
@@ -113,34 +113,34 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
      * @param matches       2D matches associated to estimated reconstructed points.
      * @param points        reconstructed 3D points.
      */
-    void onReconstructedPointsEstimated(final R reconstructor, final List<MatchedSamples> matches,
-                                        final List<ReconstructedPoint3D> points);
+    void onReconstructedPointsEstimated(R reconstructor, List<MatchedSamples> matches,
+                                        List<ReconstructedPoint3D> points);
 
     /**
      * Called when reconstruction starts.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onStart(final R reconstructor);
+    void onStart(R reconstructor);
 
     /**
      * Called when reconstruction stops.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onFinish(final R reconstructor);
+    void onFinish(R reconstructor);
 
     /**
      * Called when reconstruction is cancelled before it has finished.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onCancel(final R reconstructor);
+    void onCancel(R reconstructor);
 
     /**
      * Called when reconstruction fails.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onFail(final R reconstructor);
+    void onFail(R reconstructor);
 }

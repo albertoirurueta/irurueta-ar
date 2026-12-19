@@ -111,7 +111,7 @@ public class RadialDistortion extends Distortion implements Serializable {
     public RadialDistortion() {
         try {
             setIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -127,7 +127,7 @@ public class RadialDistortion extends Distortion implements Serializable {
         kParams = new double[]{k1, k2};
         try {
             setIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -146,7 +146,7 @@ public class RadialDistortion extends Distortion implements Serializable {
         this.kParams = kParams;
         try {
             setIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -163,7 +163,7 @@ public class RadialDistortion extends Distortion implements Serializable {
         this(k1, k2);
         try {
             setIntrinsic(center, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -180,7 +180,7 @@ public class RadialDistortion extends Distortion implements Serializable {
         this(kParams);
         try {
             setIntrinsic(center, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -301,7 +301,7 @@ public class RadialDistortion extends Distortion implements Serializable {
     public void setCenter(final Point2D center) {
         try {
             setIntrinsic(center, horizontalFocalLength, verticalFocalLength, skew);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -363,7 +363,7 @@ public class RadialDistortion extends Distortion implements Serializable {
     public void setSkew(final double skew) {
         try {
             setIntrinsic(center, horizontalFocalLength, verticalFocalLength, skew);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -561,7 +561,7 @@ public class RadialDistortion extends Distortion implements Serializable {
 
     /**
      * Un-distorts provided 2D point and stores result into provided undistorted
-     * point
+     * point.
      *
      * @param distortedPoint   distorted point to be undistorted
      * @param undistortedPoint undistorted point where result is stored

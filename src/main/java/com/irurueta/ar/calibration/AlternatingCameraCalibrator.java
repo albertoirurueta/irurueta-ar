@@ -693,7 +693,7 @@ public class AlternatingCameraCalibrator extends CameraCalibrator {
     }
 
     /**
-     * Refreshes listener of distortion estimator
+     * Refreshes listener of distortion estimator.
      */
     protected void refreshDistortionEstimatorListener() {
         if (distortionEstimatorListener == null) {

@@ -145,7 +145,7 @@ public class LMSERadialDistortionEstimator extends RadialDistortionEstimator {
     }
 
     /**
-     * Constructor
+     * Constructor.
      *
      * @param distortedPoints   list of distorted points. Distorted points are
      *                          obtained after radial distortion is applied to an undistorted point.

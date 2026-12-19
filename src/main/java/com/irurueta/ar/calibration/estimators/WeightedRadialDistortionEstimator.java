@@ -240,7 +240,7 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @return true if lists of points are valid, false otherwise.
      */
     public boolean areValidPointsAndWeights(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints,
-                                            final double[] weights){
+                                            final double[] weights) {
         if (distortedPoints == null || undistortedPoints == null || weights == null) {
             return false;
         }
@@ -481,7 +481,7 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
                     }
                 
                     b[counter * 2] /= rowNormX;
-                    b[counter * 2 +1] /= rowNormY;
+                    b[counter * 2 + 1] /= rowNormY;
                                 
                     counter++;                                                            
                 }

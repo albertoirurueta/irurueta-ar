@@ -762,7 +762,7 @@ public abstract class FundamentalMatrixRobustEstimator {
             } else {
                 solutions.add(fundMatrixEstimator.estimate());
             }
-        } catch (final GeometryException e) {
+        } catch (final GeometryException ignored) {
             // if anything fails, no solution is added
         }
     }

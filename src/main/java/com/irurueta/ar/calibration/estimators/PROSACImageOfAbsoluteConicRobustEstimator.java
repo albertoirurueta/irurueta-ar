@@ -323,7 +323,7 @@ public class PROSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCo
 
                             final var iac = iacEstimator.estimate();
                             solutions.add(iac);
-                        } catch (final Exception e) {
+                        } catch (final Exception ignored) {
                             // if anything fails, no solution is added
                         }
                     }
@@ -392,7 +392,7 @@ public class PROSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCo
     }
 
     /**
-     * Returns method being used for robust estimation
+     * Returns method being used for robust estimation.
      *
      * @return method being used for robust estimation
      */

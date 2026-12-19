@@ -17,31 +17,31 @@ package com.irurueta.ar.calibration.estimators;
 
 /**
  * Listener to be notified of events such as when estimation starts, ends or
- * when progress changes
+ * when progress changes.
  */
 public interface ImageOfAbsoluteConicRobustEstimatorListener {
 
     /**
-     * Called when estimation starts
+     * Called when estimation starts.
      *
      * @param estimator reference to robust estimator
      */
-    void onEstimateStart(final ImageOfAbsoluteConicRobustEstimator estimator);
+    void onEstimateStart(ImageOfAbsoluteConicRobustEstimator estimator);
 
     /**
-     * Called when estimation ends
+     * Called when estimation ends.
      *
      * @param estimator reference to robust estimator
      */
-    void onEstimateEnd(final ImageOfAbsoluteConicRobustEstimator estimator);
+    void onEstimateEnd(ImageOfAbsoluteConicRobustEstimator estimator);
 
     /**
-     * Called when estimator iterates to refine a possible solution
+     * Called when estimator iterates to refine a possible solution.
      *
      * @param estimator reference to robust estimator
      * @param iteration current iteration
      */
-    void onEstimateNextIteration(final ImageOfAbsoluteConicRobustEstimator estimator, final int iteration);
+    void onEstimateNextIteration(ImageOfAbsoluteConicRobustEstimator estimator, int iteration);
 
     /**
      * Called when estimation progress changes significantly.
@@ -50,5 +50,5 @@ public interface ImageOfAbsoluteConicRobustEstimatorListener {
      * @param progress  progress of estimation expressed as a value between 0.0
      *                  and 1.0
      */
-    void onEstimateProgressChange(final ImageOfAbsoluteConicRobustEstimator estimator, final float progress);
+    void onEstimateProgressChange(ImageOfAbsoluteConicRobustEstimator estimator, float progress);
 }

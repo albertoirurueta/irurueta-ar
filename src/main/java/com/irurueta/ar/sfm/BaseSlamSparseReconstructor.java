@@ -169,7 +169,7 @@ public abstract class BaseSlamSparseReconstructor<
     }
 
     /**
-     * Configures listener of SLAM estimator
+     * Configures listener of SLAM estimator.
      */
     protected void setUpSlamEstimatorListener() {
         slamEstimator.setListener(new BaseSlamEstimator.BaseSlamEstimatorListener<>() {
@@ -432,7 +432,7 @@ public abstract class BaseSlamSparseReconstructor<
             //noinspection unchecked
             listener.onSlamCameraEstimated((R) this, slamCamera);
 
-        } catch (final GeometryException ignore) {
+        } catch (final GeometryException ignored) {
             // do nothing
         }
     }

@@ -143,7 +143,7 @@ public abstract class BasePairedViewsSparseReconstructor<
     /**
      * ID of previous view.
      */
-    protected int previousViewId = 0;
+    protected int previousViewId;
 
     /**
      * ID of current view.
@@ -193,7 +193,7 @@ public abstract class BasePairedViewsSparseReconstructor<
     /**
      * Indicates whether reconstruction has finished or not.
      */
-    private boolean finished = false;
+    private boolean finished;
 
     /**
      * Samples on previous view.
@@ -989,9 +989,11 @@ public abstract class BasePairedViewsSparseReconstructor<
 
                 intrinsic1 = intrinsic2 = iac.getIntrinsicParameters();
 
-            } else if (intrinsic1 == null) { // && intrinsic2 != null
+            } else if (intrinsic1 == null) {
+                // && intrinsic2 != null
                 intrinsic1 = intrinsic2;
-            } else if (intrinsic2 == null) { // && intrinsic1 != null
+            } else if (intrinsic2 == null) {
+                // && intrinsic1 != null
                 intrinsic2 = intrinsic1;
             }
             fundamentalMatrixEstimator.setLeftIntrinsics(intrinsic1);

@@ -33,7 +33,7 @@ import java.util.logging.Logger;
 
 /**
  * Finds the best radial distortion for provided collections of 2D points using
- * RANSAC algorithm
+ * RANSAC algorithm.
  */
 public class RANSACRadialDistortionRobustEstimator extends RadialDistortionRobustEstimator {
 
@@ -255,7 +255,7 @@ public class RANSACRadialDistortionRobustEstimator extends RadialDistortionRobus
 
                     final var distortion = radialDistortionEstimator.estimate();
                     solutions.add(distortion);
-                } catch (final Exception e) {
+                } catch (final Exception ignored) {
                     // if anything fails, no solution is added
                 }
             }
@@ -330,7 +330,7 @@ public class RANSACRadialDistortionRobustEstimator extends RadialDistortionRobus
     }
 
     /**
-     * Returns method being used for robust estimation
+     * Returns method being used for robust estimation.
      *
      * @return method being used for robust estimation
      */

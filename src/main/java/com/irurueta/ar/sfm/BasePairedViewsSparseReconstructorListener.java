@@ -35,7 +35,7 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      * @param reconstructor reconstructor raising this event.
      * @return true if there are more views available, false otherwise.
      */
-    boolean hasMoreViewsAvailable(final R reconstructor);
+    boolean hasMoreViewsAvailable(R reconstructor);
 
     /**
      * Called when samples containing points of interest for current view must be
@@ -49,8 +49,8 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      * @param samples2      samples containing points of interest for 2nd view to test in
      *                      current pair.
      */
-    void onRequestSamplesForCurrentViewPair(final R reconstructor, final int viewId1, final int viewId2,
-                                            final List<Sample2D> samples1, final List<Sample2D> samples2);
+    void onRequestSamplesForCurrentViewPair(R reconstructor, int viewId1, int viewId2,
+                                            List<Sample2D> samples1, List<Sample2D> samples2);
 
     /**
      * Called when requested samples have been accepted.
@@ -63,8 +63,8 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      * @param samples1      accepted samples on 1st view in current view pair.
      * @param samples2      accepted samples on 2nd view in current view pair.
      */
-    void onSamplesAccepted(final R reconstructor, final int viewId1, final int viewId2,
-                           final List<Sample2D> samples1, final List<Sample2D> samples2);
+    void onSamplesAccepted(R reconstructor, int viewId1, int viewId2,
+                           List<Sample2D> samples1, List<Sample2D> samples2);
 
     /**
      * Called when requested samples have been rejected.
@@ -76,8 +76,8 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      * @param samples1      rejected samples on 1st view in current view pair.
      * @param samples2      rejected samples on 2nd view in current view pair.
      */
-    void onSamplesRejected(final R reconstructor, final int viewId1, final int viewId2,
-                           final List<Sample2D> samples1, final List<Sample2D> samples2);
+    void onSamplesRejected(R reconstructor, int viewId1, int viewId2,
+                           List<Sample2D> samples1, List<Sample2D> samples2);
 
     /**
      * Finds matches for provided samples.
@@ -91,9 +91,9 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      *                      current pair.
      * @param matches       instance where matches must be stored.
      */
-    void onRequestMatches(final R reconstructor, final int viewId1, final int viewId2,
-                          final List<Sample2D> samples1, final List<Sample2D> samples2,
-                          final List<MatchedSamples> matches);
+    void onRequestMatches(R reconstructor, int viewId1, int viewId2,
+                          List<Sample2D> samples1, List<Sample2D> samples2,
+                          List<MatchedSamples> matches);
 
     /**
      * Called when a fundamental matrix relating a pair of views has been estimated.
@@ -104,8 +104,8 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      * @param viewId2                    id of 2nd view where points will be used in current view pair.
      * @param estimatedFundamentalMatrix estimated fundamental matrix.
      */
-    void onFundamentalMatrixEstimated(final R reconstructor, final int viewId1, final int viewId2,
-                                      final EstimatedFundamentalMatrix estimatedFundamentalMatrix);
+    void onFundamentalMatrixEstimated(R reconstructor, int viewId1, int viewId2,
+                                      EstimatedFundamentalMatrix estimatedFundamentalMatrix);
 
     /**
      * Called when cameras for provided matched pair of views have been estimated in an
@@ -122,9 +122,9 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      * @param camera1       estimated Euclidean camera for previous view (i.e. 1st view).
      * @param camera2       estimated Euclidean camera for current view (i.e. 2nd view).
      */
-    void onEuclideanCameraPairEstimated(final R reconstructor, final int viewId1, final int viewId2,
-                                        final double scale, final EstimatedCamera camera1,
-                                        final EstimatedCamera camera2);
+    void onEuclideanCameraPairEstimated(R reconstructor, int viewId1, int viewId2,
+                                        double scale, EstimatedCamera camera1,
+                                        EstimatedCamera camera2);
 
     /**
      * Called when reconstructed points have been estimated from a series of 2D matches in a
@@ -137,9 +137,9 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      *                      accuracy.
      * @param points        reconstructed 3D points in Euclidean space.
      */
-    void onEuclideanReconstructedPointsEstimated(final R reconstructor,
-                                                 final int viewId1, final int viewId2, final double scale,
-                                                 final List<ReconstructedPoint3D> points);
+    void onEuclideanReconstructedPointsEstimated(R reconstructor,
+                                                 int viewId1, int viewId2, double scale,
+                                                 List<ReconstructedPoint3D> points);
 
     /**
      * Called when intrinsic parameters are requested for a given view.
@@ -151,33 +151,33 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      * @param viewId        id of view whose parameters are requested.
      * @return intrinsic parameters if known, null otherwise.
      */
-    PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(final R reconstructor, final int viewId);
+    PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(R reconstructor, int viewId);
 
     /**
      * Called when reconstruction starts.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onStart(final R reconstructor);
+    void onStart(R reconstructor);
 
     /**
      * Called when reconstruction stops.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onFinish(final R reconstructor);
+    void onFinish(R reconstructor);
 
     /**
      * Called when reconstruction is cancelled before it has finished.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onCancel(final R reconstructor);
+    void onCancel(R reconstructor);
 
     /**
      * Called when reconstruction fails.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onFail(final R reconstructor);
+    void onFail(R reconstructor);
 }

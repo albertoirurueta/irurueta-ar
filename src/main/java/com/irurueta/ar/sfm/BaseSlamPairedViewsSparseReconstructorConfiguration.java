@@ -95,7 +95,7 @@ public class BaseSlamPairedViewsSparseReconstructorConfiguration<C extends BaseC
             cameraPositionCovariance = Matrix.identity(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
                     Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
             cameraPositionCovariance.multiplyByScalar(DEFAULT_CAMERA_POSITION_VARIANCE);
-        } catch (final AlgebraException ignore) {
+        } catch (final AlgebraException ignored) {
             // never happens
         }
     }
@@ -183,7 +183,7 @@ public class BaseSlamPairedViewsSparseReconstructorConfiguration<C extends BaseC
             cameraPositionCovariance = Matrix.identity(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
                     Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
             cameraPositionCovariance.multiplyByScalar(variance);
-        } catch (final AlgebraException ignore) {
+        } catch (final AlgebraException ignored) {
             // never happens
         }
 

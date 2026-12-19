@@ -146,7 +146,7 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
         sortWeights = DEFAULT_SORT_WEIGHTS;
         try {
             setWeights(weights);
-        } catch (final LockedException ignore) {
+        } catch (final LockedException ignored) {
             // never thrown
         }
     }
@@ -172,7 +172,7 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
         sortWeights = DEFAULT_SORT_WEIGHTS;
         try {
             setWeights(weights);
-        } catch (final LockedException ignore) {
+        } catch (final LockedException ignored) {
             // never thrown
         }
     }
@@ -622,7 +622,7 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
      *                                               sequences such as pure parallel translations are
      *                                               provided, where no additional data is really provided.
      */
-    private void estimatePrincipalPointAtOrigin(DualAbsoluteQuadric result)
+    private void estimatePrincipalPointAtOrigin(final DualAbsoluteQuadric result)
             throws DualAbsoluteQuadricEstimatorException {
 
         try {

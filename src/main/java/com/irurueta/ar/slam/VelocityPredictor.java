@@ -64,7 +64,8 @@ public class VelocityPredictor {
         if (result.length != SPEED_COMPONENTS) {
             throw new IllegalArgumentException("result must have length 3");
         }
-        if (jacobianV != null && (jacobianV.getRows() != SPEED_COMPONENTS || jacobianV.getColumns() != SPEED_COMPONENTS)) {
+        if (jacobianV != null
+                && (jacobianV.getRows() != SPEED_COMPONENTS || jacobianV.getColumns() != SPEED_COMPONENTS)) {
             throw new IllegalArgumentException("jacobian wrt velocity must be 3x3");
         }
         if (jacobianA != null && (jacobianA.getRows() != SPEED_COMPONENTS

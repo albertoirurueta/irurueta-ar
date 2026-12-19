@@ -121,12 +121,12 @@ public abstract class BaseTwoViewsSparseReconstructor<
     /**
      * Indicates whether reconstruction has finished or not.
      */
-    private boolean finished = false;
+    private boolean finished;
 
     /**
      * Samples on first view.
      */
-    private List<Sample2D> firstViewSamples = null;
+    private List<Sample2D> firstViewSamples;
 
     /**
      * Samples on last processed view (i.e. current view).
@@ -141,7 +141,7 @@ public abstract class BaseTwoViewsSparseReconstructor<
     /**
      * ID of first view.
      */
-    private int firstViewId = 0;
+    private int firstViewId;
 
     /**
      * Constructor.
@@ -722,9 +722,11 @@ public abstract class BaseTwoViewsSparseReconstructor<
 
                 intrinsic1 = intrinsic2 = iac.getIntrinsicParameters();
 
-            } else if (intrinsic1 == null) { // && intrinsic2 != null
+            } else if (intrinsic1 == null) {
+                // && intrinsic2 != null
                 intrinsic1 = intrinsic2;
-            } else if (intrinsic2 == null) { // && intrinsic1 != null
+            } else if (intrinsic2 == null) {
+                // && intrinsic1 != null
                 intrinsic2 = intrinsic1;
             }
             fundamentalMatrixEstimator.setLeftIntrinsics(intrinsic1);

@@ -79,7 +79,7 @@ public class QuaternionPredictor {
                 jacobianW.multiplyByScalar(dt);
                 try {
                     jacobianQ2 = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-                } catch (final WrongSizeException ignore) {
+                } catch (final WrongSizeException ignored) {
                     // never happens
                 }
             }
@@ -89,7 +89,7 @@ public class QuaternionPredictor {
                 try {
                     jacobianQ2.multiply(jacobianW);
                     jacobianW.copyFrom(jacobianQ2);
-                } catch (final WrongSizeException ignore) {
+                } catch (final WrongSizeException ignored) {
                     // never happens
                 }
             }
@@ -103,7 +103,7 @@ public class QuaternionPredictor {
                 qMatrix.setElementAtIndex(2, q.getC());
                 qMatrix.setElementAtIndex(3, q.getD());
                 skewW.multiply(qMatrix);
-            } catch (final WrongSizeException ignore) {
+            } catch (final WrongSizeException ignored) {
                 // never happens
             }
 
@@ -126,7 +126,7 @@ public class QuaternionPredictor {
                     jacobianQ.copyFrom(Matrix.identity(Quaternion.N_PARAMS, Quaternion.N_PARAMS));
                     jacobianQ.add(skewW);
                     jacobianQ.multiplyByScalar(0.5 * dt);
-                } catch (final WrongSizeException ignore) {
+                } catch (final WrongSizeException ignored) {
                     // never happens
                 }
             }
@@ -833,7 +833,7 @@ public class QuaternionPredictor {
         if (jacobianW != null) {
             try {
                 jacobianQ2 = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-            } catch (final WrongSizeException ignore) {
+            } catch (final WrongSizeException ignored) {
                 // never happens
             }
         }
@@ -843,7 +843,7 @@ public class QuaternionPredictor {
         if (jacobianDQ != null || jacobianW != null) {
             try {
                 jacobianQ3 = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-            } catch (final WrongSizeException ignore) {
+            } catch (final WrongSizeException ignored) {
                 // never happens
             }
         }
@@ -855,7 +855,7 @@ public class QuaternionPredictor {
                 try {
                     final var tmp = jacobianQ3.multiplyAndReturnNew(jacobianDQ);
                     jacobianDQ.copyFrom(tmp);
-                } catch (final WrongSizeException ignore) {
+                } catch (final WrongSizeException ignored) {
                     // never happens
                 }
             }
@@ -866,7 +866,7 @@ public class QuaternionPredictor {
                     jacobianQ3.multiply(jacobianQ2);
                     jacobianQ3.multiply(jacobianW);
                     jacobianW.copyFrom(jacobianQ3);
-                } catch (final WrongSizeException ignore) {
+                } catch (final WrongSizeException ignored) {
                     // never happens
                 }
             }

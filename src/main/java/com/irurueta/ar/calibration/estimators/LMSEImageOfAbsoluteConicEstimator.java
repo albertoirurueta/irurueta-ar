@@ -75,7 +75,7 @@ public class LMSEImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicEstim
     }
 
     /**
-     * Constructor
+     * Constructor.
      *
      * @param homographies list of homographies (2D transformations) used to
      *                     estimate the image of absolute conic (IAC), which can be used to obtain
@@ -89,7 +89,7 @@ public class LMSEImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicEstim
     }
 
     /**
-     * Constructor
+     * Constructor.
      *
      * @param homographies list of homographies (2D transformations) used to
      *                     estimate the image of absolute conic (IAC), which can be used to obtain
@@ -174,13 +174,15 @@ public class LMSEImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicEstim
                 } else {
                     iac = estimateZeroSkewnessAndPrincipalPointAtOrigin();
                 }
-            } else if (zeroSkewness) { // && !mPrincipalPointAtOrigin
+            } else if (zeroSkewness) {
+                // && !mPrincipalPointAtOrigin
                 if (focalDistanceAspectRatioKnown) {
                     iac = estimateZeroSkewnessAndKnownFocalDistanceAspectRatio();
                 } else {
                     iac = estimateZeroSkewness();
                 }
-            } else if (principalPointAtOrigin) { // && !mZeroSkewness
+            } else if (principalPointAtOrigin) {
+                // && !mZeroSkewness
                 iac = estimatePrincipalPointAtOrigin();
             } else {
                 iac = estimateNoConstraints();

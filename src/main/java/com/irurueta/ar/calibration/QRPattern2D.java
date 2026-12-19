@@ -69,13 +69,15 @@ public class QRPattern2D extends Pattern2D implements Serializable {
      * Default QR code width expressed in meters.
      * This value is used to obtain a reference physical measure.
      */
-    public static final double DEFAULT_QR_CODE_WIDTH = 1.1e-2; // 1.1 cm
+    // 1.1 cm
+    public static final double DEFAULT_QR_CODE_WIDTH = 1.1e-2;
 
     /**
      * Default QR code height expressed in meters.
      * This value is used to obtain a reference physical measure.
      */
-    public static final double DEFAULT_QR_CODE_HEIGHT = 1.1e-2; // 1.1 cm
+    // 1.1 cm
+    public static final double DEFAULT_QR_CODE_HEIGHT = 1.1e-2;
 
     /**
      * QR code width expressed in meters.

@@ -93,6 +93,19 @@ public abstract class Distortion {
     }
 
     /**
+     * Distorts provided 2D point and stores result into provided distorted
+     * point.
+     *
+     * @param undistortedPoint undistorted point to be undistorted.
+     * @param distortedPoint   distorted point where result is stored.
+     * @throws NotSupportedException raised if distortion implementation does
+     *                               not support distorting points.
+     * @throws DistortionException   raised if distortion computation failed.
+     */
+    public abstract void distort(Point2D undistortedPoint, Point2D distortedPoint)
+            throws NotSupportedException, DistortionException;
+
+    /**
      * Un-distorts provided 2D point.
      *
      * @param distortedPoint distorted point to be undistorted
@@ -155,19 +168,6 @@ public abstract class Distortion {
     }
 
     /**
-     * Distorts provided 2D point and stores result into provided distorted
-     * point.
-     *
-     * @param undistortedPoint undistorted point to be undistorted.
-     * @param distortedPoint   distorted point where result is stored.
-     * @throws NotSupportedException raised if distortion implementation does
-     *                               not support distorting points.
-     * @throws DistortionException   raised if distortion computation failed.
-     */
-    public abstract void distort(final Point2D undistortedPoint, final Point2D distortedPoint)
-            throws NotSupportedException, DistortionException;
-
-    /**
      * Un-distorts provided 2D point and stores result into provided undistorted
      * point.
      *
@@ -177,7 +177,7 @@ public abstract class Distortion {
      *                               not support un-distorting points.
      * @throws DistortionException   raised if un-distortion computation failed.
      */
-    public abstract void undistort(final Point2D distortedPoint, final Point2D undistortedPoint)
+    public abstract void undistort(Point2D distortedPoint, Point2D undistortedPoint)
             throws NotSupportedException, DistortionException;
 
     /**

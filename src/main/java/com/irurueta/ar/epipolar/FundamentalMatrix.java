@@ -326,7 +326,7 @@ public class FundamentalMatrix implements Serializable {
             });
 
             f.multiply(homography.asMatrix());
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never happens
         }
 
@@ -369,19 +369,18 @@ public class FundamentalMatrix implements Serializable {
      * @param result     line instance where result will be stored.
      * @throws NotReadyException if internal matrix has not yet been set.
      */
-    public void leftEpipolarLine(Point2D rightPoint, final Line2D result) throws NotReadyException {
+    public void leftEpipolarLine(final Point2D rightPoint, final Line2D result) throws NotReadyException {
 
         if (!isInternalMatrixAvailable()) {
             throw new NotReadyException();
         }
 
         //make sure that point is homogeneous
-        if (rightPoint.getType() != CoordinatesType.HOMOGENEOUS_COORDINATES) {
-            rightPoint = new HomogeneousPoint2D(rightPoint);
-        }
+        final var homogeneousPoint = rightPoint.getType() != CoordinatesType.HOMOGENEOUS_COORDINATES
+                ? new HomogeneousPoint2D(rightPoint) : rightPoint;
 
         // normalize to increase accuracy
-        rightPoint.normalize();
+        homogeneousPoint.normalize();
         normalize();
 
         // compute transposed fundamental matrix
@@ -389,14 +388,14 @@ public class FundamentalMatrix implements Serializable {
 
         // compute left epipolar line as the product of transposed fundamental
         // matrix with homogeneous right 2D point
-        final var rightPointArray = rightPoint.asArray();
+        final var rightPointArray = homogeneousPoint.asArray();
         final var rightPointMatrix = Matrix.newFromArray(rightPointArray, true);
 
         try {
             final var leftEpipolarLineMatrix = transFundMatrix.multiplyAndReturnNew(rightPointMatrix);
 
             result.setParameters(leftEpipolarLineMatrix.getBuffer());
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // this exception will never occur
         }
 
@@ -424,30 +423,29 @@ public class FundamentalMatrix implements Serializable {
      * @param result    line instance where result will be stored.
      * @throws NotReadyException if internal matrix has not yet been set.
      */
-    public void rightEpipolarLine(Point2D leftPoint, final Line2D result) throws NotReadyException {
+    public void rightEpipolarLine(final Point2D leftPoint, final Line2D result) throws NotReadyException {
 
         if (!isInternalMatrixAvailable()) {
             throw new NotReadyException();
         }
 
         // make sure that point is homogeneous
-        if (leftPoint.getType() != CoordinatesType.HOMOGENEOUS_COORDINATES) {
-            leftPoint = new HomogeneousPoint2D(leftPoint);
-        }
+        final var homogeneousPoint = leftPoint.getType() != CoordinatesType.HOMOGENEOUS_COORDINATES
+                ? new HomogeneousPoint2D(leftPoint) : leftPoint;
 
         // normalize to increase accuracy
-        leftPoint.normalize();
+        homogeneousPoint.normalize();
         normalize();
 
         // compute right epipolar line as the product of fundamental matrix with
         // homogeneous left 2D point
-        final var leftPointArray = leftPoint.asArray();
+        final var leftPointArray = homogeneousPoint.asArray();
         final var leftPointMatrix = Matrix.newFromArray(leftPointArray, true);
         try {
             final var rightEpipolarPointMatrix = internalMatrix.multiplyAndReturnNew(leftPointMatrix);
 
             result.setParameters(rightEpipolarPointMatrix.getBuffer());
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // this exception will never occur
         }
 
@@ -649,7 +647,7 @@ public class FundamentalMatrix implements Serializable {
             leftCamera.setInternalMatrix(leftCameraMatrix);
             rightCamera.setInternalMatrix(rightCameraMatrix);
 
-        } catch (final NotAvailableException | WrongSizeException ignore) {
+        } catch (final NotAvailableException | WrongSizeException ignored) {
             // never happens
         }
     }

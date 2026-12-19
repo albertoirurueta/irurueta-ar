@@ -201,7 +201,7 @@ public class RANSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCo
 
                             final var iac = iacEstimator.estimate();
                             solutions.add(iac);
-                        } catch (final Exception e) {
+                        } catch (final Exception ignored) {
                             // if anything fails, no solution is added
                         }
                     }

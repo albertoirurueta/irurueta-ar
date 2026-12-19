@@ -29,7 +29,7 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import java.util.List;
 
 /**
- * This class defines the interface for an estimator of radial distortion
+ * This class defines the interface for an estimator of radial distortion.
  */
 public abstract class RadialDistortionEstimator {
 
@@ -122,7 +122,7 @@ public abstract class RadialDistortionEstimator {
         numKParams = DEFAULT_NUM_K_PARAMS;
         try {
             setInternalIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -139,7 +139,7 @@ public abstract class RadialDistortionEstimator {
         numKParams = DEFAULT_NUM_K_PARAMS;
         try {
             setInternalIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -188,7 +188,7 @@ public abstract class RadialDistortionEstimator {
         numKParams = DEFAULT_NUM_K_PARAMS;
         try {
             setInternalIntrinsic(distortionCenter, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -207,7 +207,7 @@ public abstract class RadialDistortionEstimator {
         this(listener);
         try {
             setInternalIntrinsic(distortionCenter, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -229,7 +229,7 @@ public abstract class RadialDistortionEstimator {
         this(distortedPoints, undistortedPoints);
         try {
             setInternalIntrinsic(distortionCenter, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -254,7 +254,7 @@ public abstract class RadialDistortionEstimator {
         this(distortedPoints, undistortedPoints, listener);
         try {
             setInternalIntrinsic(distortionCenter, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -358,7 +358,7 @@ public abstract class RadialDistortionEstimator {
 
         try {
             setInternalIntrinsic(distortionCenter, horizontalFocalLength, verticalFocalLength, skew);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -437,7 +437,7 @@ public abstract class RadialDistortionEstimator {
 
         try {
             setInternalIntrinsic(distortionCenter, horizontalFocalLength, verticalFocalLength, skew);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -464,18 +464,6 @@ public abstract class RadialDistortionEstimator {
     }
 
     /**
-     * Returns pinhole camera intrinsic parameters associated to this estimator.
-     *
-     * @return pinhole camera intrinsic parameters associated to this estimator.
-     */
-    public PinholeCameraIntrinsicParameters getIntrinsic() {
-        return new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
-                distortionCenter != null ? distortionCenter.getInhomX() : 0.0,
-                distortionCenter != null ? distortionCenter.getInhomY() : 0.0,
-                skew);
-    }
-
-    /**
      * Sets intrinsic parameters for this estimator from pinhole camera
      * intrinsic parameters.
      *
@@ -491,6 +479,18 @@ public abstract class RadialDistortionEstimator {
                 intrinsic.getHorizontalFocalLength(),
                 intrinsic.getVerticalFocalLength(),
                 intrinsic.getSkewness());
+    }
+
+    /**
+     * Returns pinhole camera intrinsic parameters associated to this estimator.
+     *
+     * @return pinhole camera intrinsic parameters associated to this estimator.
+     */
+    public PinholeCameraIntrinsicParameters getIntrinsic() {
+        return new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
+                distortionCenter != null ? distortionCenter.getInhomX() : 0.0,
+                distortionCenter != null ? distortionCenter.getInhomY() : 0.0,
+                skew);
     }
 
     /**

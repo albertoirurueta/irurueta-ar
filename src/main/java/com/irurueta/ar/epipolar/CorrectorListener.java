@@ -25,14 +25,14 @@ public interface CorrectorListener {
      *
      * @param corrector instance that generated the event.
      */
-    void onCorrectStart(final Corrector corrector);
+    void onCorrectStart(Corrector corrector);
 
     /**
      * Called when correction of points finishes.
      *
      * @param corrector instance that generated the event.
      */
-    void onCorrectEnd(final Corrector corrector);
+    void onCorrectEnd(Corrector corrector);
 
     /**
      * Called when progress of correction of points changes significantly.
@@ -40,5 +40,5 @@ public interface CorrectorListener {
      * @param corrector instance that generated the event.
      * @param progress  progress expressed as a value between 0 and 1.
      */
-    void onCorrectProgressChange(final Corrector corrector, final float progress);
+    void onCorrectProgressChange(Corrector corrector, float progress);
 }

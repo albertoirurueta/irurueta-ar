@@ -330,110 +330,110 @@ public class PROMedSRobustSinglePoint3DTriangulator extends RobustSinglePoint3DT
         final var innerEstimator = new PROMedSRobustEstimator<Point3D>(new PROMedSRobustEstimatorListener<>() {
 
                             // point to be reused when computing residuals
-                            private final Point2D testPoint = Point2D.create(CoordinatesType.HOMOGENEOUS_COORDINATES);
+            private final Point2D testPoint = Point2D.create(CoordinatesType.HOMOGENEOUS_COORDINATES);
 
-                            // non-robust 3D point triangulator
-                            private final SinglePoint3DTriangulator triangulator =
-                                    SinglePoint3DTriangulator.create(useHomogeneousSolution
-                                            ? Point3DTriangulatorType.LMSE_HOMOGENEOUS_TRIANGULATOR
-                                            : Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR);
+            // non-robust 3D point triangulator
+            private final SinglePoint3DTriangulator triangulator =
+                    SinglePoint3DTriangulator.create(useHomogeneousSolution
+                            ? Point3DTriangulatorType.LMSE_HOMOGENEOUS_TRIANGULATOR
+                            : Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR);
 
-                            // subset of 2D points
-                            private final List<Point2D> subsetPoints = new ArrayList<>();
+            // subset of 2D points
+            private final List<Point2D> subsetPoints = new ArrayList<>();
 
-                            // subst of cameras
-                            private final List<PinholeCamera> subsetCameras = new ArrayList<>();
+            // subst of cameras
+            private final List<PinholeCamera> subsetCameras = new ArrayList<>();
 
-                            @Override
-                            public double getThreshold() {
-                                return stopThreshold;
-                            }
+            @Override
+            public double getThreshold() {
+                return stopThreshold;
+            }
 
-                            @Override
-                            public int getTotalSamples() {
-                                return points2D.size();
-                            }
+            @Override
+            public int getTotalSamples() {
+                return points2D.size();
+            }
 
-                            @Override
-                            public int getSubsetSize() {
-                                return MIN_REQUIRED_VIEWS;
-                            }
+            @Override
+            public int getSubsetSize() {
+                return MIN_REQUIRED_VIEWS;
+            }
 
-                            @Override
-                            public void estimatePreliminarSolutions(
-                                    final int[] samplesIndices, final List<Point3D> solutions) {
-                                subsetPoints.clear();
-                                subsetPoints.add(points2D.get(samplesIndices[0]));
-                                subsetPoints.add(points2D.get(samplesIndices[1]));
+            @Override
+            public void estimatePreliminarSolutions(
+                    final int[] samplesIndices, final List<Point3D> solutions) {
+                subsetPoints.clear();
+                subsetPoints.add(points2D.get(samplesIndices[0]));
+                subsetPoints.add(points2D.get(samplesIndices[1]));
 
-                                subsetCameras.clear();
-                                subsetCameras.add(cameras.get(samplesIndices[0]));
-                                subsetCameras.add(cameras.get(samplesIndices[1]));
+                subsetCameras.clear();
+                subsetCameras.add(cameras.get(samplesIndices[0]));
+                subsetCameras.add(cameras.get(samplesIndices[1]));
 
-                                try {
-                                    triangulator.setPointsAndCameras(subsetPoints, subsetCameras);
-                                    final var triangulated = triangulator.triangulate();
-                                    solutions.add(triangulated);
-                                } catch (final Exception e) {
-                                    // if anything fails, no solution is added
-                                }
-                            }
+                try {
+                    triangulator.setPointsAndCameras(subsetPoints, subsetCameras);
+                    final var triangulated = triangulator.triangulate();
+                    solutions.add(triangulated);
+                } catch (final Exception ignored) {
+                    // if anything fails, no solution is added
+                }
+            }
 
-                            @Override
-                            public double computeResidual(final Point3D currentEstimation, final int i) {
-                                final var point2D = points2D.get(i);
-                                final var camera = cameras.get(i);
+            @Override
+            public double computeResidual(final Point3D currentEstimation, final int i) {
+                final var point2D = points2D.get(i);
+                final var camera = cameras.get(i);
 
-                                // project estimated point with camera
-                                camera.project(currentEstimation, testPoint);
+                // project estimated point with camera
+                camera.project(currentEstimation, testPoint);
 
-                                // return distance of projected point respect to the original one
-                                // as a residual
-                                return testPoint.distanceTo(point2D);
-                            }
+                // return distance of projected point respect to the original one
+                // as a residual
+                return testPoint.distanceTo(point2D);
+            }
 
-                            @Override
-                            public boolean isReady() {
-                                return PROMedSRobustSinglePoint3DTriangulator.this.isReady();
-                            }
+            @Override
+            public boolean isReady() {
+                return PROMedSRobustSinglePoint3DTriangulator.this.isReady();
+            }
 
-                            @Override
-                            public void onEstimateStart(final RobustEstimator<Point3D> estimator) {
-                                if (listener != null) {
-                                    listener.onTriangulateStart(PROMedSRobustSinglePoint3DTriangulator.this);
-                                }
-                            }
+            @Override
+            public void onEstimateStart(final RobustEstimator<Point3D> estimator) {
+                if (listener != null) {
+                    listener.onTriangulateStart(PROMedSRobustSinglePoint3DTriangulator.this);
+                }
+            }
 
-                            @Override
-                            public void onEstimateEnd(final RobustEstimator<Point3D> estimator) {
-                                if (listener != null) {
-                                    listener.onTriangulateEnd(PROMedSRobustSinglePoint3DTriangulator.this);
-                                }
-                            }
+            @Override
+            public void onEstimateEnd(final RobustEstimator<Point3D> estimator) {
+                if (listener != null) {
+                    listener.onTriangulateEnd(PROMedSRobustSinglePoint3DTriangulator.this);
+                }
+            }
 
-                            @Override
-                            public void onEstimateNextIteration(
-                                    final RobustEstimator<Point3D> estimator, final int iteration) {
-                                if (listener != null) {
-                                    listener.onTriangulateNextIteration(
-                                            PROMedSRobustSinglePoint3DTriangulator.this, iteration);
-                                }
-                            }
+            @Override
+            public void onEstimateNextIteration(
+                    final RobustEstimator<Point3D> estimator, final int iteration) {
+                if (listener != null) {
+                    listener.onTriangulateNextIteration(
+                            PROMedSRobustSinglePoint3DTriangulator.this, iteration);
+                }
+            }
 
-                            @Override
-                            public void onEstimateProgressChange(
-                                    final RobustEstimator<Point3D> estimator, final float progress) {
-                                if (listener != null) {
-                                    listener.onTriangulateProgressChange(
-                                            PROMedSRobustSinglePoint3DTriangulator.this, progress);
-                                }
-                            }
+            @Override
+            public void onEstimateProgressChange(
+                    final RobustEstimator<Point3D> estimator, final float progress) {
+                if (listener != null) {
+                    listener.onTriangulateProgressChange(
+                            PROMedSRobustSinglePoint3DTriangulator.this, progress);
+                }
+            }
 
-                            @Override
-                            public double[] getQualityScores() {
-                                return qualityScores;
-                            }
-                        });
+            @Override
+            public double[] getQualityScores() {
+                return qualityScores;
+            }
+        });
 
         try {
             locked = true;

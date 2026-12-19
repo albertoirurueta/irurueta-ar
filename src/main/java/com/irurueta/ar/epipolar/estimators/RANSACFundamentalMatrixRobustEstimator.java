@@ -333,7 +333,7 @@ public class RANSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
             }
 
             @Override
-            public double computeResidual(final FundamentalMatrix currentEstimation, int i) {
+            public double computeResidual(final FundamentalMatrix currentEstimation, final int i) {
                 final var leftPoint = leftPoints.get(i);
                 final var rightPoint = rightPoints.get(i);
                 return residual(currentEstimation, leftPoint, rightPoint);

@@ -296,13 +296,15 @@ public class WeightedImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicE
                 } else {
                     iac = estimateZeroSkewnessAndPrincipalPointAtOrigin();
                 }
-            } else if (zeroSkewness) { //&& !mPrincipalPointAtOrigin
+            } else if (zeroSkewness) {
+                // && !mPrincipalPointAtOrigin
                 if (focalDistanceAspectRatioKnown) {
                     iac = estimateZeroSkewnessAndKnownFocalDistanceAspectRatio();
                 } else {
                     iac = estimateZeroSkewness();
                 }
-            } else if (principalPointAtOrigin) { //&& !mZeroSkewness
+            } else if (principalPointAtOrigin) {
+                // && !mZeroSkewness
                 iac = estimatePrincipalPointAtOrigin();
             } else {
                 iac = estimateNoConstraints();
@@ -339,7 +341,7 @@ public class WeightedImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicE
      * @throws IllegalArgumentException if provided list of homographies does not
      *                                  contain enough elements to estimate the IAC using current settings.
      */
-    private void internalSetHomographiesAndWeights(final List<Transformation2D> homographies, double[] weights) {
+    private void internalSetHomographiesAndWeights(final List<Transformation2D> homographies, final double[] weights) {
         if (weights == null || homographies == null || weights.length != homographies.size()) {
             throw new IllegalArgumentException();
         }

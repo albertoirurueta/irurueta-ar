@@ -63,12 +63,12 @@ public interface BaseSlamSparseReconstructorListener<R extends BaseSlamSparseRec
      *                      {@link AbsoluteOrientationSlamEstimator#getStateCovariance()} or
      *                      {@link AbsoluteOrientationConstantVelocityModelSlamEstimator#getStateCovariance()}.
      */
-    void onSlamDataAvailable(final R reconstructor, final double positionX, final double positionY,
-                             final double positionZ, final double velocityX, final double velocityY,
-                             final double velocityZ, final double accelerationX, final double accelerationY,
-                             final double accelerationZ, final double quaternionA, final double quaternionB,
-                             final double quaternionC, final double quaternionD, final double angularSpeedX,
-                             final double angularSpeedY, final double angularSpeedZ, final Matrix covariance);
+    void onSlamDataAvailable(R reconstructor, double positionX, double positionY,
+                             double positionZ, double velocityX, double velocityY,
+                             double velocityZ, double accelerationX, double accelerationY,
+                             double accelerationZ, double quaternionA, double quaternionB,
+                             double quaternionC, double quaternionD, double angularSpeedX,
+                             double angularSpeedY, double angularSpeedZ, Matrix covariance);
 
     /**
      * Called whenever estimated SLAM camera notification is enabled.
@@ -81,5 +81,5 @@ public interface BaseSlamSparseReconstructorListener<R extends BaseSlamSparseRec
      *                      instances (camera center, rotation and intrinsic parameters) will be reused
      *                      between consecutive calls to this method.
      */
-    void onSlamCameraEstimated(final R reconstructor, final PinholeCamera camera);
+    void onSlamCameraEstimated(R reconstructor, PinholeCamera camera);
 }

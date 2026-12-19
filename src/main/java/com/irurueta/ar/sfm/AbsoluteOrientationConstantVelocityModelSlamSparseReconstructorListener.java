@@ -20,7 +20,7 @@ package com.irurueta.ar.sfm;
  * Listener to retrieve and store required data to compute a 3D reconstruction
  * from sparse image point correspondences in multiple views and using SLAM with
  * absolute orientation and constant velocity model for scale and orientation
- * estimation
+ * estimation.
  */
 public interface AbsoluteOrientationConstantVelocityModelSlamSparseReconstructorListener
         extends BaseSlamSparseReconstructorListener<AbsoluteOrientationConstantVelocityModelSlamSparseReconstructor> {

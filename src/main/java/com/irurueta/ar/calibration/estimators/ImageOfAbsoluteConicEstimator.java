@@ -51,12 +51,6 @@ import java.util.List;
 public abstract class ImageOfAbsoluteConicEstimator {
 
     /**
-     * Minimum number of required equations to solve the IAC linear system of
-     * equations.
-     */
-    protected static final int MIN_REQUIRED_EQUATIONS = 5;
-
-    /**
      * Constant defining whether zero skewness is assumed.
      */
     public static final boolean DEFAULT_ZERO_SKEWNESS = true;
@@ -93,6 +87,12 @@ public abstract class ImageOfAbsoluteConicEstimator {
      */
     public static final ImageOfAbsoluteConicEstimatorType DEFAULT_ESTIMATOR_TYPE =
             ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR;
+
+    /**
+     * Minimum number of required equations to solve the IAC linear system of
+     * equations.
+     */
+    protected static final int MIN_REQUIRED_EQUATIONS = 5;
 
     /**
      * Indicates whether camera skewness is assumed to be zero or not.
@@ -517,7 +517,7 @@ public abstract class ImageOfAbsoluteConicEstimator {
     }
 
     /**
-     * Creates an instance of an IAC estimator using provided homographies
+     * Creates an instance of an IAC estimator using provided homographies.
      *
      * @param homographies list of homographies (2D transformations) used to
      *                     estimate the image of absolute conic (IAC), which can be used to obtain

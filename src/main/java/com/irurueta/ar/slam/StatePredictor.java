@@ -283,7 +283,7 @@ public class StatePredictor {
                     jacobianU.setElementAt(i, j, 1.0);
                 }
             }
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
     }
@@ -576,7 +576,7 @@ public class StatePredictor {
                     jacobianU.setElementAt(i, j, 1.0);
                 }
             }
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
     }
@@ -871,7 +871,7 @@ public class StatePredictor {
                     jacobianU.setElementAt(i, j, 1.0);
                 }
             }
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
     }
@@ -1177,7 +1177,7 @@ public class StatePredictor {
                     jacobianU.setElementAt(i, i, 1.0);
                 }
             }
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
     }

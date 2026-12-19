@@ -141,7 +141,7 @@ public class ImageOfAbsoluteConic extends Conic implements Serializable {
             setParameters(invKMatrix.transposeAndReturnNew().multiplyAndReturnNew(invKMatrix));
         } catch (final AlgebraException e) {
             throw new InvalidPinholeCameraIntrinsicParametersException(e);
-        } catch (final NonSymmetricMatrixException ignore) {
+        } catch (final NonSymmetricMatrixException ignored) {
             // this will never happen
         }
     }
@@ -238,7 +238,7 @@ public class ImageOfAbsoluteConic extends Conic implements Serializable {
             final var decomposer = new CholeskyDecomposer(m);
             decomposer.decompose();
             final var inverseInternalParamsMatrix = decomposer.getR();
-            final var internalParamsMatrix = com.irurueta.algebra.Utils.inverse(inverseInternalParamsMatrix);
+            final var internalParamsMatrix = Utils.inverse(inverseInternalParamsMatrix);
             return new PinholeCameraIntrinsicParameters(internalParamsMatrix);
         } catch (final AlgebraException e) {
             throw new InvalidPinholeCameraIntrinsicParametersException(e);

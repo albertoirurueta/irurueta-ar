@@ -71,12 +71,6 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
     protected static final double NANOS_TO_SECONDS = 1e-9;
 
     /**
-     * Sample length of control values used during prediction stage in SLAM
-     * estimator.
-     */
-    private final int sampleLength;
-
-    /**
      * Array containing a control sample used during SLAM prediction stage.
      */
     protected double[] sample;
@@ -163,12 +157,12 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
     /**
      * Number of accelerometer samples accumulated since last full sample.
      */
-    protected int accumulatedAccelerometerSamples = 0;
+    protected int accumulatedAccelerometerSamples;
 
     /**
      * Number of gyroscope samples accumulated since last full sample.
      */
-    protected int accumulatedGyroscopeSamples = 0;
+    protected int accumulatedGyroscopeSamples;
 
     /**
      * Average of acceleration along x-axis accumulated since last full sample.
@@ -212,6 +206,12 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
     protected BaseSlamCalibratorListener<D> listener;
 
     /**
+     * Sample length of control values used during prediction stage in SLAM
+     * estimator.
+     */
+    private final int sampleLength;
+
+    /**
      * Constructor.
      *
      * @param sampleLength sample length of control values used during
@@ -231,7 +231,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
             previousCovariance = new Matrix(sampleLength, sampleLength);
             covDiff = new Matrix(sampleLength, sampleLength);
             estimator = new MeasurementNoiseCovarianceEstimator(sampleLength);
-        } catch (final Exception ignore) {
+        } catch (final Exception ignored) {
             // never thrown
         }
     }
@@ -366,7 +366,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
         previousCovariance.initialize(0.0);
         try {
             estimator = new MeasurementNoiseCovarianceEstimator(sample.length);
-        } catch (final SignalProcessingException e) {
+        } catch (final SignalProcessingException ignored) {
             // never thrown
         }
         sampleCount = 0;
@@ -510,9 +510,9 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
      */
     public double[] getAccumulatedAccelerationSample() {
         return new double[]{
-                accumulatedAccelerationSampleX,
-                accumulatedAccelerationSampleY,
-                accumulatedAccelerationSampleZ
+            accumulatedAccelerationSampleX,
+            accumulatedAccelerationSampleY,
+            accumulatedAccelerationSampleZ
         };
     }
 
@@ -576,9 +576,9 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
      */
     public double[] getAccumulatedAngularSpeedSample() {
         return new double[]{
-                accumulatedAngularSpeedSampleX,
-                accumulatedAngularSpeedSampleY,
-                accumulatedAngularSpeedSampleZ
+            accumulatedAngularSpeedSampleX,
+            accumulatedAngularSpeedSampleY,
+            accumulatedAngularSpeedSampleZ
         };
     }
 
@@ -820,7 +820,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
         final var cov = getControlCovariance();
         try {
             cov.symmetrize();
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
         return new MultivariateNormalDist(getControlMean(), cov, false);
@@ -839,7 +839,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
         final var cov = getControlCovariance();
         try {
             cov.symmetrize();
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
         dist.setMeanAndCovariance(getControlMean(), cov, false);
@@ -957,7 +957,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
             ArrayUtils.subtract(mean, previousMean, meanDiff);
             try {
                 cov.subtract(previousCovariance, covDiff);
-            } catch (final WrongSizeException ignore) {
+            } catch (final WrongSizeException ignored) {
                 // never thrown
             }
             final var meanDiffNorm = com.irurueta.algebra.Utils.normF(meanDiff);
@@ -981,6 +981,8 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
 
     /**
      * Listener for implementations of this class.
+     *
+     * @param <D> type of calibration data.
      */
     public interface BaseSlamCalibratorListener<D extends BaseCalibrationData> {
         /**
@@ -989,7 +991,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
          *
          * @param calibrator SLAM calibrator.
          */
-        void onFullSampleReceived(final BaseSlamCalibrator<D> calibrator);
+        void onFullSampleReceived(BaseSlamCalibrator<D> calibrator);
 
         /**
          * Called when a full sample (accelerometer + gyroscope, etc.) has been
@@ -997,7 +999,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
          *
          * @param calibrator SLAM calibrator.
          */
-        void onFullSampleProcessed(final BaseSlamCalibrator<D> calibrator);
+        void onFullSampleProcessed(BaseSlamCalibrator<D> calibrator);
 
         /**
          * Called when calibration finishes.
@@ -1007,6 +1009,6 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
          * @param failed     true if calibration failed, false otherwise.
          */
         void onCalibratorFinished(
-                final BaseSlamCalibrator<D> calibrator, final boolean converged, final boolean failed);
+                BaseSlamCalibrator<D> calibrator, boolean converged, boolean failed);
     }
 }

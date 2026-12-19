@@ -234,7 +234,7 @@ public class MSACRadialDistortionRobustEstimator extends RadialDistortionRobustE
 
             @Override
             public int getSubsetSize() {
-                return RadialDistortionRobustEstimator.MIN_NUMBER_OF_POINTS;
+                return MIN_NUMBER_OF_POINTS;
             }
 
             @Override
@@ -254,7 +254,7 @@ public class MSACRadialDistortionRobustEstimator extends RadialDistortionRobustE
 
                     final var distortion = radialDistortionEstimator.estimate();
                     solutions.add(distortion);
-                } catch (final Exception e) {
+                } catch (final Exception ignored) {
                     // if anything fails, no solution is added
                 }
             }
@@ -330,7 +330,7 @@ public class MSACRadialDistortionRobustEstimator extends RadialDistortionRobustE
     }
 
     /**
-     * Returns method being used for robust estimation
+     * Returns method being used for robust estimation.
      *
      * @return method being used for robust estimation
      */

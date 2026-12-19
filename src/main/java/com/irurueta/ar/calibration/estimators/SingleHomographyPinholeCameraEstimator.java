@@ -54,7 +54,7 @@ public class SingleHomographyPinholeCameraEstimator {
     /**
      * True when estimation is in progress.
      */
-    private boolean locked = false;
+    private boolean locked;
 
     /**
      * Listener to be notified of events such as when estimation starts or ends.
@@ -212,7 +212,7 @@ public class SingleHomographyPinholeCameraEstimator {
      * @throws SingleHomographyPinholeCameraEstimatorException if estimation
      *                                                         fails.
      */
-    public void estimate(PinholeCamera result) throws LockedException, NotReadyException,
+    public void estimate(final PinholeCamera result) throws LockedException, NotReadyException,
             SingleHomographyPinholeCameraEstimatorException {
         if (locked) {
             throw new LockedException();

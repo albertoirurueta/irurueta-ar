@@ -103,15 +103,15 @@ public abstract class DualAbsoluteQuadricEstimator {
     public static final double MIN_ABS_FOCAL_DISTANCE_ASPECT_RATIO = 1e-6;
 
     /**
-     * Minimum number of required equations to solve DAQ.
-     */
-    protected static final int MIN_REQUIRED_EQUATIONS = 9;
-
-    /**
      * Default type for a DAQ estimator.
      */
     public static final DualAbsoluteQuadricEstimatorType DEFAULT_ESTIMATOR_TYPE =
             DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR;
+
+    /**
+     * Minimum number of required equations to solve DAQ.
+     */
+    protected static final int MIN_REQUIRED_EQUATIONS = 9;
 
     /**
      * Indicates whether camera skewness is assumed to be zero or not.
@@ -228,7 +228,7 @@ public abstract class DualAbsoluteQuadricEstimator {
         this();
         try {
             setCameras(cameras);
-        } catch (final LockedException ignore) {
+        } catch (final LockedException ignored) {
             // never thrown
         }
     }
@@ -655,7 +655,7 @@ public abstract class DualAbsoluteQuadricEstimator {
      *                                               estimation, usually because input data is not valid
      *                                               or numerically unstable.
      */
-    public abstract void estimate(final DualAbsoluteQuadric result) throws LockedException, NotReadyException,
+    public abstract void estimate(DualAbsoluteQuadric result) throws LockedException, NotReadyException,
         DualAbsoluteQuadricEstimatorException;
 
 
@@ -929,7 +929,7 @@ public abstract class DualAbsoluteQuadricEstimator {
     }
 
     /**
-     * Fills equation p1^t*Q*p1 = r^2*p2^t*Q*p2
+     * Fills equation p1^t*Q*p1 = r^2*p2^t*Q*p2.
      *
      * @param p11 element (1,1) of camera matrix.
      * @param p21 element (2,1) of camera matrix.

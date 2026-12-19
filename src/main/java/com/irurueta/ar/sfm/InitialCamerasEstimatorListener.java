@@ -28,7 +28,7 @@ public interface InitialCamerasEstimatorListener {
      *
      * @param estimator estimator raising the event.
      */
-    void onStart(final InitialCamerasEstimator estimator);
+    void onStart(InitialCamerasEstimator estimator);
 
     /**
      * Called when estimation successfully finishes.
@@ -37,8 +37,8 @@ public interface InitialCamerasEstimatorListener {
      * @param estimatedLeftCamera  estimated camera on left view.
      * @param estimatedRightCamera estimated camera on right view.
      */
-    void onFinish(final InitialCamerasEstimator estimator, final PinholeCamera estimatedLeftCamera,
-                  final PinholeCamera estimatedRightCamera);
+    void onFinish(InitialCamerasEstimator estimator, PinholeCamera estimatedLeftCamera,
+                  PinholeCamera estimatedRightCamera);
 
     /**
      * Called when estimation fails.
@@ -46,5 +46,5 @@ public interface InitialCamerasEstimatorListener {
      * @param estimator estimator raising the event.
      * @param e         reason of estimation failure.
      */
-    void onFail(final InitialCamerasEstimator estimator, final InitialCamerasEstimationFailedException e);
+    void onFail(InitialCamerasEstimator estimator, InitialCamerasEstimationFailedException e);
 }

@@ -143,7 +143,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     /**
      * Indicates whether reconstruction has finished or not.
      */
-    private boolean finished = false;
+    private boolean finished;
 
     /**
      * All samples (tracked and non-tracked) on previous view.
@@ -523,7 +523,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if post-processing succeeded, false otherwise.
      */
-    protected abstract boolean postProcessOne(final boolean isInitialPairOfViews);
+    protected abstract boolean postProcessOne(boolean isInitialPairOfViews);
 
     /**
      * Processes data for first view.
@@ -1050,7 +1050,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
-     * Reconstructs new 3D points or refines existing ones taking into account existing matches and estimated cameras
+     * Reconstructs new 3D points or refines existing ones taking into account existing matches and estimated cameras.
      */
     private void reconstructAndRefineMatches() {
         if (matches.isEmpty()) {
@@ -1712,9 +1712,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
                 intrinsic1 = intrinsic2 = iac.getIntrinsicParameters();
 
-            } else if (intrinsic1 == null) { //&& intrinsic2 != null
+            } else if (intrinsic1 == null) {
+                // && intrinsic2 != null
                 intrinsic1 = intrinsic2;
-            } else if (intrinsic2 == null) { //&& intrinsic1 != null
+            } else if (intrinsic2 == null) {
+                // && intrinsic1 != null
                 intrinsic2 = intrinsic1;
             }
             fundamentalMatrixEstimator.setLeftIntrinsics(intrinsic1);

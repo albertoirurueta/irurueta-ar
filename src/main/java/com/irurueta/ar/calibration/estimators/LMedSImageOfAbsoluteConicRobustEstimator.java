@@ -226,7 +226,7 @@ public class LMedSImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCon
 
                     final var iac = iacEstimator.estimate();
                     solutions.add(iac);
-                } catch (final Exception e) {
+                } catch (final Exception ignored) {
                     // if anything fails, no solution is added
                 }
             }
@@ -291,7 +291,7 @@ public class LMedSImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCon
     }
 
     /**
-     * Returns method being used for robust estimation
+     * Returns method being used for robust estimation.
      *
      * @return method being used for robust estimation
      */

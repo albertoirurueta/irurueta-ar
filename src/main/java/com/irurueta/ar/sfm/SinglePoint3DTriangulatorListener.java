@@ -25,12 +25,12 @@ public interface SinglePoint3DTriangulatorListener {
      *
      * @param triangulator a triangulator generating the event.
      */
-    void onTriangulateStart(final SinglePoint3DTriangulator triangulator);
+    void onTriangulateStart(SinglePoint3DTriangulator triangulator);
 
     /**
      * Called when triangulation ends.
      *
      * @param triangulator a triangulator generating the event.
      */
-    void onTriangulateEnd(final SinglePoint3DTriangulator triangulator);
+    void onTriangulateEnd(SinglePoint3DTriangulator triangulator);
 }

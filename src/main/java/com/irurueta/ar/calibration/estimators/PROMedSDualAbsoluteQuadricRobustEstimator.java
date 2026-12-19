@@ -309,7 +309,7 @@ public class PROMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadr
             throw new NotReadyException();
         }
 
-        final var innerEstimator = new PROMedSRobustEstimator<DualAbsoluteQuadric>(new PROMedSRobustEstimatorListener<>() {
+        final var innerSolver = new PROMedSRobustEstimator<DualAbsoluteQuadric>(new PROMedSRobustEstimatorListener<>() {
 
             // subset of cameras picked on each iteration
             private final List<PinholeCamera> subsetCameras = new ArrayList<>();
@@ -343,7 +343,7 @@ public class PROMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadr
 
                     final var daq = daqEstimator.estimate();
                     solutions.add(daq);
-                } catch (final Exception e) {
+                } catch (final Exception ignored) {
                     // if anything fails, no solution is added
                 }
             }
@@ -398,10 +398,10 @@ public class PROMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadr
 
         try {
             locked = true;
-            innerEstimator.setConfidence(confidence);
-            innerEstimator.setMaxIterations(maxIterations);
-            innerEstimator.setProgressDelta(progressDelta);
-            return innerEstimator.estimate();
+            innerSolver.setConfidence(confidence);
+            innerSolver.setMaxIterations(maxIterations);
+            innerSolver.setProgressDelta(progressDelta);
+            return innerSolver.estimate();
         } catch (final com.irurueta.numerical.LockedException e) {
             throw new LockedException(e);
         } catch (final com.irurueta.numerical.NotReadyException e) {

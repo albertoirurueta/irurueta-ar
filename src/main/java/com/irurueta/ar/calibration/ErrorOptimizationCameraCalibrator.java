@@ -1158,7 +1158,7 @@ public class ErrorOptimizationCameraCalibrator extends CameraCalibrator {
      * @param distortionMethod robust estimator method to be used for
      *                         radial distortion estimation.
      */
-    private void internalSetDistortionMethod(RobustEstimatorMethod distortionMethod) {
+    private void internalSetDistortionMethod(final RobustEstimatorMethod distortionMethod) {
         // if method changes, recreate estimator
         if (distortionMethod != this.distortionMethod) {
             final var previousAvailable = this.distortionMethod != null;

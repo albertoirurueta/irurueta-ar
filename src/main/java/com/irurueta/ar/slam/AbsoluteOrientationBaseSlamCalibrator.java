@@ -39,7 +39,7 @@ public abstract class AbsoluteOrientationBaseSlamCalibrator<D extends BaseCalibr
     /**
      * Number of orientation samples accumulated since last full sample.
      */
-    protected int accumulatedOrientationSamples = 0;
+    protected int accumulatedOrientationSamples;
 
     /**
      * Average orientation accumulated since last full sample.

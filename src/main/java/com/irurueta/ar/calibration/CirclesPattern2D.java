@@ -30,7 +30,8 @@ public class CirclesPattern2D extends Pattern2D implements Serializable {
     /**
      * Default point separation in the circles pattern.
      */
-    public static final double DEFAULT_POINT_SEPARATION = 4.25e-2; //4.25cm
+    // 4.25cm
+    public static final double DEFAULT_POINT_SEPARATION = 4.25e-2;
 
     /**
      * Default number of columns in the circles pattern.

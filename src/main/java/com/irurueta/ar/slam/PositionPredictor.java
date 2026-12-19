@@ -274,7 +274,7 @@ public class PositionPredictor {
     }
 
     /**
-     * Predicts the updated position
+     * Predicts the updated position.
      *
      * @param r         current position. Expressed in meters.
      * @param vx        velocity in x-axis. Expressed in m/s.

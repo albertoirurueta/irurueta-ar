@@ -165,12 +165,12 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
     /**
      * Number of accelerometer samples accumulated since last full sample.
      */
-    protected int accumulatedAccelerometerSamples = 0;
+    protected int accumulatedAccelerometerSamples;
 
     /**
      * Number of gyroscope samples accumulated since last full sample.
      */
-    protected int accumulatedGyroscopeSamples = 0;
+    protected int accumulatedGyroscopeSamples;
 
     /**
      * Average of acceleration along x-axis accumulated since last full sample.
@@ -307,6 +307,62 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
                 0.0, 0.0, 0.0, 0.0,
                 1.0, 0.0, 0.0, 0.0,
                 0.0, 0.0, 0.0);
+    }
+
+    /**
+     * Resets position, linear velocity, linear acceleration, orientation and
+     * angular speed to provided values.
+     *
+     * @param statePositionX     position along x-axis expressed in meters (m).
+     * @param statePositionY     position along y-axis expressed in meters (m).
+     * @param statePositionZ     position along z-axis expressed in meters (m).
+     * @param stateVelocityX     linear velocity along x-axis expressed in meters
+     *                           per second (m/s).
+     * @param stateVelocityY     linear velocity along y-axis expressed in meters
+     *                           per second (m/s).
+     * @param stateVelocityZ     linear velocity along z-axis expressed in meters
+     *                           per second (m/s).
+     * @param stateAccelerationX linear acceleration along x-axis expressed in
+     *                           meters per squared second (m/s^2).
+     * @param stateAccelerationY linear acceleration along y-axis expressed in
+     *                           meters per squared second (m/s^2).
+     * @param stateAccelerationZ linear acceleration along z-axis expressed in
+     *                           meters per squared second (m/s^2).
+     * @param stateQuaternionA   A value of orientation quaternion.
+     * @param stateQuaternionB   B value of orientation quaternion.
+     * @param stateQuaternionC   C value of orientation quaternion.
+     * @param stateQuaternionD   D value of orientation quaternion.
+     * @param stateAngularSpeedX angular speed along x-axis expressed in radians
+     *                           per second (rad/s).
+     * @param stateAngularSpeedY angular speed along y-axis expressed in radians
+     *                           per second (rad/s).
+     * @param stateAngularSpeedZ angular speed along z-axis expressed in radians
+     *                           per second (rad/s).
+     */
+    protected void reset(
+            final double statePositionX, final double statePositionY, final double statePositionZ,
+            final double stateVelocityX, final double stateVelocityY, final double stateVelocityZ,
+            final double stateAccelerationX, final double stateAccelerationY, final double stateAccelerationZ,
+            final double stateQuaternionA, final double stateQuaternionB,
+            final double stateQuaternionC, final double stateQuaternionD,
+            final double stateAngularSpeedX, final double stateAngularSpeedY, final double stateAngularSpeedZ) {
+        this.statePositionX = statePositionX;
+        this.statePositionY = statePositionY;
+        this.statePositionZ = statePositionZ;
+        this.stateVelocityX = stateVelocityX;
+        this.stateVelocityY = stateVelocityY;
+        this.stateVelocityZ = stateVelocityZ;
+        this.stateAccelerationX = stateAccelerationX;
+        this.stateAccelerationY = stateAccelerationY;
+        this.stateAccelerationZ = stateAccelerationZ;
+        this.stateQuaternionA = stateQuaternionA;
+        this.stateQuaternionB = stateQuaternionB;
+        this.stateQuaternionC = stateQuaternionC;
+        this.stateQuaternionD = stateQuaternionD;
+        this.stateAngularSpeedX = stateAngularSpeedX;
+        this.stateAngularSpeedY = stateAngularSpeedY;
+        this.stateAngularSpeedZ = stateAngularSpeedZ;
+        accelerometerTimestampNanos = gyroscopeTimestampNanos = -1;
     }
 
     /**
@@ -775,9 +831,9 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
      */
     public double[] getAccumulatedAccelerationSample() {
         return new double[]{
-                accumulatedAccelerationSampleX,
-                accumulatedAccelerationSampleY,
-                accumulatedAccelerationSampleZ
+            accumulatedAccelerationSampleX,
+            accumulatedAccelerationSampleY,
+            accumulatedAccelerationSampleZ
         };
     }
 
@@ -841,9 +897,9 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
      */
     public double[] getAccumulatedAngularSpeedSample() {
         return new double[]{
-                accumulatedAngularSpeedSampleX,
-                accumulatedAngularSpeedSampleY,
-                accumulatedAngularSpeedSampleZ
+            accumulatedAngularSpeedSampleX,
+            accumulatedAngularSpeedSampleY,
+            accumulatedAngularSpeedSampleZ
         };
     }
 
@@ -1054,26 +1110,6 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
     }
 
     /**
-     * Updates covariance matrix of position measures.
-     * If null is provided, covariance matrix is not updated.
-     *
-     * @param positionCovariance new position covariance determining position
-     *                           accuracy or null if last available covariance does not need to be
-     *                           updated.
-     * @throws IllegalArgumentException if provided covariance matrix is not
-     *                                  3x3.
-     */
-    public abstract void setPositionCovarianceMatrix(final Matrix positionCovariance);
-
-    /**
-     * Gets current covariance matrix of position measures determining current
-     * accuracy of provided position measures.
-     *
-     * @return covariance matrix of position measures.
-     */
-    public abstract Matrix getPositionCovarianceMatrix();
-
-    /**
      * Corrects system state with provided position measure using current
      * position accuracy.
      *
@@ -1082,7 +1118,7 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
      * @param positionZ new position along z-axis expressed in meters (m).
      */
     public abstract void correctWithPositionMeasure(
-            final double positionX, final double positionY, final double positionZ);
+            double positionX, double positionY, double positionZ);
 
     /**
      * Corrects system state with provided position measure using current
@@ -1106,6 +1142,26 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
     public void correctWithPositionMeasure(final Point3D position) {
         correctWithPositionMeasure(position, null);
     }
+
+    /**
+     * Updates covariance matrix of position measures.
+     * If null is provided, covariance matrix is not updated.
+     *
+     * @param positionCovariance new position covariance determining position
+     *                           accuracy or null if last available covariance does not need to be
+     *                           updated.
+     * @throws IllegalArgumentException if provided covariance matrix is not
+     *                                  3x3.
+     */
+    public abstract void setPositionCovarianceMatrix(Matrix positionCovariance);
+
+    /**
+     * Gets current covariance matrix of position measures determining current
+     * accuracy of provided position measures.
+     *
+     * @return covariance matrix of position measures.
+     */
+    public abstract Matrix getPositionCovarianceMatrix();
 
     /**
      * Gets listener in charge of handling events raised by instances of this
@@ -1152,62 +1208,6 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
     }
 
     /**
-     * Resets position, linear velocity, linear acceleration, orientation and
-     * angular speed to provided values.
-     *
-     * @param statePositionX     position along x-axis expressed in meters (m).
-     * @param statePositionY     position along y-axis expressed in meters (m).
-     * @param statePositionZ     position along z-axis expressed in meters (m).
-     * @param stateVelocityX     linear velocity along x-axis expressed in meters
-     *                           per second (m/s).
-     * @param stateVelocityY     linear velocity along y-axis expressed in meters
-     *                           per second (m/s).
-     * @param stateVelocityZ     linear velocity along z-axis expressed in meters
-     *                           per second (m/s).
-     * @param stateAccelerationX linear acceleration along x-axis expressed in
-     *                           meters per squared second (m/s^2).
-     * @param stateAccelerationY linear acceleration along y-axis expressed in
-     *                           meters per squared second (m/s^2).
-     * @param stateAccelerationZ linear acceleration along z-axis expressed in
-     *                           meters per squared second (m/s^2).
-     * @param stateQuaternionA   A value of orientation quaternion.
-     * @param stateQuaternionB   B value of orientation quaternion.
-     * @param stateQuaternionC   C value of orientation quaternion.
-     * @param stateQuaternionD   D value of orientation quaternion.
-     * @param stateAngularSpeedX angular speed along x-axis expressed in radians
-     *                           per second (rad/s).
-     * @param stateAngularSpeedY angular speed along y-axis expressed in radians
-     *                           per second (rad/s).
-     * @param stateAngularSpeedZ angular speed along z-axis expressed in radians
-     *                           per second (rad/s).
-     */
-    protected void reset(
-            final double statePositionX, final double statePositionY, final double statePositionZ,
-            final double stateVelocityX, final double stateVelocityY, final double stateVelocityZ,
-            final double stateAccelerationX, final double stateAccelerationY, final double stateAccelerationZ,
-            final double stateQuaternionA, final double stateQuaternionB,
-            final double stateQuaternionC, final double stateQuaternionD,
-            final double stateAngularSpeedX, final double stateAngularSpeedY, final double stateAngularSpeedZ) {
-        this.statePositionX = statePositionX;
-        this.statePositionY = statePositionY;
-        this.statePositionZ = statePositionZ;
-        this.stateVelocityX = stateVelocityX;
-        this.stateVelocityY = stateVelocityY;
-        this.stateVelocityZ = stateVelocityZ;
-        this.stateAccelerationX = stateAccelerationX;
-        this.stateAccelerationY = stateAccelerationY;
-        this.stateAccelerationZ = stateAccelerationZ;
-        this.stateQuaternionA = stateQuaternionA;
-        this.stateQuaternionB = stateQuaternionB;
-        this.stateQuaternionC = stateQuaternionC;
-        this.stateQuaternionD = stateQuaternionD;
-        this.stateAngularSpeedX = stateAngularSpeedX;
-        this.stateAngularSpeedY = stateAngularSpeedY;
-        this.stateAngularSpeedZ = stateAngularSpeedZ;
-        accelerometerTimestampNanos = gyroscopeTimestampNanos = -1;
-    }
-
-    /**
      * Notifies that a full sample has been received and resets flags indicating
      * whether partial samples have been received.
      */
@@ -1236,7 +1236,7 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
          *
          * @param estimator SLAM estimator.
          */
-        void onFullSampleReceived(final BaseSlamEstimator<D> estimator);
+        void onFullSampleReceived(BaseSlamEstimator<D> estimator);
 
         /**
          * Called when a full sample (accelerometer + gyroscope, etc.) has been
@@ -1245,7 +1245,7 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
          *
          * @param estimator SLAM estimator.
          */
-        void onFullSampleProcessed(final BaseSlamEstimator<D> estimator);
+        void onFullSampleProcessed(BaseSlamEstimator<D> estimator);
 
         /**
          * Called when internal state is about to be corrected by using an
@@ -1253,7 +1253,7 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
          *
          * @param estimator SLAM estimator.
          */
-        void onCorrectWithPositionMeasure(final BaseSlamEstimator<D> estimator);
+        void onCorrectWithPositionMeasure(BaseSlamEstimator<D> estimator);
 
         /**
          * Called after internal state has been corrected using an external
@@ -1261,6 +1261,6 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> implement
          *
          * @param estimator SLAM estimator.
          */
-        void onCorrectedWithPositionMeasure(final BaseSlamEstimator<D> estimator);
+        void onCorrectedWithPositionMeasure(BaseSlamEstimator<D> estimator);
     }
 }

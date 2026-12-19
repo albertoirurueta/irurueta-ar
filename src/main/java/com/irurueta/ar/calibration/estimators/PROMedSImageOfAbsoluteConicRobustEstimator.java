@@ -299,7 +299,7 @@ public class PROMedSImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteC
     }
 
     /**
-     * Estimates Image of Absolute Conic (IAC)
+     * Estimates Image of Absolute Conic (IAC).
      *
      * @return estimated IAC
      * @throws LockedException          if robust estimator is locked because an
@@ -354,7 +354,7 @@ public class PROMedSImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteC
 
                             final var iac = iacEstimator.estimate();
                             solutions.add(iac);
-                        } catch (final Exception e) {
+                        } catch (final Exception ignored) {
                             // if anything fails, no solution is added
                         }
                     }
@@ -423,7 +423,7 @@ public class PROMedSImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteC
     }
 
     /**
-     * Returns method being used for robust estimation
+     * Returns method being used for robust estimation.
      *
      * @return method being used for robust estimation
      */

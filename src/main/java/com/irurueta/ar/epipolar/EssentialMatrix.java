@@ -38,12 +38,29 @@ public class EssentialMatrix extends FundamentalMatrix implements Serializable {
      */
     public static final double DEFAULT_SINGULAR_VALUES_THRESHOLD = 1e-8;
 
+    /**
+     * First possible rotation obtained from the essential matrix.
+     */
     private Rotation3D rotation1;
+
+    /**
+     * Second possible rotation obtained from the essential matrix.
+     */
     private Rotation3D rotation2;
 
+    /**
+     * First possible translation obtained from the essential matrix.
+     */
     private Point2D translation1;
+
+    /**
+     * Second possible translation obtained from the essential matrix.
+     */
     private Point2D translation2;
 
+    /**
+     * Indicates whether possible rotations and translations have already been computed.
+     */
     private boolean possibleRotationsAndTranslationsAvailable;
 
     /**
@@ -289,7 +306,7 @@ public class EssentialMatrix extends FundamentalMatrix implements Serializable {
 
             final var singularValues = decomposer.getSingularValues();
 
-            return (Math.abs(singularValues[0] - singularValues[1]) <= singularValuesThreshold);
+            return Math.abs(singularValues[0] - singularValues[1]) <= singularValuesThreshold;
         } catch (final AlgebraException e) {
             return false;
         }

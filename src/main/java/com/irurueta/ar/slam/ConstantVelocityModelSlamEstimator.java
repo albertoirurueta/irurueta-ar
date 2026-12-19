@@ -151,7 +151,7 @@ public class ConstantVelocityModelSlamEstimator extends
             measurement = new Matrix(MEASUREMENT_LENGTH, 1);
             measurementMatrix = Matrix.identity(MEASUREMENT_LENGTH, STATE_LENGTH);
 
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
 
@@ -159,7 +159,7 @@ public class ConstantVelocityModelSlamEstimator extends
             kalmanFilter = new KalmanFilter(STATE_LENGTH, MEASUREMENT_LENGTH, CONTROL_LENGTH);
             // setup matrix relating position measures with internal status.
             kalmanFilter.setMeasurementMatrix(measurementMatrix);
-        } catch (final SignalProcessingException ignore) {
+        } catch (final SignalProcessingException ignored) {
             // never thrown
         }
 
@@ -169,7 +169,7 @@ public class ConstantVelocityModelSlamEstimator extends
             kalmanFilter.getStatePre().fromArray(x);
             kalmanFilter.getStatePost().fromArray(x);
 
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
     }
@@ -289,7 +289,7 @@ public class ConstantVelocityModelSlamEstimator extends
             try {
                 kalmanFilter.getStatePre().fromArray(x);
                 kalmanFilter.getStatePost().fromArray(x);
-            } catch (final WrongSizeException ignore) {
+            } catch (final WrongSizeException ignored) {
                 // never thrown
             }
 
@@ -346,7 +346,7 @@ public class ConstantVelocityModelSlamEstimator extends
 
                 // copy normal dist covariance into processNoise
                 normalDist.getCovariance(processNoise);
-            } catch (final InvalidCovarianceMatrixException e) {
+            } catch (final InvalidCovarianceMatrixException ignored) {
                 // ignore
             }
         }
@@ -448,7 +448,7 @@ public class ConstantVelocityModelSlamEstimator extends
                 // different instances!)
                 kalmanFilter.getStatePre().fromArray(x);
                 kalmanFilter.getStatePost().fromArray(x);
-            } catch (final WrongSizeException ignore) {
+            } catch (final WrongSizeException ignored) {
                 // never thrown
             }
         }
