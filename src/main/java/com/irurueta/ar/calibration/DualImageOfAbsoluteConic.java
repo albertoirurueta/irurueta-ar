@@ -42,6 +42,18 @@ import java.io.Serializable;
 public class DualImageOfAbsoluteConic extends DualConic implements Serializable {
 
     /**
+     * Copy constructor.
+     *
+     * @param other instance to copy from.
+     * @throws IllegalArgumentException if provided instance is not of the same
+     *                                  class as this instance.
+     */
+    public DualImageOfAbsoluteConic(final DualImageOfAbsoluteConic other) {
+        super();
+        copyFrom(other);
+    }
+
+    /**
      * Constructor.
      * When working on a metric stratum, the DIAC is directly related by the
      * pinhole camera intrinsic parameters as C^-1=K*K'
@@ -180,5 +192,15 @@ public class DualImageOfAbsoluteConic extends DualConic implements Serializable 
         } catch (final AlgebraException e) {
             throw new InvalidPinholeCameraIntrinsicParametersException(e);
         }
+    }
+
+    /**
+     * Makes a copy of this instance.
+     *
+     * @return a copy of this instance.
+     */
+    @Override
+    public DualImageOfAbsoluteConic copy() {
+        return new DualImageOfAbsoluteConic(this);
     }
 }

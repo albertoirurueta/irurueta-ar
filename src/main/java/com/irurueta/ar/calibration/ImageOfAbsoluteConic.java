@@ -40,6 +40,18 @@ import java.io.Serializable;
 public class ImageOfAbsoluteConic extends Conic implements Serializable {
 
     /**
+     * Copy constructor.
+     *
+     * @param other instance to copy from.
+     * @throws IllegalArgumentException if provided instance is not of the same
+     *                                  class as this instance.
+     */
+    public ImageOfAbsoluteConic(final ImageOfAbsoluteConic other) {
+        super();
+        copyFrom(other);
+    }
+
+    /**
      * Constructor.
      * When working on a metric stratum, the IAC is related by the pinhole
      * camera intrinsic parameters as C=(K^-1)'*(K^-1).
@@ -231,5 +243,15 @@ public class ImageOfAbsoluteConic extends Conic implements Serializable {
         } catch (final AlgebraException e) {
             throw new InvalidPinholeCameraIntrinsicParametersException(e);
         }
+    }
+
+    /**
+     * Makes a copy of this instance.
+     *
+     * @return a copy of this instance.
+     */
+    @Override
+    public ImageOfAbsoluteConic copy() {
+        return new ImageOfAbsoluteConic(this);
     }
 }

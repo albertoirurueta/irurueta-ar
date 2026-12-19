@@ -18,6 +18,7 @@ package com.irurueta.ar.calibration;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.SerializationHelper;
+import com.irurueta.geometry.Conic;
 import com.irurueta.geometry.DualConicNotAvailableException;
 import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
 import com.irurueta.geometry.NonSymmetricMatrixException;
@@ -175,6 +176,148 @@ class ImageOfAbsoluteConicTest {
         assertEquals(intrinsic.getHorizontalPrincipalPoint(), intrinsic2.getHorizontalPrincipalPoint(), ABSOLUTE_ERROR);
         assertEquals(intrinsic.getVerticalPrincipalPoint(), intrinsic2.getVerticalPrincipalPoint(), ABSOLUTE_ERROR);
         assertEquals(intrinsic.getSkewness(), intrinsic2.getSkewness(), ABSOLUTE_ERROR);
+    }
+
+    @Test
+    void testCopyConstructorAndCopy() {
+        final var randomizer = new UniformRandomizer();
+        final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vc = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vd = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+        final var original = new ImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
+
+        // copy constructor
+        final var copy1 = new ImageOfAbsoluteConic(original);
+
+        assertNotSame(original, copy1);
+        assertEquals(original.getA(), copy1.getA(), 0.0);
+        assertEquals(original.getB(), copy1.getB(), 0.0);
+        assertEquals(original.getC(), copy1.getC(), 0.0);
+        assertEquals(original.getD(), copy1.getD(), 0.0);
+        assertEquals(original.getE(), copy1.getE(), 0.0);
+        assertEquals(original.getF(), copy1.getF(), 0.0);
+        assertEquals(original.isNormalized(), copy1.isNormalized());
+
+        // copy
+        final var copy2 = original.copy();
+
+        assertNotSame(original, copy2);
+        assertEquals(ImageOfAbsoluteConic.class, copy2.getClass());
+        assertEquals(original.getA(), copy2.getA(), 0.0);
+        assertEquals(original.getB(), copy2.getB(), 0.0);
+        assertEquals(original.getC(), copy2.getC(), 0.0);
+        assertEquals(original.getD(), copy2.getD(), 0.0);
+        assertEquals(original.getE(), copy2.getE(), 0.0);
+        assertEquals(original.getF(), copy2.getF(), 0.0);
+        assertEquals(original.isNormalized(), copy2.isNormalized());
+
+        // normalized instance
+        original.normalize();
+        final var copy3 = original.copy();
+
+        assertTrue(original.isNormalized());
+        assertTrue(copy3.isNormalized());
+        assertEquals(original.getA(), copy3.getA(), 0.0);
+        assertEquals(original.getB(), copy3.getB(), 0.0);
+        assertEquals(original.getC(), copy3.getC(), 0.0);
+        assertEquals(original.getD(), copy3.getD(), 0.0);
+        assertEquals(original.getE(), copy3.getE(), 0.0);
+        assertEquals(original.getF(), copy3.getF(), 0.0);
+
+        // changing the copy does not change the original
+        final var originalA = original.getA();
+        copy3.setA(originalA + 1.0);
+
+        assertEquals(originalA, original.getA(), 0.0);
+        assertEquals(originalA + 1.0, copy3.getA(), 0.0);
+    }
+
+    @Test
+    void testCopyThroughParentReference() {
+        final var randomizer = new UniformRandomizer();
+        final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vc = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vd = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+        final Conic original = new ImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
+        final var copy = original.copy();
+
+        assertNotSame(original, copy);
+        assertInstanceOf(ImageOfAbsoluteConic.class, copy);
+        assertEquals(original.getA(), copy.getA(), 0.0);
+        assertEquals(original.getB(), copy.getB(), 0.0);
+        assertEquals(original.getC(), copy.getC(), 0.0);
+        assertEquals(original.getD(), copy.getD(), 0.0);
+        assertEquals(original.getE(), copy.getE(), 0.0);
+        assertEquals(original.getF(), copy.getF(), 0.0);
+    }
+
+    @Test
+    void testCopyFromAndCopyTo() {
+        final var randomizer = new UniformRandomizer();
+        final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vc = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vd = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+        final var original = new ImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
+        final var other = new ImageOfAbsoluteConic(original);
+        other.setA(other.getA() + 1.0);
+
+        // copy from
+        other.copyFrom(original);
+
+        assertEquals(original.getA(), other.getA(), 0.0);
+        assertEquals(original.getB(), other.getB(), 0.0);
+        assertEquals(original.getC(), other.getC(), 0.0);
+        assertEquals(original.getD(), other.getD(), 0.0);
+        assertEquals(original.getE(), other.getE(), 0.0);
+        assertEquals(original.getF(), other.getF(), 0.0);
+
+        // copy to
+        final var target = new ImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
+        target.setA(target.getA() + 1.0);
+        original.copyTo(target);
+
+        assertEquals(original.getA(), target.getA(), 0.0);
+        assertEquals(original.getB(), target.getB(), 0.0);
+        assertEquals(original.getC(), target.getC(), 0.0);
+        assertEquals(original.getD(), target.getD(), 0.0);
+        assertEquals(original.getE(), target.getE(), 0.0);
+        assertEquals(original.getF(), target.getF(), 0.0);
+        assertEquals(original.isNormalized(), target.isNormalized());
+    }
+
+    @Test
+    void testCopyFromParentClass() {
+        final var randomizer = new UniformRandomizer();
+        final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vc = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vd = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+        final var instance = new ImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
+        final var plain = new Conic(va, vb, vc, vd, ve, vf);
+
+        assertThrows(IllegalArgumentException.class, () -> instance.copyFrom(plain));
+
+        assertEquals(va, instance.getA(), 0.0);
+        assertEquals(vb, instance.getB(), 0.0);
+        assertEquals(vc, instance.getC(), 0.0);
+        assertEquals(vd, instance.getD(), 0.0);
+        assertEquals(ve, instance.getE(), 0.0);
+        assertEquals(vf, instance.getF(), 0.0);
     }
 
     @Test
