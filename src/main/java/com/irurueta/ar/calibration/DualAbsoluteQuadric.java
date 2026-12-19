@@ -48,6 +48,18 @@ import java.io.Serializable;
 public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
 
     /**
+     * Copy constructor.
+     *
+     * @param other instance to copy from.
+     * @throws IllegalArgumentException if provided instance is not of the same
+     *                                  class as this instance.
+     */
+    public DualAbsoluteQuadric(final DualAbsoluteQuadric other) {
+        super();
+        copyFrom(other);
+    }
+
+    /**
      * Constructor.
      * Initializes the Dual Absolute Quadric assuming metric stratum, where it
      * is equal to the identity except for the last element which is zero.
@@ -475,5 +487,15 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
     public final void setPlaneAtInfinity(final Plane planeAtInfinity) {
         final var diac = getDualImageOfAbsoluteConic();
         setDualImageOfAbsoluteConicAndPlaneAtInfinity(diac, planeAtInfinity);
+    }
+
+    /**
+     * Makes a copy of this instance.
+     *
+     * @return a copy of this instance.
+     */
+    @Override
+    public DualAbsoluteQuadric copy() {
+        return new DualAbsoluteQuadric(this);
     }
 }

@@ -20,6 +20,7 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.algebra.Utils;
 import com.irurueta.ar.SerializationHelper;
+import com.irurueta.geometry.DualQuadric;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Plane;
 import com.irurueta.geometry.ProjectiveTransformation3D;
@@ -29,6 +30,9 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DualAbsoluteQuadricTest {
@@ -490,6 +494,195 @@ class DualAbsoluteQuadricTest {
 
         final var det = Utils.det(daqMatrix);
         assertEquals(0.0, det, ABSOLUTE_ERROR);
+    }
+
+    @Test
+    void testCopyConstructorAndCopy() {
+        final var randomizer = new UniformRandomizer();
+        final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vc = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vd = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vg = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vh = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vi = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vj = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+        final var original = new DualAbsoluteQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
+
+        // copy constructor
+        final var copy1 = new DualAbsoluteQuadric(original);
+
+        assertNotSame(original, copy1);
+        assertEquals(original.getA(), copy1.getA(), 0.0);
+        assertEquals(original.getB(), copy1.getB(), 0.0);
+        assertEquals(original.getC(), copy1.getC(), 0.0);
+        assertEquals(original.getD(), copy1.getD(), 0.0);
+        assertEquals(original.getE(), copy1.getE(), 0.0);
+        assertEquals(original.getF(), copy1.getF(), 0.0);
+        assertEquals(original.getG(), copy1.getG(), 0.0);
+        assertEquals(original.getH(), copy1.getH(), 0.0);
+        assertEquals(original.getI(), copy1.getI(), 0.0);
+        assertEquals(original.getJ(), copy1.getJ(), 0.0);
+        assertEquals(original.isNormalized(), copy1.isNormalized());
+
+        // copy
+        final var copy2 = original.copy();
+
+        assertNotSame(original, copy2);
+        assertEquals(DualAbsoluteQuadric.class, copy2.getClass());
+        assertEquals(original.getA(), copy2.getA(), 0.0);
+        assertEquals(original.getB(), copy2.getB(), 0.0);
+        assertEquals(original.getC(), copy2.getC(), 0.0);
+        assertEquals(original.getD(), copy2.getD(), 0.0);
+        assertEquals(original.getE(), copy2.getE(), 0.0);
+        assertEquals(original.getF(), copy2.getF(), 0.0);
+        assertEquals(original.getG(), copy2.getG(), 0.0);
+        assertEquals(original.getH(), copy2.getH(), 0.0);
+        assertEquals(original.getI(), copy2.getI(), 0.0);
+        assertEquals(original.getJ(), copy2.getJ(), 0.0);
+        assertEquals(original.isNormalized(), copy2.isNormalized());
+
+        // normalized instance
+        original.normalize();
+        final var copy3 = original.copy();
+
+        assertTrue(original.isNormalized());
+        assertTrue(copy3.isNormalized());
+        assertEquals(original.getA(), copy3.getA(), 0.0);
+        assertEquals(original.getB(), copy3.getB(), 0.0);
+        assertEquals(original.getC(), copy3.getC(), 0.0);
+        assertEquals(original.getD(), copy3.getD(), 0.0);
+        assertEquals(original.getE(), copy3.getE(), 0.0);
+        assertEquals(original.getF(), copy3.getF(), 0.0);
+        assertEquals(original.getG(), copy3.getG(), 0.0);
+        assertEquals(original.getH(), copy3.getH(), 0.0);
+        assertEquals(original.getI(), copy3.getI(), 0.0);
+        assertEquals(original.getJ(), copy3.getJ(), 0.0);
+
+        // changing the copy does not change the original
+        final var originalA = original.getA();
+        copy3.setA(originalA + 1.0);
+
+        assertEquals(originalA, original.getA(), 0.0);
+        assertEquals(originalA + 1.0, copy3.getA(), 0.0);
+    }
+
+    @Test
+    void testCopyThroughParentReference() {
+        final var randomizer = new UniformRandomizer();
+        final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vc = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vd = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vg = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vh = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vi = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vj = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+        final DualQuadric original = new DualAbsoluteQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
+        final var copy = original.copy();
+
+        assertNotSame(original, copy);
+        assertInstanceOf(DualAbsoluteQuadric.class, copy);
+        assertEquals(original.getA(), copy.getA(), 0.0);
+        assertEquals(original.getB(), copy.getB(), 0.0);
+        assertEquals(original.getC(), copy.getC(), 0.0);
+        assertEquals(original.getD(), copy.getD(), 0.0);
+        assertEquals(original.getE(), copy.getE(), 0.0);
+        assertEquals(original.getF(), copy.getF(), 0.0);
+        assertEquals(original.getG(), copy.getG(), 0.0);
+        assertEquals(original.getH(), copy.getH(), 0.0);
+        assertEquals(original.getI(), copy.getI(), 0.0);
+        assertEquals(original.getJ(), copy.getJ(), 0.0);
+    }
+
+    @Test
+    void testCopyFromAndCopyTo() {
+        final var randomizer = new UniformRandomizer();
+        final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vc = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vd = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vg = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vh = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vi = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vj = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+        final var original = new DualAbsoluteQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
+        final var other = new DualAbsoluteQuadric(va + 1.0, vb + 1.0, vc + 1.0, vd + 1.0, ve + 1.0,
+                vf + 1.0, vg + 1.0, vh + 1.0, vi + 1.0, vj + 1.0);
+        other.normalize();
+
+        // copy from
+        other.copyFrom(original);
+
+        assertEquals(original.getA(), other.getA(), 0.0);
+        assertEquals(original.getB(), other.getB(), 0.0);
+        assertEquals(original.getC(), other.getC(), 0.0);
+        assertEquals(original.getD(), other.getD(), 0.0);
+        assertEquals(original.getE(), other.getE(), 0.0);
+        assertEquals(original.getF(), other.getF(), 0.0);
+        assertEquals(original.getG(), other.getG(), 0.0);
+        assertEquals(original.getH(), other.getH(), 0.0);
+        assertEquals(original.getI(), other.getI(), 0.0);
+        assertEquals(original.getJ(), other.getJ(), 0.0);
+        assertEquals(original.isNormalized(), other.isNormalized());
+
+        // copy to
+        final var target = new DualAbsoluteQuadric(va + 1.0, vb + 1.0, vc + 1.0, vd + 1.0, ve + 1.0,
+                vf + 1.0, vg + 1.0, vh + 1.0, vi + 1.0, vj + 1.0);
+        target.normalize();
+        original.copyTo(target);
+
+        assertEquals(original.getA(), target.getA(), 0.0);
+        assertEquals(original.getB(), target.getB(), 0.0);
+        assertEquals(original.getC(), target.getC(), 0.0);
+        assertEquals(original.getD(), target.getD(), 0.0);
+        assertEquals(original.getE(), target.getE(), 0.0);
+        assertEquals(original.getF(), target.getF(), 0.0);
+        assertEquals(original.getG(), target.getG(), 0.0);
+        assertEquals(original.getH(), target.getH(), 0.0);
+        assertEquals(original.getI(), target.getI(), 0.0);
+        assertEquals(original.getJ(), target.getJ(), 0.0);
+        assertEquals(original.isNormalized(), target.isNormalized());
+    }
+
+    @Test
+    void testCopyFromParentClass() {
+        final var randomizer = new UniformRandomizer();
+        final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vc = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vd = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vg = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vh = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vi = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var vj = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+        final var instance = new DualAbsoluteQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
+        final var plain = new DualQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
+
+        assertThrows(IllegalArgumentException.class, () -> instance.copyFrom(plain));
+
+        assertEquals(va, instance.getA(), 0.0);
+        assertEquals(vb, instance.getB(), 0.0);
+        assertEquals(vc, instance.getC(), 0.0);
+        assertEquals(vd, instance.getD(), 0.0);
+        assertEquals(ve, instance.getE(), 0.0);
+        assertEquals(vf, instance.getF(), 0.0);
+        assertEquals(vg, instance.getG(), 0.0);
+        assertEquals(vh, instance.getH(), 0.0);
+        assertEquals(vi, instance.getI(), 0.0);
+        assertEquals(vj, instance.getJ(), 0.0);
     }
 
     @Test
