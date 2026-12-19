@@ -605,33 +605,9 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
                     groundTruthFundamentalMatrix.rightEpipolarLine(m1, l2real);
                     l2real.normalize();
 
-                    // check that epipolar line lies within retinal plane size
-                    // taking into account the following equation
-                    // x*l2.getA() + y*l2.getB() + l2.getC() = 0
-                    double yMinX;
-                    double yMaxX;
-                    if (Math.abs(l2real.getB()) > Double.MIN_VALUE) {
-                        // for x = mMinX
-                        yMinX = -(minX * l2real.getA() + l2real.getC()) / l2real.getB();
-
-                        // for x = mMaxX
-                        yMaxX = -(maxX * l2real.getA() + l2real.getC()) / l2real.getB();
-                    } else {
-                        yMinX = l2real.getA() >= 0.0 ? -Double.MAX_VALUE : Double.MAX_VALUE;
-                        yMaxX = -yMinX;
-                    }
-
-                    // for y = mMinY
-                    final var xMinY = -(minY * l2real.getB() + l2real.getC()) / l2real.getA();
-
-                    // for y = mMaxY
-                    final var xMaxY = -(maxY * l2real.getB() + l2real.getC()) / l2real.getA();
-
                     // if epipolar line does not intersect second image, we need
                     // to repeat with a different sample
-                    repeat = (((yMinX < minY) && (yMaxX < minY)) || ((yMinX > maxY)
-                            && (yMaxX > maxY)) || ((xMinY < minX) && (xMaxY < minX))
-                            || ((xMinY > maxX) && (xMaxY > maxX)));
+                    repeat = !intersectsImage(l2real, minX, maxX, minY, maxY);
                     counter++;
                     currentIter++;
                 }
@@ -690,33 +666,9 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
                     otherFundamentalMatrix.rightEpipolarLine(m1, l2est);
                     l2est.normalize();
 
-                    // check that epipolar line lies within retinal plane size
-                    // taking into account the following equation
-                    // x*l2.getA() + y*l2.getB() + l2.getC() = 0
-                    double yMinX;
-                    double yMaxX;
-                    if (Math.abs(l2est.getB()) > Double.MIN_VALUE) {
-                        // for x = mMinX
-                        yMinX = -(minX * l2est.getA() + l2est.getC()) / l2est.getB();
-
-                        // for x = mMaxX
-                        yMaxX = -(maxX * l2est.getA() + l2est.getC()) / l2est.getB();
-                    } else {
-                        yMinX = l2est.getA() >= 0.0 ? -Double.MAX_VALUE : Double.MAX_VALUE;
-                        yMaxX = -yMinX;
-                    }
-
-                    // for y = mMinY
-                    final var xMinY = -(minY * l2est.getB() + l2est.getC()) / l2est.getA();
-
-                    // for y = mMaxY
-                    final var xMaxY = -(maxY * l2est.getB() + l2est.getC()) / l2est.getA();
-
                     // if epipolar line does not intersect second image, we need
                     // to repeat with a different sample
-                    repeat = (((yMinX < minY) && (yMaxX < minY)) || ((yMinX > maxY)
-                            && (yMaxX > maxY)) || ((xMinY < minX) && (xMaxY < minX))
-                            || ((xMinY > maxX) && (xMaxY > maxX)));
+                    repeat = !intersectsImage(l2est, minX, maxX, minY, maxY);
                     counter++;
                     currentIter++;
                 }
@@ -807,5 +759,41 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
         maxHorizontalDisparityFactor = maxVerticalDisparityFactor = DEFAULT_MAX_DISPARITY_FACTOR;
         maxIterationsFactor = DEFAULT_MAX_ITERATIONS_FACTOR;
         progressDelta = DEFAULT_PROGRESS_DELTA;
+    }
+
+    /**
+     * Checks whether provided epipolar line intersects the retinal plane, taking into account the following
+     * equation x*l.getA() + y*l.getB() + l.getC() = 0.
+     *
+     * @param line line to be checked.
+     * @param minX minimum x value of the retinal plane.
+     * @param maxX maximum x value of the retinal plane.
+     * @param minY minimum y value of the retinal plane.
+     * @param maxY maximum y value of the retinal plane.
+     * @return true if the line intersects the retinal plane, false otherwise.
+     */
+    private static boolean intersectsImage(
+            final Line2D line, final double minX, final double maxX, final double minY, final double maxY) {
+        final double yMinX;
+        final double yMaxX;
+        if (Math.abs(line.getB()) > Double.MIN_VALUE) {
+            // for x = mMinX
+            yMinX = -(minX * line.getA() + line.getC()) / line.getB();
+
+            // for x = mMaxX
+            yMaxX = -(maxX * line.getA() + line.getC()) / line.getB();
+        } else {
+            yMinX = line.getA() >= 0.0 ? -Double.MAX_VALUE : Double.MAX_VALUE;
+            yMaxX = -yMinX;
+        }
+
+        // for y = mMinY
+        final var xMinY = -(minY * line.getB() + line.getC()) / line.getA();
+
+        // for y = mMaxY
+        final var xMaxY = -(maxY * line.getB() + line.getC()) / line.getA();
+
+        return !(((yMinX < minY) && (yMaxX < minY)) || ((yMinX > maxY) && (yMaxX > maxY))
+                || ((xMinY < minX) && (xMaxY < minX)) || ((xMinY > maxX) && (xMaxY > maxX)));
     }
 }

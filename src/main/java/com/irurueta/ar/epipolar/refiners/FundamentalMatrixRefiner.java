@@ -44,7 +44,6 @@ import java.util.List;
  * Typically, a refiner is used by a robust estimator, however it can also be
  * useful in some other situations.
  */
-@SuppressWarnings("DuplicatedCode")
 public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<FundamentalMatrix, Point2D, Point2D> {
 
     /**
@@ -205,28 +204,7 @@ public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<F
             // input values will contain 2 points to compute residuals
             final var nDims = 2 * Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH;
             final var x = new Matrix(numInliers, nDims);
-            final var nSamples = inliers.length();
-            var pos = 0;
-            Point2D leftPoint;
-            Point2D rightPoint;
-            for (var i = 0; i < nSamples; i++) {
-                if (inliers.get(i)) {
-                    // sample is inlier
-                    leftPoint = samples1.get(i);
-                    rightPoint = samples2.get(i);
-                    leftPoint.normalize();
-                    rightPoint.normalize();
-                    x.setElementAt(pos, 0, leftPoint.getHomX());
-                    x.setElementAt(pos, 1, leftPoint.getHomY());
-                    x.setElementAt(pos, 2, leftPoint.getHomW());
-                    x.setElementAt(pos, 3, rightPoint.getHomX());
-                    x.setElementAt(pos, 4, rightPoint.getHomY());
-                    x.setElementAt(pos, 5, rightPoint.getHomW());
-
-                    y[pos] = residuals[i];
-                    pos++;
-                }
-            }
+            RefinementSupport.fillInliers(inliers, samples1, samples2, residuals, true, x, y);
 
             final var evaluator = new LevenbergMarquardtMultiDimensionFunctionEvaluator() {
 
@@ -337,19 +315,7 @@ public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<F
      */
     private double residual(final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint,
                             final Point2D rightPoint) {
-        try {
-            leftPoint.normalize();
-            rightPoint.normalize();
-            fundamentalMatrix.normalize();
-            fundamentalMatrix.leftEpipolarLine(rightPoint, testLine);
-            final var leftDistance = Math.abs(testLine.signedDistance(leftPoint));
-            fundamentalMatrix.rightEpipolarLine(leftPoint, testLine);
-            final var rightDistance = Math.abs(testLine.signedDistance(rightPoint));
-            // return average distance as an error residual
-            return 0.5 * (leftDistance + rightDistance);
-        } catch (final NotReadyException e) {
-            return Double.MAX_VALUE;
-        }
+        return RefinementSupport.residual(fundamentalMatrix, leftPoint, rightPoint, testLine);
     }
 
     /**
@@ -359,20 +325,6 @@ public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<F
      * @return total residual.
      */
     private double totalResidual(final FundamentalMatrix fundamentalMatrix) {
-        var result = 0.0;
-
-        final var nSamples = inliers.length();
-        for (var i = 0; i < nSamples; i++) {
-            if (inliers.get(i)) {
-                // sample is inlier
-                final var leftPoint = samples1.get(i);
-                final var rightPoint = samples2.get(i);
-                leftPoint.normalize();
-                rightPoint.normalize();
-                result += residual(fundamentalMatrix, leftPoint, rightPoint);
-            }
-        }
-
-        return result;
+        return RefinementSupport.totalResidual(fundamentalMatrix, inliers, samples1, samples2, testLine);
     }
 }

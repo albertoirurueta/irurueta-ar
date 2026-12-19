@@ -19,15 +19,12 @@ import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Complex;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.SingularValueDecomposer;
-import com.irurueta.algebra.Utils;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
 import com.irurueta.geometry.Point2D;
-import com.irurueta.geometry.ProjectiveTransformation2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NormalizerException;
 import com.irurueta.geometry.estimators.NotReadyException;
-import com.irurueta.geometry.estimators.Point2DNormalizer;
 import com.irurueta.numerical.NumericalException;
 import com.irurueta.numerical.roots.FirstDegreePolynomialRootsEstimator;
 import com.irurueta.numerical.roots.SecondDegreePolynomialRootsEstimator;
@@ -47,7 +44,7 @@ import java.util.List;
  * accuracy than the 8 points algorithm, because rank-2 is not approximated
  * using SVD, and rather it is accurately enforced.
  */
-public class SevenPointsFundamentalMatrixEstimator extends FundamentalMatrixEstimator {
+public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatrixEstimator {
 
     /**
      * Constant indicating that by default an LMSE solution is not allowed.
@@ -71,26 +68,10 @@ public class SevenPointsFundamentalMatrixEstimator extends FundamentalMatrixEsti
     public static final double EPS = Double.MIN_VALUE;
 
     /**
-     * Indicates whether an LMSE (the Least Mean Square Error) solution is allowed
-     * or not. When an LMSE solution is allowed, more than 7 matched points can
-     * be used for fundamental matrix estimation. If LMSE solution is not
-     * allowed then only the 7 former matched points will be taken into account.
-     */
-    private boolean allowLMSESolution;
-
-    /**
-     * Indicates whether provided matched 2D points must be normalized to
-     * increase the accuracy of the estimation.
-     */
-    private boolean normalizePoints;
-
-    /**
      * Constructor.
      */
     public SevenPointsFundamentalMatrixEstimator() {
         super();
-        allowLMSESolution = DEFAULT_ALLOW_LMSE_SOLUTION;
-        normalizePoints = DEFAULT_NORMALIZE_POINT_CORRESPONDENCES;
     }
 
     /**
@@ -103,83 +84,6 @@ public class SevenPointsFundamentalMatrixEstimator extends FundamentalMatrixEsti
      */
     public SevenPointsFundamentalMatrixEstimator(final List<Point2D> leftPoints, final List<Point2D> rightPoints) {
         super(leftPoints, rightPoints);
-        allowLMSESolution = DEFAULT_ALLOW_LMSE_SOLUTION;
-        normalizePoints = DEFAULT_NORMALIZE_POINT_CORRESPONDENCES;
-    }
-
-    /**
-     * Returns boolean indicating whether an LMSE (the Least Mean Square Error)
-     * solution is allowed or not. When an LMSE solution is allowed, more than 8
-     * matched points can be used for fundamental matrix estimation. If LMSE
-     * solution is not allowed then only the 7 former matched points will be
-     * taken into account.
-     *
-     * @return true if an LMSE solution is allowed, false otherwise.
-     */
-    public boolean isLMSESolutionAllowed() {
-        return allowLMSESolution;
-    }
-
-    /**
-     * Sets boolean indicating whether an LMSE (the Least Mean Square Error)
-     * solution is allowed or not. When an LMSE solution is allowed, more than 8
-     * matched points can be used for fundamental matrix estimation. If LMSE
-     * solution is not allowed then only the 7 former matched points will be
-     * taken into account.
-     *
-     * @param allowed true if an LMSE solution is allowed, false otherwise.
-     * @throws LockedException if this instance is locked because an estimation
-     *                         is in progress.
-     */
-    public void setLMSESolutionAllowed(final boolean allowed) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        allowLMSESolution = allowed;
-    }
-
-    /**
-     * Indicates whether provided matched 2D points must be normalized to
-     * increase the accuracy of the estimation.
-     *
-     * @return true if points must be normalized, false otherwise.
-     */
-    public boolean arePointsNormalized() {
-        return normalizePoints;
-    }
-
-    /**
-     * Sets boolean indicating whether provided matched 2D points must be
-     * normalized to increase the accuracy of the estimation.
-     *
-     * @param normalizePoints true if points must be normalized, false
-     *                        otherwise.
-     * @throws LockedException if this instance is locked because an estimation
-     *                         is in progress.
-     */
-    public void setPointsNormalized(final boolean normalizePoints) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        this.normalizePoints = normalizePoints;
-    }
-
-    /**
-     * Returns boolean indicating whether estimator is ready to start the
-     * fundamental matrix estimation.
-     * This is true when the required minimum number of matched points is
-     * provided to obtain a solution and both left and right views have the
-     * same number of matched points.
-     *
-     * @return true if estimator is ready to start the fundamental matrix
-     * estimation, false otherwise.
-     */
-    @Override
-    public boolean isReady() {
-        return leftPoints != null && rightPoints != null && leftPoints.size() == rightPoints.size()
-                && leftPoints.size() >= MIN_REQUIRED_POINTS;
     }
 
     /**
@@ -220,7 +124,6 @@ public class SevenPointsFundamentalMatrixEstimator extends FundamentalMatrixEsti
      *                                             2D points is degenerate and fundamental matrix
      *                                             estimation fails.
      */
-    @SuppressWarnings("DuplicatedCode")
     public void estimateAll(final List<FundamentalMatrix> result) throws LockedException, NotReadyException,
             FundamentalMatrixEstimatorException {
 
@@ -239,112 +142,9 @@ public class SevenPointsFundamentalMatrixEstimator extends FundamentalMatrixEsti
             listener.onEstimateStart(this);
         }
 
-        final var nPoints = leftPoints.size();
-
         try {
-            ProjectiveTransformation2D leftNormalization = null;
-            ProjectiveTransformation2D rightNormalization = null;
-            final List<Point2D> leftPoints;
-            final List<Point2D> rightPoints;
-            if (normalizePoints) {
-                // normalize points on left view
-                final var normalizer = new Point2DNormalizer(this.leftPoints);
-                normalizer.compute();
-
-                leftNormalization = normalizer.getTransformation();
-
-                // normalize points on right view
-                normalizer.setPoints(this.rightPoints);
-                normalizer.compute();
-
-                rightNormalization = normalizer.getTransformation();
-
-                // normalize to increase accuracy
-                leftNormalization.normalize();
-                rightNormalization.normalize();
-
-                leftPoints = leftNormalization.transformPointsAndReturnNew(this.leftPoints);
-                rightPoints = rightNormalization.transformPointsAndReturnNew(this.rightPoints);
-            } else {
-                leftPoints = this.leftPoints;
-                rightPoints = this.rightPoints;
-            }
-
-            final Matrix a;
-            if (isLMSESolutionAllowed()) {
-                a = new Matrix(nPoints, 9);
-            } else {
-                a = new Matrix(MIN_REQUIRED_POINTS, 9);
-            }
-
-            Point2D leftPoint;
-            Point2D rightPoint;
-            double homLeftX;
-            double homLeftY;
-            double homLeftW;
-            double homRightX;
-            double homRightY;
-            double homRightW;
-            double value0;
-            double value1;
-            double value2;
-            double value3;
-            double value4;
-            double value5;
-            double value6;
-            double value7;
-            double value8;
-            double rowNorm;
-            for (var i = 0; i < nPoints; i++) {
-                leftPoint = leftPoints.get(i);
-                rightPoint = rightPoints.get(i);
-
-                // normalize points to increase accuracy
-                leftPoint.normalize();
-                rightPoint.normalize();
-
-                homLeftX = leftPoint.getHomX();
-                homLeftY = leftPoint.getHomY();
-                homLeftW = leftPoint.getHomW();
-
-                homRightX = rightPoint.getHomX();
-                homRightY = rightPoint.getHomY();
-                homRightW = rightPoint.getHomW();
-
-                // set a row values
-                value0 = homLeftX * homRightX;
-                value1 = homLeftY * homRightX;
-                value2 = homLeftW * homRightX;
-
-                value3 = homLeftX * homRightY;
-                value4 = homLeftY * homRightY;
-                value5 = homLeftW * homRightY;
-
-                value6 = homLeftX * homRightW;
-                value7 = homLeftY * homRightW;
-                value8 = homLeftW * homRightW;
-
-                // normalize row to increase accuracy
-                rowNorm = Math.sqrt(Math.pow(value0, 2.0)
-                        + Math.pow(value1, 2.0) + Math.pow(value2, 2.0)
-                        + Math.pow(value3, 2.0) + Math.pow(value4, 2.0)
-                        + Math.pow(value5, 2.0) + Math.pow(value6, 2.0)
-                        + Math.pow(value7, 2.0) + Math.pow(value8, 2.0));
-
-                a.setElementAt(i, 0, value0 / rowNorm);
-                a.setElementAt(i, 1, value1 / rowNorm);
-                a.setElementAt(i, 2, value2 / rowNorm);
-                a.setElementAt(i, 3, value3 / rowNorm);
-                a.setElementAt(i, 4, value4 / rowNorm);
-                a.setElementAt(i, 5, value5 / rowNorm);
-                a.setElementAt(i, 6, value6 / rowNorm);
-                a.setElementAt(i, 7, value7 / rowNorm);
-                a.setElementAt(i, 8, value8 / rowNorm);
-
-                if (!isLMSESolutionAllowed() && i == (MIN_REQUIRED_POINTS - 1)) {
-                    break;
-                }
-            }
+            final var points = normalizeInputPoints();
+            final var a = buildLinearSystem(points, 9, LinearFundamentalMatrixEstimator::fillFullRow);
 
             final var decomposer = new SingularValueDecomposer(a);
 
@@ -366,58 +166,10 @@ public class SevenPointsFundamentalMatrixEstimator extends FundamentalMatrixEsti
             // to be used for the retrieval of the true fundamental matrix, since
             // the fundamental matrix we are looking for will be a linear
             // combination of such matrices after reshaping the vectors into 3x3
-            // matrices
-            var fundMatrix1 = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
-                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
-            fundMatrix1.setElementAt(0, 0, v.getElementAt(0, 8));
-            fundMatrix1.setElementAt(0, 1, v.getElementAt(1, 8));
-            fundMatrix1.setElementAt(0, 2, v.getElementAt(2, 8));
-            fundMatrix1.setElementAt(1, 0, v.getElementAt(3, 8));
-            fundMatrix1.setElementAt(1, 1, v.getElementAt(4, 8));
-            fundMatrix1.setElementAt(1, 2, v.getElementAt(5, 8));
-            fundMatrix1.setElementAt(2, 0, v.getElementAt(6, 8));
-            fundMatrix1.setElementAt(2, 1, v.getElementAt(7, 8));
-            fundMatrix1.setElementAt(2, 2, v.getElementAt(8, 8));
-
-            var fundMatrix2 = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
-                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
-            fundMatrix2.setElementAt(0, 0, v.getElementAt(0, 7));
-            fundMatrix2.setElementAt(0, 1, v.getElementAt(1, 7));
-            fundMatrix2.setElementAt(0, 2, v.getElementAt(2, 7));
-            fundMatrix2.setElementAt(1, 0, v.getElementAt(3, 7));
-            fundMatrix2.setElementAt(1, 1, v.getElementAt(4, 7));
-            fundMatrix2.setElementAt(1, 2, v.getElementAt(5, 7));
-            fundMatrix2.setElementAt(2, 0, v.getElementAt(6, 7));
-            fundMatrix2.setElementAt(2, 1, v.getElementAt(7, 7));
-            fundMatrix2.setElementAt(2, 2, v.getElementAt(8, 7));
-
-            if (normalizePoints && leftNormalization != null) {
-                // denormalize linear combination of fundamental matrices
-                // fundMatrix1 and fundMatrix2
-                final var transposedRightTransformationMatrix = rightNormalization.asMatrix().transposeAndReturnNew();
-                final var leftTransformationMatrix = leftNormalization.asMatrix();
-
-                // compute fundMatrix1 = transposedRightTransformationMatrix *
-                // fundMatrix1 * leftTransformationMatrix
-                fundMatrix1.multiply(leftTransformationMatrix);
-                fundMatrix1 = transposedRightTransformationMatrix.multiplyAndReturnNew(fundMatrix1);
-
-                // normalize by Frobenius norm to increase accuracy after point
-                // de-normalization
-                var norm = Utils.normF(fundMatrix1);
-                fundMatrix1.multiplyByScalar(1.0 / norm);
-
-                // compute fundMatrix2 = transposedRightTransformationMatrix *
-                // fundMatrix2 * leftTransformationMatrix
-                fundMatrix2.multiply(leftTransformationMatrix);
-                transposedRightTransformationMatrix.multiply(fundMatrix2);
-                fundMatrix2 = transposedRightTransformationMatrix;
-
-                // normalize by Frobenius norm to increase accuracy after point
-                // de-normalization
-                norm = Utils.normF(fundMatrix2);
-                fundMatrix2.multiplyByScalar(1.0 / norm);
-            }
+            // matrices.
+            // If points were normalized, the matrices are denormalized
+            final var fundMatrix1 = denormalize(reshapeColumn(v, 8), points);
+            final var fundMatrix2 = denormalize(reshapeColumn(v, 7), points);
 
             // because fundMatrix1, and fundMatrix2 have been obtained as
             // columns of V, then its Frobenius norm will be 1 because SVD
