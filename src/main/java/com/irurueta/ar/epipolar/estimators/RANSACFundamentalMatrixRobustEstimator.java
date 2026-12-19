@@ -20,12 +20,9 @@ import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.RANSACRobustEstimator;
-import com.irurueta.numerical.robust.RANSACRobustEstimatorListener;
-import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -216,13 +213,7 @@ public class RANSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
      *                                  estimation is already in progress.
      */
     public void setThreshold(final double threshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (threshold <= MIN_THRESHOLD) {
-            throw new IllegalArgumentException();
-        }
-        this.threshold = threshold;
+        this.threshold = checkThreshold(threshold, MIN_THRESHOLD);
     }
 
     /**
@@ -243,9 +234,7 @@ public class RANSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
      * @throws LockedException if estimator is locked.
      */
     public void setComputeAndKeepInliersEnabled(final boolean computeAndKeepInliers) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         this.computeAndKeepInliers = computeAndKeepInliers;
     }
 
@@ -267,9 +256,7 @@ public class RANSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
      * @throws LockedException if estimator is locked.
      */
     public void setComputeAndKeepResidualsEnabled(final boolean computeAndKeepResiduals) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         this.computeAndKeepResiduals = computeAndKeepResiduals;
     }
 
@@ -285,99 +272,12 @@ public class RANSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
      * @throws RobustEstimatorException if estimation fails for any reason
      *                                  (i.e. numerical instability, no solution available, etc).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public FundamentalMatrix estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        final var innerEstimator = new RANSACRobustEstimator<FundamentalMatrix>(new RANSACRobustEstimatorListener<>() {
-
-            // subset of left points
-            private final List<Point2D> subsetLeftPoints = new ArrayList<>();
-
-            // subset of right points
-            private final List<Point2D> subsetRightPoints = new ArrayList<>();
-
-            @Override
-            public double getThreshold() {
-                return threshold;
-            }
-
-            @Override
-            public int getTotalSamples() {
-                return leftPoints.size();
-            }
-
-            @Override
-            public int getSubsetSize() {
-                return getMinRequiredPoints();
-            }
-
-            @Override
-            public void estimatePreliminarSolutions(
-                    final int[] samplesIndices, final List<FundamentalMatrix> solutions) {
-
-                subsetLeftPoints.clear();
-                subsetRightPoints.clear();
-                for (final var samplesIndex : samplesIndices) {
-                    subsetLeftPoints.add(leftPoints.get(samplesIndex));
-                    subsetRightPoints.add(rightPoints.get(samplesIndex));
-                }
-
-                nonRobustEstimate(solutions, subsetLeftPoints, subsetRightPoints);
-            }
-
-            @Override
-            public double computeResidual(final FundamentalMatrix currentEstimation, final int i) {
-                final var leftPoint = leftPoints.get(i);
-                final var rightPoint = rightPoints.get(i);
-                return residual(currentEstimation, leftPoint, rightPoint);
-            }
-
-            @Override
-            public boolean isReady() {
-                return RANSACFundamentalMatrixRobustEstimator.this.isReady();
-            }
-
-            @Override
-            public void onEstimateStart(final RobustEstimator<FundamentalMatrix> estimator) {
-                if (listener != null) {
-                    listener.onEstimateStart(RANSACFundamentalMatrixRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateEnd(final RobustEstimator<FundamentalMatrix> estimator) {
-                if (listener != null) {
-                    listener.onEstimateEnd(RANSACFundamentalMatrixRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateNextIteration(
-                    final RobustEstimator<FundamentalMatrix> estimator, final int iteration) {
-                if (listener != null) {
-                    listener.onEstimateNextIteration(RANSACFundamentalMatrixRobustEstimator.this, iteration);
-                }
-            }
-
-            @Override
-            public void onEstimateProgressChange(
-                    final RobustEstimator<FundamentalMatrix> estimator, final float progress) {
-                if (listener != null) {
-                    listener.onEstimateProgressChange(RANSACFundamentalMatrixRobustEstimator.this, progress);
-                }
-            }
-        });
-
-        try {
-            locked = true;
+        return estimateLocked(() -> {
             inliersData = null;
+            final var innerEstimator = new RANSACRobustEstimator<FundamentalMatrix>(
+                    new FundamentalMatrixInnerListener(this, threshold, null));
             innerEstimator.setComputeAndKeepInliersEnabled(computeAndKeepInliers || refineResult);
             innerEstimator.setComputeAndKeepResidualsEnabled(computeAndKeepResiduals || refineResult);
             innerEstimator.setConfidence(confidence);
@@ -386,13 +286,7 @@ public class RANSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
             final var result = innerEstimator.estimate();
             inliersData = innerEstimator.getInliersData();
             return attemptRefine(result);
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final com.irurueta.numerical.NotReadyException e) {
-            throw new NotReadyException(e);
-        } finally {
-            locked = false;
-        }
+        });
     }
 
     /**

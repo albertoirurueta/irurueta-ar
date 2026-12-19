@@ -20,12 +20,9 @@ import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.RANSACRobustEstimator;
-import com.irurueta.numerical.robust.RANSACRobustEstimatorListener;
-import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -136,13 +133,7 @@ public class RANSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCo
      *                                  estimation is already in progress.
      */
     public void setThreshold(final double threshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (threshold <= MIN_THRESHOLD) {
-            throw new IllegalArgumentException();
-        }
-        this.threshold = threshold;
+        this.threshold = checkThreshold(threshold, MIN_THRESHOLD);
     }
 
     /**
@@ -156,112 +147,16 @@ public class RANSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCo
      * @throws RobustEstimatorException if estimation fails for any reason
      *                                  (i.e. numerical instability, no solution available, etc).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        final var innerEstimator = new RANSACRobustEstimator<ImageOfAbsoluteConic>(
-                new RANSACRobustEstimatorListener<>() {
-
-                    // subset of homographies picked on each iteration
-                    private final List<Transformation2D> subsetHomographies = new ArrayList<>();
-
-                    @Override
-                    public double getThreshold() {
-                        return threshold;
-                    }
-
-                    @Override
-                    public int getTotalSamples() {
-                        return homographies.size();
-                    }
-
-                    @Override
-                    public int getSubsetSize() {
-                        return iacEstimator.getMinNumberOfRequiredHomographies();
-                    }
-
-                    @Override
-                    public void estimatePreliminarSolutions(
-                            final int[] samplesIndices, final List<ImageOfAbsoluteConic> solutions) {
-                        subsetHomographies.clear();
-                        for (var samplesIndex : samplesIndices) {
-                            subsetHomographies.add(homographies.get(samplesIndex));
-                        }
-
-                        try {
-                            iacEstimator.setLMSESolutionAllowed(false);
-                            iacEstimator.setHomographies(subsetHomographies);
-
-                            final var iac = iacEstimator.estimate();
-                            solutions.add(iac);
-                        } catch (final Exception ignored) {
-                            // if anything fails, no solution is added
-                        }
-                    }
-
-                    @Override
-                    public double computeResidual(final ImageOfAbsoluteConic currentEstimation, final int i) {
-                        return residual(currentEstimation, homographies.get(i));
-                    }
-
-                    @Override
-                    public boolean isReady() {
-                        return RANSACImageOfAbsoluteConicRobustEstimator.this.isReady();
-                    }
-
-                    @Override
-                    public void onEstimateStart(final RobustEstimator<ImageOfAbsoluteConic> estimator) {
-                        if (listener != null) {
-                            listener.onEstimateStart(RANSACImageOfAbsoluteConicRobustEstimator.this);
-                        }
-                    }
-
-                    @Override
-                    public void onEstimateEnd(final RobustEstimator<ImageOfAbsoluteConic> estimator) {
-                        if (listener != null) {
-                            listener.onEstimateEnd(RANSACImageOfAbsoluteConicRobustEstimator.this);
-                        }
-                    }
-
-                    @Override
-                    public void onEstimateNextIteration(
-                            final RobustEstimator<ImageOfAbsoluteConic> estimator, final int iteration) {
-                        if (listener != null) {
-                            listener.onEstimateNextIteration(
-                                    RANSACImageOfAbsoluteConicRobustEstimator.this, iteration);
-                        }
-                    }
-
-                    @Override
-                    public void onEstimateProgressChange(
-                            final RobustEstimator<ImageOfAbsoluteConic> estimator, final float progress) {
-                        if (listener != null) {
-                            listener.onEstimateProgressChange(
-                                    RANSACImageOfAbsoluteConicRobustEstimator.this, progress);
-                        }
-                    }
-                });
-
-        try {
-            locked = true;
+        return estimateLocked(() -> {
+            final var innerEstimator = new RANSACRobustEstimator<ImageOfAbsoluteConic>(
+                    new ImageOfAbsoluteConicInnerListener(this, threshold, null));
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             return innerEstimator.estimate();
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final com.irurueta.numerical.NotReadyException e) {
-            throw new NotReadyException(e);
-        } finally {
-            locked = false;
-        }
+        });
     }
 
     /**

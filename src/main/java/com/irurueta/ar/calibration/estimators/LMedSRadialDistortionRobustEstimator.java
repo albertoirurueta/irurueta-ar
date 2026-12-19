@@ -16,20 +16,14 @@
 package com.irurueta.ar.calibration.estimators;
 
 import com.irurueta.ar.calibration.RadialDistortion;
-import com.irurueta.geometry.CoordinatesType;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.LMedSRobustEstimator;
-import com.irurueta.numerical.robust.LMedSRobustEstimatorListener;
-import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Finds the best radial distortion for provided collection of 2D points using
@@ -217,14 +211,7 @@ public class LMedSRadialDistortionRobustEstimator extends RadialDistortionRobust
      *                                  estimation is already in progress.
      */
     public void setStopThreshold(final double stopThreshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (stopThreshold <= MIN_STOP_THRESHOLD) {
-            throw new IllegalArgumentException();
-        }
-
-        this.stopThreshold = stopThreshold;
+        this.stopThreshold = checkThreshold(stopThreshold, MIN_STOP_THRESHOLD);
     }
 
     /**
@@ -239,130 +226,17 @@ public class LMedSRadialDistortionRobustEstimator extends RadialDistortionRobust
      * @throws RobustEstimatorException if estimation fails for any reason
      *                                  (i.e. numerical instability, no solution available, etc).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public RadialDistortion estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        final var innerEstimator = new LMedSRobustEstimator<RadialDistortion>(new LMedSRobustEstimatorListener<>() {
-
-            // point to be reused when computing residuals
-            private final Point2D testPoint = Point2D.create(CoordinatesType.INHOMOGENEOUS_COORDINATES);
-
-            // non-robust radial distortion estimator
-            private final LMSERadialDistortionEstimator radialDistortionEstimator = new LMSERadialDistortionEstimator();
-
-            // subset of distorted (i.e. measured) points
-            private final List<Point2D> subsetDistorted = new ArrayList<>();
-
-            // subset of undistorted (i.e. ideal) points
-            private final List<Point2D> subsetUndistorted = new ArrayList<>();
-
-            @Override
-            public int getTotalSamples() {
-                return distortedPoints.size();
-            }
-
-            @Override
-            public int getSubsetSize() {
-                return MIN_NUMBER_OF_POINTS;
-            }
-
-            @Override
-            public void estimatePreliminarSolutions(
-                    final int[] samplesIndices, final List<RadialDistortion> solutions) {
-                subsetDistorted.clear();
-                subsetDistorted.add(distortedPoints.get(samplesIndices[0]));
-                subsetDistorted.add(distortedPoints.get(samplesIndices[1]));
-
-                subsetUndistorted.clear();
-                subsetUndistorted.add(undistortedPoints.get(samplesIndices[0]));
-                subsetUndistorted.add(undistortedPoints.get(samplesIndices[1]));
-
-                try {
-                    radialDistortionEstimator.setPoints(distortedPoints, undistortedPoints);
-                    radialDistortionEstimator.setPoints(subsetDistorted, subsetUndistorted);
-
-                    final var distortion = radialDistortionEstimator.estimate();
-                    solutions.add(distortion);
-                } catch (final Exception ignored) {
-                    // if anything fails, no solution is added
-                }
-            }
-
-            @Override
-            public double computeResidual(final RadialDistortion currentEstimation, final int i) {
-                final var distortedPoint = distortedPoints.get(i);
-                final var undistortedPoint = undistortedPoints.get(i);
-
-                currentEstimation.distort(undistortedPoint, testPoint);
-
-                return testPoint.distanceTo(distortedPoint);
-            }
-
-            @Override
-            public boolean isReady() {
-                return LMedSRadialDistortionRobustEstimator.this.isReady();
-            }
-
-            @Override
-            public void onEstimateStart(final RobustEstimator<RadialDistortion> estimator) {
-                try {
-                    radialDistortionEstimator.setLMSESolutionAllowed(false);
-                    radialDistortionEstimator.setIntrinsic(getIntrinsic());
-                } catch (final Exception e) {
-                    Logger.getLogger(LMedSRadialDistortionRobustEstimator.class.getName()).log(Level.WARNING,
-                            "Could not set intrinsic parameters on radial distortion estimator", e);
-                }
-
-                if (listener != null) {
-                    listener.onEstimateStart(LMedSRadialDistortionRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateEnd(final RobustEstimator<RadialDistortion> estimator) {
-                if (listener != null) {
-                    listener.onEstimateEnd(LMedSRadialDistortionRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateNextIteration(
-                    final RobustEstimator<RadialDistortion> estimator, final int iteration) {
-                if (listener != null) {
-                    listener.onEstimateNextIteration(LMedSRadialDistortionRobustEstimator.this, iteration);
-                }
-            }
-
-            @Override
-            public void onEstimateProgressChange(
-                    final RobustEstimator<RadialDistortion> estimator, final float progress) {
-                if (listener != null) {
-                    listener.onEstimateProgressChange(LMedSRadialDistortionRobustEstimator.this, progress);
-                }
-            }
-        });
-
-        try {
-            locked = true;
+        return estimateLocked(() -> {
+            final var innerEstimator = new LMedSRobustEstimator<RadialDistortion>(
+                    new RadialDistortionInnerListener(this, stopThreshold, null));
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             innerEstimator.setStopThreshold(stopThreshold);
             return innerEstimator.estimate();
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final com.irurueta.numerical.NotReadyException e) {
-            throw new NotReadyException(e);
-        } finally {
-            locked = false;
-        }
+        });
     }
 
     /**

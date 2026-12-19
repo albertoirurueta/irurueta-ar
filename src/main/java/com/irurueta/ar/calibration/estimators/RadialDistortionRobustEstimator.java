@@ -33,54 +33,12 @@ import java.util.List;
  * Implementations of this class should be able to detect and discard outliers
  * in order to find the best solution
  */
-public abstract class RadialDistortionRobustEstimator {
+public abstract class RadialDistortionRobustEstimator
+        extends RobustEstimatorBase<RadialDistortionRobustEstimatorListener> {
     /**
      * Default robust estimator method when none is provided.
      */
     public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.PROMEDS;
-
-    /**
-     * Default amount of progress variation before notifying a change in
-     * estimation progress. By default, this is set to 5%.
-     */
-    public static final float DEFAULT_PROGRESS_DELTA = 0.05f;
-
-    /**
-     * Minimum allowed value for progress delta.
-     */
-    public static final float MIN_PROGRESS_DELTA = 0.0f;
-
-    /**
-     * Maximum allowed value for progress delta.
-     */
-    public static final float MAX_PROGRESS_DELTA = 1.0f;
-
-    /**
-     * Constant defining default confidence of the estimated result, which is
-     * 99%. This means that with a probability of 99% estimation will be
-     * accurate because chosen sub-samples will be inliers.
-     */
-    public static final double DEFAULT_CONFIDENCE = 0.99;
-
-    /**
-     * Default maximum allowed number of iterations.
-     */
-    public static final int DEFAULT_MAX_ITERATIONS = 5000;
-
-    /**
-     * Minimum allowed confidence value.
-     */
-    public static final double MIN_CONFIDENCE = 0.0;
-
-    /**
-     * Maximum allowed confidence value.
-     */
-    public static final double MAX_CONFIDENCE = 1.0;
-
-    /**
-     * Minimum allowed number of iterations.
-     */
-    public static final int MIN_ITERATIONS = 1;
 
     /**
      * Minimum number of required point correspondences to estimate a radial
@@ -144,45 +102,10 @@ public abstract class RadialDistortionRobustEstimator {
     protected int numKParams;
 
     /**
-     * Listener to be notified of events such as when estimation starts, ends
-     * or its progress significantly changes.
-     */
-    protected RadialDistortionRobustEstimatorListener listener;
-
-    /**
-     * Indicates if this estimator is locked because an estimation is being
-     * computed.
-     */
-    protected volatile boolean locked;
-
-    /**
-     * Amount of progress variation before notifying a progress change during
-     * estimation.
-     */
-    protected float progressDelta;
-
-    /**
-     * Amount of confidence expressed as a value between 0.0 and 1.0 (which is
-     * equivalent to 100%). The amount of confidence indicates the probability
-     * that the estimated result is correct. Usually this value will be close
-     * to 1.0, but not exactly 1.0.
-     */
-    protected double confidence;
-
-    /**
-     * Maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     */
-    protected int maxIterations;
-
-    /**
      * Constructor.
      */
     protected RadialDistortionRobustEstimator() {
-        progressDelta = DEFAULT_PROGRESS_DELTA;
-        confidence = DEFAULT_CONFIDENCE;
-        maxIterations = DEFAULT_MAX_ITERATIONS;
+        super();
         horizontalFocalLength = verticalFocalLength = DEFAULT_FOCAL_LENGTH;
         skew = DEFAULT_SKEW;
         numKParams = DEFAULT_NUM_K_PARAMS;
@@ -277,146 +200,6 @@ public abstract class RadialDistortionRobustEstimator {
     }
 
     /**
-     * Returns reference to listener to be notified of events such as when
-     * estimation starts, ends or its progress significantly changes.
-     *
-     * @return listener to be notified of events.
-     */
-    public RadialDistortionRobustEstimatorListener getListener() {
-        return listener;
-    }
-
-    /**
-     * Sets listener to be notified of events such as when estimation starts,
-     * ends or its progress significantly changes.
-     *
-     * @param listener listener to be notified of events.
-     * @throws LockedException if robust estimator is locked.
-     */
-    public void setListener(final RadialDistortionRobustEstimatorListener listener) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.listener = listener;
-    }
-
-    /**
-     * Indicates whether listener has been provided and is available for
-     * retrieval.
-     *
-     * @return true if available, false otherwise.
-     */
-    public boolean isListenerAvailable() {
-        return listener != null;
-    }
-
-    /**
-     * Indicates if this instance is locked because estimation is being computed.
-     *
-     * @return true if locked, false otherwise.
-     */
-    public boolean isLocked() {
-        return locked;
-    }
-
-    /**
-     * Returns amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @return amount of progress variation before notifying a progress change
-     * during estimation.
-     */
-    public float getProgressDelta() {
-        return progressDelta;
-    }
-
-    /**
-     * Sets amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @param progressDelta amount of progress variation before notifying a
-     *                      progress change during estimation.
-     * @throws IllegalArgumentException if progress delta is less than zero or
-     *                                  greater than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setProgressDelta(final float progressDelta) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (progressDelta < MIN_PROGRESS_DELTA || progressDelta > MAX_PROGRESS_DELTA) {
-            throw new IllegalArgumentException();
-        }
-        this.progressDelta = progressDelta;
-    }
-
-    /**
-     * Returns amount of confidence expressed as a value between 0.0 and 1.0
-     * (which is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @return amount of confidence as a value between 0.0 and 1.0.
-     */
-    public double getConfidence() {
-        return confidence;
-    }
-
-    /**
-     * Sets amount of confidence expressed as a value between 0.0 and 1.0 (which
-     * is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @param confidence confidence to be set as a value between 0.0 and 1.0.
-     * @throws IllegalArgumentException if provided value is not between 0.0 and
-     *                                  1.0.
-     * @throws LockedException          if this estimator is locked because an estimator
-     *                                  is being computed.
-     */
-    public void setConfidence(final double confidence) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (confidence < MIN_CONFIDENCE || confidence > MAX_CONFIDENCE) {
-            throw new IllegalArgumentException();
-        }
-        this.confidence = confidence;
-    }
-
-    /**
-     * Returns maximum allowed number of iterations. If maximum allowed number
-     * of iterations is achieved without converging to a result when calling
-     * estimate(), a RobustEstimatorException will be raised.
-     *
-     * @return maximum allowed number of iterations.
-     */
-    public int getMaxIterations() {
-        return maxIterations;
-    }
-
-    /**
-     * Sets maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval
-     *
-     * @param maxIterations maximum allowed number of iterations to be set.
-     * @throws IllegalArgumentException if provided value is less than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setMaxIterations(final int maxIterations) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (maxIterations < MIN_ITERATIONS) {
-            throw new IllegalArgumentException();
-        }
-        this.maxIterations = maxIterations;
-    }
-
-    /**
      * Sets list of corresponding distorted and undistorted points.
      *
      * @param distortedPoints   list of distorted points. Distorted points are
@@ -428,10 +211,7 @@ public abstract class RadialDistortionRobustEstimator {
      */
     public void setPoints(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints)
             throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         internalSetPoints(distortedPoints, undistortedPoints);
     }
 
@@ -475,10 +255,7 @@ public abstract class RadialDistortionRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setDistortionCenter(final Point2D distortionCenter) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         this.distortionCenter = distortionCenter;
     }
 
@@ -498,10 +275,7 @@ public abstract class RadialDistortionRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setHorizontalFocalLength(final double horizontalFocalLength) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         this.horizontalFocalLength = horizontalFocalLength;
     }
 
@@ -521,10 +295,7 @@ public abstract class RadialDistortionRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setVerticalFocalLength(final double verticalFocalLength) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         this.verticalFocalLength = verticalFocalLength;
     }
 
@@ -544,10 +315,7 @@ public abstract class RadialDistortionRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setSkew(final double skew) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         this.skew = skew;
     }
 
@@ -592,10 +360,7 @@ public abstract class RadialDistortionRobustEstimator {
     public void setIntrinsic(
             final Point2D distortionCenter, final double horizontalFocalLength, final double verticalFocalLength,
             final double skew) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         this.distortionCenter = distortionCenter;
         this.horizontalFocalLength = horizontalFocalLength;
         this.verticalFocalLength = verticalFocalLength;
@@ -619,9 +384,7 @@ public abstract class RadialDistortionRobustEstimator {
      * @throws IllegalArgumentException if number of parameters is less than 1.
      */
     public void setNumKParams(final int numKParams) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         if (numKParams < MIN_K_PARAMS) {
             throw new IllegalArgumentException();
         }
@@ -646,6 +409,7 @@ public abstract class RadialDistortionRobustEstimator {
      *
      * @return true if estimator is ready, false otherwise.
      */
+    @Override
     public boolean isReady() {
         return arePointsAvailable() && areValidPoints(distortedPoints, undistortedPoints);
     }

@@ -20,12 +20,9 @@ import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.LMedSRobustEstimator;
-import com.irurueta.numerical.robust.LMedSRobustEstimatorListener;
-import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -167,13 +164,7 @@ public class LMedSImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCon
      *                                  estimation is already in progress.
      */
     public void setStopThreshold(final double stopThreshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (stopThreshold <= MIN_STOP_THRESHOLD) {
-            throw new IllegalArgumentException();
-        }
-        this.stopThreshold = stopThreshold;
+        this.stopThreshold = checkThreshold(stopThreshold, MIN_STOP_THRESHOLD);
     }
 
     /**
@@ -187,107 +178,17 @@ public class LMedSImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCon
      * @throws RobustEstimatorException if estimation fails for any reason
      *                                  (i.e. numerical instability, no solution available, etc).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        final var innerEstimator = new LMedSRobustEstimator<ImageOfAbsoluteConic>(new LMedSRobustEstimatorListener<>() {
-
-            // subset of homographies picked on each iteration
-            private final List<Transformation2D> subsetHomographies = new ArrayList<>();
-
-            @Override
-            public int getTotalSamples() {
-                return homographies.size();
-            }
-
-            @Override
-            public int getSubsetSize() {
-                return iacEstimator.getMinNumberOfRequiredHomographies();
-            }
-
-            @Override
-            public void estimatePreliminarSolutions(
-                    final int[] samplesIndices, final List<ImageOfAbsoluteConic> solutions) {
-                subsetHomographies.clear();
-                for (final var samplesIndex : samplesIndices) {
-                    subsetHomographies.add(homographies.get(samplesIndex));
-                }
-
-                try {
-                    iacEstimator.setLMSESolutionAllowed(false);
-                    iacEstimator.setHomographies(subsetHomographies);
-
-                    final var iac = iacEstimator.estimate();
-                    solutions.add(iac);
-                } catch (final Exception ignored) {
-                    // if anything fails, no solution is added
-                }
-            }
-
-            @Override
-            public double computeResidual(final ImageOfAbsoluteConic currentEstimation, final int i) {
-                return residual(currentEstimation, homographies.get(i));
-            }
-
-            @Override
-            public boolean isReady() {
-                return LMedSImageOfAbsoluteConicRobustEstimator.this.isReady();
-            }
-
-            @Override
-            public void onEstimateStart(final RobustEstimator<ImageOfAbsoluteConic> estimator) {
-                if (listener != null) {
-                    listener.onEstimateStart(LMedSImageOfAbsoluteConicRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateEnd(final RobustEstimator<ImageOfAbsoluteConic> estimator) {
-                if (listener != null) {
-                    listener.onEstimateEnd(LMedSImageOfAbsoluteConicRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateNextIteration(
-                    final RobustEstimator<ImageOfAbsoluteConic> estimator, final int iteration) {
-                if (listener != null) {
-                    listener.onEstimateNextIteration(
-                            LMedSImageOfAbsoluteConicRobustEstimator.this, iteration);
-                }
-            }
-
-            @Override
-            public void onEstimateProgressChange(
-                    final RobustEstimator<ImageOfAbsoluteConic> estimator, final float progress) {
-                if (listener != null) {
-                    listener.onEstimateProgressChange(
-                            LMedSImageOfAbsoluteConicRobustEstimator.this, progress);
-                }
-            }
-        });
-
-        try {
-            locked = true;
+        return estimateLocked(() -> {
+            final var innerEstimator = new LMedSRobustEstimator<ImageOfAbsoluteConic>(
+                    new ImageOfAbsoluteConicInnerListener(this, stopThreshold, null));
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             innerEstimator.setStopThreshold(stopThreshold);
             return innerEstimator.estimate();
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final com.irurueta.numerical.NotReadyException e) {
-            throw new NotReadyException(e);
-        } finally {
-            locked = false;
-        }
+        });
     }
 
     /**

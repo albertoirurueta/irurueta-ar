@@ -20,12 +20,9 @@ import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.LMedSRobustEstimator;
-import com.irurueta.numerical.robust.LMedSRobustEstimatorListener;
-import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -228,14 +225,7 @@ public class LMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRobu
      *                                  estimation is already in progress.
      */
     public void setStopThreshold(final double stopThreshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (stopThreshold <= MIN_STOP_THRESHOLD) {
-            throw new IllegalArgumentException();
-        }
-
-        this.stopThreshold = stopThreshold;
+        this.stopThreshold = checkThreshold(stopThreshold, MIN_STOP_THRESHOLD);
     }
 
     /**
@@ -252,91 +242,10 @@ public class LMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRobu
      */
     @Override
     public FundamentalMatrix estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        final var innerEstimator = new LMedSRobustEstimator<FundamentalMatrix>(new LMedSRobustEstimatorListener<>() {
-
-            // subset of left points
-            private final List<Point2D> subsetLeftPoints = new ArrayList<>();
-
-            // subset of right points
-            private final List<Point2D> subsetRightPoints = new ArrayList<>();
-
-            @Override
-            public int getTotalSamples() {
-                return leftPoints.size();
-            }
-
-            @Override
-            public int getSubsetSize() {
-                return getMinRequiredPoints();
-            }
-
-            @Override
-            public void estimatePreliminarSolutions(
-                    final int[] samplesIndices, final List<FundamentalMatrix> solutions) {
-
-                subsetLeftPoints.clear();
-                subsetRightPoints.clear();
-                for (final var samplesIndex : samplesIndices) {
-                    subsetLeftPoints.add(leftPoints.get(samplesIndex));
-                    subsetRightPoints.add(rightPoints.get(samplesIndex));
-                }
-
-                nonRobustEstimate(solutions, subsetLeftPoints, subsetRightPoints);
-            }
-
-            @Override
-            public double computeResidual(final FundamentalMatrix currentEstimation, final int i) {
-                final var leftPoint = leftPoints.get(i);
-                final var rightPoint = rightPoints.get(i);
-                return residual(currentEstimation, leftPoint, rightPoint);
-            }
-
-            @Override
-            public boolean isReady() {
-                return LMedSFundamentalMatrixRobustEstimator.this.isReady();
-            }
-
-            @Override
-            public void onEstimateStart(final RobustEstimator<FundamentalMatrix> estimator) {
-                if (listener != null) {
-                    listener.onEstimateStart(LMedSFundamentalMatrixRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateEnd(final RobustEstimator<FundamentalMatrix> estimator) {
-                if (listener != null) {
-                    listener.onEstimateEnd(LMedSFundamentalMatrixRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateNextIteration(
-                    final RobustEstimator<FundamentalMatrix> estimator, final int iteration) {
-                if (listener != null) {
-                    listener.onEstimateNextIteration(LMedSFundamentalMatrixRobustEstimator.this, iteration);
-                }
-            }
-
-            @Override
-            public void onEstimateProgressChange(
-                    final RobustEstimator<FundamentalMatrix> estimator, final float progress) {
-                if (listener != null) {
-                    listener.onEstimateProgressChange(LMedSFundamentalMatrixRobustEstimator.this, progress);
-                }
-            }
-        });
-
-        try {
-            locked = true;
+        return estimateLocked(() -> {
             inliersData = null;
+            final var innerEstimator = new LMedSRobustEstimator<FundamentalMatrix>(
+                    new FundamentalMatrixInnerListener(this, stopThreshold, null));
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
@@ -344,13 +253,7 @@ public class LMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRobu
             final var result = innerEstimator.estimate();
             inliersData = innerEstimator.getInliersData();
             return attemptRefine(result);
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final com.irurueta.numerical.NotReadyException e) {
-            throw new NotReadyException(e);
-        } finally {
-            locked = false;
-        }
+        });
     }
 
     /**

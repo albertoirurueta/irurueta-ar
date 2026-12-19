@@ -31,55 +31,13 @@ import java.util.List;
  * Robust estimators can be used to estimate a more precise triangulation when
  * there are more than 2 views where points have been matched.
  */
-public abstract class RobustSinglePoint3DTriangulator {
+public abstract class RobustSinglePoint3DTriangulator
+        extends RobustEstimatorBase<RobustSinglePoint3DTriangulatorListener> {
 
     /**
      * Default robust estimator method when none is provided.
      */
     public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.PROMEDS;
-
-    /**
-     * Default amount of progress variation before notifying a change in
-     * estimation progress. By default, this is set to 5%.
-     */
-    public static final float DEFAULT_PROGRESS_DELTA = 0.05f;
-
-    /**
-     * Minimum allowed value for progress delta.
-     */
-    public static final float MIN_PROGRESS_DELTA = 0.0f;
-
-    /**
-     * Maximum allowed value for progress delta.
-     */
-    public static final float MAX_PROGRESS_DELTA = 1.0f;
-
-    /**
-     * Constant defining default confidence of the estimated result, which is
-     * 99%. This means that with a probability of 99% estimation will be
-     * accurate because chose sub-samples will be inliers.
-     */
-    public static final double DEFAULT_CONFIDENCE = 0.99;
-
-    /**
-     * Default maximum allowed number of iterations.
-     */
-    public static final int DEFAULT_MAX_ITERATIONS = 5000;
-
-    /**
-     * Minimum allowed confidence value.
-     */
-    public static final double MIN_CONFIDENCE = 0.0;
-
-    /**
-     * Maximum allowed confidence value.
-     */
-    public static final double MAX_CONFIDENCE = 1.0;
-
-    /**
-     * Minimum allowed number of iterations.
-     */
-    public static final int MIN_ITERATIONS = 1;
 
     /**
      * Minimum required number of views to triangulate 3D points.
@@ -105,12 +63,6 @@ public abstract class RobustSinglePoint3DTriangulator {
     protected List<PinholeCamera> cameras;
 
     /**
-     * Listener to be notified of events such as when estimation starts, ends or
-     * its progress significantly changes.
-     */
-    protected RobustSinglePoint3DTriangulatorListener listener;
-
-    /**
      * Indicates whether a solution to an homogeneous system of equations should
      * be found. Typically, this should be true, since even points and cameras
      * at infinity can be used. If points are close and geometry is
@@ -120,40 +72,10 @@ public abstract class RobustSinglePoint3DTriangulator {
     protected boolean useHomogeneousSolution;
 
     /**
-     * Indicates if this estimator is locked because an estimation is being
-     * computed.
-     */
-    protected volatile boolean locked;
-
-    /**
-     * Amount of progress variation before notifying a progress change during
-     * estimation.
-     */
-    protected float progressDelta;
-
-    /**
-     * Amount of confidence expressed as a value between 0.0 and 1.0 (which is
-     * equivalent to 100%). The amount of confidence indicates the probability
-     * that the estimated result is correct. Usually this value will be close
-     * to 1.0, but not exactly 1.0.
-     */
-    protected double confidence;
-
-    /**
-     * Maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     */
-    protected int maxIterations;
-
-    /**
      * Constructor.
      */
     protected RobustSinglePoint3DTriangulator() {
         useHomogeneousSolution = DEFAULT_USE_HOMOGENEOUS_SOLUTION;
-        progressDelta = DEFAULT_PROGRESS_DELTA;
-        confidence = DEFAULT_CONFIDENCE;
-        maxIterations = DEFAULT_MAX_ITERATIONS;
     }
 
     /**
@@ -205,40 +127,6 @@ public abstract class RobustSinglePoint3DTriangulator {
     }
 
     /**
-     * Returns reference to listener to be notified of events such as when
-     * estimation starts, ends or its progress significantly changes.
-     *
-     * @return listener to be notified of events.
-     */
-    public RobustSinglePoint3DTriangulatorListener getListener() {
-        return listener;
-    }
-
-    /**
-     * Sets listener to be notified of events such as when estimation starts,
-     * ends or its progress significantly changes.
-     *
-     * @param listener listener to be notified of events.
-     * @throws LockedException if robust estimator is locked.
-     */
-    public void setListener(final RobustSinglePoint3DTriangulatorListener listener) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.listener = listener;
-    }
-
-    /**
-     * Indicates whether listener has been provided and is available for
-     * retrieval.
-     *
-     * @return true if available, false otherwise.
-     */
-    public boolean isListenerAvailable() {
-        return listener != null;
-    }
-
-    /**
      * Indicates whether a solution to an homogeneous system of equations should
      * be found. Typically, this should be true, since even points and cameras
      * at infinity can be used. If points are close and geometry is
@@ -264,117 +152,8 @@ public abstract class RobustSinglePoint3DTriangulator {
      * @throws LockedException if this instance is locked.
      */
     public void setUseHomogeneousSolution(final boolean useHomogeneousSolution) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         this.useHomogeneousSolution = useHomogeneousSolution;
-    }
-
-    /**
-     * Indicates if this instance is locked because triangulation is being
-     * computed.
-     *
-     * @return true if locked, false otherwise.
-     */
-    public boolean isLocked() {
-        return locked;
-    }
-
-    /**
-     * Returns amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @return amount of progress variation before notifying a progress change
-     * during estimation.
-     */
-    public float getProgressDelta() {
-        return progressDelta;
-    }
-
-    /**
-     * Sets amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @param progressDelta amount of progress variation before notifying a
-     *                      progress change during estimation.
-     * @throws IllegalArgumentException if progress delta is less than zero or
-     *                                  greater than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setProgressDelta(final float progressDelta) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (progressDelta < MIN_PROGRESS_DELTA || progressDelta > MAX_PROGRESS_DELTA) {
-            throw new IllegalArgumentException();
-        }
-        this.progressDelta = progressDelta;
-    }
-
-    /**
-     * Returns amount of confidence expressed as a value between 0.0 and 1.0
-     * (which is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @return amount of confidence as a value between 0.0 and 1.0.
-     */
-    public double getConfidence() {
-        return confidence;
-    }
-
-    /**
-     * Sets amount of confidence expressed as a value between 0.0 and 1.0 (which
-     * is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @param confidence confidence to be set as a value between 0.0 and 1.0.
-     * @throws IllegalArgumentException if provided value is not between 0.0 and
-     *                                  1.0.
-     * @throws LockedException          if this estimator is locked because an estimator
-     *                                  is being computed.
-     */
-    public void setConfidence(final double confidence) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (confidence < MIN_CONFIDENCE || confidence > MAX_CONFIDENCE) {
-            throw new IllegalArgumentException();
-        }
-        this.confidence = confidence;
-    }
-
-    /**
-     * Returns maximum allowed number of iterations. If maximum allowed number
-     * of iterations is achieved without converging to a result when calling
-     * estimate(), a RobustEstimatorException will be raised.
-     *
-     * @return maximum allowed number of iterations.
-     */
-    public int getMaxIterations() {
-        return maxIterations;
-    }
-
-    /**
-     * Sets maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     *
-     * @param maxIterations maximum allowed number of iterations to be set.
-     * @throws IllegalArgumentException if provided value is less than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setMaxIterations(final int maxIterations) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (maxIterations < MIN_ITERATIONS) {
-            throw new IllegalArgumentException();
-        }
-        this.maxIterations = maxIterations;
     }
 
     /**
@@ -391,9 +170,7 @@ public abstract class RobustSinglePoint3DTriangulator {
      */
     public void setPointsAndCameras(final List<Point2D> points2D, final List<PinholeCamera> cameras)
             throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         internalSetPointsAndCameras(points2D, cameras);
     }
 
@@ -452,6 +229,7 @@ public abstract class RobustSinglePoint3DTriangulator {
      *
      * @return true if this instance is ready, false otherwise.
      */
+    @Override
     public boolean isReady() {
         return SinglePoint3DTriangulator.areValidPointsAndCameras(points2D, cameras);
     }
