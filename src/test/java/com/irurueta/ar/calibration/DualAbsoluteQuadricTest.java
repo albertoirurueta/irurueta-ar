@@ -616,8 +616,9 @@ class DualAbsoluteQuadricTest {
         final var vj = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
         final var original = new DualAbsoluteQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
-        final var other = new DualAbsoluteQuadric(original);
-        other.setA(other.getA() + 1.0);
+        final var other = new DualAbsoluteQuadric(va + 1.0, vb + 1.0, vc + 1.0, vd + 1.0, ve + 1.0,
+                vf + 1.0, vg + 1.0, vh + 1.0, vi + 1.0, vj + 1.0);
+        other.normalize();
 
         // copy from
         other.copyFrom(original);
@@ -632,10 +633,12 @@ class DualAbsoluteQuadricTest {
         assertEquals(original.getH(), other.getH(), 0.0);
         assertEquals(original.getI(), other.getI(), 0.0);
         assertEquals(original.getJ(), other.getJ(), 0.0);
+        assertEquals(original.isNormalized(), other.isNormalized());
 
         // copy to
-        final var target = new DualAbsoluteQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
-        target.setA(target.getA() + 1.0);
+        final var target = new DualAbsoluteQuadric(va + 1.0, vb + 1.0, vc + 1.0, vd + 1.0, ve + 1.0,
+                vf + 1.0, vg + 1.0, vh + 1.0, vi + 1.0, vj + 1.0);
+        target.normalize();
         original.copyTo(target);
 
         assertEquals(original.getA(), target.getA(), 0.0);

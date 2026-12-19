@@ -317,8 +317,9 @@ class DualImageOfAbsoluteConicTest {
         final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
         final var original = new DualImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
-        final var other = new DualImageOfAbsoluteConic(original);
-        other.setA(other.getA() + 1.0);
+        final var other = new DualImageOfAbsoluteConic(va + 1.0, vb + 1.0, vc + 1.0,
+                vd + 1.0, ve + 1.0, vf + 1.0);
+        other.normalize();
 
         // copy from
         other.copyFrom(original);
@@ -329,10 +330,12 @@ class DualImageOfAbsoluteConicTest {
         assertEquals(original.getD(), other.getD(), 0.0);
         assertEquals(original.getE(), other.getE(), 0.0);
         assertEquals(original.getF(), other.getF(), 0.0);
+        assertEquals(original.isNormalized(), other.isNormalized());
 
         // copy to
-        final var target = new DualImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
-        target.setA(target.getA() + 1.0);
+        final var target = new DualImageOfAbsoluteConic(va + 1.0, vb + 1.0, vc + 1.0,
+                vd + 1.0, ve + 1.0, vf + 1.0);
+        target.normalize();
         original.copyTo(target);
 
         assertEquals(original.getA(), target.getA(), 0.0);
