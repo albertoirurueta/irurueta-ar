@@ -110,15 +110,11 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
     /**
      * Called when cameras for provided matched pair of views have been estimated in an
      * Euclidean stratum (up to certain translation and rotation).
-     * Implementations using SLAM techniques by mixing additional sensor data (i.e.
-     * gyroscope and accelerometer) to estimate scale of each view pair, might also have
-     * some inaccuracies in estimated scale.
      *
      * @param reconstructor re-constructor raising this event.
      * @param viewId1       id of previous view (i.e. 1st view).
      * @param viewId2       id of current view (i.e. 2nd view).
-     * @param scale         estimated scale. When using SLAM this is estimated up to a certain
-     *                      accuracy.
+     * @param scale         estimated scale, derived from the value supplied by the listener.
      * @param camera1       estimated Euclidean camera for previous view (i.e. 1st view).
      * @param camera2       estimated Euclidean camera for current view (i.e. 2nd view).
      */
@@ -133,8 +129,7 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      * @param reconstructor re-constructor raising this event.
      * @param viewId1       id of previous view (i.e. 1st view).
      * @param viewId2       id of current view (i.e. 2nd view).
-     * @param scale         estimated scale. When using SLAM this is estimated up to a certain
-     *                      accuracy.
+     * @param scale         estimated scale, derived from the value supplied by the listener.
      * @param points        reconstructed 3D points in Euclidean space.
      */
     void onEuclideanReconstructedPointsEstimated(R reconstructor,

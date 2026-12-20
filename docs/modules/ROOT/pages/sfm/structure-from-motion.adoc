@@ -91,10 +91,15 @@ family:
 |`SparseReconstructor`
 |The general, incremental multi-view pipeline (`BaseSparseReconstructor` is its shared orchestrator).
 
-|`Slam*SparseReconstructor` / `AbsoluteOrientationSlam*SparseReconstructor` (+ constant-velocity-model variants)
-|The same pipelines fused with inertial-sensor (accelerometer/gyroscope) SLAM estimates to resolve absolute
-scale and orientation without relying on scene assumptions.
+|`KnownBaselineSparseReconstructor`
+|The general multi-view pipeline using a known baseline between the first two views to obtain metric scale.
+
+|`KnownBaselineTwoViewsSparseReconstructor`
+|The two-views pipeline using a known baseline between both views to obtain metric scale.
 |===
+
+NOTE: Images alone give geometry up to scale. A known baseline gives exact scale, with arbitrary position and
+orientation.
 
 == Example
 
