@@ -152,12 +152,12 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
     /**
      * Sets aspect ratio for initial cameras using DAQ or DIAC methods.
      *
-     * @param initialCamerasAspectRatio aspect ratio for initial cameras using DAQ or DIAC
+     * @param newInitialCamerasAspectRatio aspect ratio for initial cameras using DAQ or DIAC
      *                                  methods.
      * @return this instance so that method can be easily chained.
      */
-    public T setInitialCamerasAspectRatio(final double initialCamerasAspectRatio) {
-        this.initialCamerasAspectRatio = initialCamerasAspectRatio;
+    public T setInitialCamerasAspectRatio(final double newInitialCamerasAspectRatio) {
+        this.initialCamerasAspectRatio = newInitialCamerasAspectRatio;
         //noinspection unchecked
         return (T) this;
     }
@@ -177,12 +177,12 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * Sets horizontal principal point value to use for initial cameras estimation
      * using DIAC or DAQ methods.
      *
-     * @param principalPointX horizontal principal point value to use for initial
+     * @param newPrincipalPointX horizontal principal point value to use for initial
      *                        cameras estimation using DIAC or DAQ methods.
      * @return this instance so that method can be easily chained.
      */
-    public T setPrincipalPointX(final double principalPointX) {
-        this.principalPointX = principalPointX;
+    public T setPrincipalPointX(final double newPrincipalPointX) {
+        this.principalPointX = newPrincipalPointX;
         //noinspection unchecked
         return (T) this;
     }
@@ -202,12 +202,12 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * Sets vertical principal point value to use for initial cameras estimation using
      * DIAC or DAQ methods.
      *
-     * @param principalPointY vertical principal point value to use for initial cameras
+     * @param newPrincipalPointY vertical principal point value to use for initial cameras
      *                        estimation using DIAC or DAQ methods.
      * @return this instance so that method can be easily chained.
      */
-    public T setPrincipalPointY(final double principalPointY) {
-        this.principalPointY = principalPointY;
+    public T setPrincipalPointY(final double newPrincipalPointY) {
+        this.principalPointY = newPrincipalPointY;
         //noinspection unchecked
         return (T) this;
     }
@@ -256,15 +256,15 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * Sets value indicating whether valid triangulated points are marked during initial
      * cameras estimation using either DIAC or essential matrix methods.
      *
-     * @param initialCamerasMarkValidTriangulatedPoints value indicating whether valid
+     * @param newInitialCamerasMarkValidTriangulatedPoints value indicating whether valid
      *                                                  triangulated points are marked during
      *                                                  initial cameras estimation using
      *                                                  either DIAC or essential matrix
      *                                                  methods.
      * @return this instance so that method can be easily chained.
      */
-    public T setInitialCamerasMarkValidTriangulatedPoints(final boolean initialCamerasMarkValidTriangulatedPoints) {
-        this.initialCamerasMarkValidTriangulatedPoints = initialCamerasMarkValidTriangulatedPoints;
+    public T setInitialCamerasMarkValidTriangulatedPoints(final boolean newInitialCamerasMarkValidTriangulatedPoints) {
+        this.initialCamerasMarkValidTriangulatedPoints = newInitialCamerasMarkValidTriangulatedPoints;
         //noinspection unchecked
         return (T) this;
     }
@@ -282,12 +282,12 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * Sets intrinsic parameters of first camera estimated using the essential matrix
      * method.
      *
-     * @param initialIntrinsic1 parameters of first camera estimated using the essential
+     * @param newInitialIntrinsic1 parameters of first camera estimated using the essential
      *                          matrix method.
      * @return this instance so that method can be easily chained.
      */
-    public T setInitialIntrinsic1(final PinholeCameraIntrinsicParameters initialIntrinsic1) {
-        this.initialIntrinsic1 = initialIntrinsic1;
+    public T setInitialIntrinsic1(final PinholeCameraIntrinsicParameters newInitialIntrinsic1) {
+        this.initialIntrinsic1 = newInitialIntrinsic1;
         //noinspection unchecked
         return (T) this;
     }
@@ -305,12 +305,12 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * Sets intrinsic parameters of second camera estimated using the essential matrix
      * method.
      *
-     * @param initialIntrinsic2 parameters of second camera estimated using the essential
+     * @param newInitialIntrinsic2 parameters of second camera estimated using the essential
      *                          matrix method.
      * @return this instance so that method can be easily chained.
      */
-    public T setInitialIntrinsic2(final PinholeCameraIntrinsicParameters initialIntrinsic2) {
-        this.initialIntrinsic2 = initialIntrinsic2;
+    public T setInitialIntrinsic2(final PinholeCameraIntrinsicParameters newInitialIntrinsic2) {
+        this.initialIntrinsic2 = newInitialIntrinsic2;
         //noinspection unchecked
         return (T) this;
     }

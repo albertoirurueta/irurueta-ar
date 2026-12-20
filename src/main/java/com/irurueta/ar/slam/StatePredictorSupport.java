@@ -37,25 +37,27 @@ final class StatePredictorSupport {
     /**
      * Index where linear velocity starts on the state.
      */
-    private static final int VELOCITY_INDEX = 7;
+    private static final int VELOCITY_INDEX = StateIndices.VELOCITY_X_INDEX;
 
     /**
      * Index where linear acceleration starts on the state (constant acceleration
      * model only).
      */
-    private static final int ACCELERATION_INDEX = 10;
+    private static final int ACCELERATION_INDEX = ConstantAccelerationStateIndices.ACCELERATION_X_INDEX;
 
     /**
      * Index where angular velocity starts on the state of the constant
      * acceleration model.
      */
-    private static final int ANGULAR_SPEED_INDEX_WITH_ACCELERATION = 13;
+    private static final int ANGULAR_SPEED_INDEX_WITH_ACCELERATION =
+            ConstantAccelerationStateIndices.ANGULAR_SPEED_X_INDEX;
 
     /**
      * Index where angular velocity starts on the state of the constant velocity
      * model.
      */
-    private static final int ANGULAR_SPEED_INDEX_WITHOUT_ACCELERATION = 10;
+    private static final int ANGULAR_SPEED_INDEX_WITHOUT_ACCELERATION =
+            ConstantVelocityStateIndices.ANGULAR_SPEED_X_INDEX;
 
     /**
      * Number of components of a position.
@@ -65,7 +67,7 @@ final class StatePredictorSupport {
     /**
      * Number of components of a velocity, acceleration or angular speed.
      */
-    private static final int VECTOR_COMPONENTS = 3;
+    private static final int VECTOR_COMPONENTS = Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH;
 
     /**
      * Constructor.
@@ -128,10 +130,13 @@ final class StatePredictorSupport {
         final var stateComponents = result.length;
 
         // position
-        final var r = new InhomogeneousPoint3D(x[0], x[1], x[2]);
+        final var r = new InhomogeneousPoint3D(
+                x[StateIndices.POSITION_X_INDEX], x[StateIndices.POSITION_Y_INDEX], x[StateIndices.POSITION_Z_INDEX]);
 
         // orientation
-        var q = new Quaternion(x[3], x[4], x[5], x[6]);
+        var q = new Quaternion(
+                x[StateIndices.QUATERNION_A_INDEX], x[StateIndices.QUATERNION_B_INDEX],
+                x[StateIndices.QUATERNION_C_INDEX], x[StateIndices.QUATERNION_D_INDEX]);
 
         // linear velocity
         final var v = Arrays3.copy(x, VELOCITY_INDEX);
@@ -152,7 +157,7 @@ final class StatePredictorSupport {
         }
         Quaternion dq = null;
         if (rotationAdjustment) {
-            dq = new Quaternion(u[offset], u[offset + 1], u[offset + 2], u[offset + 3]);
+            dq = new Quaternion(u[offset], u[offset + 1], u[offset + 2], u[offset + Quaternion.N_PARAMS - 1]);
             offset += Quaternion.N_PARAMS;
         }
         final var uv = Arrays3.copy(u, offset);
@@ -215,14 +220,14 @@ final class StatePredictorSupport {
             }
 
             // set new state
-            result[0] = r.getInhomX();
-            result[1] = r.getInhomY();
-            result[2] = r.getInhomZ();
+            result[StateIndices.POSITION_X_INDEX] = r.getInhomX();
+            result[StateIndices.POSITION_Y_INDEX] = r.getInhomY();
+            result[StateIndices.POSITION_Z_INDEX] = r.getInhomZ();
 
-            result[3] = q.getA();
-            result[4] = q.getB();
-            result[5] = q.getC();
-            result[6] = q.getD();
+            result[StateIndices.QUATERNION_A_INDEX] = q.getA();
+            result[StateIndices.QUATERNION_B_INDEX] = q.getB();
+            result[StateIndices.QUATERNION_C_INDEX] = q.getC();
+            result[StateIndices.QUATERNION_D_INDEX] = q.getD();
 
             System.arraycopy(v, 0, result, VELOCITY_INDEX, VECTOR_COMPONENTS);
             if (accelerated) {
@@ -242,20 +247,30 @@ final class StatePredictorSupport {
                 // (without the Ra, Vv and Va blocks and the acceleration
                 // columns for the constant velocity model)
                 jacobianX.initialize(0.0);
-                jacobianX.setSubmatrix(0, 0, 2, 2, rr);
+                jacobianX.setSubmatrix(StateIndices.POSITION_X_INDEX, StateIndices.POSITION_X_INDEX,
+                        StateIndices.POSITION_Z_INDEX, StateIndices.POSITION_Z_INDEX, rr);
 
-                jacobianX.setSubmatrix(3, 3, 6, 6, qq);
+                jacobianX.setSubmatrix(StateIndices.QUATERNION_A_INDEX, StateIndices.QUATERNION_A_INDEX,
+                        StateIndices.QUATERNION_D_INDEX, StateIndices.QUATERNION_D_INDEX, qq);
 
-                jacobianX.setSubmatrix(0, 7, 2, 9, rv);
+                jacobianX.setSubmatrix(StateIndices.POSITION_X_INDEX, StateIndices.VELOCITY_X_INDEX,
+                        StateIndices.POSITION_Z_INDEX, StateIndices.VELOCITY_Z_INDEX, rv);
 
                 if (accelerated) {
-                    jacobianX.setSubmatrix(7, 7, 9, 9, vv);
+                    jacobianX.setSubmatrix(StateIndices.VELOCITY_X_INDEX, StateIndices.VELOCITY_X_INDEX,
+                            StateIndices.VELOCITY_Z_INDEX, StateIndices.VELOCITY_Z_INDEX, vv);
 
-                    jacobianX.setSubmatrix(0, 10, 2, 12, ra);
+                    jacobianX.setSubmatrix(StateIndices.POSITION_X_INDEX,
+                            ConstantAccelerationStateIndices.ACCELERATION_X_INDEX, StateIndices.POSITION_Z_INDEX,
+                            ConstantAccelerationStateIndices.ACCELERATION_Z_INDEX, ra);
 
-                    jacobianX.setSubmatrix(7, 10, 9, 12, va);
+                    jacobianX.setSubmatrix(StateIndices.VELOCITY_X_INDEX,
+                            ConstantAccelerationStateIndices.ACCELERATION_X_INDEX, StateIndices.VELOCITY_Z_INDEX,
+                            ConstantAccelerationStateIndices.ACCELERATION_Z_INDEX, va);
 
-                    jacobianX.setSubmatrix(3, 13, 6, 15, qw);
+                    jacobianX.setSubmatrix(StateIndices.QUATERNION_A_INDEX,
+                            ConstantAccelerationStateIndices.ANGULAR_SPEED_X_INDEX, StateIndices.QUATERNION_D_INDEX,
+                            ConstantAccelerationStateIndices.ANGULAR_SPEED_Z_INDEX, qw);
 
                     for (var i = ACCELERATION_INDEX; i < stateComponents; i++) {
                         jacobianX.setElementAt(i, i, 1.0);
@@ -265,7 +280,9 @@ final class StatePredictorSupport {
                         jacobianX.setElementAt(i, i, 1.0);
                     }
 
-                    jacobianX.setSubmatrix(3, 10, 6, 12, qw);
+                    jacobianX.setSubmatrix(StateIndices.QUATERNION_A_INDEX,
+                            ConstantVelocityStateIndices.ANGULAR_SPEED_X_INDEX, StateIndices.QUATERNION_D_INDEX,
+                            ConstantVelocityStateIndices.ANGULAR_SPEED_Z_INDEX, qw);
                 }
             }
 
@@ -335,7 +352,8 @@ final class StatePredictorSupport {
         }
         if (model.rotationAdjustment()) {
             // variation of rotation
-            jacobianU.setSubmatrix(3, column, 6, column + 3, qdq);
+            jacobianU.setSubmatrix(StateIndices.QUATERNION_A_INDEX, column, StateIndices.QUATERNION_D_INDEX,
+                    column + Quaternion.N_PARAMS - 1, qdq);
             column += Quaternion.N_PARAMS;
         }
 

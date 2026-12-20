@@ -82,6 +82,7 @@ public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<F
      * @param refinementStandardDeviation standard deviation used for
      *                                    Levenberg-Marquardt fitting.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public FundamentalMatrixRefiner(
             final FundamentalMatrix initialEstimation, final boolean keepCovariance, final BitSet inliers,
             final double[] residuals, final int numInliers, final List<Point2D> samples1, final List<Point2D> samples2,
@@ -248,7 +249,9 @@ public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<F
                         final int i, final double[] point, final double[] params, final double[] derivatives)
                         throws EvaluationException {
                     leftPoint.setHomogeneousCoordinates(point[0], point[1], point[2]);
-                    rightPoint.setHomogeneousCoordinates(point[3], point[4], point[5]);
+                    rightPoint.setHomogeneousCoordinates(point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX],
+                            point[RefinementSupport.RIGHT_HOMOGENEOUS_Y_INDEX],
+                            point[RefinementSupport.RIGHT_HOMOGENEOUS_W_INDEX]);
 
                     double y;
                     try {

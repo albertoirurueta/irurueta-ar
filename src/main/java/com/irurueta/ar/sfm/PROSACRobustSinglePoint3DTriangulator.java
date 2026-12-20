@@ -293,15 +293,15 @@ public class PROSACRobustSinglePoint3DTriangulator extends RobustSinglePoint3DTr
      * This method is used internally and does not check whether instance is
      * locked or not.
      *
-     * @param qualityScores quality scores to be set.
+     * @param newQualityScores quality scores to be set.
      * @throws IllegalArgumentException if provided quality scores length is
      *                                  smaller than MINIMUM_SIZE.
      */
-    private void internalSetQualityScores(final double[] qualityScores) {
-        if (qualityScores.length < MIN_REQUIRED_VIEWS) {
+    private void internalSetQualityScores(final double[] newQualityScores) {
+        if (newQualityScores.length < MIN_REQUIRED_VIEWS) {
             throw new IllegalArgumentException();
         }
 
-        this.qualityScores = qualityScores;
+        this.qualityScores = newQualityScores;
     }
 }

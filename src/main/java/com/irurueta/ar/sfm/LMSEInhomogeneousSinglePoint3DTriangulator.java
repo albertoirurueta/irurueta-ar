@@ -124,10 +124,10 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends LMSESinglePoint3
             if (isLMSESolutionAllowed()) {
                 // each view will add 2 equations to the linear system of
                 // equations
-                a = new Matrix(2 * numViews, 3);
+                a = new Matrix(2 * numViews, Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
                 b = new double[2 * numViews];
             } else {
-                a = new Matrix(2 * MIN_REQUIRED_VIEWS, 3);
+                a = new Matrix(2 * MIN_REQUIRED_VIEWS, Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
                 b = new double[2 * MIN_REQUIRED_VIEWS];
             }
 

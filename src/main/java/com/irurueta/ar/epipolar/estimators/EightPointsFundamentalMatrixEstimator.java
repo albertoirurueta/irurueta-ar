@@ -95,8 +95,8 @@ public class EightPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
 
         try {
             final var points = normalizeInputPoints();
-            final var a = buildLinearSystem(points, 9, LinearFundamentalMatrixEstimator::fillFullRow);
-            final var result = solveSingleNullSpace(a, points, v -> reshapeColumn(v, 8));
+            final var a = buildLinearSystem(points, FULL_UNKNOWNS, LinearFundamentalMatrixEstimator::fillFullRow);
+            final var result = solveSingleNullSpace(a, points, v -> reshapeColumn(v, NULL_SPACE_COLUMN));
 
             if (listener != null) {
                 listener.onEstimateEnd(this, result);

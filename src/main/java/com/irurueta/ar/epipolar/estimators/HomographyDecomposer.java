@@ -55,6 +55,11 @@ public class HomographyDecomposer extends HomographyViewsSettings {
     public static final double EQUAL_SINGULAR_VALUE_THRESHOLD = 1e-12;
 
     /**
+     * Error message: undefined plane normal.
+     */
+    private static final String UNDEFINED_PLANE_NORMAL = "undefined plane normal";
+
+    /**
      * Listener to handle events raised by this instance.
      */
     private HomographyDecomposerListener listener;
@@ -371,7 +376,7 @@ public class HomographyDecomposer extends HomographyViewsSettings {
 
         } else {
             // Three equal singular values
-            throw new HomographyDecomposerException("undefined plane normal");
+            throw new HomographyDecomposerException(UNDEFINED_PLANE_NORMAL);
         }
     }
 
@@ -432,10 +437,12 @@ public class HomographyDecomposer extends HomographyViewsSettings {
             // Three different singular values
             if (d2 > 0.0) {
                 // Three different singular values d1 != d2 != d3 and d'= d2 > 0
-                return decomposeFromThreeDifferentSingularValuesPositive(d1, d2, d3, n, r, t, positive1, positive3);
+                return decomposeFromThreeDifferentSingularValuesPositive(
+                        new SingularValues(d1, d2, d3), n, r, t, positive1, positive3);
             } else {
                 // Three different singular values and d' = d2 < 0
-                return decomposeFromThreeDifferentSingularValuesNegative(d1, d2, d3, n, r, t, positive1, positive3);
+                return decomposeFromThreeDifferentSingularValuesNegative(
+                        new SingularValues(d1, d2, d3), n, r, t, positive1, positive3);
             }
         }
         if (areTwoEqualSingularValues(singularValues)) {
@@ -451,7 +458,7 @@ public class HomographyDecomposer extends HomographyViewsSettings {
             }
         } else {
             // Three equal singular values
-            throw new HomographyDecomposerException("undefined plane normal");
+            throw new HomographyDecomposerException(UNDEFINED_PLANE_NORMAL);
         }
     }
 
@@ -556,9 +563,7 @@ public class HomographyDecomposer extends HomographyViewsSettings {
      * assuming that there are three different singular values and that d2 is
      * negative.
      *
-     * @param d1        1st singular value.
-     * @param d2        2nd singular value.
-     * @param d3        3rd singular value.
+     * @param values    three different singular values.
      * @param n         plane normal.
      * @param r         rotation.
      * @param t         translation.
@@ -567,10 +572,9 @@ public class HomographyDecomposer extends HomographyViewsSettings {
      * @return distance to plane.
      */
     private double decomposeFromThreeDifferentSingularValuesNegative(
-            final double d1, final double d2, final double d3, final double[] n, final Matrix r, final double[] t,
+            final SingularValues values, final double[] n, final Matrix r, final double[] t,
             final boolean positive1, final boolean positive3) {
-        return decomposeFromThreeDifferentSingularValues(new SingularValues(d1, d2, d3), n, r, t, positive1, positive3,
-                true);
+        return decomposeFromThreeDifferentSingularValues(values, n, r, t, positive1, positive3, true);
     }
 
     /**
@@ -578,9 +582,7 @@ public class HomographyDecomposer extends HomographyViewsSettings {
      * assuming that there are three different singular values and that d2 is
      * positive.
      *
-     * @param d1        1st singular value.
-     * @param d2        2nd singular value.
-     * @param d3        3rd singular value.
+     * @param values    three different singular values.
      * @param n         plane normal.
      * @param r         rotation.
      * @param t         translation.
@@ -589,10 +591,9 @@ public class HomographyDecomposer extends HomographyViewsSettings {
      * @return distance to plane.
      */
     private double decomposeFromThreeDifferentSingularValuesPositive(
-            final double d1, final double d2, final double d3, final double[] n, final Matrix r, final double[] t,
+            final SingularValues values, final double[] n, final Matrix r, final double[] t,
             final boolean positive1, final boolean positive3) {
-        return decomposeFromThreeDifferentSingularValues(new SingularValues(d1, d2, d3), n, r, t, positive1, positive3,
-                false);
+        return decomposeFromThreeDifferentSingularValues(values, n, r, t, positive1, positive3, false);
     }
 
     /**

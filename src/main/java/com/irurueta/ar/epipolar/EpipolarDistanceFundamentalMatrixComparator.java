@@ -119,6 +119,12 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
     public static final float MAX_PROGRESS_DELTA = 1.0f;
 
     /**
+     * Number of distances (left and right distances to the estimated and real fundamental matrices) averaged on
+     * each iteration.
+     */
+    private static final double DISTANCES_PER_ITERATION = 4.0;
+
+    /**
      * Amount of progress variation before notifying a progress change during
      * comparison.
      */
@@ -267,22 +273,22 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * Sets minimum and maximum horizontal coordinates when generating random
      * samples.
      *
-     * @param minX minimum horizontal coordinate when generating random samples.
-     * @param maxX maximum horizontal coordinate when generating random samples.
+     * @param newMinX minimum horizontal coordinate when generating random samples.
+     * @param newMaxX maximum horizontal coordinate when generating random samples.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if minimum value is larger or equal
      *                                  than maximum one.
      */
-    public void setMinMaxX(final double minX, final double maxX) throws LockedException {
+    public void setMinMaxX(final double newMinX, final double newMaxX) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (minX >= maxX) {
+        if (newMinX >= newMaxX) {
             throw new IllegalArgumentException();
         }
 
-        this.minX = minX;
-        this.maxX = maxX;
+        this.minX = newMinX;
+        this.maxX = newMaxX;
     }
 
     /**
@@ -307,22 +313,22 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * Sets minimum and maximum vertical coordinates when generating random
      * samples.
      *
-     * @param minY minimum vertical coordinate when generating random samples.
-     * @param maxY maximum vertical coordinate when generating random samples.
+     * @param newMinY minimum vertical coordinate when generating random samples.
+     * @param newMaxY maximum vertical coordinate when generating random samples.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if minimum value is larger or equal
      *                                  than maximum one.
      */
-    public void setMinMaxY(final double minY, final double maxY) throws LockedException {
+    public void setMinMaxY(final double newMinY, final double newMaxY) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (minY >= maxY) {
+        if (newMinY >= newMaxY) {
             throw new IllegalArgumentException();
         }
 
-        this.minY = minY;
-        this.maxY = maxY;
+        this.minY = newMinY;
+        this.maxY = newMaxY;
     }
 
     /**
@@ -339,20 +345,20 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
     /**
      * Sets number of random samples to generate to compare fundamental matrices.
      *
-     * @param nSamples number of random samples to generate to compare
+     * @param newNSamples number of random samples to generate to compare
      *                 fundamental matrices.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if provided value is less than 1.
      */
-    public void setNSamples(final int nSamples) throws LockedException {
+    public void setNSamples(final int newNSamples) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (nSamples < MIN_N_SAMPLES) {
+        if (newNSamples < MIN_N_SAMPLES) {
             throw new IllegalArgumentException();
         }
 
-        this.nSamples = nSamples;
+        this.nSamples = newNSamples;
     }
 
     /**
@@ -394,24 +400,24 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * sample is generated on the original view to determine the distance to
      * such line and the original sample.
      *
-     * @param minHorizontalDisparityFactor minimum horizontal disparity factor.
-     * @param maxHorizontalDisparityFactor maximum horizontal disparity factor.
+     * @param newMinHorizontalDisparityFactor minimum horizontal disparity factor.
+     * @param newMaxHorizontalDisparityFactor maximum horizontal disparity factor.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if minimum value is larger or equal
      *                                  than maximum one.
      */
     public void setMinMaxHorizontalDisparityFactor(
-            final double minHorizontalDisparityFactor, final double maxHorizontalDisparityFactor)
+            final double newMinHorizontalDisparityFactor, final double newMaxHorizontalDisparityFactor)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (minHorizontalDisparityFactor >= maxHorizontalDisparityFactor) {
+        if (newMinHorizontalDisparityFactor >= newMaxHorizontalDisparityFactor) {
             throw new IllegalArgumentException();
         }
 
-        this.minHorizontalDisparityFactor = minHorizontalDisparityFactor;
-        this.maxHorizontalDisparityFactor = maxHorizontalDisparityFactor;
+        this.minHorizontalDisparityFactor = newMinHorizontalDisparityFactor;
+        this.maxHorizontalDisparityFactor = newMaxHorizontalDisparityFactor;
     }
 
     /**
@@ -453,23 +459,24 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * sample is generated on the original view to determine the distance to
      * such line and the original sample.
      *
-     * @param minVerticalDisparityFactor minimum vertical disparity factor.
-     * @param maxVerticalDisparityFactor maximum vertical disparity factor.
+     * @param newMinVerticalDisparityFactor minimum vertical disparity factor.
+     * @param newMaxVerticalDisparityFactor maximum vertical disparity factor.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if minimum value is larger or equal
      *                                  than maximum one.
      */
     public void setMinMaxVerticalDisparityFactor(
-            final double minVerticalDisparityFactor, final double maxVerticalDisparityFactor) throws LockedException {
+            final double newMinVerticalDisparityFactor, final double newMaxVerticalDisparityFactor)
+                    throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (minVerticalDisparityFactor >= maxVerticalDisparityFactor) {
+        if (newMinVerticalDisparityFactor >= newMaxVerticalDisparityFactor) {
             throw new IllegalArgumentException();
         }
 
-        this.minVerticalDisparityFactor = minVerticalDisparityFactor;
-        this.maxVerticalDisparityFactor = maxVerticalDisparityFactor;
+        this.minVerticalDisparityFactor = newMinVerticalDisparityFactor;
+        this.maxVerticalDisparityFactor = newMaxVerticalDisparityFactor;
     }
 
     /**
@@ -710,7 +717,7 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
                 l1real.normalize();
                 d2 = Math.abs(l1real.signedDistance(m1));
 
-                avgDist += (d1 + d1prime + d2 + d2prime) / 4.0;
+                avgDist += (d1 + d1prime + d2 + d2prime) / DISTANCES_PER_ITERATION;
 
                 if (currentIter > maxIterations) {
                     throw new FundamentalMatrixComparatorException();

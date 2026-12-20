@@ -106,25 +106,25 @@ public abstract class SingleCorrector {
      * Sets a matched pair of points to be corrected and a fundamental matrix
      * defining the epipolar geometry.
      *
-     * @param leftPoint         matched point on left view to be corrected.
-     * @param rightPoint        matched point on right view to be corrected.
-     * @param fundamentalMatrix fundamental matrix defining an epipolar geometry.
+     * @param newLeftPoint         matched point on left view to be corrected.
+     * @param newRightPoint        matched point on right view to be corrected.
+     * @param newFundamentalMatrix fundamental matrix defining an epipolar geometry.
      */
     public final void setPointsAndFundamentalMatrix(
-            final Point2D leftPoint, final Point2D rightPoint, final FundamentalMatrix fundamentalMatrix) {
-        setPoints(leftPoint, rightPoint);
-        setFundamentalMatrix(fundamentalMatrix);
+            final Point2D newLeftPoint, final Point2D newRightPoint, final FundamentalMatrix newFundamentalMatrix) {
+        setPoints(newLeftPoint, newRightPoint);
+        setFundamentalMatrix(newFundamentalMatrix);
     }
 
     /**
      * Sets a matched pair of points to be corrected.
      *
-     * @param leftPoint  matched point on left view to be corrected.
-     * @param rightPoint matched point on right view to be corrected.
+     * @param newLeftPoint  matched point on left view to be corrected.
+     * @param newRightPoint matched point on right view to be corrected.
      */
-    public final void setPoints(final Point2D leftPoint, final Point2D rightPoint) {
-        this.leftPoint = leftPoint;
-        this.rightPoint = rightPoint;
+    public final void setPoints(final Point2D newLeftPoint, final Point2D newRightPoint) {
+        this.leftPoint = newLeftPoint;
+        this.rightPoint = newRightPoint;
     }
 
     /**

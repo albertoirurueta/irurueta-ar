@@ -50,6 +50,62 @@ abstract class LinearFundamentalMatrixEstimator extends FundamentalMatrixEstimat
     static final boolean DEFAULT_NORMALIZE_POINT_CORRESPONDENCES = true;
 
     /**
+     * Number of unknowns of the full linear system, which are the elements of the fundamental matrix stored by rows.
+     */
+    static final int FULL_UNKNOWNS =
+            FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS * FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS;
+
+    /**
+     * Column of V (of the SVD decomposition) containing the solution of the full linear system.
+     */
+    static final int NULL_SPACE_COLUMN = FULL_UNKNOWNS - 1;
+
+    /**
+     * Index of the unknown corresponding to element (1, 1) of the fundamental matrix in the full linear system.
+     */
+    static final int F11_INDEX = 0;
+
+    /**
+     * Index of the unknown corresponding to element (1, 2) of the fundamental matrix in the full linear system.
+     */
+    static final int F12_INDEX = F11_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (1, 3) of the fundamental matrix in the full linear system.
+     */
+    static final int F13_INDEX = F12_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (2, 1) of the fundamental matrix in the full linear system.
+     */
+    static final int F21_INDEX = F13_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (2, 2) of the fundamental matrix in the full linear system.
+     */
+    static final int F22_INDEX = F21_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (2, 3) of the fundamental matrix in the full linear system.
+     */
+    static final int F23_INDEX = F22_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 1) of the fundamental matrix in the full linear system.
+     */
+    static final int F31_INDEX = F23_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 2) of the fundamental matrix in the full linear system.
+     */
+    static final int F32_INDEX = F31_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 3) of the fundamental matrix in the full linear system.
+     */
+    static final int F33_INDEX = F32_INDEX + 1;
+
+    /**
      * Indicates whether an LMSE (the Least Mean Square Error) solution is allowed or not. When an LMSE solution is
      * allowed, more than the minimum number of matched points can be used for fundamental matrix estimation.
      * If LMSE solution is not allowed then only the former matched points required by the algorithm will be taken
@@ -122,15 +178,15 @@ abstract class LinearFundamentalMatrixEstimator extends FundamentalMatrixEstimat
      * Sets boolean indicating whether provided matched 2D points must be normalized to increase the accuracy of the
      * estimation.
      *
-     * @param normalizePoints true if points must be normalized, false otherwise.
+     * @param newNormalizePoints true if points must be normalized, false otherwise.
      * @throws LockedException if this instance is locked because an estimation is in progress.
      */
-    public void setPointsNormalized(final boolean normalizePoints) throws LockedException {
+    public void setPointsNormalized(final boolean newNormalizePoints) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        this.normalizePoints = normalizePoints;
+        this.normalizePoints = newNormalizePoints;
     }
 
     /**
@@ -245,17 +301,17 @@ abstract class LinearFundamentalMatrixEstimator extends FundamentalMatrixEstimat
      */
     static void fillFullRow(final double leftX, final double leftY, final double leftW,
                             final double rightX, final double rightY, final double rightW, final double[] values) {
-        values[0] = leftX * rightX;
-        values[1] = leftY * rightX;
-        values[2] = leftW * rightX;
+        values[F11_INDEX] = leftX * rightX;
+        values[F12_INDEX] = leftY * rightX;
+        values[F13_INDEX] = leftW * rightX;
 
-        values[3] = leftX * rightY;
-        values[4] = leftY * rightY;
-        values[5] = leftW * rightY;
+        values[F21_INDEX] = leftX * rightY;
+        values[F22_INDEX] = leftY * rightY;
+        values[F23_INDEX] = leftW * rightY;
 
-        values[6] = leftX * rightW;
-        values[7] = leftY * rightW;
-        values[8] = leftW * rightW;
+        values[F31_INDEX] = leftX * rightW;
+        values[F32_INDEX] = leftY * rightW;
+        values[F33_INDEX] = leftW * rightW;
     }
 
     /**
@@ -270,15 +326,15 @@ abstract class LinearFundamentalMatrixEstimator extends FundamentalMatrixEstimat
     static Matrix reshapeColumn(final Matrix v, final int column) throws AlgebraException {
         final var result = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
                 FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
-        result.setElementAt(0, 0, v.getElementAt(0, column));
-        result.setElementAt(0, 1, v.getElementAt(1, column));
-        result.setElementAt(0, 2, v.getElementAt(2, column));
-        result.setElementAt(1, 0, v.getElementAt(3, column));
-        result.setElementAt(1, 1, v.getElementAt(4, column));
-        result.setElementAt(1, 2, v.getElementAt(5, column));
-        result.setElementAt(2, 0, v.getElementAt(6, column));
-        result.setElementAt(2, 1, v.getElementAt(7, column));
-        result.setElementAt(2, 2, v.getElementAt(8, column));
+        result.setElementAt(0, 0, v.getElementAt(F11_INDEX, column));
+        result.setElementAt(0, 1, v.getElementAt(F12_INDEX, column));
+        result.setElementAt(0, 2, v.getElementAt(F13_INDEX, column));
+        result.setElementAt(1, 0, v.getElementAt(F21_INDEX, column));
+        result.setElementAt(1, 1, v.getElementAt(F22_INDEX, column));
+        result.setElementAt(1, 2, v.getElementAt(F23_INDEX, column));
+        result.setElementAt(2, 0, v.getElementAt(F31_INDEX, column));
+        result.setElementAt(2, 1, v.getElementAt(F32_INDEX, column));
+        result.setElementAt(2, 2, v.getElementAt(F33_INDEX, column));
         return result;
     }
 

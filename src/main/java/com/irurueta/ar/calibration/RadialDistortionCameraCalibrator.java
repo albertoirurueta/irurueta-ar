@@ -325,12 +325,12 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
      * If method changes, then a new radial distortion estimator is created and
      * configured.
      *
-     * @param distortionMethod robust estimator method to be used for
+     * @param newDistortionMethod robust estimator method to be used for
      *                         radial distortion estimation.
      */
-    void internalSetDistortionMethod(final RobustEstimatorMethod distortionMethod) {
+    void internalSetDistortionMethod(final RobustEstimatorMethod newDistortionMethod) {
         // if method changes, recreate estimator
-        if (distortionMethod != this.distortionMethod) {
+        if (newDistortionMethod != this.distortionMethod) {
             var previousAvailable = this.distortionMethod != null;
             var threshold = 0.0;
             var confidence = 0.0;
@@ -341,7 +341,7 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
                 maxIters = getDistortionEstimatorMaxIterations();
             }
 
-            distortionEstimator = RadialDistortionRobustEstimator.create(distortionMethod);
+            distortionEstimator = RadialDistortionRobustEstimator.create(newDistortionMethod);
 
             // configure new estimator
             refreshDistortionEstimatorListener();
@@ -357,7 +357,7 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
             }
         }
 
-        this.distortionMethod = distortionMethod;
+        this.distortionMethod = newDistortionMethod;
     }
     /**
      * Gathers the distorted points (sampled markers) and undistorted points (ideal pattern markers transformed using

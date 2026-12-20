@@ -207,22 +207,22 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @param distortedPoints list of distorted points. Distorted points are
      * obtained after radial distortion is applied to an undistorted point.
      * @param undistortedPoints list of undistorted points.
-     * @param weights array containing a weight amount for each correspondence.
+     * @param newWeights array containing a weight amount for each correspondence.
      * The larger the value of a weight, the most significant the
      * correspondence will be.
      * @throws LockedException if estimator is locked.
      * @throws IllegalArgumentException if any of the lists or arrays are null 
      * or if provided lists of points don't have the same size and enough points 
-     * or if the length of the weights array is not equal to the number of point 
+     * or if the length of the newWeights array is not equal to the number of point 
      * correspondences.
      */
     public void setPointsAndWeights(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints,
-                                    final double[] weights) throws LockedException {
+                                    final double[] newWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
         
-        internalSetPointsAndWeights(distortedPoints, undistortedPoints, weights);
+        internalSetPointsAndWeights(distortedPoints, undistortedPoints, newWeights);
     }       
     
     /**
@@ -233,18 +233,18 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @param distortedPoints list of distorted points. Distorted points are
      * obtained after radial distortion is applied to an undistorted point.
      * @param undistortedPoints list of undistorted points.
-     * @param weights array containing a weight amount for each correspondence.
+     * @param newWeights array containing a weight amount for each correspondence.
      * The larger the value of a weight, the most significant the
      * correspondence will be.
      * @return true if lists of points are valid, false otherwise.
      */
     public boolean areValidPointsAndWeights(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints,
-                                            final double[] weights) {
-        if (distortedPoints == null || undistortedPoints == null || weights == null) {
+                                            final double[] newWeights) {
+        if (distortedPoints == null || undistortedPoints == null || newWeights == null) {
             return false;
         }
         
-        return distortedPoints.size() == undistortedPoints.size() && distortedPoints.size() == weights.length
+        return distortedPoints.size() == undistortedPoints.size() && distortedPoints.size() == newWeights.length
                 && distortedPoints.size() >= getMinNumberOfMatchedPoints();
     }    
     
@@ -307,15 +307,15 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
     /**
      * Specifies whether weights are sorted by so that largest weighted
      * correspondences are used first.
-     * @param sortWeights true if weights are sorted, false otherwise.
+     * @param newSortWeights true if weights are sorted, false otherwise.
      * @throws LockedException if this instance is locked.
      */
-    public void setSortWeightsEnabled(final boolean sortWeights) throws LockedException {
+    public void setSortWeightsEnabled(final boolean newSortWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
         
-        this.sortWeights = sortWeights;
+        this.sortWeights = newSortWeights;
     }
     
     /**
@@ -407,27 +407,27 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @param distortedPoints list of distorted points. Distorted points are
      * obtained after radial distortion is applied to an undistorted point.
      * @param undistortedPoints list of undistorted points.
-     * @param weights array containing a weight amount for each correspondence.
+     * @param newWeights array containing a weight amount for each correspondence.
      * The larger the value of a weight, the most significant the
      * correspondence will be.
      * @throws IllegalArgumentException if any of the lists or arrays are null 
      * or if provided lists of points don't have the same size and enough points 
-     * or if the length of the weights array is not equal to the number of point 
+     * or if the length of the newWeights array is not equal to the number of point 
      * correspondences.
      */
     private void internalSetPointsAndWeights(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints,
-                                             final double[] weights) {
+                                             final double[] newWeights) {
         
-        if (distortedPoints == null || undistortedPoints == null || weights == null) {
+        if (distortedPoints == null || undistortedPoints == null || newWeights == null) {
             throw new IllegalArgumentException();
         }
         
-        if (!areValidPointsAndWeights(distortedPoints, undistortedPoints, weights)) {
+        if (!areValidPointsAndWeights(distortedPoints, undistortedPoints, newWeights)) {
             throw new IllegalArgumentException();
         }
         
         this.distortedPoints = distortedPoints;
         this.undistortedPoints = undistortedPoints;
-        this.weights = weights;
+        this.weights = newWeights;
     }        
 }

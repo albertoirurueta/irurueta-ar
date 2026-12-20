@@ -280,15 +280,15 @@ public class PROSACDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadri
      * This method is used internally and does not check whether instance is
      * locked or not.
      *
-     * @param qualityScores quality scores to be set.
+     * @param newQualityScores quality scores to be set.
      * @throws IllegalArgumentException if provided quality scores length is
      *                                  smaller than the minimum number of required cameras for current
      *                                  settings.
      */
-    private void internalSetQualityScores(final double[] qualityScores) {
-        if (qualityScores.length < daqEstimator.getMinNumberOfRequiredCameras()) {
+    private void internalSetQualityScores(final double[] newQualityScores) {
+        if (newQualityScores.length < daqEstimator.getMinNumberOfRequiredCameras()) {
             throw new IllegalArgumentException();
         }
-        this.qualityScores = qualityScores;
+        this.qualityScores = newQualityScores;
     }
 }

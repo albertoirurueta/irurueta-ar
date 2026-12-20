@@ -171,24 +171,24 @@ abstract class WeightedSinglePoint3DTriangulator extends SinglePoint3DTriangulat
 
     /**
      * Sets list of matched 2D points for each view and their corresponding
-     * cameras used to project them along with their weights.
+     * cameras used to project them along with their newWeights.
      *
      * @param points2D list of matched 2D points on each view. Each point in the
      *                 list is assumed to be projected by the corresponding camera in the list.
      * @param cameras  cameras for each view where 2D points are represented.
-     * @param weights  weights assigned to each view.
+     * @param newWeights  newWeights assigned to each view.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if provided lists don't have the same
      *                                  length or their length is less than 2 views, which is the minimum
      *                                  required to compute triangulation.
      */
     public void setPointsCamerasAndWeights(
-            final List<Point2D> points2D, final List<PinholeCamera> cameras, final double[] weights)
+            final List<Point2D> points2D, final List<PinholeCamera> cameras, final double[] newWeights)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        internalSetPointsCamerasAndWeights(points2D, cameras, weights);
+        internalSetPointsCamerasAndWeights(points2D, cameras, newWeights);
     }
 
     /**
@@ -267,38 +267,38 @@ abstract class WeightedSinglePoint3DTriangulator extends SinglePoint3DTriangulat
      * Specifies whether weights are sorted by so that largest weighted
      * correspondences are used first.
      *
-     * @param sortWeights true if weights are sorted, false otherwise.
+     * @param newSortWeights true if weights are sorted, false otherwise.
      * @throws LockedException if this instance is locked.
      */
-    public void setSortWeightsEnabled(final boolean sortWeights) throws LockedException {
+    public void setSortWeightsEnabled(final boolean newSortWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        this.sortWeights = sortWeights;
+        this.sortWeights = newSortWeights;
     }
 
     /**
      * Internal method to set list of matched 2D points for each view and their
-     * corresponding cameras used to project them along with their weights.
+     * corresponding cameras used to project them along with their newWeights.
      * This method does not check whether instance is locked.
      *
      * @param points2D list of matched 2D points on each view. Each point in the
      *                 list is assumed to be projected by the corresponding camera in the list.
      * @param cameras  cameras for each view where 2D points are represented.
-     * @param weights  weights assigned to each view.
+     * @param newWeights  newWeights assigned to each view.
      * @throws IllegalArgumentException if provided lists don't have the same
      *                                  length or their length is less than 2 views, which is the minimum
      *                                  required to compute triangulation.
      */
     private void internalSetPointsCamerasAndWeights(
-            final List<Point2D> points2D, final List<PinholeCamera> cameras, final double[] weights) {
-        if (!areValidPointsCamerasAndWeights(points2D, cameras, weights)) {
+            final List<Point2D> points2D, final List<PinholeCamera> cameras, final double[] newWeights) {
+        if (!areValidPointsCamerasAndWeights(points2D, cameras, newWeights)) {
             throw new IllegalArgumentException();
         }
 
         this.points2D = points2D;
         this.cameras = cameras;
-        this.weights = weights;
+        this.weights = newWeights;
     }
 }

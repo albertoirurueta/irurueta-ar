@@ -60,6 +60,7 @@ interface SlamReconstructorListener<R> {
      *                      {@link AbsoluteOrientationSlamEstimator#getStateCovariance()} or
      *                      {@link AbsoluteOrientationConstantVelocityModelSlamEstimator#getStateCovariance()}.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     void onSlamDataAvailable(R reconstructor, double positionX, double positionY,
                              double positionZ, double velocityX, double velocityY,
                              double velocityZ, double accelerationX, double accelerationY,

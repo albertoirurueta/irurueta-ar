@@ -373,15 +373,15 @@ public class PROSACRadialDistortionRobustEstimator extends RadialDistortionRobus
      * This method is used internally and does not check whether instance is
      * locked or not
      *
-     * @param qualityScores quality scores to be set
+     * @param newQualityScores quality scores to be set
      * @throws IllegalArgumentException if provided quality scores length is
      *                                  smaller than MINIMUM_SIZE
      */
-    private void internalSetQualityScores(final double[] qualityScores) {
-        if (qualityScores.length < MIN_NUMBER_OF_POINTS) {
+    private void internalSetQualityScores(final double[] newQualityScores) {
+        if (newQualityScores.length < MIN_NUMBER_OF_POINTS) {
             throw new IllegalArgumentException();
         }
 
-        this.qualityScores = qualityScores;
+        this.qualityScores = newQualityScores;
     }
 }

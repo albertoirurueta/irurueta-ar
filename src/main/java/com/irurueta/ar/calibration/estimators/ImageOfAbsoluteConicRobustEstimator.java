@@ -44,6 +44,11 @@ public abstract class ImageOfAbsoluteConicRobustEstimator
     public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.PROSAC;
 
     /**
+     * Factor to compute the mean of the two errors of a homography.
+     */
+    private static final double MEAN_FACTOR = 0.5;
+
+    /**
      * Homographies to estimate image of absolute conic (IAC).
      */
     protected List<Transformation2D> homographies;
@@ -576,25 +581,25 @@ public abstract class ImageOfAbsoluteConicRobustEstimator
 
             final var error2 = Math.abs(error2a - error2b);
 
-            return 0.5 * (error1 + error2);
+            return MEAN_FACTOR * (error1 + error2);
         } catch (final AlgebraException e) {
             return Double.MAX_VALUE;
         }
     }
 
     /**
-     * Sets list of homographies.
+     * Sets list of newHomographies.
      * This method does not check whether estimator is locked.
      *
-     * @param homographies list of homographies to estimate IAC.
-     * @throws IllegalArgumentException if provided list of homographies is null
+     * @param newHomographies list of newHomographies to estimate IAC.
+     * @throws IllegalArgumentException if provided list of newHomographies is null
      *                                  or too small.
      */
-    private void internalSetHomographies(final List<Transformation2D> homographies) {
-        if (homographies == null || homographies.size() < getMinNumberOfRequiredHomographies()) {
+    private void internalSetHomographies(final List<Transformation2D> newHomographies) {
+        if (newHomographies == null || newHomographies.size() < getMinNumberOfRequiredHomographies()) {
             throw new IllegalArgumentException();
         }
 
-        this.homographies = homographies;
+        this.homographies = newHomographies;
     }
 }

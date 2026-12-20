@@ -160,12 +160,12 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
     /**
      * Sets aspect ratio for paired cameras estimation using DAQ or DIAC methods.
      *
-     * @param pairedCamerasAspectRatio aspect ratio for paired cameras using DAQ or
+     * @param newPairedCamerasAspectRatio aspect ratio for paired cameras using DAQ or
      *                                 DIAC methods.
      * @return this instance so that method can be easily chained.
      */
-    public T setPairedCamerasAspectRatio(final double pairedCamerasAspectRatio) {
-        this.pairedCamerasAspectRatio = pairedCamerasAspectRatio;
+    public T setPairedCamerasAspectRatio(final double newPairedCamerasAspectRatio) {
+        this.pairedCamerasAspectRatio = newPairedCamerasAspectRatio;
         //noinspection unchecked
         return (T) this;
     }
@@ -185,12 +185,12 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
      * Sets horizontal principal point value to use for paired cameras estimation using
      * DIAC or DAQ methods.
      *
-     * @param principalPointX horizontal principal point value to use for paired cameras
+     * @param newPrincipalPointX horizontal principal point value to use for paired cameras
      *                        estimation using DIAC or DAQ methods.
      * @return this instance so that method can be easily chained.
      */
-    public T setPrincipalPointX(final double principalPointX) {
-        this.principalPointX = principalPointX;
+    public T setPrincipalPointX(final double newPrincipalPointX) {
+        this.principalPointX = newPrincipalPointX;
         //noinspection unchecked
         return (T) this;
     }
@@ -210,12 +210,12 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
      * Sets vertical principal point value to use for paired cameras estimation using
      * DIAC or DAQ methods.
      *
-     * @param principalPointY vertical principal point value to use for initial cameras
+     * @param newPrincipalPointY vertical principal point value to use for initial cameras
      *                        estimation using DIAC or DAQ methods.
      * @return this instance so that method can be easily chained.
      */
-    public T setPrincipalPointY(final double principalPointY) {
-        this.principalPointY = principalPointY;
+    public T setPrincipalPointY(final double newPrincipalPointY) {
+        this.principalPointY = newPrincipalPointY;
         //noinspection unchecked
         return (T) this;
     }
@@ -264,14 +264,14 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
      * Sets value indicating whether valid triangulated points are marked during paired
      * cameras estimation using either DIAC or essential matrix methods.
      *
-     * @param pairedCamerasMarkValidTriangulatedPoints value indicating whether valid
+     * @param newPairedCamerasMarkValidTriangulatedPoints value indicating whether valid
      *                                                 triangulated points are marked during
      *                                                 paired cameras estimation using either
      *                                                 DIAC or essential matrix methods.
      * @return this instance so that method can be easily chained.
      */
-    public T setPairedCamerasMarkValidTriangulatedPoints(final boolean pairedCamerasMarkValidTriangulatedPoints) {
-        this.pairedCamerasMarkValidTriangulatedPoints = pairedCamerasMarkValidTriangulatedPoints;
+    public T setPairedCamerasMarkValidTriangulatedPoints(final boolean newPairedCamerasMarkValidTriangulatedPoints) {
+        this.pairedCamerasMarkValidTriangulatedPoints = newPairedCamerasMarkValidTriangulatedPoints;
         //noinspection unchecked
         return (T) this;
     }

@@ -145,10 +145,10 @@ final class SlamConfigurationData<C extends BaseCalibrationData> implements Seri
     /**
      * Specifies whether new available SLAM state is notified each time that a whole set of IMU data is received.
      *
-     * @param notifyAvailableSlamData true if new available SLAM state is notified, false otherwise.
+     * @param newNotifyAvailableSlamData true if new available SLAM state is notified, false otherwise.
      */
-    void setNotifyAvailableSlamDataEnabled(final boolean notifyAvailableSlamData) {
-        this.notifyAvailableSlamData = notifyAvailableSlamData;
+    void setNotifyAvailableSlamDataEnabled(final boolean newNotifyAvailableSlamData) {
+        this.notifyAvailableSlamData = newNotifyAvailableSlamData;
     }
 
     /**
@@ -163,9 +163,9 @@ final class SlamConfigurationData<C extends BaseCalibrationData> implements Seri
     /**
      * Specifies whether any new camera that can be estimated by means of SLAM using IMU data is notified.
      *
-     * @param notifyEstimatedSlamCamera true if any newly estimated camera is notified, false otherwise.
+     * @param newNotifyEstimatedSlamCamera true if any newly estimated camera is notified, false otherwise.
      */
-    void setNotifyEstimatedSlamCameraEnabled(final boolean notifyEstimatedSlamCamera) {
-        this.notifyEstimatedSlamCamera = notifyEstimatedSlamCamera;
+    void setNotifyEstimatedSlamCameraEnabled(final boolean newNotifyEstimatedSlamCamera) {
+        this.notifyEstimatedSlamCamera = newNotifyEstimatedSlamCamera;
     }
 }

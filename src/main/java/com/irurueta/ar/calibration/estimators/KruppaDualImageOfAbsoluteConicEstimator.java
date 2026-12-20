@@ -564,6 +564,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * @param w internal value from Kruppa's equations.
      * @return a polynomial.
      */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Polynomial buildPolynomial1(
             final double a, final double b, final double c, final double d,
             final double e, final double f, final double g, final double h,
@@ -650,6 +652,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * @param w internal value from Kruppa's equations.
      * @return a polynomial.
      */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Polynomial buildPolynomial2(
             final double d, final double e, final double f, final double g,
             final double h, final double i, final double m, final double n,
@@ -761,6 +765,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * @param l internal value from Kruppa's equations.
      * @return a polynomial.
      */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Polynomial buildPolynomial3(
             final double a, final double b, final double c, final double d,
             final double e, final double f, final double g, final double h,
@@ -796,6 +802,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * @param r internal value from Kruppa's equations.
      * @return a polynomial.
      */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Polynomial buildPolynomial4(
             final double d, final double e, final double f, final double g,
             final double h, final double i, final double m, final double n,
@@ -831,6 +839,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * @param r internal value from Kruppa's equations.
      * @return a polynomial.
      */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Polynomial buildPolynomial5(
             final double a, final double b, final double c, final double j,
             final double k, final double l, final double m, final double n,
@@ -876,6 +886,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * @return roots solving Kruppa's equations.
      * @throws NumericalException if there are numerical instabilities.
      */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Complex[] unknownAspectRatioRoots(
             final double polyA, final double polyB, final double polyC, final double polyD,
             final double polyE, final double polyF, final double polyG, final double polyH,
@@ -922,6 +934,8 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * @return roots solving Kruppa's equations.
      * @throws NumericalException if there are numerical instabilities.
      */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Complex[] knownAspectRatioRoots(
             final double polyA, final double polyB, final double polyC, final double polyD,
             final double polyE, final double polyF, final double polyG, final double polyH,

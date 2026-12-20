@@ -91,6 +91,7 @@ public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefin
      *                                    to generate a fundamental matrix and its corresponding
      *                                    epipolar geometry.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     protected RightEpipoleRefiner(
             final Point2D initialEpipoleEstimation, final boolean keepCovariance, final BitSet inliers,
             final double[] residuals, final int numInliers, final List<Point2D> samples1, final List<Point2D> samples2,

@@ -70,6 +70,7 @@ public class HomogeneousRightEpipoleRefiner extends RightEpipoleRefiner {
      *                                    used to generate a fundamental matrix and its corresponding
      *                                    epipolar geometry.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public HomogeneousRightEpipoleRefiner(
             final Point2D initialEpipoleEstimation, final boolean keepCovariance, final BitSet inliers,
             final double[] residuals, final int numInliers, final List<Point2D> samples1, final List<Point2D> samples2,

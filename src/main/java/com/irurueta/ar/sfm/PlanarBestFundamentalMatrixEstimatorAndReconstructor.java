@@ -242,19 +242,19 @@ public class PlanarBestFundamentalMatrixEstimatorAndReconstructor {
     /**
      * Sets lists of matched 2D points in the left and right views.
      *
-     * @param leftPoints  list of matched 2D points in the left view.
-     * @param rightPoints list of matched 2D points in the right view.
+     * @param newLeftPoints  list of matched 2D points in the left view.
+     * @param newRightPoints list of matched 2D points in the right view.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if provided points do not have enough
      *                                  points or lists have different sizes.
      */
-    public void setLeftAndRightPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints)
+    public void setLeftAndRightPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        internalSetLeftAndRightPoints(leftPoints, rightPoints);
+        internalSetLeftAndRightPoints(newLeftPoints, newRightPoints);
     }
 
     /**
@@ -707,27 +707,27 @@ public class PlanarBestFundamentalMatrixEstimatorAndReconstructor {
      * Internal method that sets list of matched 2D points in the left and right
      * views.
      *
-     * @param leftPoints  list of matched 2D points in the left view.
-     * @param rightPoints list of matched 2D points in the right view.
+     * @param newLeftPoints  list of matched 2D points in the left view.
+     * @param newRightPoints list of matched 2D points in the right view.
      * @throws IllegalArgumentException if provided points do not have enough
      *                                  points or lists have different sizes.
      */
-    private void internalSetLeftAndRightPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) {
-        if (leftPoints.size() < MINIMUM_SIZE || rightPoints.size() < MINIMUM_SIZE
-                || leftPoints.size() != rightPoints.size()) {
+    private void internalSetLeftAndRightPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints) {
+        if (newLeftPoints.size() < MINIMUM_SIZE || newRightPoints.size() < MINIMUM_SIZE
+                || newLeftPoints.size() != newRightPoints.size()) {
             throw new IllegalArgumentException();
         }
 
-        this.leftPoints = leftPoints;
-        this.rightPoints = rightPoints;
+        this.leftPoints = newLeftPoints;
+        this.rightPoints = newRightPoints;
         try {
-            homographyEstimator.setPoints(leftPoints, rightPoints);
+            homographyEstimator.setPoints(newLeftPoints, newRightPoints);
 
             if (homographyEstimator.getMethod() == RobustEstimatorMethod.PROMEDS) {
                 final var promedsEstimator =
                         (PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
                 if (promedsEstimator.getQualityScores() == null) {
-                    final var qualityScores = new double[leftPoints.size()];
+                    final var qualityScores = new double[newLeftPoints.size()];
                     Arrays.fill(qualityScores, 1.0);
                     promedsEstimator.setQualityScores(qualityScores);
                 }
@@ -735,7 +735,7 @@ public class PlanarBestFundamentalMatrixEstimatorAndReconstructor {
                 final var prosacEstimator =
                         (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
                 if (prosacEstimator.getQualityScores() == null) {
-                    final var qualityScores = new double[leftPoints.size()];
+                    final var qualityScores = new double[newLeftPoints.size()];
                     Arrays.fill(qualityScores, 1.0);
                     prosacEstimator.setQualityScores(qualityScores);
                 }

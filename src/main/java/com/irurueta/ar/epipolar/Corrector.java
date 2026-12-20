@@ -240,39 +240,40 @@ public abstract class Corrector {
     /**
      * Sets lists of points to be corrected on left and right views.
      *
-     * @param leftPoints  points to be corrected on left view.
-     * @param rightPoints points to be corrected on right view.
+     * @param newLeftPoints  points to be corrected on left view.
+     * @param newRightPoints points to be corrected on right view.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      * @throws LockedException          if instance is locked doing computations.
      */
-    public void setLeftAndRightPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints)
+    public void setLeftAndRightPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        internalSetLeftAndRightPoints(leftPoints, rightPoints);
+        internalSetLeftAndRightPoints(newLeftPoints, newRightPoints);
     }
 
     /**
      * Sets lists of points to be corrected on left and right views and
      * fundamental matrix defining epipolar geometry.
      *
-     * @param leftPoints        points to be corrected on left view.
-     * @param rightPoints       points to be corrected on right view.
-     * @param fundamentalMatrix fundamental matrix to be set.
+     * @param newLeftPoints        points to be corrected on left view.
+     * @param newRightPoints       points to be corrected on right view.
+     * @param newFundamentalMatrix fundamental matrix to be set.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      * @throws LockedException          if instance is locked doing computations.
      */
     public void setPointsAndFundamentalMatrix(
-            final List<Point2D> leftPoints, final List<Point2D> rightPoints, final FundamentalMatrix fundamentalMatrix)
+            final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints,
+            final FundamentalMatrix newFundamentalMatrix)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        internalSetFundamentalMatrix(fundamentalMatrix);
-        internalSetLeftAndRightPoints(leftPoints, rightPoints);
+        internalSetFundamentalMatrix(newFundamentalMatrix);
+        internalSetLeftAndRightPoints(newLeftPoints, newRightPoints);
     }
 
     /**
@@ -626,28 +627,28 @@ public abstract class Corrector {
     /**
      * Internal method to set fundamental matrix defining the epipolar geometry.
      *
-     * @param fundamentalMatrix fundamental matrix to be set.
+     * @param newFundamentalMatrix fundamental matrix to be set.
      */
-    private void internalSetFundamentalMatrix(final FundamentalMatrix fundamentalMatrix) {
-        this.fundamentalMatrix = fundamentalMatrix;
+    private void internalSetFundamentalMatrix(final FundamentalMatrix newFundamentalMatrix) {
+        this.fundamentalMatrix = newFundamentalMatrix;
     }
 
     /**
      * Internal method to set lists of points to be corrected on left and right
      * views.
      *
-     * @param leftPoints  points to be corrected on left view.
-     * @param rightPoints points to be corrected on right view.
+     * @param newLeftPoints  points to be corrected on left view.
+     * @param newRightPoints points to be corrected on right view.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      */
     private void internalSetLeftAndRightPoints(
-            final List<Point2D> leftPoints, final List<Point2D> rightPoints) {
-        if (!areValidPoints(leftPoints, rightPoints)) {
+            final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints) {
+        if (!areValidPoints(newLeftPoints, newRightPoints)) {
             throw new IllegalArgumentException();
         }
 
-        this.leftPoints = leftPoints;
-        this.rightPoints = rightPoints;
+        this.leftPoints = newLeftPoints;
+        this.rightPoints = newRightPoints;
     }
 }

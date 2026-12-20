@@ -85,6 +85,12 @@ public abstract class CameraCalibrator {
     public static final CameraCalibratorMethod DEFAULT_METHOD = CameraCalibratorMethod.ERROR_OPTIMIZATION;
 
     /**
+     * Weight of each one of the two halves (homographies and image of absolute conic) of the
+     * intrinsic estimation progress.
+     */
+    private static final float HALF_PROGRESS_WEIGHT = 0.5f;
+
+    /**
      * Pattern used for camera calibration. Each pattern contains a unique
      * combination of 2D points that must be sampled using the camera to be
      * calibrated.
@@ -1206,7 +1212,8 @@ public abstract class CameraCalibrator {
      */
     protected void computeIntrinsicProgress() {
         final var lambda = 1.0f / samples.size();
-        intrinsicProgress = 0.5f * (sampleProgress + lambda * homographyProgress) + 0.5f * iacProgress;
+        intrinsicProgress = HALF_PROGRESS_WEIGHT * (sampleProgress + lambda * homographyProgress)
+                + HALF_PROGRESS_WEIGHT * iacProgress;
     }
 
     /**
@@ -1448,25 +1455,25 @@ public abstract class CameraCalibrator {
     }
 
     /**
-     * Internal method to set list of samples obtained from different pictures
-     * using the same camera device (or same camera model). Several samples can
+     * Internal method to set list of newSamples obtained from different pictures
+     * using the same camera device (or same camera model). Several newSamples can
      * be used to calibrate the camera (a pinhole camera can be estimated for
-     * each sample). The more samples are used, typically the better the
+     * each sample). The more newSamples are used, typically the better the
      * results.
      * This method is for internal use only and does not check whether this
      * instance is locked or not.
      *
-     * @param samples list of samples.
-     * @throws IllegalArgumentException if not enough samples are provided to
+     * @param newSamples list of newSamples.
+     * @throws IllegalArgumentException if not enough newSamples are provided to
      *                                  estimate the intrinsic parameters. By default, the minimum is 1,
-     *                                  but depending on the settings at least 3 samples might be required.
+     *                                  but depending on the settings at least 3 newSamples might be required.
      */
-    private void internalSetSamples(final List<CameraCalibratorSample> samples) {
-        if (samples.size() < iacEstimator.getMinNumberOfRequiredHomographies()) {
+    private void internalSetSamples(final List<CameraCalibratorSample> newSamples) {
+        if (newSamples.size() < iacEstimator.getMinNumberOfRequiredHomographies()) {
             throw new IllegalArgumentException();
         }
 
-        this.samples = samples;
+        this.samples = newSamples;
     }
 
     /**
@@ -1477,19 +1484,19 @@ public abstract class CameraCalibrator {
      * This method is for internal use only and does not check whether this
      * instance is locked or not.
      *
-     * @param samplesQualityScores quality scores assigned to each provided
+     * @param newSamplesQualityScores quality scores assigned to each provided
      *                             sample.
      * @throws IllegalArgumentException if not enough quality scores are
      *                                  provided for the corresponding samples to estimate the intrinsic
      *                                  parameters. By default, the minimum is 1, but depending on the
      *                                  settings at least 3 samples might be required.
      */
-    private void internalSetSamplesQualityScores(final double[] samplesQualityScores) {
-        if (samplesQualityScores.length < iacEstimator.getMinNumberOfRequiredHomographies()) {
+    private void internalSetSamplesQualityScores(final double[] newSamplesQualityScores) {
+        if (newSamplesQualityScores.length < iacEstimator.getMinNumberOfRequiredHomographies()) {
             throw new IllegalArgumentException();
         }
 
-        this.samplesQualityScores = samplesQualityScores;
+        this.samplesQualityScores = newSamplesQualityScores;
     }
 
     /**
@@ -1497,11 +1504,11 @@ public abstract class CameraCalibrator {
      * If method changes, then a new homography robust estimator is created and
      * configured.
      *
-     * @param homographyMethod robust homography estimation method to be set.
+     * @param newHomographyMethod robust homography estimation method to be set.
      */
-    private void internalSetHomographyMethod(final RobustEstimatorMethod homographyMethod) {
+    private void internalSetHomographyMethod(final RobustEstimatorMethod newHomographyMethod) {
         // if method changes, homography estimator must be recreated
-        if (homographyMethod != this.homographyMethod) {
+        if (newHomographyMethod != this.homographyMethod) {
             final var previousAvailable = homographyEstimator != null;
             var threshold = 0.0;
             var confidence = 0.0;
@@ -1512,7 +1519,8 @@ public abstract class CameraCalibrator {
                 maxIterations = getHomographyEstimatorMaxIterations();
             }
 
-            homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(homographyMethod);
+            homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(
+                    newHomographyMethod);
 
             // configure new estimator
             refreshHomographyEstimatorListener();
@@ -1527,7 +1535,7 @@ public abstract class CameraCalibrator {
                 }
             }
         }
-        this.homographyMethod = homographyMethod;
+        this.homographyMethod = newHomographyMethod;
     }
 
     /**
@@ -1535,11 +1543,11 @@ public abstract class CameraCalibrator {
      * IF method changes, then a new IAC robust estimator is created and
      * configured
      *
-     * @param imageOfAbsoluteConicMethod robust IAC estimation method to be set
+     * @param newImageOfAbsoluteConicMethod robust IAC estimation method to be set
      */
-    private void internalSetImageOfAbsoluteConicMethod(final RobustEstimatorMethod imageOfAbsoluteConicMethod) {
+    private void internalSetImageOfAbsoluteConicMethod(final RobustEstimatorMethod newImageOfAbsoluteConicMethod) {
         // if method changes, iac estimator must be recreated
-        if (imageOfAbsoluteConicMethod != this.imageOfAbsoluteConicMethod) {
+        if (newImageOfAbsoluteConicMethod != this.imageOfAbsoluteConicMethod) {
             final var previousAvailable = iacEstimator != null;
             var threshold = 0.0;
             var confidence = 0.0;
@@ -1558,7 +1566,7 @@ public abstract class CameraCalibrator {
                 focalDistanceAspectRatio = getFocalDistanceAspectRatio();
             }
 
-            iacEstimator = ImageOfAbsoluteConicRobustEstimator.create(imageOfAbsoluteConicMethod);
+            iacEstimator = ImageOfAbsoluteConicRobustEstimator.create(newImageOfAbsoluteConicMethod);
 
             // configure new estimator
             refreshIACEstimatorListener();
@@ -1577,6 +1585,6 @@ public abstract class CameraCalibrator {
                 }
             }
         }
-        this.imageOfAbsoluteConicMethod = imageOfAbsoluteConicMethod;
+        this.imageOfAbsoluteConicMethod = newImageOfAbsoluteConicMethod;
     }
 }

@@ -142,10 +142,10 @@ public class WeightedImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicE
 
     /**
      * Sets list of homographies to estimate IAC along with their corresponding
-     * weights.
+     * newWeights.
      *
      * @param homographies list of homographies to estimate IAC.
-     * @param weights      array containing a weight amount for each homography.
+     * @param newWeights      array containing a weight amount for each homography.
      *                     The larger the value of a weight, the most significant the correspondence
      *                     will be.
      * @throws LockedException          if estimator is locked.
@@ -153,11 +153,11 @@ public class WeightedImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicE
      *                                  for default constraints during IAC estimation.
      */
     public void setHomographiesAndWeights(
-            final List<Transformation2D> homographies, final double[] weights) throws LockedException {
+            final List<Transformation2D> homographies, final double[] newWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        internalSetHomographiesAndWeights(homographies, weights);
+        internalSetHomographiesAndWeights(homographies, newWeights);
     }
 
     /**
@@ -228,15 +228,15 @@ public class WeightedImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicE
      * Specifies whether weights are sorted by so that largest weighted
      * homographies are used first.
      *
-     * @param sortWeights true if weights are sorted, false otherwise.
+     * @param newSortWeights true if weights are sorted, false otherwise.
      * @throws LockedException if this instance is locked.
      */
-    public void setSortWeightsEnabled(final boolean sortWeights) throws LockedException {
+    public void setSortWeightsEnabled(final boolean newSortWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        this.sortWeights = sortWeights;
+        this.sortWeights = newSortWeights;
     }
 
     /**
@@ -298,18 +298,19 @@ public class WeightedImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicE
      * This method does not check whether estimator is locked.
      *
      * @param homographies list of homographies to estimate IAC.
-     * @param weights      array containing a weight amount for each homography.
+     * @param newWeights      array containing a weight amount for each homography.
      *                     The larger the value of a weight, the more significant the correspondence
      *                     will be.
      * @throws IllegalArgumentException if provided list of homographies does not
      *                                  contain enough elements to estimate the IAC using current settings.
      */
-    private void internalSetHomographiesAndWeights(final List<Transformation2D> homographies, final double[] weights) {
-        if (weights == null || homographies == null || weights.length != homographies.size()) {
+    private void internalSetHomographiesAndWeights(final List<Transformation2D> homographies,
+            final double[] newWeights) {
+        if (newWeights == null || homographies == null || newWeights.length != homographies.size()) {
             throw new IllegalArgumentException();
         }
         internalSetHomographies(homographies);
-        this.weights = weights;
+        this.weights = newWeights;
     }
 
 }

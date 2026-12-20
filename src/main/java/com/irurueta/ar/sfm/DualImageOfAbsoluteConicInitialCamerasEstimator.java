@@ -281,16 +281,17 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
      * coordinates start on the top-left or bottom-left corner. Using a value
      * close to zero will produce inaccurate results.
      *
-     * @param principalPointX horizontal coordinate of principal point.
-     * @param principalPointY vertical coordinate of principal point.
+     * @param newPrincipalPointX horizontal coordinate of principal point.
+     * @param newPrincipalPointY vertical coordinate of principal point.
      * @throws LockedException if estimator is locked.
      */
-    public void setPrincipalPoint(final double principalPointX, final double principalPointY) throws LockedException {
+    public void setPrincipalPoint(final double newPrincipalPointX, final double newPrincipalPointY)
+            throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        this.principalPointX = principalPointX;
-        this.principalPointY = principalPointY;
+        this.principalPointX = newPrincipalPointX;
+        this.principalPointY = newPrincipalPointY;
     }
 
     /**
@@ -385,6 +386,7 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasUsingDIAC(
             final FundamentalMatrix fundamentalMatrix, final double principalPointX,
             final double principalPointY, final List<Point2D> leftPoints,
@@ -440,6 +442,7 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasUsingDIAC(
             final FundamentalMatrix fundamentalMatrix, final double principalPointX,
             final double principalPointY, final List<Point2D> leftPoints,
@@ -500,6 +503,7 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasUsingDIAC(
             final FundamentalMatrix fundamentalMatrix, final double principalPointX,
             final double principalPointY, final List<Point2D> leftPoints,
@@ -556,6 +560,7 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasUsingDIAC(
             final FundamentalMatrix fundamentalMatrix, final double principalPointX,
             final double principalPointY, final double aspectRatio,
@@ -613,6 +618,7 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasUsingDIAC(
             final FundamentalMatrix fundamentalMatrix, final double principalPointX,
             final double principalPointY, final double aspectRatio,
@@ -671,6 +677,7 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasUsingDIAC(
             final FundamentalMatrix fundamentalMatrix, final double principalPointX,
             final double principalPointY, final double aspectRatio,
@@ -733,6 +740,7 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasUsingDIAC(
             final FundamentalMatrix fundamentalMatrix, final double principalPointX,
             final double principalPointY, final double aspectRatio,

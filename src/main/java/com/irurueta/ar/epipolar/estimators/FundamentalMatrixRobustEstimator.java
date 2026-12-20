@@ -61,6 +61,11 @@ public abstract class FundamentalMatrixRobustEstimator
     public static final boolean DEFAULT_KEEP_COVARIANCE = false;
 
     /**
+     * Factor to compute the mean of the left and right distances.
+     */
+    private static final double MEAN_FACTOR = 0.5;
+
+    /**
      * List of 2D points corresponding to left view.
      */
     protected List<Point2D> leftPoints;
@@ -223,16 +228,17 @@ public abstract class FundamentalMatrixRobustEstimator
     /**
      * Sets matched 2D points on both left and right views.
      *
-     * @param leftPoints  matched 2D points on left view.
-     * @param rightPoints matched 2D points on right view.
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
      * @throws LockedException          if this fundamental matrix estimator is locked.
      * @throws IllegalArgumentException if provided matched points on left and
      *                                  right views do not have the same length or if their length is
      *                                  less than 7 points.
      */
-    public void setPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) throws LockedException {
+    public void setPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints)
+            throws LockedException {
         checkNotLocked();
-        internalSetPoints(leftPoints, rightPoints);
+        internalSetPoints(newLeftPoints, newRightPoints);
     }
 
     /**
@@ -261,13 +267,13 @@ public abstract class FundamentalMatrixRobustEstimator
      * Specifies whether result must be refined using Levenberg-Marquardt
      * fitting algorithm over found inliers.
      *
-     * @param refineResult true to refine result, false to simply use result
+     * @param newRefineResult true to refine result, false to simply use result
      *                     found by robust estimator without further refining.
      * @throws LockedException if estimator is locked.
      */
-    public void setResultRefined(final boolean refineResult) throws LockedException {
+    public void setResultRefined(final boolean newRefineResult) throws LockedException {
         checkNotLocked();
-        this.refineResult = refineResult;
+        this.refineResult = newRefineResult;
     }
 
     /**
@@ -285,13 +291,13 @@ public abstract class FundamentalMatrixRobustEstimator
      * Specifies whether covariance must be kept after refining result.
      * This setting is only taken into account if result is refined.
      *
-     * @param keepCovariance true if covariance must be kept after refining
+     * @param newKeepCovariance true if covariance must be kept after refining
      *                       result, false otherwise.
      * @throws LockedException if estimator is locked.
      */
-    public void setCovarianceKept(final boolean keepCovariance) throws LockedException {
+    public void setCovarianceKept(final boolean newKeepCovariance) throws LockedException {
         checkNotLocked();
-        this.keepCovariance = keepCovariance;
+        this.keepCovariance = newKeepCovariance;
     }
 
     /**
@@ -503,7 +509,7 @@ public abstract class FundamentalMatrixRobustEstimator
             rightPoint.normalize();
             fundamentalMatrix.normalize();
             // return average distance as an error residual
-            return 0.5 * (leftDistance(fundamentalMatrix, leftPoint, rightPoint)
+            return MEAN_FACTOR * (leftDistance(fundamentalMatrix, leftPoint, rightPoint)
                     + rightDistance(fundamentalMatrix, leftPoint, rightPoint));
         } catch (final NotReadyException e) {
             return Double.MAX_VALUE;
@@ -621,20 +627,20 @@ public abstract class FundamentalMatrixRobustEstimator
      * Sets matched 2D points on left and right views.
      * This method does not check whether instance is locked or not.
      *
-     * @param leftPoints  matched 2D points on left view.
-     * @param rightPoints matched 2D points on right view.
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      */
-    private void internalSetPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) {
-        if (leftPoints.size() != rightPoints.size()) {
+    private void internalSetPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints) {
+        if (newLeftPoints.size() != newRightPoints.size()) {
             throw new IllegalArgumentException();
         }
-        if (leftPoints.size() < getMinRequiredPoints()) {
+        if (newLeftPoints.size() < getMinRequiredPoints()) {
             throw new IllegalArgumentException();
         }
 
-        this.leftPoints = leftPoints;
-        this.rightPoints = rightPoints;
+        this.leftPoints = newLeftPoints;
+        this.rightPoints = newRightPoints;
     }
 }

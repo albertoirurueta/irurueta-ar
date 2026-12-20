@@ -360,11 +360,11 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Specifies whether estimated fundamental matrix is refined among all found inliers.
      * This is only used when general scenes are allowed.
      *
-     * @param refineFundamentalMatrix true if fundamental matrix is refined, false otherwise.
+     * @param newRefineFundamentalMatrix true if fundamental matrix is refined, false otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setFundamentalMatrixRefined(final boolean refineFundamentalMatrix) {
-        this.refineFundamentalMatrix = refineFundamentalMatrix;
+    public T setFundamentalMatrixRefined(final boolean newRefineFundamentalMatrix) {
+        this.refineFundamentalMatrix = newRefineFundamentalMatrix;
         //noinspection unchecked
         return (T) this;
     }
@@ -384,11 +384,11 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * estimation.
      * This is only used when general scenes are allowed.
      *
-     * @param keepFundamentalMatrixCovariance true if covariance is kept, false otherwise.
+     * @param newKeepFundamentalMatrixCovariance true if covariance is kept, false otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setFundamentalMatrixCovarianceKept(final boolean keepFundamentalMatrixCovariance) {
-        this.keepFundamentalMatrixCovariance = keepFundamentalMatrixCovariance;
+    public T setFundamentalMatrixCovarianceKept(final boolean newKeepFundamentalMatrixCovariance) {
+        this.keepFundamentalMatrixCovariance = newKeepFundamentalMatrixCovariance;
         //noinspection unchecked
         return (T) this;
     }
@@ -407,11 +407,11 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Sets confidence of robustly estimated fundamental matrix.
      * This is only used when general scenes are allowed.
      *
-     * @param fundamentalMatrixConfidence confidence of robustly estimated fundamental matrix.
+     * @param newFundamentalMatrixConfidence confidence of robustly estimated fundamental matrix.
      * @return this instance so that method can be easily chained.
      */
-    public T setFundamentalMatrixConfidence(final double fundamentalMatrixConfidence) {
-        this.fundamentalMatrixConfidence = fundamentalMatrixConfidence;
+    public T setFundamentalMatrixConfidence(final double newFundamentalMatrixConfidence) {
+        this.fundamentalMatrixConfidence = newFundamentalMatrixConfidence;
         //noinspection unchecked
         return (T) this;
     }
@@ -430,12 +430,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Sets maximum number of iterations to robustly estimate fundamental matrix.
      * This is only used when general scenes are allowed.
      *
-     * @param fundamentalMatrixMaxIterations maximum number of iterations to robustly estimate
+     * @param newFundamentalMatrixMaxIterations maximum number of iterations to robustly estimate
      *                                       fundamental matrix.
      * @return this instance so that method can be easily chained.
      */
-    public T setFundamentalMatrixMaxIterations(final int fundamentalMatrixMaxIterations) {
-        this.fundamentalMatrixMaxIterations = fundamentalMatrixMaxIterations;
+    public T setFundamentalMatrixMaxIterations(final int newFundamentalMatrixMaxIterations) {
+        this.fundamentalMatrixMaxIterations = newFundamentalMatrixMaxIterations;
         //noinspection unchecked
         return (T) this;
     }
@@ -457,13 +457,13 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * estimation are inliers or not.
      * This is only used when general scenes are allowed.
      *
-     * @param fundamentalMatrixThreshold threshold to determine whether samples for
+     * @param newFundamentalMatrixThreshold threshold to determine whether samples for
      *                                   robust fundamental matrix estimation are inliers
      *                                   or not.
      * @return this instance so that method can be easily chained.
      */
-    public T setFundamentalMatrixThreshold(final double fundamentalMatrixThreshold) {
-        this.fundamentalMatrixThreshold = fundamentalMatrixThreshold;
+    public T setFundamentalMatrixThreshold(final double newFundamentalMatrixThreshold) {
+        this.fundamentalMatrixThreshold = newFundamentalMatrixThreshold;
         //noinspection unchecked
         return (T) this;
     }
@@ -483,13 +483,13 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Specifies whether inliers must be kept during robust fundamental matrix estimation.
      * This is only used when general scenes are allowed.
      *
-     * @param fundamentalMatrixComputeAndKeepInliers true if inliers must be kept during
+     * @param newFundamentalMatrixComputeAndKeepInliers true if inliers must be kept during
      *                                               robust fundamental matrix estimation, false
      *                                               otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setFundamentalMatrixComputeAndKeepInliers(final boolean fundamentalMatrixComputeAndKeepInliers) {
-        this.fundamentalMatrixComputeAndKeepInliers = fundamentalMatrixComputeAndKeepInliers;
+    public T setFundamentalMatrixComputeAndKeepInliers(final boolean newFundamentalMatrixComputeAndKeepInliers) {
+        this.fundamentalMatrixComputeAndKeepInliers = newFundamentalMatrixComputeAndKeepInliers;
         //noinspection unchecked
         return (T) this;
     }
@@ -510,12 +510,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * matrix estimation.
      * This is only used when general scenes are allowed.
      *
-     * @param fundamentalMatrixComputeAndKeepResiduals true if residuals must be
+     * @param newFundamentalMatrixComputeAndKeepResiduals true if residuals must be
      *                                                 computed and kept, false otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setFundamentalMatrixComputeAndKeepResiduals(final boolean fundamentalMatrixComputeAndKeepResiduals) {
-        this.fundamentalMatrixComputeAndKeepResiduals = fundamentalMatrixComputeAndKeepResiduals;
+    public T setFundamentalMatrixComputeAndKeepResiduals(final boolean newFundamentalMatrixComputeAndKeepResiduals) {
+        this.fundamentalMatrixComputeAndKeepResiduals = newFundamentalMatrixComputeAndKeepResiduals;
         //noinspection unchecked
         return (T) this;
     }
@@ -535,13 +535,13 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Specifies whether an homogeneous point triangulator is used for point
      * triangulation when Dual Absolute Quadric (DAQ) camera initialization is used.
      *
-     * @param daqUseHomogeneousPointTriangulator true if homogeneous point triangulator
+     * @param newDaqUseHomogeneousPointTriangulator true if homogeneous point triangulator
      *                                           is used, false if inhomogeneous point
      *                                           triangulator is used instead.
      * @return this instance so that method can be easily chained.
      */
-    public T setDaqUseHomogeneousPointTriangulator(final boolean daqUseHomogeneousPointTriangulator) {
-        this.daqUseHomogeneousPointTriangulator = daqUseHomogeneousPointTriangulator;
+    public T setDaqUseHomogeneousPointTriangulator(final boolean newDaqUseHomogeneousPointTriangulator) {
+        this.daqUseHomogeneousPointTriangulator = newDaqUseHomogeneousPointTriangulator;
         //noinspection unchecked
         return (T) this;
     }
@@ -562,11 +562,11 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * allowed.
      * When true, an initial geometry estimation is attempted for general points.
      *
-     * @param allowGeneralScene true if general scene is allowed, false otherwise.
+     * @param newAllowGeneralScene true if general scene is allowed, false otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setGeneralSceneAllowed(final boolean allowGeneralScene) {
-        this.allowGeneralScene = allowGeneralScene;
+    public T setGeneralSceneAllowed(final boolean newAllowGeneralScene) {
+        this.allowGeneralScene = newAllowGeneralScene;
         //noinspection unchecked
         return (T) this;
     }
@@ -585,11 +585,11 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Specifies whether a planar scene (points laying in a 3D plane) is allowed or not.
      * When true, an initial geometry estimation is attempted for planar points.
      *
-     * @param allowPlanarScene true if planar scene is allowed, false otherwise.
+     * @param newAllowPlanarScene true if planar scene is allowed, false otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setPlanarSceneAllowed(final boolean allowPlanarScene) {
-        this.allowPlanarScene = allowPlanarScene;
+    public T setPlanarSceneAllowed(final boolean newAllowPlanarScene) {
+        this.allowPlanarScene = newAllowPlanarScene;
         //noinspection unchecked
         return (T) this;
     }
@@ -608,13 +608,13 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Sets robust method to use for planar homography estimation.
      * This is only used when planar scenes are allowed.
      *
-     * @param robustPlanarHomographyEstimatorMethod robust method to use for planar
+     * @param newRobustPlanarHomographyEstimatorMethod robust method to use for planar
      *                                              homography estimation.
      * @return this instance so that method can be easily chained.
      */
     public T setRobustPlanarHomographyEstimatorMethod(
-            final RobustEstimatorMethod robustPlanarHomographyEstimatorMethod) {
-        this.robustPlanarHomographyEstimatorMethod = robustPlanarHomographyEstimatorMethod;
+            final RobustEstimatorMethod newRobustPlanarHomographyEstimatorMethod) {
+        this.robustPlanarHomographyEstimatorMethod = newRobustPlanarHomographyEstimatorMethod;
         //noinspection unchecked
         return (T) this;
     }
@@ -633,12 +633,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Specifies whether planar homography is refined using all found inliers or not.
      * This is only used when planar scenes are allowed.
      *
-     * @param refinePlanarHomography true if planar homography must be refined, false
+     * @param newRefinePlanarHomography true if planar homography must be refined, false
      *                               otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setPlanarHomographyRefined(final boolean refinePlanarHomography) {
-        this.refinePlanarHomography = refinePlanarHomography;
+    public T setPlanarHomographyRefined(final boolean newRefinePlanarHomography) {
+        this.refinePlanarHomography = newRefinePlanarHomography;
         //noinspection unchecked
         return (T) this;
     }
@@ -657,12 +657,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Specifies whether planar homography covariance is kept after estimation.
      * This is only used when planar scenes are allowed.
      *
-     * @param keepPlanarHomographyCovariance true if planar homography covariance is
+     * @param newKeepPlanarHomographyCovariance true if planar homography covariance is
      *                                       kept, false otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setPlanarHomographyCovarianceKept(final boolean keepPlanarHomographyCovariance) {
-        this.keepPlanarHomographyCovariance = keepPlanarHomographyCovariance;
+    public T setPlanarHomographyCovarianceKept(final boolean newKeepPlanarHomographyCovariance) {
+        this.keepPlanarHomographyCovariance = newKeepPlanarHomographyCovariance;
         //noinspection unchecked
         return (T) this;
     }
@@ -681,12 +681,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Sets confidence of robustly estimated planar homography. By default, this is 99%.
      * This is only used when planar scenes are allowed.
      *
-     * @param planarHomographyConfidence confidence of robustly estimated planar
+     * @param newPlanarHomographyConfidence confidence of robustly estimated planar
      *                                   homography.
      * @return this instance so that method can be easily chained.
      */
-    public T setPlanarHomographyConfidence(final double planarHomographyConfidence) {
-        this.planarHomographyConfidence = planarHomographyConfidence;
+    public T setPlanarHomographyConfidence(final double newPlanarHomographyConfidence) {
+        this.planarHomographyConfidence = newPlanarHomographyConfidence;
         //noinspection unchecked
         return (T) this;
     }
@@ -708,12 +708,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * homography. By default, this is 5000.
      * This is only used when planar scenes are allowed.
      *
-     * @param planarHomographyMaxIterations maximum number of iterations to make while
+     * @param newPlanarHomographyMaxIterations maximum number of iterations to make while
      *                                      robustly estimating planar homography.
      * @return this instance so that method can be easily chained.
      */
-    public T setPlanarHomographyMaxIterations(final int planarHomographyMaxIterations) {
-        this.planarHomographyMaxIterations = planarHomographyMaxIterations;
+    public T setPlanarHomographyMaxIterations(final int newPlanarHomographyMaxIterations) {
+        this.planarHomographyMaxIterations = newPlanarHomographyMaxIterations;
         //noinspection unchecked
         return (T) this;
     }
@@ -734,12 +734,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * transformation estimation are inliers or not.
      * This is only used when planar scenes are allowed.
      *
-     * @param planarHomographyThreshold threshold to robustly estimate projective 2D
+     * @param newPlanarHomographyThreshold threshold to robustly estimate projective 2D
      *                                  transformation.
      * @return this instance so that method can be easily chained.
      */
-    public T setPlanarHomographyThreshold(final double planarHomographyThreshold) {
-        this.planarHomographyThreshold = planarHomographyThreshold;
+    public T setPlanarHomographyThreshold(final double newPlanarHomographyThreshold) {
+        this.planarHomographyThreshold = newPlanarHomographyThreshold;
         //noinspection unchecked
         return (T) this;
     }
@@ -759,12 +759,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Specifies whether inlier data is kept after robust planar homography estimation.
      * This is only used when planar scenes are allowed.
      *
-     * @param planarHomographyComputeAndKeepInliers true if inlier data is kept, false
+     * @param newPlanarHomographyComputeAndKeepInliers true if inlier data is kept, false
      *                                              otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setPlanarHomographyComputeAndKeepInliers(final boolean planarHomographyComputeAndKeepInliers) {
-        this.planarHomographyComputeAndKeepInliers = planarHomographyComputeAndKeepInliers;
+    public T setPlanarHomographyComputeAndKeepInliers(final boolean newPlanarHomographyComputeAndKeepInliers) {
+        this.planarHomographyComputeAndKeepInliers = newPlanarHomographyComputeAndKeepInliers;
         //noinspection unchecked
         return (T) this;
     }
@@ -785,12 +785,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * estimation.
      * This is only used when planar scenes are allowed.
      *
-     * @param planarHomographyComputeAndKeepResiduals true if residual data is kept,
+     * @param newPlanarHomographyComputeAndKeepResiduals true if residual data is kept,
      *                                                false otherwise.
      * @return this instance so that method can be easily chained.
      */
-    public T setPlanarHomographyComputeAndKeepResiduals(final boolean planarHomographyComputeAndKeepResiduals) {
-        this.planarHomographyComputeAndKeepResiduals = planarHomographyComputeAndKeepResiduals;
+    public T setPlanarHomographyComputeAndKeepResiduals(final boolean newPlanarHomographyComputeAndKeepResiduals) {
+        this.planarHomographyComputeAndKeepResiduals = newPlanarHomographyComputeAndKeepResiduals;
         //noinspection unchecked
         return (T) this;
     }

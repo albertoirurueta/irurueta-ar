@@ -25,10 +25,39 @@ import com.irurueta.geometry.RotationUtils;
  * Utility class to predict rotations.
  */
 public class QuaternionPredictor {
+
     /**
      * Number of components on angular speed.
      */
     public static final int ANGULAR_SPEED_COMPONENTS = 3;
+
+    /**
+     * Factor applied to the time interval when integrating the angular speed
+     * into the orientation, since the derivative of a quaternion is one half of
+     * the product of the angular speed and the quaternion.
+     */
+    private static final double INTEGRATION_FACTOR = 0.5;
+
+    /**
+     * Index of the d component of a quaternion stored as an array or column
+     * matrix.
+     */
+    private static final int D_INDEX = Quaternion.N_PARAMS - 1;
+
+    /**
+     * Error message: jacobian wrt q must be 4x4.
+     */
+    private static final String JACOBIAN_WRT_Q_MUST_BE_4X4 = "jacobian wrt q must be 4x4";
+
+    /**
+     * Error message: jacobian wrt w must be 4x3.
+     */
+    private static final String JACOBIAN_WRT_W_MUST_BE_4X3 = "jacobian wrt w must be 4x3";
+
+    /**
+     * Error message: w must have length 3.
+     */
+    private static final String W_MUST_HAVE_LENGTH_3 = "w must have length 3";
 
     /**
      * Constructor.
@@ -54,6 +83,7 @@ public class QuaternionPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">qpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final Quaternion q, final double wx, final double wy, final double wz,
             final double dt, final boolean exactMethod, final Quaternion result, final Matrix jacobianQ,
@@ -61,11 +91,11 @@ public class QuaternionPredictor {
 
         if (jacobianQ != null && (jacobianQ.getRows() != Quaternion.N_PARAMS
                 || jacobianQ.getColumns() != Quaternion.N_PARAMS)) {
-            throw new IllegalArgumentException("jacobian wrt q must be 4x4");
+            throw new IllegalArgumentException(JACOBIAN_WRT_Q_MUST_BE_4X4);
         }
         if (jacobianW != null && (jacobianW.getRows() != Quaternion.N_PARAMS
                 || jacobianW.getColumns() != ANGULAR_SPEED_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt w must be 4x3");
+            throw new IllegalArgumentException(JACOBIAN_WRT_W_MUST_BE_4X3);
         }
 
         final var w = new double[]{wx, wy, wz};
@@ -101,18 +131,18 @@ public class QuaternionPredictor {
                 qMatrix.setElementAtIndex(0, q.getA());
                 qMatrix.setElementAtIndex(1, q.getB());
                 qMatrix.setElementAtIndex(2, q.getC());
-                qMatrix.setElementAtIndex(3, q.getD());
+                qMatrix.setElementAtIndex(D_INDEX, q.getD());
                 skewW.multiply(qMatrix);
             } catch (final WrongSizeException ignored) {
                 // never happens
             }
 
-            skewW.multiplyByScalar(0.5 * dt);
+            skewW.multiplyByScalar(INTEGRATION_FACTOR * dt);
 
             result.setA(q.getA() + skewW.getElementAtIndex(0));
             result.setB(q.getB() + skewW.getElementAtIndex(1));
             result.setC(q.getC() + skewW.getElementAtIndex(2));
-            result.setD(q.getD() + skewW.getElementAtIndex(3));
+            result.setD(q.getD() + skewW.getElementAtIndex(D_INDEX));
 
             if (jacobianQ != null) {
                 try {
@@ -125,7 +155,7 @@ public class QuaternionPredictor {
                     skewW = RotationUtils.w2omega(w);
                     jacobianQ.copyFrom(Matrix.identity(Quaternion.N_PARAMS, Quaternion.N_PARAMS));
                     jacobianQ.add(skewW);
-                    jacobianQ.multiplyByScalar(0.5 * dt);
+                    jacobianQ.multiplyByScalar(INTEGRATION_FACTOR * dt);
                 } catch (final WrongSizeException ignored) {
                     // never happens
                 }
@@ -133,7 +163,7 @@ public class QuaternionPredictor {
 
             if (jacobianW != null) {
                 RotationUtils.quaternionToConjugatedPiMatrix(q, jacobianW);
-                jacobianW.multiplyByScalar(0.5 * dt);
+                jacobianW.multiplyByScalar(INTEGRATION_FACTOR * dt);
             }
         }
     }
@@ -159,7 +189,7 @@ public class QuaternionPredictor {
             final Quaternion q, final double[] w, final double dt,
             final boolean exactMethod, final Quaternion result, final Matrix jacobianQ, final Matrix jacobianW) {
         if (w.length != ANGULAR_SPEED_COMPONENTS) {
-            throw new IllegalArgumentException("w must have length 3");
+            throw new IllegalArgumentException(W_MUST_HAVE_LENGTH_3);
         }
         predict(q, w[0], w[1], w[2], dt, exactMethod, result, jacobianQ, jacobianW);
     }
@@ -181,6 +211,7 @@ public class QuaternionPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">qpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final Quaternion q, final double wx, final double wy, final double wz, final double dt,
             final Quaternion result, final Matrix jacobianQ, final Matrix jacobianW) {
@@ -303,6 +334,7 @@ public class QuaternionPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">qpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static Quaternion predict(
             final Quaternion q, final double wx, final double wy, final double wz, final double dt,
             final boolean exactMethod, final Matrix jacobianQ, final Matrix jacobianW) {
@@ -483,6 +515,7 @@ public class QuaternionPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">qpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final Quaternion q, final double wx, final double wy, final double wz, final boolean exactMethod,
             final Quaternion result, final Matrix jacobianQ, final Matrix jacobianW) {
@@ -805,13 +838,14 @@ public class QuaternionPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predictWithRotationAdjustment(
             final Quaternion q, final Quaternion dq, final double wx, final double wy, final double wz, final double dt,
             final Quaternion result, final Matrix jacobianQ, final Matrix jacobianDQ, final Matrix jacobianW) {
 
         if (jacobianQ != null && (jacobianQ.getRows() != Quaternion.N_PARAMS
                 || jacobianQ.getColumns() != Quaternion.N_PARAMS)) {
-            throw new IllegalArgumentException("jacobian wrt q must be 4x4");
+            throw new IllegalArgumentException(JACOBIAN_WRT_Q_MUST_BE_4X4);
         }
         if (jacobianDQ != null && (jacobianDQ.getRows() != Quaternion.N_PARAMS
                 || jacobianDQ.getColumns() != Quaternion.N_PARAMS)) {
@@ -819,7 +853,7 @@ public class QuaternionPredictor {
         }
         if (jacobianW != null && (jacobianW.getRows() != Quaternion.N_PARAMS
                 || jacobianW.getColumns() != ANGULAR_SPEED_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt w must be 4x3");
+            throw new IllegalArgumentException(JACOBIAN_WRT_W_MUST_BE_4X3);
         }
 
         final var w = new double[]{wx, wy, wz};
@@ -890,11 +924,12 @@ public class QuaternionPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size or if w does not have length 3.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predictWithRotationAdjustment(
             final Quaternion q, final Quaternion dq, final double[] w, final double dt, final Quaternion result,
             final Matrix jacobianQ, final Matrix jacobianDQ, final Matrix jacobianW) {
         if (w.length != ANGULAR_SPEED_COMPONENTS) {
-            throw new IllegalArgumentException("w must have length 3");
+            throw new IllegalArgumentException(W_MUST_HAVE_LENGTH_3);
         }
         predictWithRotationAdjustment(q, dq, w[0], w[1], w[2], dt, result, jacobianQ, jacobianDQ, jacobianW);
     }
@@ -954,6 +989,7 @@ public class QuaternionPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static Quaternion predictWithRotationAdjustment(
             final Quaternion q, final Quaternion dq, final double wx, final double wy, final double wz, final double dt,
             final Matrix jacobianQ, final Matrix jacobianDQ, final Matrix jacobianW) {

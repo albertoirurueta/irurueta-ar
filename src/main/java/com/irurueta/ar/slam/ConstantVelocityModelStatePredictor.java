@@ -82,6 +82,21 @@ public class ConstantVelocityModelStatePredictor {
     public static final int CONTROL_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS = 13;
 
     /**
+     * Error message: jacobian wrt x must be 13x13.
+     */
+    private static final String JACOBIAN_WRT_X_MUST_BE_13X13 = "jacobian wrt x must be 13x13";
+
+    /**
+     * Error message: result must have length 13.
+     */
+    private static final String RESULT_MUST_HAVE_LENGTH_13 = "result must have length 13";
+
+    /**
+     * Error message: x must have length 13.
+     */
+    private static final String X_MUST_HAVE_LENGTH_13 = "x must have length 13";
+
+    /**
      * Expected sizes and messages for validation of predict sizes arguments.
      */
     private static final StatePredictorSupport.SizeSpec PREDICT_SIZES =
@@ -118,8 +133,8 @@ public class ConstantVelocityModelStatePredictor {
             new StatePredictorSupport.SizeSpec(
                 STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS,
                 CONTROL_WITH_ROTATION_ADJUSTMENT_COMPONENTS,
-                "x must have length 13", "u must have length 10",
-                "result must have length 13", "jacobian wrt x must be 13x13", "jacobian wrt u must be 13x10");
+                X_MUST_HAVE_LENGTH_13, "u must have length 10",
+                RESULT_MUST_HAVE_LENGTH_13, JACOBIAN_WRT_X_MUST_BE_13X13, "jacobian wrt u must be 13x10");
 
     /**
      * Kind of prediction of rotation model.
@@ -134,8 +149,8 @@ public class ConstantVelocityModelStatePredictor {
             new StatePredictorSupport.SizeSpec(
                 STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS,
                 CONTROL_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS,
-                "x must have length 13", "u must have length 13",
-                "result must have length 13", "jacobian wrt x must be 13x13", "jacobian wrt u must be 13x13");
+                X_MUST_HAVE_LENGTH_13, "u must have length 13",
+                RESULT_MUST_HAVE_LENGTH_13, JACOBIAN_WRT_X_MUST_BE_13X13, "jacobian wrt u must be 13x13");
 
     /**
      * Kind of prediction of position and rotation model.

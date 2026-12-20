@@ -141,22 +141,22 @@ public abstract class SinglePoint3DTriangulator {
 
     /**
      * Sets list of matched 2D points for each view and their corresponding
-     * cameras used to project them.
+     * newCameras used to project them.
      *
-     * @param points2D list of matched 2D points on each view. Each point in the
+     * @param newPoints2D list of matched 2D points on each view. Each point in the
      *                 list is assumed to be projected by the corresponding camera in the list.
-     * @param cameras  cameras for each view where 2D points are represented.
+     * @param newCameras  newCameras for each view where 2D points are represented.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if provided lists don't have the same
      *                                  length or their length is less than 2 views, which is the minimum
      *                                  required to compute triangulation.
      */
-    public void setPointsAndCameras(final List<Point2D> points2D, final List<PinholeCamera> cameras)
+    public void setPointsAndCameras(final List<Point2D> newPoints2D, final List<PinholeCamera> newCameras)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        internalSetPointsAndCameras(points2D, cameras);
+        internalSetPointsAndCameras(newPoints2D, newCameras);
     }
 
     /**
@@ -259,14 +259,14 @@ public abstract class SinglePoint3DTriangulator {
     /**
      * Internal method to triangulate provided matched 2D points being projected
      * by each corresponding camera into a single 3D point.
-     * At least 2 matched 2D points and their corresponding 2 cameras are
+     * At least 2 matched 2D points and their corresponding 2 newCameras are
      * required to compute triangulation. If more views are provided, an
      * averaged solution is found.
      * This method does not check whether instance is locked or ready.
      *
-     * @param points2D matched 2D points. Each point in the list is assumed to
+     * @param newPoints2D matched 2D points. Each point in the list is assumed to
      *                 be projected by the corresponding camera in the list.
-     * @param cameras  list of cameras associated to the matched 2D point on the
+     * @param newCameras  list of newCameras associated to the matched 2D point on the
      *                 same position as the camera on the list.
      * @param result   instance where triangulated 3D point is stored.
      * @throws Point3DTriangulationException if triangulation fails for some
@@ -274,7 +274,7 @@ public abstract class SinglePoint3DTriangulator {
      *                                       instabilities, etc.).
      */
     protected abstract void triangulate(
-            List<Point2D> points2D, List<PinholeCamera> cameras, Point3D result)
+            List<Point2D> newPoints2D, List<PinholeCamera> newCameras, Point3D result)
             throws Point3DTriangulationException;
 
     /**
@@ -546,22 +546,22 @@ public abstract class SinglePoint3DTriangulator {
 
     /**
      * Internal method to sets list of matched 2D points for each view and their
-     * corresponding cameras used to project them.
+     * corresponding newCameras used to project them.
      * This method does not check whether instance is locked.
      *
-     * @param points2D list of matched 2D points on each view. Each point in the
+     * @param newPoints2D list of matched 2D points on each view. Each point in the
      *                 list is assumed to be projected by the corresponding camera in the list.
-     * @param cameras  cameras for each view where 2D points are represented.
+     * @param newCameras  newCameras for each view where 2D points are represented.
      * @throws IllegalArgumentException if provided lists don't have the same
      *                                  length or their length is less than 2 views, which is the minimum
      *                                  required to compute triangulation.
      */
-    private void internalSetPointsAndCameras(final List<Point2D> points2D, final List<PinholeCamera> cameras) {
-        if (!areValidPointsAndCameras(points2D, cameras)) {
+    private void internalSetPointsAndCameras(final List<Point2D> newPoints2D, final List<PinholeCamera> newCameras) {
+        if (!areValidPointsAndCameras(newPoints2D, newCameras)) {
             throw new IllegalArgumentException();
         }
 
-        this.points2D = points2D;
-        this.cameras = cameras;
+        this.points2D = newPoints2D;
+        this.cameras = newCameras;
     }
 }

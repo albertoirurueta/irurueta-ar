@@ -82,6 +82,72 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
     protected static final int MIN_REQUIRED_EQUATIONS = 9;
 
     /**
+     * Index of the coefficient a of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_A_INDEX = 0;
+
+    /**
+     * Index of the coefficient b of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_B_INDEX = COEFFICIENT_A_INDEX + 1;
+
+    /**
+     * Index of the coefficient c of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_C_INDEX = COEFFICIENT_B_INDEX + 1;
+
+    /**
+     * Index of the coefficient d of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_D_INDEX = COEFFICIENT_C_INDEX + 1;
+
+    /**
+     * Index of the coefficient e of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_E_INDEX = COEFFICIENT_D_INDEX + 1;
+
+    /**
+     * Index of the coefficient f of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_F_INDEX = COEFFICIENT_E_INDEX + 1;
+
+    /**
+     * Index of the coefficient g of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_G_INDEX = COEFFICIENT_F_INDEX + 1;
+
+    /**
+     * Index of the coefficient h of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_H_INDEX = COEFFICIENT_G_INDEX + 1;
+
+    /**
+     * Index of the coefficient i of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_I_INDEX = COEFFICIENT_H_INDEX + 1;
+
+    /**
+     * Index of the coefficient j of the quadric, in the order they are laid out in the unknowns of the system
+     * of equations.
+     */
+    private static final int COEFFICIENT_J_INDEX = COEFFICIENT_I_INDEX + 1;
+
+    /**
+     * Factor of the terms of the polynomial enforcing rank 3 that appear subtracted twice in the expansion of the
+     * determinant.
+     */
+    private static final double TWICE_SUBTRACTED_TERM_FACTOR = -2.0;
+
+    /**
      * Indicates whether a singular DAQ is enforced or not.
      * Dual Absolute Quadric is singular (has rank 3) in any projective space,
      * however, due to noise in samples, estimated DAQ might not be fully
@@ -214,15 +280,15 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
      * determinant of estimated Dual Absolute Quadric (DAQ) is below a certain
      * threshold.
      *
-     * @param validateEnforcedSingularity true if enforced singularity is
+     * @param newValidateEnforcedSingularity true if enforced singularity is
      *                                    validated, false otherwise.
      * @throws LockedException if estimator is locked.
      */
-    public void setEnforcedSingularityValidated(final boolean validateEnforcedSingularity) throws LockedException {
+    public void setEnforcedSingularityValidated(final boolean newValidateEnforcedSingularity) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        this.validateEnforcedSingularity = validateEnforcedSingularity;
+        this.validateEnforcedSingularity = newValidateEnforcedSingularity;
     }
 
     /**
@@ -566,30 +632,31 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
      * @param a   matrix where data is stored.
      * @param row row of matrix a where data is stored.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     protected void fill3rdRowAnd1stRowEquation(
         final double p11, final double p31, final double p12, final double p32, final double p13, final double p33,
         final double p14, final double p34, final Matrix a, final int row) {
 
         // a
-        a.setElementAt(row, 0, p31 * p11);
+        a.setElementAt(row, COEFFICIENT_A_INDEX, p31 * p11);
         // b
-        a.setElementAt(row, 1, p32 * p12);
+        a.setElementAt(row, COEFFICIENT_B_INDEX, p32 * p12);
         // c
-        a.setElementAt(row, 2, p33 * p13);
+        a.setElementAt(row, COEFFICIENT_C_INDEX, p33 * p13);
         // d
-        a.setElementAt(row, 3, p32 * p11 + p31 * p12);
+        a.setElementAt(row, COEFFICIENT_D_INDEX, p32 * p11 + p31 * p12);
         // e
-        a.setElementAt(row, 4, p33 * p12 + p32 * p13);
+        a.setElementAt(row, COEFFICIENT_E_INDEX, p33 * p12 + p32 * p13);
         // f
-        a.setElementAt(row, 5, p33 * p11 + p31 * p13);
+        a.setElementAt(row, COEFFICIENT_F_INDEX, p33 * p11 + p31 * p13);
         // g
-        a.setElementAt(row, 6, p34 * p11 + p31 * p14);
+        a.setElementAt(row, COEFFICIENT_G_INDEX, p34 * p11 + p31 * p14);
         // h
-        a.setElementAt(row, 7, p34 * p12 + p32 * p14);
+        a.setElementAt(row, COEFFICIENT_H_INDEX, p34 * p12 + p32 * p14);
         // i
-        a.setElementAt(row, 8, p34 * p13 + p33 * p14);
+        a.setElementAt(row, COEFFICIENT_I_INDEX, p34 * p13 + p33 * p14);
         // j
-        a.setElementAt(row, 9, p34 * p14);
+        a.setElementAt(row, COEFFICIENT_J_INDEX, p34 * p14);
 
         normalizeRow(a, row);
     }
@@ -608,30 +675,31 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
      * @param a   matrix where data is stored.
      * @param row row of matrix a where data is stored.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     protected void fill3rdRowAnd2ndRowEquation(
         final double p21, final double p31, final double p22, final double p32, final double p23, final double p33,
         final double p24, final double p34, final Matrix a, final int row) {
 
         // a
-        a.setElementAt(row, 0, p31 * p21);
+        a.setElementAt(row, COEFFICIENT_A_INDEX, p31 * p21);
         // b
-        a.setElementAt(row, 1, p32 * p22);
+        a.setElementAt(row, COEFFICIENT_B_INDEX, p32 * p22);
         // c
-        a.setElementAt(row, 2, p33 * p23);
+        a.setElementAt(row, COEFFICIENT_C_INDEX, p33 * p23);
         // d
-        a.setElementAt(row, 3, p32 * p21 + p31 * p22);
+        a.setElementAt(row, COEFFICIENT_D_INDEX, p32 * p21 + p31 * p22);
         // e
-        a.setElementAt(row, 4, p33 * p22 + p32 * p23);
+        a.setElementAt(row, COEFFICIENT_E_INDEX, p33 * p22 + p32 * p23);
         // f
-        a.setElementAt(row, 5, p33 * p21 + p31 * p23);
+        a.setElementAt(row, COEFFICIENT_F_INDEX, p33 * p21 + p31 * p23);
         // g
-        a.setElementAt(row, 6, p34 * p21 + p31 * p24);
+        a.setElementAt(row, COEFFICIENT_G_INDEX, p34 * p21 + p31 * p24);
         // h
-        a.setElementAt(row, 7, p34 * p22 + p32 * p24);
+        a.setElementAt(row, COEFFICIENT_H_INDEX, p34 * p22 + p32 * p24);
         // i
-        a.setElementAt(row, 8, p34 * p23 + p33 * p24);
+        a.setElementAt(row, COEFFICIENT_I_INDEX, p34 * p23 + p33 * p24);
         // j
-        a.setElementAt(row, 9, p34 * p24);
+        a.setElementAt(row, COEFFICIENT_J_INDEX, p34 * p24);
 
         normalizeRow(a, row);
     }
@@ -650,30 +718,31 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
      * @param a   matrix where data is stored.
      * @param row row of matrix a where data is stored.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     protected void fill2ndRowAnd1stRowEquation(
         final double p11, final double p21, final double p12, final double p22, final double p13, final double p23,
         final double p14, final double p24, final Matrix a, final int row) {
 
         // a
-        a.setElementAt(row, 0, p21 * p11);
+        a.setElementAt(row, COEFFICIENT_A_INDEX, p21 * p11);
         // b
-        a.setElementAt(row, 1, p22 * p12);
+        a.setElementAt(row, COEFFICIENT_B_INDEX, p22 * p12);
         // c
-        a.setElementAt(row, 2, p23 * p13);
+        a.setElementAt(row, COEFFICIENT_C_INDEX, p23 * p13);
         // d
-        a.setElementAt(row, 3, p22 * p11 + p21 * p12);
+        a.setElementAt(row, COEFFICIENT_D_INDEX, p22 * p11 + p21 * p12);
         // e
-        a.setElementAt(row, 4, p23 * p12 + p22 * p13);
+        a.setElementAt(row, COEFFICIENT_E_INDEX, p23 * p12 + p22 * p13);
         // f
-        a.setElementAt(row, 5, p23 * p11 + p21 * p13);
+        a.setElementAt(row, COEFFICIENT_F_INDEX, p23 * p11 + p21 * p13);
         // g
-        a.setElementAt(row, 6, p24 * p11 + p21 * p14);
+        a.setElementAt(row, COEFFICIENT_G_INDEX, p24 * p11 + p21 * p14);
         // h
-        a.setElementAt(row, 7, p24 * p12 + p22 * p14);
+        a.setElementAt(row, COEFFICIENT_H_INDEX, p24 * p12 + p22 * p14);
         // i
-        a.setElementAt(row, 8, p24 * p13 + p23 * p14);
+        a.setElementAt(row, COEFFICIENT_I_INDEX, p24 * p13 + p23 * p14);
         // j
-        a.setElementAt(row, 9, p24 * p14);
+        a.setElementAt(row, COEFFICIENT_J_INDEX, p24 * p14);
 
         normalizeRow(a, row);
     }
@@ -692,6 +761,7 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
      * @param a   matrix where data is stored.
      * @param row row of matrix a where data is stored.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     protected void fill1stRowEqualTo2ndRowEquation(
         final double p11, final double p21, final double p12, final double p22, final double p13, final double p23,
         final double p14, final double p24, final Matrix a, final int row) {
@@ -699,25 +769,25 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
         final var r2 = focalDistanceAspectRatio * focalDistanceAspectRatio;
 
         // a
-        a.setElementAt(row, 0, p11 * p11 * r2 - p21 * p21);
+        a.setElementAt(row, COEFFICIENT_A_INDEX, p11 * p11 * r2 - p21 * p21);
         // b
-        a.setElementAt(row, 1, p12 * p12 * r2 - p22 * p22);
+        a.setElementAt(row, COEFFICIENT_B_INDEX, p12 * p12 * r2 - p22 * p22);
         // c
-        a.setElementAt(row, 2, p13 * p13 * r2 - p23 * p23);
+        a.setElementAt(row, COEFFICIENT_C_INDEX, p13 * p13 * r2 - p23 * p23);
         // d
-        a.setElementAt(row, 3, 2.0 * (p12 * p11 * r2 - p22 * p21));
+        a.setElementAt(row, COEFFICIENT_D_INDEX, 2.0 * (p12 * p11 * r2 - p22 * p21));
         // e
-        a.setElementAt(row, 4, 2.0 * (p13 * p12 * r2 - p23 * p22));
+        a.setElementAt(row, COEFFICIENT_E_INDEX, 2.0 * (p13 * p12 * r2 - p23 * p22));
         // f
-        a.setElementAt(row, 5, 2.0 * (p13 * p11 * r2 - p23 * p21));
+        a.setElementAt(row, COEFFICIENT_F_INDEX, 2.0 * (p13 * p11 * r2 - p23 * p21));
         // g
-        a.setElementAt(row, 6, 2.0 * (p14 * p11 * r2 - p24 * p21));
+        a.setElementAt(row, COEFFICIENT_G_INDEX, 2.0 * (p14 * p11 * r2 - p24 * p21));
         // h
-        a.setElementAt(row, 7, 2.0 * (p14 * p12 * r2 - p24 * p22));
+        a.setElementAt(row, COEFFICIENT_H_INDEX, 2.0 * (p14 * p12 * r2 - p24 * p22));
         // i
-        a.setElementAt(row, 8, 2.0 * (p14 * p13 * r2 - p24 * p23));
+        a.setElementAt(row, COEFFICIENT_I_INDEX, 2.0 * (p14 * p13 * r2 - p24 * p23));
         // j
-        a.setElementAt(row, 9, p14 * p14 * r2 - p24 * p24);
+        a.setElementAt(row, COEFFICIENT_J_INDEX, p14 * p14 * r2 - p24 * p24);
 
         normalizeRow(a, row);
     }
@@ -897,6 +967,8 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
      * @param j2 j of 2nd DAQ.
      * @return polynomial.
      */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Polynomial buildPolynomialToEnforceRank3(
             final double a1, final double b1, final double c1, final double d1, final double e1,
             final double f1, final double g1, final double h1, final double i1, final double j1,
@@ -967,7 +1039,7 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
         tmp = polyD.multiplyAndReturnNew(polyF);
         tmp.multiply(polyH);
         tmp.multiply(polyI);
-        tmp.multiplyByScalar(-2.0);
+        tmp.multiplyByScalar(TWICE_SUBTRACTED_TERM_FACTOR);
 
         result.add(tmp);
 
@@ -975,7 +1047,7 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
         tmp = polyD.multiplyAndReturnNew(polyE);
         tmp.multiply(polyG);
         tmp.multiply(polyI);
-        tmp.multiplyByScalar(-2.0);
+        tmp.multiplyByScalar(TWICE_SUBTRACTED_TERM_FACTOR);
 
         result.add(tmp);
 
@@ -1021,7 +1093,7 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
         tmp = polyE.multiplyAndReturnNew(polyF);
         tmp.multiply(polyG);
         tmp.multiply(polyH);
-        tmp.multiplyByScalar(-2.0);
+        tmp.multiplyByScalar(TWICE_SUBTRACTED_TERM_FACTOR);
 
         result.add(tmp);
 

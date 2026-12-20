@@ -34,6 +34,31 @@ public class VelocityPredictor {
     public static final int ACCELERATION_COMPONENTS = 3;
 
     /**
+     * Error message: a must have length 3.
+     */
+    private static final String A_MUST_HAVE_LENGTH_3 = "a must have length 3";
+
+    /**
+     * Error message: jacobian wrt acceleration must be 3x3.
+     */
+    private static final String JACOBIAN_WRT_ACCELERATION_MUST_BE_3X3 = "jacobian wrt acceleration must be 3x3";
+
+    /**
+     * Error message: jacobian wrt velocity must be 3x3.
+     */
+    private static final String JACOBIAN_WRT_VELOCITY_MUST_BE_3X3 = "jacobian wrt velocity must be 3x3";
+
+    /**
+     * Error message: result must have length 3.
+     */
+    private static final String RESULT_MUST_HAVE_LENGTH_3 = "result must have length 3";
+
+    /**
+     * Error message: v must have length 3.
+     */
+    private static final String V_MUST_HAVE_LENGTH_3 = "v must have length 3";
+
+    /**
      * Constructor.
      */
     private VelocityPredictor() {
@@ -57,20 +82,21 @@ public class VelocityPredictor {
      *                                  have proper size or if result does not have length 3.
      * @see <a href="https://github.com/joansola/slamtb">vpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final double vx, final double vy, final double vz,
             final double ax, final double ay, final double az, final double dt,
             final double[] result, final Matrix jacobianV, final Matrix jacobianA) {
         if (result.length != SPEED_COMPONENTS) {
-            throw new IllegalArgumentException("result must have length 3");
+            throw new IllegalArgumentException(RESULT_MUST_HAVE_LENGTH_3);
         }
         if (jacobianV != null
                 && (jacobianV.getRows() != SPEED_COMPONENTS || jacobianV.getColumns() != SPEED_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt velocity must be 3x3");
+            throw new IllegalArgumentException(JACOBIAN_WRT_VELOCITY_MUST_BE_3X3);
         }
         if (jacobianA != null && (jacobianA.getRows() != SPEED_COMPONENTS
                 || jacobianA.getColumns() != ACCELERATION_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt acceleration must be 3x3");
+            throw new IllegalArgumentException(JACOBIAN_WRT_ACCELERATION_MUST_BE_3X3);
         }
 
         if (jacobianV != null) {
@@ -107,6 +133,7 @@ public class VelocityPredictor {
      * @throws IllegalArgumentException if result does not have length 3.
      * @see <a href="https://github.com/joansola/slamtb">vpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final double vx, final double vy, final double vz,
             final double ax, final double ay, final double az, final double dt, final double[] result) {
@@ -132,10 +159,10 @@ public class VelocityPredictor {
             final double[] v, final double[] a, final double dt, final double[] result, final Matrix jacobianV,
             final Matrix jacobianA) {
         if (v.length != SPEED_COMPONENTS) {
-            throw new IllegalArgumentException("v must have length 3");
+            throw new IllegalArgumentException(V_MUST_HAVE_LENGTH_3);
         }
         if (a.length != ACCELERATION_COMPONENTS) {
-            throw new IllegalArgumentException("a must have length 3");
+            throw new IllegalArgumentException(A_MUST_HAVE_LENGTH_3);
         }
         predict(v[0], v[1], v[2], a[0], a[1], a[2], dt, result, jacobianV, jacobianA);
     }
@@ -173,6 +200,7 @@ public class VelocityPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">vpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static double[] predict(
             final double vx, final double vy, final double vz,
             final double ax, final double ay, final double az, final double dt, final Matrix jacobianV,
@@ -264,16 +292,17 @@ public class VelocityPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size or if result does not have length 3.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predictWithVelocityAdjustment(
             final double vx, final double vy, final double vz, final double dvx, final double dvy, final double dvz,
             final double ax, final double ay, final double az, final double dt, final double[] result,
             final Matrix jacobianV, final Matrix jacobianDV, final Matrix jacobianA) {
         if (result.length != SPEED_COMPONENTS) {
-            throw new IllegalArgumentException("result must have length 3");
+            throw new IllegalArgumentException(RESULT_MUST_HAVE_LENGTH_3);
         }
         if (jacobianV != null && (jacobianV.getRows() != SPEED_COMPONENTS
                 || jacobianV.getColumns() != SPEED_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt velocity must be 3x3");
+            throw new IllegalArgumentException(JACOBIAN_WRT_VELOCITY_MUST_BE_3X3);
         }
         if (jacobianDV != null && (jacobianDV.getRows() != SPEED_COMPONENTS
                 || jacobianDV.getColumns() != SPEED_COMPONENTS)) {
@@ -281,7 +310,7 @@ public class VelocityPredictor {
         }
         if (jacobianA != null && (jacobianA.getRows() != SPEED_COMPONENTS
                 || jacobianA.getColumns() != ACCELERATION_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt acceleration must be 3x3");
+            throw new IllegalArgumentException(JACOBIAN_WRT_ACCELERATION_MUST_BE_3X3);
         }
 
         if (jacobianV != null) {
@@ -327,6 +356,7 @@ public class VelocityPredictor {
      *               length 3.
      * @throws IllegalArgumentException if result does not have length 3.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predictWithVelocityAdjustment(
             final double vx, final double vy, final double vz, final double dvx, final double dvy, final double dvz,
             final double ax, final double ay, final double az, final double dt, final double[] result) {
@@ -353,17 +383,18 @@ public class VelocityPredictor {
      *                                  have proper size, or if result "v", "dv" or "a" do not have
      *                                  length 3.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predictWithVelocityAdjustment(
             final double[] v, final double[] dv, final double[] a, final double dt, final double[] result,
             final Matrix jacobianV, final Matrix jacobianDV, final Matrix jacobianA) {
         if (v.length != SPEED_COMPONENTS) {
-            throw new IllegalArgumentException("v must have length 3");
+            throw new IllegalArgumentException(V_MUST_HAVE_LENGTH_3);
         }
         if (dv.length != SPEED_COMPONENTS) {
             throw new IllegalArgumentException("dv must have length 3");
         }
         if (a.length != ACCELERATION_COMPONENTS) {
-            throw new IllegalArgumentException("a must have length 3");
+            throw new IllegalArgumentException(A_MUST_HAVE_LENGTH_3);
         }
         predictWithVelocityAdjustment(v[0], v[1], v[2], dv[0], dv[1], dv[2], a[0], a[1], a[2], dt, result, jacobianV,
                 jacobianDV, jacobianA);
@@ -409,6 +440,7 @@ public class VelocityPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static double[] predictWithVelocityAdjustment(
             final double vx, final double vy, final double vz, final double dvx, final double dvy, final double dvz,
             final double ax, final double ay, final double az, final double dt, final Matrix jacobianV,
@@ -434,6 +466,7 @@ public class VelocityPredictor {
      * @param dt  time interval to compute prediction expressed in seconds.
      * @return a new array containing updated velocity.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static double[] predictWithVelocityAdjustment(
             final double vx, final double vy, final double vz, final double dvx, final double dvy, final double dvz,
             final double ax, final double ay, final double az, final double dt) {

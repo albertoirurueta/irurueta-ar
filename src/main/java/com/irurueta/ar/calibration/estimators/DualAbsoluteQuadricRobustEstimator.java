@@ -678,18 +678,18 @@ public abstract class DualAbsoluteQuadricRobustEstimator
     }
 
     /**
-     * Sets list of cameras.
+     * Sets list of newCameras.
      * This method does not check whether estimator is locked.
      *
-     * @param cameras list of cameras to estimate DAQ.
-     * @throws IllegalArgumentException if provided list of cameras is null
+     * @param newCameras list of newCameras to estimate DAQ.
+     * @throws IllegalArgumentException if provided list of newCameras is null
      *                                  or too small.
      */
-    private void internalSetCameras(final List<PinholeCamera> cameras) {
-        if (cameras == null || cameras.size() < getMinNumberOfRequiredCameras()) {
+    private void internalSetCameras(final List<PinholeCamera> newCameras) {
+        if (newCameras == null || newCameras.size() < getMinNumberOfRequiredCameras()) {
             throw new IllegalArgumentException();
         }
-        this.cameras = cameras;
+        this.cameras = newCameras;
     }
 
     /**

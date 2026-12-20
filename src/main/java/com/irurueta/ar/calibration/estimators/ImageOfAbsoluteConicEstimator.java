@@ -379,17 +379,17 @@ public abstract class ImageOfAbsoluteConicEstimator extends IntrinsicConstraints
     }
 
     /**
-     * Sets list of homographies to estimate IAC.
+     * Sets list of newHomographies to estimate IAC.
      * This method does not check whether estimator is locked.
      *
-     * @param homographies list of homographies to estimate IAC.
-     * @throws IllegalArgumentException if provided list of homographies does not
+     * @param newHomographies list of newHomographies to estimate IAC.
+     * @throws IllegalArgumentException if provided list of newHomographies does not
      *                                  contain enough elements to estimate the DIAC using current settings.
      */
-    protected final void internalSetHomographies(final List<Transformation2D> homographies) {
-        if (homographies == null || homographies.size() < getMinNumberOfRequiredHomographies()) {
+    protected final void internalSetHomographies(final List<Transformation2D> newHomographies) {
+        if (newHomographies == null || newHomographies.size() < getMinNumberOfRequiredHomographies()) {
             throw new IllegalArgumentException();
         }
-        this.homographies = homographies;
+        this.homographies = newHomographies;
     }
 }

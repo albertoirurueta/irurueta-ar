@@ -68,6 +68,22 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
     public static final double EPS = Double.MIN_VALUE;
 
     /**
+     * Number of coefficients of the third degree polynomial obtained by enforcing det(F) = 0.
+     */
+    private static final int POLYNOMIAL_COEFFICIENTS = 4;
+
+    /**
+     * Index of the coefficient of the third degree term of the polynomial, when coefficients are stored in
+     * ascending order of degree.
+     */
+    private static final int CUBIC_COEFFICIENT_INDEX = POLYNOMIAL_COEFFICIENTS - 1;
+
+    /**
+     * Factor of the terms of the third degree expansion that are multiplied by three.
+     */
+    private static final double CUBIC_EXPANSION_FACTOR = 3.0;
+
+    /**
      * Constructor.
      */
     public SevenPointsFundamentalMatrixEstimator() {
@@ -190,7 +206,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             var bPoly = 0.0;
             var cPoly = 0.0;
             var dPoly = 0.0;
-            final var params = new double[4];
+            final var params = new double[POLYNOMIAL_COEFFICIENTS];
 
             computeParams(fundMatrix1.getElementAt(0, 0),
                     fundMatrix2.getElementAt(0, 0),
@@ -202,7 +218,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             aPoly += params[0];
             bPoly += params[1];
             cPoly += params[2];
-            dPoly += params[3];
+            dPoly += params[CUBIC_COEFFICIENT_INDEX];
 
             computeParams(fundMatrix1.getElementAt(2, 1),
                     fundMatrix2.getElementAt(2, 1),
@@ -214,7 +230,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             aPoly += params[0];
             bPoly += params[1];
             cPoly += params[2];
-            dPoly += params[3];
+            dPoly += params[CUBIC_COEFFICIENT_INDEX];
 
             computeParams(fundMatrix1.getElementAt(2, 0),
                     fundMatrix2.getElementAt(2, 0),
@@ -226,7 +242,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             aPoly += params[0];
             bPoly += params[1];
             cPoly += params[2];
-            dPoly += params[3];
+            dPoly += params[CUBIC_COEFFICIENT_INDEX];
 
             computeParams(fundMatrix1.getElementAt(2, 0),
                     fundMatrix2.getElementAt(2, 0),
@@ -238,7 +254,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             aPoly -= params[0];
             bPoly -= params[1];
             cPoly -= params[2];
-            dPoly -= params[3];
+            dPoly -= params[CUBIC_COEFFICIENT_INDEX];
 
             computeParams(fundMatrix1.getElementAt(1, 2),
                     fundMatrix2.getElementAt(1, 2),
@@ -250,7 +266,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             aPoly -= params[0];
             bPoly -= params[1];
             cPoly -= params[2];
-            dPoly -= params[3];
+            dPoly -= params[CUBIC_COEFFICIENT_INDEX];
 
             computeParams(fundMatrix1.getElementAt(1, 0),
                     fundMatrix2.getElementAt(1, 0),
@@ -262,7 +278,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             aPoly -= params[0];
             bPoly -= params[1];
             cPoly -= params[2];
-            dPoly -= params[3];
+            dPoly -= params[CUBIC_COEFFICIENT_INDEX];
 
             // normalize polynomial coefficients to increase accuracy
             final var coeffNorm = Math.sqrt(Math.pow(aPoly, 2.0)
@@ -278,7 +294,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             params[0] = dPoly;
             params[1] = cPoly;
             params[2] = bPoly;
-            params[3] = aPoly;
+            params[CUBIC_COEFFICIENT_INDEX] = aPoly;
 
             var beta1 = 0.0;
             var beta2 = 0.0;
@@ -519,8 +535,8 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
         final var bdf = b * d * f;
 
         out[0] = ace - ade - bce + bde - acf + adf + bcf - bdf;
-        out[1] = ade + bce - 2.0 * bde + acf - 2.0 * adf - 2.0 * bcf + 3.0 * bdf;
-        out[2] = bde + adf + bcf - 3.0 * bdf;
-        out[3] = bdf;
+        out[1] = ade + bce - 2.0 * bde + acf - 2.0 * adf - 2.0 * bcf + CUBIC_EXPANSION_FACTOR * bdf;
+        out[2] = bde + adf + bcf - CUBIC_EXPANSION_FACTOR * bdf;
+        out[CUBIC_COEFFICIENT_INDEX] = bdf;
     }
 }

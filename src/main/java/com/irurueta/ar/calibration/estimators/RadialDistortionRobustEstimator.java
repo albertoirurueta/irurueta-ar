@@ -202,17 +202,17 @@ public abstract class RadialDistortionRobustEstimator
     /**
      * Sets list of corresponding distorted and undistorted points.
      *
-     * @param distortedPoints   list of distorted points. Distorted points are
+     * @param newDistortedPoints   list of distorted points. Distorted points are
      *                          obtained after radial distortion is applied to an undistorted point.
-     * @param undistortedPoints list of undistorted points.
+     * @param newUndistortedPoints list of undistorted points.
      * @throws LockedException          if estimator is locked.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      */
-    public void setPoints(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints)
+    public void setPoints(final List<Point2D> newDistortedPoints, final List<Point2D> newUndistortedPoints)
             throws LockedException {
         checkNotLocked();
-        internalSetPoints(distortedPoints, undistortedPoints);
+        internalSetPoints(newDistortedPoints, newUndistortedPoints);
     }
 
     /**
@@ -351,20 +351,21 @@ public abstract class RadialDistortionRobustEstimator
     /**
      * Sets intrinsic parameters for this estimator.
      *
-     * @param distortionCenter      distortion center.
-     * @param horizontalFocalLength horizontal focal length in pixels.
-     * @param verticalFocalLength   vertical focal length in pixels.
-     * @param skew                  skew in pixels.
+     * @param newDistortionCenter      distortion center.
+     * @param newHorizontalFocalLength horizontal focal length in pixels.
+     * @param newVerticalFocalLength   vertical focal length in pixels.
+     * @param newSkew                  newSkew in pixels.
      * @throws LockedException if estimator is locked.
      */
     public void setIntrinsic(
-            final Point2D distortionCenter, final double horizontalFocalLength, final double verticalFocalLength,
-            final double skew) throws LockedException {
+            final Point2D newDistortionCenter, final double newHorizontalFocalLength,
+            final double newVerticalFocalLength,
+            final double newSkew) throws LockedException {
         checkNotLocked();
-        this.distortionCenter = distortionCenter;
-        this.horizontalFocalLength = horizontalFocalLength;
-        this.verticalFocalLength = verticalFocalLength;
-        this.skew = skew;
+        this.distortionCenter = newDistortionCenter;
+        this.horizontalFocalLength = newHorizontalFocalLength;
+        this.verticalFocalLength = newVerticalFocalLength;
+        this.skew = newSkew;
     }
 
     /**
@@ -698,23 +699,23 @@ public abstract class RadialDistortionRobustEstimator
      * Sets list of corresponding distorted and undistorted points.
      * This method does not check whether estimator is locked.
      *
-     * @param distortedPoints   list of distorted points. Distorted points are
+     * @param newDistortedPoints   list of distorted points. Distorted points are
      *                          obtained after radial distortion is applied to an undistorted point.
-     * @param undistortedPoints list of undistorted points.
+     * @param newUndistortedPoints list of undistorted points.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      */
-    private void internalSetPoints(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints) {
+    private void internalSetPoints(final List<Point2D> newDistortedPoints, final List<Point2D> newUndistortedPoints) {
 
-        if (distortedPoints == null || undistortedPoints == null) {
+        if (newDistortedPoints == null || newUndistortedPoints == null) {
             throw new IllegalArgumentException();
         }
 
-        if (!areValidPoints(distortedPoints, undistortedPoints)) {
+        if (!areValidPoints(newDistortedPoints, newUndistortedPoints)) {
             throw new IllegalArgumentException();
         }
 
-        this.distortedPoints = distortedPoints;
-        this.undistortedPoints = undistortedPoints;
+        this.distortedPoints = newDistortedPoints;
+        this.undistortedPoints = newUndistortedPoints;
     }
 }

@@ -169,18 +169,18 @@ abstract class PointsInitialCamerasEstimator extends InitialCamerasEstimator {
     /**
      * Sets matched 2D points on left and right views.
      *
-     * @param leftPoints  matched 2D points on left view.
-     * @param rightPoints matched 2D points on right view.
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
      * @throws LockedException          if estimator is locked.
      * @throws IllegalArgumentException if provided lists don't have the same
      *                                  size.
      */
-    public void setLeftAndRightPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints)
+    public void setLeftAndRightPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        internalSetLeftAndRightPoints(leftPoints, rightPoints);
+        internalSetLeftAndRightPoints(newLeftPoints, newRightPoints);
     }
 
     /**
@@ -219,15 +219,15 @@ abstract class PointsInitialCamerasEstimator extends InitialCamerasEstimator {
     /**
      * Specifies whether matched 2D points need to be triangulated or not.
      *
-     * @param triangulatePoints true if 2D points need to be triangulated, false
+     * @param newTriangulatePoints true if 2D points need to be triangulated, false
      *                          otherwise.
      * @throws LockedException if estimator is locked.
      */
-    public void setPointsTriangulated(final boolean triangulatePoints) throws LockedException {
+    public void setPointsTriangulated(final boolean newTriangulatePoints) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        this.triangulatePoints = triangulatePoints;
+        this.triangulatePoints = newTriangulatePoints;
     }
 
     /**
@@ -245,15 +245,15 @@ abstract class PointsInitialCamerasEstimator extends InitialCamerasEstimator {
      * Specifies whether triangulated points are marked as valid (lie in front
      * of both of the estimated cameras) and which ones aren't.
      *
-     * @param markValidTriangulatedPoints true to mark valid and invalid
+     * @param newMarkValidTriangulatedPoints true to mark valid and invalid
      *                                    triangulated points, false otherwise.
      * @throws LockedException if estimator is locked.
      */
-    public void setValidTriangulatedPointsMarked(final boolean markValidTriangulatedPoints) throws LockedException {
+    public void setValidTriangulatedPointsMarked(final boolean newMarkValidTriangulatedPoints) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        this.markValidTriangulatedPoints = markValidTriangulatedPoints;
+        this.markValidTriangulatedPoints = newMarkValidTriangulatedPoints;
     }
 
     /**
@@ -363,16 +363,16 @@ abstract class PointsInitialCamerasEstimator extends InitialCamerasEstimator {
      * This method does not check whether the estimator is locked or not, only
      * ensures that provided lists have the same size.
      *
-     * @param leftPoints  matched 2D points on left view.
-     * @param rightPoints matched 2D points on right view.
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
      * @throws IllegalArgumentException if provided lists don't have the same
      *                                  size.
      */
-    final void internalSetLeftAndRightPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) {
-        if (leftPoints == null || rightPoints == null || leftPoints.size() != rightPoints.size()) {
+    final void internalSetLeftAndRightPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints) {
+        if (newLeftPoints == null || newRightPoints == null || newLeftPoints.size() != newRightPoints.size()) {
             throw new IllegalArgumentException();
         }
-        this.leftPoints = leftPoints;
-        this.rightPoints = rightPoints;
+        this.leftPoints = newLeftPoints;
+        this.rightPoints = newRightPoints;
     }
 }

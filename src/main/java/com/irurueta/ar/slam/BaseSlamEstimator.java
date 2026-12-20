@@ -33,6 +33,11 @@ import com.irurueta.statistics.MultivariateNormalDist;
 public abstract class BaseSlamEstimator<D extends BaseCalibrationData> extends SampleAccumulator {
 
     /**
+     * Index of the d component of an array containing a quaternion.
+     */
+    private static final int QUATERNION_D_INDEX = Quaternion.N_PARAMS - 1;
+
+    /**
      * Current position of the device along x-axis expressed in meters (m).
      */
     protected double statePositionX;
@@ -233,55 +238,57 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> extends S
      * Resets position, linear velocity, linear acceleration, orientation and
      * angular speed to provided values.
      *
-     * @param statePositionX     position along x-axis expressed in meters (m).
-     * @param statePositionY     position along y-axis expressed in meters (m).
-     * @param statePositionZ     position along z-axis expressed in meters (m).
-     * @param stateVelocityX     linear velocity along x-axis expressed in meters
+     * @param newStatePositionX     position along x-axis expressed in meters (m).
+     * @param newStatePositionY     position along y-axis expressed in meters (m).
+     * @param newStatePositionZ     position along z-axis expressed in meters (m).
+     * @param newStateVelocityX     linear velocity along x-axis expressed in meters
      *                           per second (m/s).
-     * @param stateVelocityY     linear velocity along y-axis expressed in meters
+     * @param newStateVelocityY     linear velocity along y-axis expressed in meters
      *                           per second (m/s).
-     * @param stateVelocityZ     linear velocity along z-axis expressed in meters
+     * @param newStateVelocityZ     linear velocity along z-axis expressed in meters
      *                           per second (m/s).
-     * @param stateAccelerationX linear acceleration along x-axis expressed in
+     * @param newStateAccelerationX linear acceleration along x-axis expressed in
      *                           meters per squared second (m/s^2).
-     * @param stateAccelerationY linear acceleration along y-axis expressed in
+     * @param newStateAccelerationY linear acceleration along y-axis expressed in
      *                           meters per squared second (m/s^2).
-     * @param stateAccelerationZ linear acceleration along z-axis expressed in
+     * @param newStateAccelerationZ linear acceleration along z-axis expressed in
      *                           meters per squared second (m/s^2).
-     * @param stateQuaternionA   A value of orientation quaternion.
-     * @param stateQuaternionB   B value of orientation quaternion.
-     * @param stateQuaternionC   C value of orientation quaternion.
-     * @param stateQuaternionD   D value of orientation quaternion.
-     * @param stateAngularSpeedX angular speed along x-axis expressed in radians
+     * @param newStateQuaternionA   A value of orientation quaternion.
+     * @param newStateQuaternionB   B value of orientation quaternion.
+     * @param newStateQuaternionC   C value of orientation quaternion.
+     * @param newStateQuaternionD   D value of orientation quaternion.
+     * @param newStateAngularSpeedX angular speed along x-axis expressed in radians
      *                           per second (rad/s).
-     * @param stateAngularSpeedY angular speed along y-axis expressed in radians
+     * @param newStateAngularSpeedY angular speed along y-axis expressed in radians
      *                           per second (rad/s).
-     * @param stateAngularSpeedZ angular speed along z-axis expressed in radians
+     * @param newStateAngularSpeedZ angular speed along z-axis expressed in radians
      *                           per second (rad/s).
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     protected void reset(
-            final double statePositionX, final double statePositionY, final double statePositionZ,
-            final double stateVelocityX, final double stateVelocityY, final double stateVelocityZ,
-            final double stateAccelerationX, final double stateAccelerationY, final double stateAccelerationZ,
-            final double stateQuaternionA, final double stateQuaternionB,
-            final double stateQuaternionC, final double stateQuaternionD,
-            final double stateAngularSpeedX, final double stateAngularSpeedY, final double stateAngularSpeedZ) {
-        this.statePositionX = statePositionX;
-        this.statePositionY = statePositionY;
-        this.statePositionZ = statePositionZ;
-        this.stateVelocityX = stateVelocityX;
-        this.stateVelocityY = stateVelocityY;
-        this.stateVelocityZ = stateVelocityZ;
-        this.stateAccelerationX = stateAccelerationX;
-        this.stateAccelerationY = stateAccelerationY;
-        this.stateAccelerationZ = stateAccelerationZ;
-        this.stateQuaternionA = stateQuaternionA;
-        this.stateQuaternionB = stateQuaternionB;
-        this.stateQuaternionC = stateQuaternionC;
-        this.stateQuaternionD = stateQuaternionD;
-        this.stateAngularSpeedX = stateAngularSpeedX;
-        this.stateAngularSpeedY = stateAngularSpeedY;
-        this.stateAngularSpeedZ = stateAngularSpeedZ;
+            final double newStatePositionX, final double newStatePositionY, final double newStatePositionZ,
+            final double newStateVelocityX, final double newStateVelocityY, final double newStateVelocityZ,
+            final double newStateAccelerationX, final double newStateAccelerationY, final double newStateAccelerationZ,
+            final double newStateQuaternionA, final double newStateQuaternionB,
+            final double newStateQuaternionC, final double newStateQuaternionD,
+            final double newStateAngularSpeedX, final double newStateAngularSpeedY,
+            final double newStateAngularSpeedZ) {
+        this.statePositionX = newStatePositionX;
+        this.statePositionY = newStatePositionY;
+        this.statePositionZ = newStatePositionZ;
+        this.stateVelocityX = newStateVelocityX;
+        this.stateVelocityY = newStateVelocityY;
+        this.stateVelocityZ = newStateVelocityZ;
+        this.stateAccelerationX = newStateAccelerationX;
+        this.stateAccelerationY = newStateAccelerationY;
+        this.stateAccelerationZ = newStateAccelerationZ;
+        this.stateQuaternionA = newStateQuaternionA;
+        this.stateQuaternionB = newStateQuaternionB;
+        this.stateQuaternionC = newStateQuaternionC;
+        this.stateQuaternionD = newStateQuaternionD;
+        this.stateAngularSpeedX = newStateAngularSpeedX;
+        this.stateAngularSpeedY = newStateAngularSpeedY;
+        this.stateAngularSpeedZ = newStateAngularSpeedZ;
         accelerometerTimestampNanos = gyroscopeTimestampNanos = -1;
     }
 
@@ -519,7 +526,7 @@ public abstract class BaseSlamEstimator<D extends BaseCalibrationData> extends S
         result[0] = stateQuaternionA;
         result[1] = stateQuaternionB;
         result[2] = stateQuaternionC;
-        result[3] = stateQuaternionD;
+        result[QUATERNION_D_INDEX] = stateQuaternionD;
     }
 
     /**

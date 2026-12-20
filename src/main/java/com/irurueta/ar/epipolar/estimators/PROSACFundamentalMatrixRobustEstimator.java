@@ -431,13 +431,13 @@ public class PROSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
     /**
      * Specifies whether inliers must be computed and kept.
      *
-     * @param computeAndKeepInliers true if inliers must be computed and kept,
+     * @param newComputeAndKeepInliers true if inliers must be computed and kept,
      *                              false if inliers only need to be computed but not kept.
      * @throws LockedException if estimator is locked.
      */
-    public void setComputeAndKeepInliersEnabled(final boolean computeAndKeepInliers) throws LockedException {
+    public void setComputeAndKeepInliersEnabled(final boolean newComputeAndKeepInliers) throws LockedException {
         checkNotLocked();
-        this.computeAndKeepInliers = computeAndKeepInliers;
+        this.computeAndKeepInliers = newComputeAndKeepInliers;
     }
 
     /**
@@ -453,13 +453,13 @@ public class PROSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
     /**
      * Specifies whether residuals must be computed and kept.
      *
-     * @param computeAndKeepResiduals true if residuals must be computed and
+     * @param newComputeAndKeepResiduals true if residuals must be computed and
      *                                kept, false if residuals only need to be computed but not kept.
      * @throws LockedException if estimator is locked.
      */
-    public void setComputeAndKeepResidualsEnabled(final boolean computeAndKeepResiduals) throws LockedException {
+    public void setComputeAndKeepResidualsEnabled(final boolean newComputeAndKeepResiduals) throws LockedException {
         checkNotLocked();
-        this.computeAndKeepResiduals = computeAndKeepResiduals;
+        this.computeAndKeepResiduals = newComputeAndKeepResiduals;
     }
 
     /**
@@ -523,15 +523,15 @@ public class PROSACFundamentalMatrixRobustEstimator extends FundamentalMatrixRob
      * This method is used internally and does not check whether instance is
      * locked or not.
      *
-     * @param qualityScores quality scores to be set.
+     * @param newQualityScores quality scores to be set.
      * @throws IllegalArgumentException if provided quality scores length is
      *                                  smaller than 7 points.
      */
-    private void internalSetQualityScores(final double[] qualityScores) {
-        if (qualityScores.length < getMinRequiredPoints()) {
+    private void internalSetQualityScores(final double[] newQualityScores) {
+        if (newQualityScores.length < getMinRequiredPoints()) {
             throw new IllegalArgumentException();
         }
 
-        this.qualityScores = qualityScores;
+        this.qualityScores = newQualityScores;
     }
 }

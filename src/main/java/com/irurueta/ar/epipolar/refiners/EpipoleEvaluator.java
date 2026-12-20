@@ -132,10 +132,13 @@ final class EpipoleEvaluator implements LevenbergMarquardtMultiDimensionFunction
         try {
             if (homogeneous) {
                 leftPoint.setHomogeneousCoordinates(point[0], point[1], point[2]);
-                rightPoint.setHomogeneousCoordinates(point[3], point[4], point[5]);
+                rightPoint.setHomogeneousCoordinates(point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX],
+                        point[RefinementSupport.RIGHT_HOMOGENEOUS_Y_INDEX],
+                        point[RefinementSupport.RIGHT_HOMOGENEOUS_W_INDEX]);
             } else {
                 leftPoint.setInhomogeneousCoordinates(point[0], point[1]);
-                rightPoint.setInhomogeneousCoordinates(point[2], point[3]);
+                rightPoint.setInhomogeneousCoordinates(point[RefinementSupport.RIGHT_INHOMOGENEOUS_X_INDEX],
+                        point[RefinementSupport.RIGHT_INHOMOGENEOUS_Y_INDEX]);
             }
 
             epipole.setCoordinates(params);

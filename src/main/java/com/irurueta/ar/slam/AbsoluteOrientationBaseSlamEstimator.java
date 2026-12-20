@@ -231,10 +231,10 @@ public abstract class AbsoluteOrientationBaseSlamEstimator<D extends BaseCalibra
         deltaOrientation.combine(accumulatedOrientation);
         deltaOrientation.normalize();
 
-        controlSignals[0] = deltaOrientation.getA();
-        controlSignals[1] = deltaOrientation.getB();
-        controlSignals[2] = deltaOrientation.getC();
-        controlSignals[3] = deltaOrientation.getD();
+        controlSignals[StateIndices.ORIENTED_CONTROL_QUATERNION_A_INDEX] = deltaOrientation.getA();
+        controlSignals[StateIndices.ORIENTED_CONTROL_QUATERNION_B_INDEX] = deltaOrientation.getB();
+        controlSignals[StateIndices.ORIENTED_CONTROL_QUATERNION_C_INDEX] = deltaOrientation.getC();
+        controlSignals[StateIndices.ORIENTED_CONTROL_QUATERNION_D_INDEX] = deltaOrientation.getD();
         return Quaternion.N_PARAMS;
     }
 

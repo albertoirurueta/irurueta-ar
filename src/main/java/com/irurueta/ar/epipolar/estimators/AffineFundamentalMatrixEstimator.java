@@ -49,6 +49,41 @@ public class AffineFundamentalMatrixEstimator extends LinearFundamentalMatrixEst
     public static final boolean DEFAULT_NORMALIZE_POINT_CORRESPONDENCES = true;
 
     /**
+     * Number of unknowns of the linear system, which are the elements of the fundamental matrix that are not zero for affine cameras.
+     */
+    private static final int AFFINE_UNKNOWNS = 5;
+
+    /**
+     * Column of V (of the SVD decomposition) containing the solution of the linear system.
+     */
+    private static final int AFFINE_NULL_SPACE_COLUMN = AFFINE_UNKNOWNS - 1;
+
+    /**
+     * Index of the unknown corresponding to element (1, 3) of the fundamental matrix.
+     */
+    private static final int AFFINE_F13_INDEX = 0;
+
+    /**
+     * Index of the unknown corresponding to element (2, 3) of the fundamental matrix.
+     */
+    private static final int AFFINE_F23_INDEX = AFFINE_F13_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 1) of the fundamental matrix.
+     */
+    private static final int AFFINE_F31_INDEX = AFFINE_F23_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 2) of the fundamental matrix.
+     */
+    private static final int AFFINE_F32_INDEX = AFFINE_F31_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 3) of the fundamental matrix.
+     */
+    private static final int AFFINE_F33_INDEX = AFFINE_F32_INDEX + 1;
+
+    /**
      * Constructor.
      */
     public AffineFundamentalMatrixEstimator() {
@@ -96,21 +131,22 @@ public class AffineFundamentalMatrixEstimator extends LinearFundamentalMatrixEst
 
         try {
             final var points = normalizeInputPoints();
-            final var a = buildLinearSystem(points, 5, (leftX, leftY, leftW, rightX, rightY, rightW, values) -> {
-                values[0] = leftW * rightX;
-                values[1] = leftW * rightY;
-                values[2] = leftX * rightW;
-                values[3] = leftY * rightW;
-                values[4] = leftW * rightW;
+            final var a = buildLinearSystem(points, AFFINE_UNKNOWNS, (
+                    leftX, leftY, leftW, rightX, rightY, rightW, values) -> {
+                values[AFFINE_F13_INDEX] = leftW * rightX;
+                values[AFFINE_F23_INDEX] = leftW * rightY;
+                values[AFFINE_F31_INDEX] = leftX * rightW;
+                values[AFFINE_F32_INDEX] = leftY * rightW;
+                values[AFFINE_F33_INDEX] = leftW * rightW;
             });
             final var result = solveSingleNullSpace(a, points, v -> {
                 final var fundMatrix = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
                         FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
-                fundMatrix.setElementAt(0, 2, v.getElementAt(0, 4));
-                fundMatrix.setElementAt(1, 2, v.getElementAt(1, 4));
-                fundMatrix.setElementAt(2, 0, v.getElementAt(2, 4));
-                fundMatrix.setElementAt(2, 1, v.getElementAt(3, 4));
-                fundMatrix.setElementAt(2, 2, v.getElementAt(4, 4));
+                fundMatrix.setElementAt(0, 2, v.getElementAt(AFFINE_F13_INDEX, AFFINE_NULL_SPACE_COLUMN));
+                fundMatrix.setElementAt(1, 2, v.getElementAt(AFFINE_F23_INDEX, AFFINE_NULL_SPACE_COLUMN));
+                fundMatrix.setElementAt(2, 0, v.getElementAt(AFFINE_F31_INDEX, AFFINE_NULL_SPACE_COLUMN));
+                fundMatrix.setElementAt(2, 1, v.getElementAt(AFFINE_F32_INDEX, AFFINE_NULL_SPACE_COLUMN));
+                fundMatrix.setElementAt(2, 2, v.getElementAt(AFFINE_F33_INDEX, AFFINE_NULL_SPACE_COLUMN));
                 return fundMatrix;
             });
 

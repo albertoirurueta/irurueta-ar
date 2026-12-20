@@ -260,15 +260,15 @@ public class SingleHomographyPinholeCameraEstimator {
     }
 
     /**
-     * Sets homography to estimate camera and intrinsic parameters.
+     * Sets newHomography to estimate camera and intrinsic parameters.
      *
-     * @param homography homography to be set.
-     * @throws NullPointerException if provided homography is null.
+     * @param newHomography newHomography to be set.
+     * @throws NullPointerException if provided newHomography is null.
      */
-    private void internalSetHomography(final Transformation2D homography) {
-        if (homography == null) {
+    private void internalSetHomography(final Transformation2D newHomography) {
+        if (newHomography == null) {
             throw new NullPointerException();
         }
-        this.homography = homography;
+        this.homography = newHomography;
     }
 }

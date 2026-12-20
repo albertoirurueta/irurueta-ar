@@ -70,6 +70,39 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     public static final double DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE = 1e-12;
 
     /**
+     * Number of stages (radial distortion, intrinsic parameters and fitting) whose progress is
+     * averaged when initial radial distortion is estimated.
+     */
+    private static final float PROGRESS_STAGES = 3.0f;
+
+    /**
+     * Weight of each one of the two stages (intrinsic parameters and fitting) whose progress is
+     * averaged when initial radial distortion is not estimated.
+     */
+    private static final float HALF_PROGRESS_WEIGHT = 0.5f;
+
+    /**
+     * Number of rotation parameters of each homography (angle and axis coordinates x, y, z).
+     */
+    private static final int ROTATION_PARAMETERS = 4;
+
+    /**
+     * Number of translation parameters of each homography.
+     */
+    private static final int TRANSLATION_PARAMETERS = 3;
+
+    /**
+     * Number of parameters of the cost function for each homography.
+     */
+    private static final int PARAMETERS_PER_HOMOGRAPHY = ROTATION_PARAMETERS + TRANSLATION_PARAMETERS;
+
+    /**
+     * Number of intrinsic parameters when no constraints are assumed (horizontal and vertical focal
+     * length, skewness, and horizontal and vertical principal point).
+     */
+    private static final int MAX_INTRINSIC_PARAMETERS = 5;
+
+    /**
      * Maximum number of iterations to be used when adjusting parameters using
      * Levenberg-Marquardt algorithm.
      */
@@ -277,9 +310,9 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     protected void notifyProgress() {
         final float progress;
         if (estimateInitialRadialDistortion) {
-            progress = (radialDistortionProgress + intrinsicProgress + fittingProgress) / 3.0f;
+            progress = (radialDistortionProgress + intrinsicProgress + fittingProgress) / PROGRESS_STAGES;
         } else {
-            progress = 0.5f * intrinsicProgress + 0.5f * fittingProgress;
+            progress = HALF_PROGRESS_WEIGHT * intrinsicProgress + HALF_PROGRESS_WEIGHT * fittingProgress;
         }
 
         if (listener != null && (progress - previousNotifiedProgress) > progressDelta) {
@@ -851,7 +884,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         // - x intrinsic parameters (depending on settings)
         // - x radial distortion parameters (K params length)
 
-        return 7 * numHomographies + numIntrinsicParameters() + distortion.getKParams().length;
+        return PARAMETERS_PER_HOMOGRAPHY * numHomographies + numIntrinsicParameters() + distortion.getKParams().length;
     }
 
     /**
@@ -865,7 +898,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         // if no constraints, there are 5 intrinsic parameters (horizontal
         // focal length, vertical focal length, skewness, horizontal principal
         // point and vertical principal point
-        var num = 5;
+        var num = MAX_INTRINSIC_PARAMETERS;
         if (isZeroSkewness()) {
             if (isFocalDistanceAspectRatioKnown()) {
                 num--;

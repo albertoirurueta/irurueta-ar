@@ -45,6 +45,11 @@ import java.util.List;
  */
 @SuppressWarnings("DuplicatedCode")
 public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCamerasEstimator {
+
+    /**
+     * Column of a camera matrix containing its translation.
+     */
+    private static final int CAMERA_TRANSLATION_COLUMN = PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS - 1;
     /**
      * Intrinsic parameters to be used for estimated left camera.
      */
@@ -403,20 +408,20 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * Sets intrinsic parameters to be used for estimated left and right
      * cameras.
      *
-     * @param leftIntrinsic  intrinsic parameters to be used for estimated left
+     * @param newLeftIntrinsic  intrinsic parameters to be used for estimated left
      *                       camera.
-     * @param rightIntrinsic intrinsic parameters to be used for estimated right
+     * @param newRightIntrinsic intrinsic parameters to be used for estimated right
      *                       camera.
      * @throws LockedException if estimator is locked.
      */
     public void setLeftAndRightIntrinsics(
-            final PinholeCameraIntrinsicParameters leftIntrinsic,
-            final PinholeCameraIntrinsicParameters rightIntrinsic) throws LockedException {
+            final PinholeCameraIntrinsicParameters newLeftIntrinsic,
+            final PinholeCameraIntrinsicParameters newRightIntrinsic) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        this.leftIntrinsic = leftIntrinsic;
-        this.rightIntrinsic = rightIntrinsic;
+        this.leftIntrinsic = newLeftIntrinsic;
+        this.rightIntrinsic = newRightIntrinsic;
     }
 
     /**
@@ -511,6 +516,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasFromEssentialMatrix(
             final FundamentalMatrix fundamentalMatrix,
             final PinholeCameraIntrinsicParameters leftIntrinsic,
@@ -559,6 +565,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasFromEssentialMatrix(
             final FundamentalMatrix fundamentalMatrix,
             final PinholeCameraIntrinsicParameters leftIntrinsic,
@@ -612,6 +619,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * @throws IllegalArgumentException                if provided lists of left and right
      *                                                 points don't have the same size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static int generateInitialMetricCamerasFromEssentialMatrix(
             final FundamentalMatrix fundamentalMatrix,
             final PinholeCameraIntrinsicParameters leftIntrinsic,
@@ -668,6 +676,10 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
         }
         int numValidTriangulatedPoints;
 
+        final var intrinsics = new IntrinsicsPair(leftIntrinsic, rightIntrinsic);
+        final var correctedPoints = new PointsPair(correctedLeftPoints, correctedRightPoints);
+        final var bestSolution = new Solution(leftCamera, rightCamera, triangulatedPoints, validTriangulatedPoints);
+
         final var numPoints = correctedLeftPoints.size();
         var skip = false;
 
@@ -675,8 +687,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
         // triangulated points
         try {
             numValidTriangulatedPoints = computeCamerasAndTriangulation(rotation1, translation1,
-                    leftIntrinsic, rightIntrinsic, correctedLeftPoints, correctedRightPoints, leftCamera, rightCamera,
-                    triangulatedPoints, validTriangulatedPoints);
+                    intrinsics, correctedPoints, bestSolution);
         } catch (final Exception e) {
             numValidTriangulatedPoints = 0;
         }
@@ -697,6 +708,8 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
         if (validTriangulatedPoints != null) {
             attemptValidTriangulatedPoints = new BitSet(numPoints);
         }
+        final var attemptSolution = new Solution(attemptLeftCamera, attemptRightCamera, attemptTriangulatedPoints,
+                attemptValidTriangulatedPoints);
         int attemptNumValidTriangulatedPoints;
 
         if (!skip) {
@@ -704,8 +717,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
             // triangulated points
             try {
                 attemptNumValidTriangulatedPoints = computeCamerasAndTriangulation(rotation1, translation2,
-                        leftIntrinsic, rightIntrinsic, correctedLeftPoints, correctedRightPoints, attemptLeftCamera,
-                        attemptRightCamera, attemptTriangulatedPoints, attemptValidTriangulatedPoints);
+                        intrinsics, correctedPoints, attemptSolution);
             } catch (final Exception e) {
                 attemptNumValidTriangulatedPoints = 0;
             }
@@ -720,9 +732,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
                 // a better solution containing more valid points has been found
 
                 // keep better solution
-                updateBestSolutionData(leftCamera, rightCamera, triangulatedPoints, validTriangulatedPoints,
-                        attemptLeftCamera, attemptRightCamera, attemptTriangulatedPoints,
-                        attemptValidTriangulatedPoints);
+                updateBestSolutionData(bestSolution, attemptSolution);
                 numValidTriangulatedPoints = attemptNumValidTriangulatedPoints;
             }
         }
@@ -732,8 +742,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
             // triangulated points
             try {
                 attemptNumValidTriangulatedPoints = computeCamerasAndTriangulation(rotation2, translation1,
-                        leftIntrinsic, rightIntrinsic, correctedLeftPoints, correctedRightPoints, attemptLeftCamera,
-                        attemptRightCamera, attemptTriangulatedPoints, attemptValidTriangulatedPoints);
+                        intrinsics, correctedPoints, attemptSolution);
             } catch (final Exception e) {
                 attemptNumValidTriangulatedPoints = 0;
             }
@@ -748,9 +757,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
                 // a better solution containing more valid points has been found
 
                 // keep better solution
-                updateBestSolutionData(leftCamera, rightCamera, triangulatedPoints, validTriangulatedPoints,
-                        attemptLeftCamera, attemptRightCamera, attemptTriangulatedPoints,
-                        attemptValidTriangulatedPoints);
+                updateBestSolutionData(bestSolution, attemptSolution);
                 numValidTriangulatedPoints = attemptNumValidTriangulatedPoints;
             }
         }
@@ -760,8 +767,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
             // triangulated points
             try {
                 attemptNumValidTriangulatedPoints = computeCamerasAndTriangulation(rotation2, translation2,
-                        leftIntrinsic, rightIntrinsic, correctedLeftPoints, correctedRightPoints, attemptLeftCamera,
-                        attemptRightCamera, attemptTriangulatedPoints, attemptValidTriangulatedPoints);
+                        intrinsics, correctedPoints, attemptSolution);
             } catch (final Exception e) {
                 attemptNumValidTriangulatedPoints = 0;
             }
@@ -770,9 +776,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
                 // a better solution containing more valid points has been found
 
                 // keep better solution
-                updateBestSolutionData(leftCamera, rightCamera, triangulatedPoints, validTriangulatedPoints,
-                        attemptLeftCamera, attemptRightCamera, attemptTriangulatedPoints,
-                        attemptValidTriangulatedPoints);
+                updateBestSolutionData(bestSolution, attemptSolution);
                 numValidTriangulatedPoints = attemptNumValidTriangulatedPoints;
             }
         }
@@ -787,35 +791,22 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
     /**
      * Updates data for best solution found so far.
      *
-     * @param leftCamera                     instance where best found left camera will be stored.
-     * @param rightCamera                    instance where best found right camera will be stored.
-     * @param triangulatedPoints             instance where triangulated points for best
-     *                                       found solution will be stored or null if points don't need to
-     *                                       be kept.
-     * @param validTriangulatedPoints        instance where valid triangulated points
-     *                                       for best found solution will be stored or null if such data
-     *                                       doesn't need to be kept.
-     * @param attemptLeftCamera              estimated left camera to be copied into the best
-     *                                       solution.
-     * @param attemptRightCamera             estimated right camera to be copied into the best
-     *                                       solution.
-     * @param attemptTriangulatedPoints      triangulated points to be copied into the
-     *                                       best solution, or null if nothing needs to be copied.
-     * @param attemptValidTriangulatedPoints valid triangulated points to be
-     *                                       copied into the best solution, or null if nothing needs to
-     *                                       be copied.
+     * @param best    instance where the best found cameras and points will be stored. Triangulated points
+     *                and valid triangulated points are null if such data doesn't need to be kept.
+     * @param attempt estimated cameras and points to be copied into the best solution. Triangulated points
+     *                and valid triangulated points are null if nothing needs to be copied.
      * @throws InitialCamerasEstimationFailedException if something fails.
      */
-    private static void updateBestSolutionData(
-            final PinholeCamera leftCamera,
-            final PinholeCamera rightCamera,
-            final List<Point3D> triangulatedPoints,
-            final BitSet validTriangulatedPoints,
-            final PinholeCamera attemptLeftCamera,
-            final PinholeCamera attemptRightCamera,
-            final List<Point3D> attemptTriangulatedPoints,
-            final BitSet attemptValidTriangulatedPoints)
+    private static void updateBestSolutionData(final Solution best, final Solution attempt)
             throws InitialCamerasEstimationFailedException {
+        final var leftCamera = best.leftCamera();
+        final var rightCamera = best.rightCamera();
+        final var triangulatedPoints = best.triangulatedPoints();
+        final var validTriangulatedPoints = best.validTriangulatedPoints();
+        final var attemptLeftCamera = attempt.leftCamera();
+        final var attemptRightCamera = attempt.rightCamera();
+        final var attemptTriangulatedPoints = attempt.triangulatedPoints();
+        final var attemptValidTriangulatedPoints = attempt.validTriangulatedPoints();
 
         try {
             leftCamera.setInternalMatrix(attemptLeftCamera.getInternalMatrix());
@@ -839,27 +830,15 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * This method also triangulates proved matched 2D points and determines
      * how many of them lie in front of both estimated cameras.
      *
-     * @param rotation                rotation between estimated left and right cameras.
-     * @param translation             translation between estimated left and right cameras.
-     * @param leftIntrinsic           intrinsic parameters to set on estimated left
-     *                                camera.
-     * @param rightIntrinsic          intrinsic parameters to set on estimated right
-     *                                camera.
-     * @param leftPoints              points on left view matched with points on right view,
-     *                                so they can be triangulated using estimated cameras. Both lists
-     *                                of points must have the same size.
-     * @param rightPoints             points on right view matched with points on left view,
-     *                                so they can be triangulated using estimated cameras. Both lists
-     *                                of points must have the same size.
-     * @param estimatedLeftCamera     instance where estimated left camera will be
-     *                                stored.
-     * @param estimatedRightCamera    instance where estimated right camera will be
-     *                                stored.
-     * @param triangulatedPoints      instance where triangulated 3D points will be
-     *                                stored or null if triangulated points don't need to be kept.
-     * @param validTriangulatedPoints instance which indicates which
-     *                                triangulated 3D points are considered valid because they lie in
-     *                                front of both cameras or null if such data doesn't need to be kept.
+     * @param rotation    rotation between estimated left and right cameras.
+     * @param translation translation between estimated left and right cameras.
+     * @param intrinsics  intrinsic parameters to set on estimated left and right cameras.
+     * @param matchedPoints points on left view matched with points on right view, so they can be triangulated
+     *                    using estimated cameras. Both lists of points must have the same size.
+     * @param target      instance where estimated cameras will be stored, along with triangulated 3D points
+     *                    (null if triangulated points don't need to be kept) and the indicator of which
+     *                    triangulated 3D points are considered valid because they lie in front of both
+     *                    cameras (null if such data doesn't need to be kept).
      * @return number of valid triangulated points which lie in front of the two
      * estimated cameras.
      * @throws WrongSizeException            never occurs.
@@ -871,17 +850,17 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      *                                       because of numerical instabilities.
      */
     private static int computeCamerasAndTriangulation(
-            final Rotation3D rotation,
-            final Point2D translation,
-            final PinholeCameraIntrinsicParameters leftIntrinsic,
-            final PinholeCameraIntrinsicParameters rightIntrinsic,
-            final List<Point2D> leftPoints,
-            final List<Point2D> rightPoints,
-            final PinholeCamera estimatedLeftCamera,
-            final PinholeCamera estimatedRightCamera,
-            final List<Point3D> triangulatedPoints,
-            final BitSet validTriangulatedPoints) throws WrongSizeException, CameraException, LockedException,
-            NotReadyException, Point3DTriangulationException {
+            final Rotation3D rotation, final Point2D translation, final IntrinsicsPair intrinsics,
+            final PointsPair matchedPoints, final Solution target) throws WrongSizeException, CameraException,
+            LockedException, NotReadyException, Point3DTriangulationException {
+        final var leftIntrinsic = intrinsics.left();
+        final var rightIntrinsic = intrinsics.right();
+        final var leftPoints = matchedPoints.left();
+        final var rightPoints = matchedPoints.right();
+        final var estimatedLeftCamera = target.leftCamera();
+        final var estimatedRightCamera = target.rightCamera();
+        final var triangulatedPoints = target.triangulatedPoints();
+        final var validTriangulatedPoints = target.validTriangulatedPoints();
 
         if (triangulatedPoints != null) {
             triangulatedPoints.clear();
@@ -917,9 +896,9 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
 
         // set last column containing translation
         translation.normalize();
-        tmp.setElementAt(0, 3, translation.getHomX());
-        tmp.setElementAt(1, 3, translation.getHomY());
-        tmp.setElementAt(2, 3, translation.getHomW());
+        tmp.setElementAt(0, CAMERA_TRANSLATION_COLUMN, translation.getHomX());
+        tmp.setElementAt(1, CAMERA_TRANSLATION_COLUMN, translation.getHomY());
+        tmp.setElementAt(2, CAMERA_TRANSLATION_COLUMN, translation.getHomW());
 
         // add intrinsic parameters
         rightIntrinsicMatrix.multiply(tmp);
@@ -977,5 +956,36 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
         }
 
         return numValidTriangulatedPoints;
+    }
+
+    /**
+     * Intrinsic parameters of the left and right cameras.
+     *
+     * @param left  intrinsic parameters of the left camera.
+     * @param right intrinsic parameters of the right camera.
+     */
+    private record IntrinsicsPair(PinholeCameraIntrinsicParameters left, PinholeCameraIntrinsicParameters right) {
+    }
+
+    /**
+     * Points on the left view matched with points on the right view.
+     *
+     * @param left  points on left view.
+     * @param right points on right view.
+     */
+    private record PointsPair(List<Point2D> left, List<Point2D> right) {
+    }
+
+    /**
+     * Estimated cameras along with the triangulated points they produce.
+     *
+     * @param leftCamera              left camera.
+     * @param rightCamera             right camera.
+     * @param triangulatedPoints      triangulated 3D points or null if they don't need to be kept.
+     * @param validTriangulatedPoints indicates which triangulated points are valid or null if such data
+     *                                doesn't need to be kept.
+     */
+    private record Solution(PinholeCamera leftCamera, PinholeCamera rightCamera, List<Point3D> triangulatedPoints,
+                            BitSet validTriangulatedPoints) {
     }
 }

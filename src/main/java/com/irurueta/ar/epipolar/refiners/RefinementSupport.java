@@ -31,6 +31,38 @@ import java.util.List;
 final class RefinementSupport {
 
     /**
+     * Index of the homogeneous x coordinate of the right point in the input values of the fitting, when homogeneous
+     * coordinates are used (left point is followed by right point).
+     */
+    static final int RIGHT_HOMOGENEOUS_X_INDEX = 3;
+
+    /**
+     * Index of the homogeneous y coordinate of the right point in the input values of the fitting.
+     */
+    static final int RIGHT_HOMOGENEOUS_Y_INDEX = RIGHT_HOMOGENEOUS_X_INDEX + 1;
+
+    /**
+     * Index of the homogeneous w coordinate of the right point in the input values of the fitting.
+     */
+    static final int RIGHT_HOMOGENEOUS_W_INDEX = RIGHT_HOMOGENEOUS_Y_INDEX + 1;
+
+    /**
+     * Index of the inhomogeneous x coordinate of the right point in the input values of the fitting, when
+     * inhomogeneous coordinates are used (left point is followed by right point).
+     */
+    static final int RIGHT_INHOMOGENEOUS_X_INDEX = 2;
+
+    /**
+     * Index of the inhomogeneous y coordinate of the right point in the input values of the fitting.
+     */
+    static final int RIGHT_INHOMOGENEOUS_Y_INDEX = RIGHT_INHOMOGENEOUS_X_INDEX + 1;
+
+    /**
+     * Factor to compute the mean of the left and right distances.
+     */
+    private static final double MEAN_FACTOR = 0.5;
+
+    /**
      * Constructor.
      */
     private RefinementSupport() {
@@ -56,7 +88,7 @@ final class RefinementSupport {
             fundamentalMatrix.rightEpipolarLine(leftPoint, testLine);
             final var rightDistance = Math.abs(testLine.signedDistance(rightPoint));
             // return average distance as an error residual
-            return 0.5 * (leftDistance + rightDistance);
+            return MEAN_FACTOR * (leftDistance + rightDistance);
         } catch (final NotReadyException ignored) {
             return Double.MAX_VALUE;
         }
@@ -119,14 +151,14 @@ final class RefinementSupport {
                     x.setElementAt(pos, 0, leftPoint.getHomX());
                     x.setElementAt(pos, 1, leftPoint.getHomY());
                     x.setElementAt(pos, 2, leftPoint.getHomW());
-                    x.setElementAt(pos, 3, rightPoint.getHomX());
-                    x.setElementAt(pos, 4, rightPoint.getHomY());
-                    x.setElementAt(pos, 5, rightPoint.getHomW());
+                    x.setElementAt(pos, RIGHT_HOMOGENEOUS_X_INDEX, rightPoint.getHomX());
+                    x.setElementAt(pos, RIGHT_HOMOGENEOUS_Y_INDEX, rightPoint.getHomY());
+                    x.setElementAt(pos, RIGHT_HOMOGENEOUS_W_INDEX, rightPoint.getHomW());
                 } else {
                     x.setElementAt(pos, 0, leftPoint.getInhomX());
                     x.setElementAt(pos, 1, leftPoint.getInhomY());
-                    x.setElementAt(pos, 2, rightPoint.getInhomX());
-                    x.setElementAt(pos, 3, rightPoint.getInhomY());
+                    x.setElementAt(pos, RIGHT_INHOMOGENEOUS_X_INDEX, rightPoint.getInhomX());
+                    x.setElementAt(pos, RIGHT_INHOMOGENEOUS_Y_INDEX, rightPoint.getInhomY());
                 }
 
                 y[pos] = residuals[i];

@@ -1149,13 +1149,13 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
-     * Indicates whether there are enough matches to estimate an additional camera.
+     * Indicates whether there are enough newMatches to estimate an additional camera.
      *
-     * @param matches matches to check.
-     * @return true if there are enough matches, false otherwise.
+     * @param newMatches newMatches to check.
+     * @return true if there are enough newMatches, false otherwise.
      */
-    private boolean hasEnoughMatchesForCameraEstimation(final List<MatchedSamples> matches) {
-        return hasEnoughSamplesOrMatchesForCameraEstimation(matches != null ? matches.size() : 0);
+    private boolean hasEnoughMatchesForCameraEstimation(final List<MatchedSamples> newMatches) {
+        return hasEnoughSamplesOrMatchesForCameraEstimation(newMatches != null ? newMatches.size() : 0);
     }
 
     /**
@@ -1179,10 +1179,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
-     * Estimates fundamental matrix for provided matches, when 3D points lay in a general
+     * Estimates fundamental matrix for provided newMatches, when 3D points lay in a general
      * non-degenerate 3D configuration.
      *
-     * @param matches              pairs of matches to find fundamental matrix.
+     * @param newMatches              pairs of newMatches to find fundamental matrix.
      * @param viewId1              id of first view being related by estimated fundamental matrix.
      * @param viewId2              id of second view being related by estimated fundamental matrix.
      * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
@@ -1190,9 +1190,9 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return true if estimation succeeded, false otherwise.
      */
     private boolean estimateFundamentalMatrix(
-            final List<MatchedSamples> matches, final int viewId1, final int viewId2,
+            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
             final boolean isInitialPairOfViews) {
-        final var input = collectMatches(matches, viewId1, viewId2, isInitialPairOfViews);
+        final var input = collectMatches(newMatches, viewId1, viewId2, isInitialPairOfViews);
         if (input == null) {
             return false;
         }
@@ -1207,9 +1207,9 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
-     * Estimates fundamental matrix for provided matches, when 3D points lay in a planar 3D scene.
+     * Estimates fundamental matrix for provided newMatches, when 3D points lay in a planar 3D scene.
      *
-     * @param matches              pairs of matches to find fundamental matrix.
+     * @param newMatches              pairs of newMatches to find fundamental matrix.
      * @param viewId1              id of first view being related by estimated fundamental matrix.
      * @param viewId2              id of second view being related by estimated fundamental matrix.
      * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
@@ -1217,9 +1217,9 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return true if estimation succeeded, false otherwise.
      */
     private boolean estimatePlanarFundamentalMatrix(
-            final List<MatchedSamples> matches, final int viewId1, final int viewId2,
+            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
             final boolean isInitialPairOfViews) {
-        final var input = collectMatches(matches, viewId1, viewId2, isInitialPairOfViews);
+        final var input = collectMatches(newMatches, viewId1, viewId2, isInitialPairOfViews);
         if (input == null) {
             return false;
         }
@@ -1236,10 +1236,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
-     * Gathers the samples and points of provided matches, which are relative to the principal point that
+     * Gathers the samples and points of provided newMatches, which are relative to the principal point that
      * applies to the intrinsic parameters that are going to be used.
      *
-     * @param matches              pairs of matches to find fundamental matrix.
+     * @param newMatches              pairs of newMatches to find fundamental matrix.
      * @param viewId1              id of first view being related by estimated fundamental matrix.
      * @param viewId2              id of second view being related by estimated fundamental matrix.
      * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
@@ -1247,7 +1247,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return gathered data or null if it cannot be gathered.
      */
     private FundamentalMatrixEstimation.Input collectMatches(
-            final List<MatchedSamples> matches, final int viewId1, final int viewId2,
+            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
             final boolean isInitialPairOfViews) {
         final double principalPointX;
         final double principalPointY;
@@ -1268,7 +1268,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             }
         }
 
-        return FundamentalMatrixEstimation.collect(matches, viewId1, viewId2, principalPointX, principalPointY);
+        return FundamentalMatrixEstimation.collect(newMatches, viewId1, viewId2, principalPointX, principalPointY);
     }
 
     /**

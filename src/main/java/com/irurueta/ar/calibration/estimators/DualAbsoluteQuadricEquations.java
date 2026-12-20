@@ -28,6 +28,39 @@ import com.irurueta.geometry.estimators.NotReadyException;
 final class DualAbsoluteQuadricEquations {
 
     /**
+     * Number of rows required for an exact solution when skewness is zero, the principal point is at the origin,
+     * aspect ratio is known and singularity is enforced.
+     */
+    private static final int ROWS_ENFORCED_SINGULARITY_KNOWN_ASPECT_RATIO = 8;
+
+    /**
+     * Number of rows required for an exact solution when skewness is zero, the principal point is at the origin
+     * and aspect ratio is known.
+     */
+    private static final int ROWS_KNOWN_ASPECT_RATIO = 12;
+
+    /**
+     * Number of rows required for an exact solution when skewness is zero and the principal point is at the origin.
+     */
+    private static final int ROWS_ZERO_SKEWNESS = 9;
+
+    /**
+     * Number of rows required for an exact solution when the principal point is at the origin and singularity is
+     * enforced.
+     */
+    private static final int ROWS_ENFORCED_SINGULARITY_PRINCIPAL_POINT = 8;
+
+    /**
+     * Number of rows required for an exact solution when the principal point is at the origin.
+     */
+    private static final int ROWS_PRINCIPAL_POINT = 10;
+
+    /**
+     * Column of a camera matrix containing its translation.
+     */
+    private static final int TRANSLATION_COLUMN = PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS - 1;
+
+    /**
      * Estimator whose fill methods are used.
      */
     private final DualAbsoluteQuadricEstimator estimator;
@@ -167,9 +200,11 @@ final class DualAbsoluteQuadricEquations {
          */
         int exactRows(final boolean singularityEnforced) {
             return switch (this) {
-                case ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO -> singularityEnforced ? 8 : 12;
-                case ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN -> 9;
-                case PRINCIPAL_POINT_AT_ORIGIN -> singularityEnforced ? 8 : 10;
+                case ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO -> singularityEnforced 
+                        ? ROWS_ENFORCED_SINGULARITY_KNOWN_ASPECT_RATIO : ROWS_KNOWN_ASPECT_RATIO;
+                case ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN -> ROWS_ZERO_SKEWNESS;
+                case PRINCIPAL_POINT_AT_ORIGIN -> singularityEnforced
+                        ? ROWS_ENFORCED_SINGULARITY_PRINCIPAL_POINT : ROWS_PRINCIPAL_POINT;
             };
         }
     }
@@ -205,7 +240,8 @@ final class DualAbsoluteQuadricEquations {
             return new CameraElements(m.getElementAt(0, 0), m.getElementAt(1, 0), m.getElementAt(2, 0),
                     m.getElementAt(0, 1), m.getElementAt(1, 1), m.getElementAt(2, 1),
                     m.getElementAt(0, 2), m.getElementAt(1, 2), m.getElementAt(2, 2),
-                    m.getElementAt(0, 3), m.getElementAt(1, 3), m.getElementAt(2, 3));
+                    m.getElementAt(0, TRANSLATION_COLUMN), m.getElementAt(1, TRANSLATION_COLUMN),
+                    m.getElementAt(2, TRANSLATION_COLUMN));
         }
     }
 

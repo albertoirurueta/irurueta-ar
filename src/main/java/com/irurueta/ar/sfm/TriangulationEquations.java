@@ -43,6 +43,21 @@ final class TriangulationEquations {
     private static final int INHOMOGENEOUS_COLUMNS = 3;
 
     /**
+     * Column of V (of the SVD decomposition) containing the homogeneous coordinates of the triangulated point.
+     */
+    private static final int NULL_SPACE_COLUMN = HOMOGENEOUS_COLUMNS - 1;
+
+    /**
+     * Index of the homogeneous w coordinate of the triangulated point.
+     */
+    private static final int HOMOGENEOUS_W_INDEX = HOMOGENEOUS_COLUMNS - 1;
+
+    /**
+     * Column of the coefficient D of the planes defining an equation of a homogeneous system.
+     */
+    private static final int PLANE_D_COLUMN = INHOMOGENEOUS_COLUMNS;
+
+    /**
      * Constructor.
      */
     private TriangulationEquations() {
@@ -147,9 +162,9 @@ final class TriangulationEquations {
 
         // last column of v will contain homogeneous coordinates of
         // triangulated point
-        result.setHomogeneousCoordinates(v.getElementAt(0, 3),
-                v.getElementAt(1, 3), v.getElementAt(2, 3),
-                v.getElementAt(3, 3));
+        result.setHomogeneousCoordinates(v.getElementAt(0, NULL_SPACE_COLUMN),
+                v.getElementAt(1, NULL_SPACE_COLUMN), v.getElementAt(2, NULL_SPACE_COLUMN),
+                v.getElementAt(HOMOGENEOUS_W_INDEX, NULL_SPACE_COLUMN));
     }
 
     /**
@@ -191,7 +206,7 @@ final class TriangulationEquations {
         a.setElementAt(row, 1, hom * principal.getB() - homW * other.getB());
         a.setElementAt(row, 2, hom * principal.getC() - homW * other.getC());
         if (columns == HOMOGENEOUS_COLUMNS) {
-            a.setElementAt(row, 3, hom * principal.getD() - homW * other.getD());
+            a.setElementAt(row, PLANE_D_COLUMN, hom * principal.getD() - homW * other.getD());
         }
     }
 

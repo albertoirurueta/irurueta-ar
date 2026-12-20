@@ -18,6 +18,7 @@ package com.irurueta.ar.slam;
 import com.irurueta.algebra.ArrayUtils;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.Point3D;
 import com.irurueta.numerical.signal.processing.KalmanFilter;
 import com.irurueta.numerical.signal.processing.SignalProcessingException;
 import com.irurueta.statistics.InvalidCovarianceMatrixException;
@@ -47,21 +48,28 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
     private static final int MEASUREMENT_LENGTH = 3;
 
     /**
+     * Number of components of a linear velocity, linear acceleration or angular speed.
+     */
+    private static final int VECTOR_COMPONENTS = Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH;
+
+    /**
      * Index of the first component of linear acceleration on the state.
      */
-    private static final int ACCELERATION_INDEX = 10;
+    private static final int ACCELERATION_INDEX = ConstantAccelerationStateIndices.ACCELERATION_X_INDEX;
 
     /**
      * Index of the first component of angular speed on the state of the constant
      * acceleration model.
      */
-    private static final int ANGULAR_SPEED_INDEX_WITH_ACCELERATION = 13;
+    private static final int ANGULAR_SPEED_INDEX_WITH_ACCELERATION =
+            ConstantAccelerationStateIndices.ANGULAR_SPEED_X_INDEX;
 
     /**
      * Index of the first component of angular speed on the state of the constant
      * velocity model.
      */
-    private static final int ANGULAR_SPEED_INDEX_WITHOUT_ACCELERATION = 10;
+    private static final int ANGULAR_SPEED_INDEX_WITHOUT_ACCELERATION =
+            ConstantVelocityStateIndices.ANGULAR_SPEED_X_INDEX;
 
     /**
      * Indicates whether the state contains linear acceleration (constant
@@ -176,7 +184,7 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
         x = new double[stateLength];
 
         // initial value of quaternion.
-        x[3] = 1.0;
+        x[StateIndices.QUATERNION_A_INDEX] = 1.0;
         u = new double[controlLength];
         try {
             jacobianPredictionX = new Matrix(stateLength, stateLength);
@@ -401,6 +409,7 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
      *                           per second (rad/s).
      */
     @Override
+    @SuppressWarnings("checkstyle:ParameterNumber")
     protected void reset(
             final double statePositionX, final double statePositionY, final double statePositionZ,
             final double stateVelocityX, final double stateVelocityY, final double stateVelocityZ,
@@ -417,20 +426,20 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
 
         if (x != null) {
             // position
-            x[0] = statePositionX;
-            x[1] = statePositionY;
-            x[2] = statePositionZ;
+            x[StateIndices.POSITION_X_INDEX] = statePositionX;
+            x[StateIndices.POSITION_Y_INDEX] = statePositionY;
+            x[StateIndices.POSITION_Z_INDEX] = statePositionZ;
 
             // quaternion
-            x[3] = stateQuaternionA;
-            x[4] = stateQuaternionB;
-            x[5] = stateQuaternionC;
-            x[6] = stateQuaternionD;
+            x[StateIndices.QUATERNION_A_INDEX] = stateQuaternionA;
+            x[StateIndices.QUATERNION_B_INDEX] = stateQuaternionB;
+            x[StateIndices.QUATERNION_C_INDEX] = stateQuaternionC;
+            x[StateIndices.QUATERNION_D_INDEX] = stateQuaternionD;
 
             // velocity
-            x[7] = stateVelocityX;
-            x[8] = stateVelocityY;
-            x[9] = stateVelocityZ;
+            x[StateIndices.VELOCITY_X_INDEX] = stateVelocityX;
+            x[StateIndices.VELOCITY_Y_INDEX] = stateVelocityY;
+            x[StateIndices.VELOCITY_Z_INDEX] = stateVelocityZ;
 
             var angularSpeedIndex = ANGULAR_SPEED_INDEX_WITHOUT_ACCELERATION;
             if (accelerated) {
@@ -554,19 +563,19 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
         if (accelerated) {
             // change in linear speed
             u[i] = u[i + 1] = u[i + 2] = 0.0;
-            i += 3;
+            i += VECTOR_COMPONENTS;
 
             // change in linear acceleration
             u[i] = accumulatedAccelerationSampleX - lastAccelerationX;
             u[i + 1] = accumulatedAccelerationSampleY - lastAccelerationY;
             u[i + 2] = accumulatedAccelerationSampleZ - lastAccelerationZ;
-            i += 3;
+            i += VECTOR_COMPONENTS;
         } else {
             // change in linear speed
             u[i] = accumulatedAccelerationSampleX * deltaTimestamp;
             u[i + 1] = accumulatedAccelerationSampleY * deltaTimestamp;
             u[i + 2] = accumulatedAccelerationSampleZ * deltaTimestamp;
-            i += 3;
+            i += VECTOR_COMPONENTS;
         }
 
         // change in angular speed
@@ -612,27 +621,27 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
      */
     private void updatePredictedState(final Matrix state) {
         // position
-        statePositionX = x[0];
-        x[0] = state.getElementAtIndex(0);
-        statePositionY = x[1];
-        x[1] = state.getElementAtIndex(1);
-        statePositionZ = x[2];
-        x[2] = state.getElementAtIndex(2);
+        statePositionX = x[StateIndices.POSITION_X_INDEX];
+        x[StateIndices.POSITION_X_INDEX] = state.getElementAtIndex(StateIndices.POSITION_X_INDEX);
+        statePositionY = x[StateIndices.POSITION_Y_INDEX];
+        x[StateIndices.POSITION_Y_INDEX] = state.getElementAtIndex(StateIndices.POSITION_Y_INDEX);
+        statePositionZ = x[StateIndices.POSITION_Z_INDEX];
+        x[StateIndices.POSITION_Z_INDEX] = state.getElementAtIndex(StateIndices.POSITION_Z_INDEX);
 
         // quaternion
-        stateQuaternionA = x[3];
-        stateQuaternionB = x[4];
-        stateQuaternionC = x[5];
-        stateQuaternionD = x[6];
+        stateQuaternionA = x[StateIndices.QUATERNION_A_INDEX];
+        stateQuaternionB = x[StateIndices.QUATERNION_B_INDEX];
+        stateQuaternionC = x[StateIndices.QUATERNION_C_INDEX];
+        stateQuaternionD = x[StateIndices.QUATERNION_D_INDEX];
         onStateOrientationUpdated(false);
 
         // velocity
-        stateVelocityX = x[7];
-        x[7] = state.getElementAtIndex(7);
-        stateVelocityY = x[8];
-        x[8] = state.getElementAtIndex(8);
-        stateVelocityZ = x[9];
-        x[9] = state.getElementAtIndex(9);
+        stateVelocityX = x[StateIndices.VELOCITY_X_INDEX];
+        x[StateIndices.VELOCITY_X_INDEX] = state.getElementAtIndex(StateIndices.VELOCITY_X_INDEX);
+        stateVelocityY = x[StateIndices.VELOCITY_Y_INDEX];
+        x[StateIndices.VELOCITY_Y_INDEX] = state.getElementAtIndex(StateIndices.VELOCITY_Y_INDEX);
+        stateVelocityZ = x[StateIndices.VELOCITY_Z_INDEX];
+        x[StateIndices.VELOCITY_Z_INDEX] = state.getElementAtIndex(StateIndices.VELOCITY_Z_INDEX);
 
         var angularSpeedIndex = ANGULAR_SPEED_INDEX_WITHOUT_ACCELERATION;
         if (accelerated) {
@@ -667,21 +676,25 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
      */
     private void updateCorrectedState(final Matrix state) {
         // position
-        statePositionX = x[0] = state.getElementAtIndex(0);
-        statePositionY = x[1] = state.getElementAtIndex(1);
-        statePositionZ = x[2] = state.getElementAtIndex(2);
+        statePositionX = x[StateIndices.POSITION_X_INDEX] = state.getElementAtIndex(StateIndices.POSITION_X_INDEX);
+        statePositionY = x[StateIndices.POSITION_Y_INDEX] = state.getElementAtIndex(StateIndices.POSITION_Y_INDEX);
+        statePositionZ = x[StateIndices.POSITION_Z_INDEX] = state.getElementAtIndex(StateIndices.POSITION_Z_INDEX);
 
         // quaternion
-        stateQuaternionA = x[3] = state.getElementAtIndex(3);
-        stateQuaternionB = x[4] = state.getElementAtIndex(4);
-        stateQuaternionC = x[5] = state.getElementAtIndex(5);
-        stateQuaternionD = x[6] = state.getElementAtIndex(6);
+        stateQuaternionA = x[StateIndices.QUATERNION_A_INDEX] =
+                state.getElementAtIndex(StateIndices.QUATERNION_A_INDEX);
+        stateQuaternionB = x[StateIndices.QUATERNION_B_INDEX] =
+                state.getElementAtIndex(StateIndices.QUATERNION_B_INDEX);
+        stateQuaternionC = x[StateIndices.QUATERNION_C_INDEX] =
+                state.getElementAtIndex(StateIndices.QUATERNION_C_INDEX);
+        stateQuaternionD = x[StateIndices.QUATERNION_D_INDEX] =
+                state.getElementAtIndex(StateIndices.QUATERNION_D_INDEX);
         onStateOrientationUpdated(true);
 
         // velocity
-        stateVelocityX = x[7] = state.getElementAtIndex(7);
-        stateVelocityY = x[8] = state.getElementAtIndex(8);
-        stateVelocityZ = x[9] = state.getElementAtIndex(9);
+        stateVelocityX = x[StateIndices.VELOCITY_X_INDEX] = state.getElementAtIndex(StateIndices.VELOCITY_X_INDEX);
+        stateVelocityY = x[StateIndices.VELOCITY_Y_INDEX] = state.getElementAtIndex(StateIndices.VELOCITY_Y_INDEX);
+        stateVelocityZ = x[StateIndices.VELOCITY_Z_INDEX] = state.getElementAtIndex(StateIndices.VELOCITY_Z_INDEX);
 
         if (accelerated) {
             // linear acceleration

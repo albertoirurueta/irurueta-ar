@@ -48,6 +48,12 @@ import java.io.Serializable;
 public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
 
     /**
+     * Index of the homogeneous coordinate of the quadric matrix, which is the only element of the diagonal that is
+     * zero in the metric stratum.
+     */
+    private static final int HOMOGENEOUS_INDEX = BASEQUADRIC_MATRIX_ROW_SIZE - 1;
+
+    /**
      * Copy constructor.
      *
      * @param other instance to copy from.
@@ -83,6 +89,7 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
      * @param i Parameter I of the quadric.
      * @param j Parameter J of the quadric.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public DualAbsoluteQuadric(
             final double a, final double b, final double c, final double d, final double e,
             final double f, final double g, final double h, final double i, final double j) {
@@ -186,7 +193,7 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
             // identity except for the last element. This is the DAQ in metric
             // stratum
             final var i = Matrix.identity(BASEQUADRIC_MATRIX_ROW_SIZE, BASEQUADRIC_MATRIX_COLUMN_SIZE);
-            i.setElementAt(3, 3, 0.0);
+            i.setElementAt(HOMOGENEOUS_INDEX, HOMOGENEOUS_INDEX, 0.0);
 
             // transformation transposed
             final var tt = t.transposeAndReturnNew();

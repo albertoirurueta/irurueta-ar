@@ -86,6 +86,31 @@ public class StatePredictor {
     public static final int CONTROL_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS = 16;
 
     /**
+     * Error message: jacobian wrt u must be 16x13.
+     */
+    private static final String JACOBIAN_WRT_U_MUST_BE_16X13 = "jacobian wrt u must be 16x13";
+
+    /**
+     * Error message: jacobian wrt x must be 16x16.
+     */
+    private static final String JACOBIAN_WRT_X_MUST_BE_16X16 = "jacobian wrt x must be 16x16";
+
+    /**
+     * Error message: result must have length 16.
+     */
+    private static final String RESULT_MUST_HAVE_LENGTH_16 = "result must have length 16";
+
+    /**
+     * Error message: u must have length 13.
+     */
+    private static final String U_MUST_HAVE_LENGTH_13 = "u must have length 13";
+
+    /**
+     * Error message: x must have length 16.
+     */
+    private static final String X_MUST_HAVE_LENGTH_16 = "x must have length 16";
+
+    /**
      * Expected sizes and messages for validation of predict sizes arguments.
      */
     private static final StatePredictorSupport.SizeSpec PREDICT_SIZES =
@@ -122,8 +147,8 @@ public class StatePredictor {
             new StatePredictorSupport.SizeSpec(
                 STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS,
                 CONTROL_WITH_ROTATION_ADJUSTMENT_COMPONENTS,
-                "x must have length 16", "u must have length 13",
-                "result must have length 16", "jacobian wrt x must be 16x16", "jacobian wrt u must be 16x13");
+                X_MUST_HAVE_LENGTH_16, U_MUST_HAVE_LENGTH_13,
+                RESULT_MUST_HAVE_LENGTH_16, JACOBIAN_WRT_X_MUST_BE_16X16, JACOBIAN_WRT_U_MUST_BE_16X13);
 
     /**
      * Kind of prediction of rotation model.
@@ -138,8 +163,8 @@ public class StatePredictor {
             new StatePredictorSupport.SizeSpec(
                 STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS,
                 CONTROL_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS,
-                "x must have length 16", "u must have length 13",
-                "result must have length 16", "jacobian wrt x must be 16x16", "jacobian wrt u must be 16x13");
+                X_MUST_HAVE_LENGTH_16, U_MUST_HAVE_LENGTH_13,
+                RESULT_MUST_HAVE_LENGTH_16, JACOBIAN_WRT_X_MUST_BE_16X16, JACOBIAN_WRT_U_MUST_BE_16X13);
 
     /**
      * Kind of prediction of position and rotation model.

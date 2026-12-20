@@ -36,6 +36,43 @@ import java.util.List;
 final class ImageOfAbsoluteConicSolver {
 
     /**
+     * Column of the unknown D of the conic when no constraints are assumed (A, B, C, D, E and F are unknown).
+     */
+    private static final int NO_CONSTRAINTS_D_COLUMN = 3;
+
+    /**
+     * Column of the unknown E of the conic when no constraints are assumed.
+     */
+    private static final int NO_CONSTRAINTS_E_COLUMN = NO_CONSTRAINTS_D_COLUMN + 1;
+
+    /**
+     * Column of the unknown F of the conic when no constraints are assumed.
+     */
+    private static final int NO_CONSTRAINTS_F_COLUMN = NO_CONSTRAINTS_E_COLUMN + 1;
+
+    /**
+     * Column of the unknown E of the conic when skewness is zero (A, C, D, E and F are unknown).
+     */
+    private static final int ZERO_SKEWNESS_E_COLUMN = 3;
+
+    /**
+     * Column of the unknown F of the conic when skewness is zero.
+     */
+    private static final int ZERO_SKEWNESS_F_COLUMN = ZERO_SKEWNESS_E_COLUMN + 1;
+
+    /**
+     * Column of the unknown F of the conic when the principal point is at the origin (A, B, C and F are
+     * unknown).
+     */
+    private static final int PRINCIPAL_POINT_F_COLUMN = 3;
+
+    /**
+     * Column of the unknown F of the conic when skewness is zero and the aspect ratio is known (the combination
+     * of A and C, D, E and F are unknown).
+     */
+    private static final int KNOWN_ASPECT_RATIO_F_COLUMN = 3;
+
+    /**
      * List of homographies.
      */
     private final List<Transformation2D> homographies;
@@ -170,14 +207,14 @@ final class ImageOfAbsoluteConicSolver {
                     m.setElementAt(row, 0, h.h11 * h.h12 + h.h21 * h.h22 / sqrAspectRatio);
                     m.setElementAt(row, 1, h.h11 * h.h32 + h.h31 * h.h12);
                     m.setElementAt(row, 2, h.h21 * h.h32 + h.h31 * h.h22);
-                    m.setElementAt(row, 3, h.h31 * h.h32);
+                    m.setElementAt(row, KNOWN_ASPECT_RATIO_F_COLUMN, h.h31 * h.h32);
                 };
                 second = (m, row, h) -> {
                     m.setElementAt(row, 0, squareDifference(h.h11, h.h12)
                             + squareDifference(h.h21, h.h22) / sqrAspectRatio);
                     m.setElementAt(row, 1, 2.0 * (h.h11 * h.h31 - h.h12 * h.h32));
                     m.setElementAt(row, 2, 2.0 * (h.h21 * h.h31 - h.h22 * h.h32));
-                    m.setElementAt(row, 3, squareDifference(h.h31, h.h32));
+                    m.setElementAt(row, KNOWN_ASPECT_RATIO_F_COLUMN, squareDifference(h.h31, h.h32));
                 };
             } else {
                 first = switch (constraints) {
@@ -199,19 +236,20 @@ final class ImageOfAbsoluteConicSolver {
             final var last = constraints.columns - 1;
             return switch (constraints) {
                 case NONE -> new ImageOfAbsoluteConic(v.getElementAt(0, last), v.getElementAt(1, last),
-                        v.getElementAt(2, last), v.getElementAt(3, last), v.getElementAt(4, last),
-                        v.getElementAt(5, last));
+                        v.getElementAt(2, last), v.getElementAt(NO_CONSTRAINTS_D_COLUMN, last),
+                        v.getElementAt(NO_CONSTRAINTS_E_COLUMN, last), v.getElementAt(NO_CONSTRAINTS_F_COLUMN, last));
                 case ZERO_SKEWNESS -> new ImageOfAbsoluteConic(v.getElementAt(0, last), 0.0,
-                        v.getElementAt(1, last), v.getElementAt(2, last), v.getElementAt(3, last),
-                        v.getElementAt(4, last));
+                        v.getElementAt(1, last), v.getElementAt(2, last), v.getElementAt(ZERO_SKEWNESS_E_COLUMN, last),
+                        v.getElementAt(ZERO_SKEWNESS_F_COLUMN, last));
                 case PRINCIPAL_POINT_AT_ORIGIN -> new ImageOfAbsoluteConic(v.getElementAt(0, last),
-                        v.getElementAt(1, last), v.getElementAt(2, last), 0.0, 0.0, v.getElementAt(3, last));
+                        v.getElementAt(1, last), v.getElementAt(2, last), 0.0, 0.0,
+                        v.getElementAt(PRINCIPAL_POINT_F_COLUMN, last));
                 case ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN -> new ImageOfAbsoluteConic(v.getElementAt(0, last), 0.0,
                         v.getElementAt(1, last), 0.0, 0.0, v.getElementAt(2, last));
                 default -> {
                     final var b11 = v.getElementAt(0, last);
                     yield new ImageOfAbsoluteConic(b11, 0.0, b11 / sqrAspectRatio, v.getElementAt(1, last),
-                            v.getElementAt(2, last), v.getElementAt(3, last));
+                            v.getElementAt(2, last), v.getElementAt(KNOWN_ASPECT_RATIO_F_COLUMN, last));
                 }
             };
         } catch (final AlgebraException e) {
@@ -405,48 +443,48 @@ final class ImageOfAbsoluteConicSolver {
         a.setElementAt(row, 0, h.h11 * h.h12);
         a.setElementAt(row, 1, h.h11 * h.h22 + h.h21 * h.h12);
         a.setElementAt(row, 2, h.h21 * h.h22);
-        a.setElementAt(row, 3, h.h11 * h.h32 + h.h31 * h.h12);
-        a.setElementAt(row, 4, h.h21 * h.h32 + h.h31 * h.h22);
-        a.setElementAt(row, 5, h.h31 * h.h32);
+        a.setElementAt(row, NO_CONSTRAINTS_D_COLUMN, h.h11 * h.h32 + h.h31 * h.h12);
+        a.setElementAt(row, NO_CONSTRAINTS_E_COLUMN, h.h21 * h.h32 + h.h31 * h.h22);
+        a.setElementAt(row, NO_CONSTRAINTS_F_COLUMN, h.h31 * h.h32);
     }
 
     private static void fillSecondNoConstraints(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, squareDifference(h.h11, h.h12));
         a.setElementAt(row, 1, 2.0 * (h.h11 * h.h21 - h.h12 * h.h22));
         a.setElementAt(row, 2, squareDifference(h.h21, h.h22));
-        a.setElementAt(row, 3, 2.0 * (h.h11 * h.h31 - h.h12 * h.h32));
-        a.setElementAt(row, 4, 2.0 * (h.h21 * h.h31 - h.h22 * h.h32));
-        a.setElementAt(row, 5, squareDifference(h.h31, h.h32));
+        a.setElementAt(row, NO_CONSTRAINTS_D_COLUMN, 2.0 * (h.h11 * h.h31 - h.h12 * h.h32));
+        a.setElementAt(row, NO_CONSTRAINTS_E_COLUMN, 2.0 * (h.h21 * h.h31 - h.h22 * h.h32));
+        a.setElementAt(row, NO_CONSTRAINTS_F_COLUMN, squareDifference(h.h31, h.h32));
     }
 
     private static void fillFirstZeroSkewness(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, h.h11 * h.h12);
         a.setElementAt(row, 1, h.h21 * h.h22);
         a.setElementAt(row, 2, h.h11 * h.h32 + h.h31 * h.h12);
-        a.setElementAt(row, 3, h.h21 * h.h32 + h.h31 * h.h22);
-        a.setElementAt(row, 4, h.h31 * h.h32);
+        a.setElementAt(row, ZERO_SKEWNESS_E_COLUMN, h.h21 * h.h32 + h.h31 * h.h22);
+        a.setElementAt(row, ZERO_SKEWNESS_F_COLUMN, h.h31 * h.h32);
     }
 
     private static void fillSecondZeroSkewness(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, squareDifference(h.h11, h.h12));
         a.setElementAt(row, 1, squareDifference(h.h21, h.h22));
         a.setElementAt(row, 2, 2.0 * (h.h11 * h.h31 - h.h12 * h.h32));
-        a.setElementAt(row, 3, 2.0 * (h.h21 * h.h31 - h.h22 * h.h32));
-        a.setElementAt(row, 4, squareDifference(h.h31, h.h32));
+        a.setElementAt(row, ZERO_SKEWNESS_E_COLUMN, 2.0 * (h.h21 * h.h31 - h.h22 * h.h32));
+        a.setElementAt(row, ZERO_SKEWNESS_F_COLUMN, squareDifference(h.h31, h.h32));
     }
 
     private static void fillFirstPrincipalPointAtOrigin(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, h.h11 * h.h12);
         a.setElementAt(row, 1, h.h11 * h.h22 + h.h21 * h.h12);
         a.setElementAt(row, 2, h.h21 * h.h22);
-        a.setElementAt(row, 3, h.h31 * h.h32);
+        a.setElementAt(row, PRINCIPAL_POINT_F_COLUMN, h.h31 * h.h32);
     }
 
     private static void fillSecondPrincipalPointAtOrigin(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, squareDifference(h.h11, h.h12));
         a.setElementAt(row, 1, 2.0 * (h.h11 * h.h21 - h.h12 * h.h22));
         a.setElementAt(row, 2, squareDifference(h.h21, h.h22));
-        a.setElementAt(row, 3, squareDifference(h.h31, h.h32));
+        a.setElementAt(row, PRINCIPAL_POINT_F_COLUMN, squareDifference(h.h31, h.h32));
     }
 
     private static void fillFirstZeroSkewnessPrincipalPointAtOrigin(

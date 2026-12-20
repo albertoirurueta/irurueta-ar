@@ -565,17 +565,17 @@ public abstract class BasePairedViewsSparseReconstructor<
     protected abstract boolean hasAbsoluteOrientation();
 
     /**
-     * Estimates fundamental matrix for provided matches, when 3D points lay in
+     * Estimates fundamental matrix for provided newMatches, when 3D points lay in
      * a general non-degenerate 3D configuration.
      *
-     * @param matches pairs of matches to find fundamental matrix.
+     * @param newMatches pairs of newMatches to find fundamental matrix.
      * @param viewId1 id of first view.
      * @param viewId2 id of second view.
      * @return true if estimation succeeded, false otherwise.
      */
-    private boolean estimateFundamentalMatrix(final List<MatchedSamples> matches, final int viewId1,
+    private boolean estimateFundamentalMatrix(final List<MatchedSamples> newMatches, final int viewId1,
                                               final int viewId2) {
-        final var input = collectMatches(matches);
+        final var input = collectMatches(newMatches);
         if (input == null) {
             return false;
         }
@@ -590,17 +590,17 @@ public abstract class BasePairedViewsSparseReconstructor<
     }
 
     /**
-     * Estimates fundamental matrix for provided matches, when 3D points lay in
+     * Estimates fundamental matrix for provided newMatches, when 3D points lay in
      * a planar 3D scene.
      *
-     * @param matches pairs of matches to find fundamental matrix.
+     * @param newMatches pairs of newMatches to find fundamental matrix.
      * @param viewId1 id of first view.
      * @param viewId2 id of second view.
      * @return true if estimation succeeded, false otherwise.
      */
-    private boolean estimatePlanarFundamentalMatrix(final List<MatchedSamples> matches, final int viewId1,
+    private boolean estimatePlanarFundamentalMatrix(final List<MatchedSamples> newMatches, final int viewId1,
                                                     final int viewId2) {
-        final var input = collectMatches(matches);
+        final var input = collectMatches(newMatches);
         if (input == null) {
             return false;
         }
@@ -625,12 +625,12 @@ public abstract class BasePairedViewsSparseReconstructor<
     }
 
     /**
-     * Gathers the samples and points of provided matches.
+     * Gathers the samples and points of provided newMatches.
      *
-     * @param matches pairs of matches to find fundamental matrix.
+     * @param newMatches pairs of newMatches to find fundamental matrix.
      * @return gathered data or null if it cannot be gathered.
      */
-    private FundamentalMatrixEstimation.Input collectMatches(final List<MatchedSamples> matches) {
+    private FundamentalMatrixEstimation.Input collectMatches(final List<MatchedSamples> newMatches) {
         final double principalPointX;
         final double principalPointY;
         if (FundamentalMatrixEstimation.isPrincipalPointUsed(configuration.getPairedCamerasEstimatorMethod())) {
@@ -640,7 +640,7 @@ public abstract class BasePairedViewsSparseReconstructor<
             principalPointX = principalPointY = 0.0;
         }
 
-        return FundamentalMatrixEstimation.collectPairs(matches, principalPointX, principalPointY);
+        return FundamentalMatrixEstimation.collectPairs(newMatches, principalPointX, principalPointY);
     }
 
     /**

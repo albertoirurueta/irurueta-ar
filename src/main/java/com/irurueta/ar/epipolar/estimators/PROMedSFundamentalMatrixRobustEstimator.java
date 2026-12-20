@@ -509,15 +509,15 @@ public class PROMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRo
      * This method is used internally and does not check whether instance is
      * locked or not.
      *
-     * @param qualityScores quality scores to be set.
+     * @param newQualityScores quality scores to be set.
      * @throws IllegalArgumentException if provided quality scores length is
      *                                  smaller than 8 points.
      */
-    private void internalSetQualityScores(final double[] qualityScores) {
-        if (qualityScores.length < getMinRequiredPoints()) {
+    private void internalSetQualityScores(final double[] newQualityScores) {
+        if (newQualityScores.length < getMinRequiredPoints()) {
             throw new IllegalArgumentException();
         }
 
-        this.qualityScores = qualityScores;
+        this.qualityScores = newQualityScores;
     }
 }

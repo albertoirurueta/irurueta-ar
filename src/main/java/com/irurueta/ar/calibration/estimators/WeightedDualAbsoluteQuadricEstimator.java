@@ -223,27 +223,28 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
     }
 
     /**
-     * Sets list of cameras and corresponding weights.
+     * Sets list of cameras and corresponding newWeights.
      *
      * @param cameras list of cameras used to estimate the Dual Absolute Quadric
      *                (DAQ).
-     * @param weights array containing a weight amount for each corresponding
+     * @param newWeights array containing a weight amount for each corresponding
      *                camera. The largest the value of a weight, the most significant the
      *                corresponding camera data will be.
-     * @throws IllegalArgumentException if provided lists of cameras and weights
+     * @throws IllegalArgumentException if provided lists of cameras and newWeights
      *                                  don't have the same size or enough cameras.
      * @throws LockedException          if estimator is locked.
      */
-    public void setCamerasAndWeights(final List<PinholeCamera> cameras, final double[] weights) throws LockedException {
-        if (!areValidCamerasAndWeights(cameras, weights)) {
-            throw new IllegalArgumentException("cameras and weights must have the same length");
+    public void setCamerasAndWeights(final List<PinholeCamera> cameras, final double[] newWeights)
+            throws LockedException {
+        if (!areValidCamerasAndWeights(cameras, newWeights)) {
+            throw new IllegalArgumentException("cameras and newWeights must have the same length");
         }
         if (isLocked()) {
             throw new LockedException();
         }
 
         this.cameras = cameras;
-        this.weights = weights;
+        this.weights = newWeights;
     }
 
     /**
@@ -295,16 +296,16 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
      * Specifies whether weights are sorted by default so that largest weighted
      * cameras are used first.
      *
-     * @param sortWeights true if weights are sorted by default, false
+     * @param newSortWeights true if weights are sorted by default, false
      *                    otherwise.
      * @throws LockedException if estimator is locked.
      */
-    public void setSortWeightsEnabled(final boolean sortWeights) throws LockedException {
+    public void setSortWeightsEnabled(final boolean newSortWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        this.sortWeights = sortWeights;
+        this.sortWeights = newSortWeights;
     }
 
     /**

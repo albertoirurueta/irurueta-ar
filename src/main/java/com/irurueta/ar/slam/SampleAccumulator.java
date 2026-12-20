@@ -40,6 +40,11 @@ abstract class SampleAccumulator implements Serializable {
     protected static final boolean DEFAULT_ENABLE_SAMPLE_ACCUMULATION = true;
 
     /**
+     * Error message: result must have length 3.
+     */
+    private static final String RESULT_MUST_HAVE_LENGTH_3 = "result must have length 3";
+
+    /**
      * Indicates whether accumulation of samples is enabled or not.
      */
     protected boolean accumulationEnabled = DEFAULT_ENABLE_SAMPLE_ACCUMULATION;
@@ -257,7 +262,7 @@ abstract class SampleAccumulator implements Serializable {
      */
     public void getAccumulatedAccelerationSample(final double[] result) {
         if (result.length != N_COMPONENTS_3D) {
-            throw new IllegalArgumentException("result must have length 3");
+            throw new IllegalArgumentException(RESULT_MUST_HAVE_LENGTH_3);
         }
         result[0] = accumulatedAccelerationSampleX;
         result[1] = accumulatedAccelerationSampleY;
@@ -323,7 +328,7 @@ abstract class SampleAccumulator implements Serializable {
      */
     public void getAccumulatedAngularSpeedSample(final double[] result) {
         if (result.length != N_COMPONENTS_3D) {
-            throw new IllegalArgumentException("result must have length 3");
+            throw new IllegalArgumentException(RESULT_MUST_HAVE_LENGTH_3);
         }
         result[0] = accumulatedAngularSpeedSampleX;
         result[1] = accumulatedAngularSpeedSampleY;

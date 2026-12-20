@@ -36,6 +36,33 @@ public class PositionPredictor {
     public static final int ACCELERATION_COMPONENTS = 3;
 
     /**
+     * Factor of the displacement due to a constant acceleration during a time
+     * interval, which is one half of the acceleration times the squared time
+     * interval.
+     */
+    private static final double DISPLACEMENT_FACTOR = 0.5;
+
+    /**
+     * Error message: jacobian wrt acceleration must be 3x3.
+     */
+    private static final String JACOBIAN_WRT_ACCELERATION_MUST_BE_3X3 = "jacobian wrt acceleration must be 3x3";
+
+    /**
+     * Error message: jacobian wrt r must be 3x3.
+     */
+    private static final String JACOBIAN_WRT_R_MUST_BE_3X3 = "jacobian wrt r must be 3x3";
+
+    /**
+     * Error message: jacobian wrt speed must be 3x3.
+     */
+    private static final String JACOBIAN_WRT_SPEED_MUST_BE_3X3 = "jacobian wrt speed must be 3x3";
+
+    /**
+     * Error message: v must have length 3.
+     */
+    private static final String V_MUST_HAVE_LENGTH_3 = "v must have length 3";
+
+    /**
      * Constructor.
      */
     private PositionPredictor() {
@@ -60,17 +87,18 @@ public class PositionPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">rpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final InhomogeneousPoint3D r, final double vx, final double vy, final double vz,
             final double ax, final double ay, final double az, final double dt,
             final InhomogeneousPoint3D result, final Matrix jacobianR,
             final Matrix jacobianV, final Matrix jacobianA) {
         checkJacobianSize(jacobianR, Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
-                "jacobian wrt r must be 3x3");
+                JACOBIAN_WRT_R_MUST_BE_3X3);
         checkJacobianSize(jacobianV, SPEED_COMPONENTS,
-                "jacobian wrt speed must be 3x3");
+                JACOBIAN_WRT_SPEED_MUST_BE_3X3);
         checkJacobianSize(jacobianA, ACCELERATION_COMPONENTS,
-                "jacobian wrt acceleration must be 3x3");
+                JACOBIAN_WRT_ACCELERATION_MUST_BE_3X3);
 
         setScaledIdentity(jacobianR, 1.0);
         // identity multiplied by dt
@@ -88,12 +116,12 @@ public class PositionPredictor {
             }
         } else {
             result.setCoordinates(
-                    r.getInhomX() + vx * dt + 0.5 * ax * dt * dt,
-                    r.getInhomY() + vy * dt + 0.5 * ay * dt * dt,
-                    r.getInhomZ() + vz * dt + 0.5 * az * dt * dt);
+                    r.getInhomX() + vx * dt + DISPLACEMENT_FACTOR * ax * dt * dt,
+                    r.getInhomY() + vy * dt + DISPLACEMENT_FACTOR * ay * dt * dt,
+                    r.getInhomZ() + vz * dt + DISPLACEMENT_FACTOR * az * dt * dt);
 
             // identity multiplied by 0.5*dt^2
-            setScaledIdentity(jacobianA, 0.5 * dt * dt);
+            setScaledIdentity(jacobianA, DISPLACEMENT_FACTOR * dt * dt);
         }
     }
 
@@ -111,6 +139,7 @@ public class PositionPredictor {
      * @param result instance where updated position is stored.
      * @see <a href="https://github.com/joansola/slamtb">rpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final InhomogeneousPoint3D r, final double vx, final double vy, final double vz,
             final double ax, final double ay, final double az, final double dt,
@@ -135,6 +164,7 @@ public class PositionPredictor {
      *                                  have proper size of velocity or acceleration do not have length 3.
      * @see <a href="https://github.com/joansola/slamtb">rpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final InhomogeneousPoint3D r, final double[] v, final double[] a, final double dt,
             final InhomogeneousPoint3D result, final Matrix jacobianR, final Matrix jacobianV,
@@ -184,6 +214,7 @@ public class PositionPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">rpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predict(
             final InhomogeneousPoint3D r, final double vx, final double vy, final double vz, final double dt,
             final InhomogeneousPoint3D result, final Matrix jacobianR, final Matrix jacobianV, final Matrix jacobianA) {
@@ -226,7 +257,7 @@ public class PositionPredictor {
             final InhomogeneousPoint3D r, final double[] v, final double dt, final InhomogeneousPoint3D result,
             final Matrix jacobianR, final Matrix jacobianV, final Matrix jacobianA) {
         if (v.length != SPEED_COMPONENTS) {
-            throw new IllegalArgumentException("v must have length 3");
+            throw new IllegalArgumentException(V_MUST_HAVE_LENGTH_3);
         }
         predict(r, v[0], v[1], v[2], dt, result, jacobianR, jacobianV, jacobianA);
     }
@@ -267,6 +298,7 @@ public class PositionPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">rpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static InhomogeneousPoint3D predict(
             final InhomogeneousPoint3D r, final double vx, final double vy, final double vz,
             final double ax, final double ay, final double az, final double dt,
@@ -290,6 +322,7 @@ public class PositionPredictor {
      * @return a new instance containing the updated position.
      * @see <a href="https://github.com/joansola/slamtb">rpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static InhomogeneousPoint3D predict(
             final InhomogeneousPoint3D r, final double vx, final double vy, final double vz,
             final double ax, final double ay, final double az, final double dt) {
@@ -358,6 +391,7 @@ public class PositionPredictor {
      *                                  have proper size.
      * @see <a href="https://github.com/joansola/slamtb">rpredict.m at https://github.com/joansola/slamtb</a>
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static InhomogeneousPoint3D predict(
             final InhomogeneousPoint3D r, final double vx, final double vy, final double vz,
             final double dt, final Matrix jacobianR, final Matrix jacobianV, final Matrix jacobianA) {
@@ -448,6 +482,7 @@ public class PositionPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predictWithPositionAdjustment(
             final InhomogeneousPoint3D r, final double drx, final double dry, final double drz,
             final double vx, final double vy, final double vz,
@@ -455,13 +490,13 @@ public class PositionPredictor {
             final InhomogeneousPoint3D result, final Matrix jacobianR, final Matrix jacobianDR,
             final Matrix jacobianV, final Matrix jacobianA) {
         checkJacobianSize(jacobianR, Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
-                "jacobian wrt r must be 3x3");
+                JACOBIAN_WRT_R_MUST_BE_3X3);
         checkJacobianSize(jacobianDR, Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
                 "jacobian wrt dr must be 3x3");
         checkJacobianSize(jacobianV, SPEED_COMPONENTS,
-                "jacobian wrt speed must be 3x3");
+                JACOBIAN_WRT_SPEED_MUST_BE_3X3);
         checkJacobianSize(jacobianA, ACCELERATION_COMPONENTS,
-                "jacobian wrt acceleration must be 3x3");
+                JACOBIAN_WRT_ACCELERATION_MUST_BE_3X3);
 
         setScaledIdentity(jacobianR, 1.0);
         setScaledIdentity(jacobianDR, 1.0);
@@ -479,12 +514,12 @@ public class PositionPredictor {
             }
         } else {
             result.setCoordinates(
-                    r.getInhomX() + drx + vx * dt + 0.5 * ax * dt * dt,
-                    r.getInhomY() + dry + vy * dt + 0.5 * ay * dt * dt,
-                    r.getInhomZ() + drz + vz * dt + 0.5 * az * dt * dt);
+                    r.getInhomX() + drx + vx * dt + DISPLACEMENT_FACTOR * ax * dt * dt,
+                    r.getInhomY() + dry + vy * dt + DISPLACEMENT_FACTOR * ay * dt * dt,
+                    r.getInhomZ() + drz + vz * dt + DISPLACEMENT_FACTOR * az * dt * dt);
 
             // identity multiplied by 0.5*dt^2
-            setScaledIdentity(jacobianA, 0.5 * dt * dt);
+            setScaledIdentity(jacobianA, DISPLACEMENT_FACTOR * dt * dt);
         }
     }
 
@@ -505,6 +540,7 @@ public class PositionPredictor {
      * @param dt     time interval to compute prediction expressed in seconds.
      * @param result instance where updated position is stored.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predictWithPositionAdjustment(
             final InhomogeneousPoint3D r, final double drx, final double dry, final double drz,
             final double vx, final double vy, final double vz,
@@ -532,6 +568,7 @@ public class PositionPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size or dr, v or a do not have length 3.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static void predictWithPositionAdjustment(
             final InhomogeneousPoint3D r, final double[] dr, final double[] v, final double[] a,
             final double dt, final InhomogeneousPoint3D result, final Matrix jacobianR,
@@ -540,7 +577,7 @@ public class PositionPredictor {
             throw new IllegalArgumentException("dr must have length 3");
         }
         if (v.length != SPEED_COMPONENTS) {
-            throw new IllegalArgumentException("v must have length 3");
+            throw new IllegalArgumentException(V_MUST_HAVE_LENGTH_3);
         }
         if (a.length != ACCELERATION_COMPONENTS) {
             throw new IllegalArgumentException("a must have length 3");
@@ -592,6 +629,7 @@ public class PositionPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static InhomogeneousPoint3D predictWithPositionAdjustment(
             final InhomogeneousPoint3D r, final double drx, final double dry, final double drz,
             final double vx, final double vy, final double vz,
@@ -621,6 +659,7 @@ public class PositionPredictor {
      * @param dt  time interval to compute prediction expressed in seconds.
      * @return a new updated position.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static InhomogeneousPoint3D predictWithPositionAdjustment(
             final InhomogeneousPoint3D r, final double drx, final double dry, final double drz,
             final double vx, final double vy, final double vz, final double ax, final double ay, final double az,
@@ -649,6 +688,7 @@ public class PositionPredictor {
      * @throws IllegalArgumentException if any of provided jacobians does not
      *                                  have proper size or dr, v or a do not have length 3.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static InhomogeneousPoint3D predictWithPositionAdjustment(
             final InhomogeneousPoint3D r, final double[] dr, final double[] v, final double[] a,
             final double dt, final Matrix jacobianR, final Matrix jacobianDR, final Matrix jacobianV,
