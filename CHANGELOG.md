@@ -45,6 +45,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Fixed visibility across threads of the state of the sparse reconstructors (`finished` flag and view counter), which
   can be read from a thread other than the one running the reconstruction (#35).
+- Fixed the sample assigned to each point in `ErrorOptimizationCameraCalibrator`. All points were assigned to the first
+  sample unless the distortion method was PROSAC or PROMedS, and samples without homography shifted the following ones.
+  Calibration results do not change, because the fitting step that uses this assignment is not being executed yet.
 
 ## [1.6.2] - 2026-11-25
 

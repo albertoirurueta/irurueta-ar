@@ -386,8 +386,12 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
 
         // estimate camera pose for each sample
         var pointCounter = 0;
-        var sampleCounter = 0;
+        // position of each sample, including the ones without homography
+        var view = -1;
+        // number of samples having a homography, which are the ones having a quality score
+        var homographyCounter = 0;
         for (final var sample : samples) {
+            view++;
             if (sample.getHomography() == null) {
                 // homography computation failed, so we cannot compute camera pose for this sample, or use this sample
                 // for radial distortion estimation
@@ -425,23 +429,23 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
 
             if (indexToView != null) {
                 // fills array indicating to which sample (i.e. view) each point belongs to
-                Arrays.fill(indexToView, pointCounter, pointCounter + markersSize, sampleCounter);
+                Arrays.fill(indexToView, pointCounter, pointCounter + markersSize, view);
             }
 
             // if distortion estimator requires quality scores, set them
             if (qualityScores != null && (distortionMethod == RobustEstimatorMethod.PROSAC
                     || distortionMethod == RobustEstimatorMethod.PROMEDS)) {
 
-                final var sampleQuality = homographyQualityScores[sampleCounter];
+                final var sampleQuality = homographyQualityScores[homographyCounter];
 
                 // assign to all points (markers) in the sample the same sample quality
                 for (var i = pointCounter; i < pointCounter + markersSize; i++) {
                     qualityScores[i] = sampleQuality;
                 }
-
-                pointCounter += markersSize;
-                sampleCounter++;
             }
+
+            pointCounter += markersSize;
+            homographyCounter++;
         }
 
         return qualityScores;
