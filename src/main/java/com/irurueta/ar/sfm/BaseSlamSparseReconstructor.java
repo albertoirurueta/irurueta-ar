@@ -20,12 +20,10 @@ import com.irurueta.ar.slam.BaseSlamEstimator;
 import com.irurueta.geometry.GeometryException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.MetricTransformation3D;
-import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
-import com.irurueta.geometry.Point3D;
-import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.Rotation3D;
 
-import java.util.ArrayList;
+import java.util.function.Supplier;
 
 /**
  * Base class in charge of estimating cameras and 3D reconstructed points from sparse
@@ -46,7 +44,6 @@ public abstract class BaseSlamSparseReconstructor<
         R extends BaseSlamSparseReconstructor<D, C, R, L, S>,
         L extends BaseSlamSparseReconstructorListener<R>,
         S extends BaseSlamEstimator<D>> extends BaseSparseReconstructor<C, R, L> {
-
     /**
      * Slam estimator to estimate position, speed, orientation using
      * accelerometer and gyroscope data.
@@ -59,14 +56,9 @@ public abstract class BaseSlamSparseReconstructor<
     protected final InhomogeneousPoint3D slamPosition = new InhomogeneousPoint3D();
 
     /**
-     * Camera estimated by means of SLAM. It is reused each time it is notified.
+     * Builder of the camera estimated by means of SLAM. The camera is reused each time it is notified.
      */
-    private final PinholeCamera slamCamera = new PinholeCamera();
-
-    /**
-     * Camera rotation estimated by means of SLAM. It is reused each time it is notified.
-     */
-    private final Quaternion slamRotation = new Quaternion();
+    private final SlamSupport.CameraBuilder slamCameraBuilder = new SlamSupport.CameraBuilder();
 
     /**
      * Constructor.
@@ -79,6 +71,9 @@ public abstract class BaseSlamSparseReconstructor<
     protected BaseSlamSparseReconstructor(final C configuration, final L listener) {
         super(configuration, listener);
     }
+
+    // CPD-OFF: public sample update methods that only delegate to SlamSupport, which are repeated in the other
+    // SLAM re-constructors because their unrelated public hierarchies do not share a parent class
 
     /**
      * Provides a new accelerometer sample to update SLAM estimation.
@@ -97,9 +92,7 @@ public abstract class BaseSlamSparseReconstructor<
      */
     public void updateAccelerometerSample(final long timestamp, final float accelerationX, final float accelerationY,
                                           final float accelerationZ) {
-        if (slamEstimator != null) {
-            slamEstimator.updateAccelerometerSample(timestamp, accelerationX, accelerationY, accelerationZ);
-        }
+        SlamSupport.updateAccelerometerSample(slamEstimator, timestamp, accelerationX, accelerationY, accelerationZ);
     }
 
     /**
@@ -116,9 +109,7 @@ public abstract class BaseSlamSparseReconstructor<
      *                                  3.
      */
     public void updateAccelerometerSample(final long timestamp, final float[] data) {
-        if (slamEstimator != null) {
-            slamEstimator.updateAccelerometerSample(timestamp, data);
-        }
+        SlamSupport.updateAccelerometerSample(slamEstimator, timestamp, data);
     }
 
     /**
@@ -136,9 +127,7 @@ public abstract class BaseSlamSparseReconstructor<
      */
     public void updateGyroscopeSample(final long timestamp, final float angularSpeedX,
                                       final float angularSpeedY, final float angularSpeedZ) {
-        if (slamEstimator != null) {
-            slamEstimator.updateGyroscopeSample(timestamp, angularSpeedX, angularSpeedY, angularSpeedZ);
-        }
+        SlamSupport.updateGyroscopeSample(slamEstimator, timestamp, angularSpeedX, angularSpeedY, angularSpeedZ);
     }
 
     /**
@@ -153,52 +142,26 @@ public abstract class BaseSlamSparseReconstructor<
      *                                  3.
      */
     public void updateGyroscopeSample(final long timestamp, final float[] data) {
-        if (slamEstimator != null) {
-            slamEstimator.updateGyroscopeSample(timestamp, data);
-        }
+        SlamSupport.updateGyroscopeSample(slamEstimator, timestamp, data);
     }
 
     /**
      * Configures calibration data on SLAM estimator if available.
      */
     protected void setUpCalibrationData() {
-        final var calibrationData = configuration.getCalibrationData();
-        if (calibrationData != null) {
-            slamEstimator.setCalibrationData(calibrationData);
-        }
+        SlamSupport.setUpCalibrationData(slamEstimator, configuration.getCalibrationData());
     }
 
     /**
      * Configures listener of SLAM estimator.
      */
     protected void setUpSlamEstimatorListener() {
-        slamEstimator.setListener(new BaseSlamEstimator.BaseSlamEstimatorListener<>() {
-            @Override
-            public void onFullSampleReceived(final BaseSlamEstimator<D> estimator) {
-                // not used
-            }
-
-            @Override
-            public void onFullSampleProcessed(final BaseSlamEstimator<D> estimator) {
-                notifySlamStateAndCamera();
-            }
-
-            @Override
-            public void onCorrectWithPositionMeasure(final BaseSlamEstimator<D> estimator) {
-                // not used
-            }
-
-            @Override
-            public void onCorrectedWithPositionMeasure(final BaseSlamEstimator<D> estimator) {
-                notifySlamStateAndCamera();
-            }
-
-            private void notifySlamStateAndCamera() {
-                notifySlamStateIfNeeded();
-                notifySlamCameraIfNeeded();
-            }
+        SlamSupport.setUpListener(slamEstimator, () -> {
+            notifySlamStateIfNeeded();
+            notifySlamCameraIfNeeded();
         });
     }
+    // CPD-ON
 
     /**
      * Update scene scale using SLAM data.
@@ -207,9 +170,24 @@ public abstract class BaseSlamSparseReconstructor<
      * @return true if scale was successfully updated, false otherwise.
      */
     protected boolean updateScale(final boolean isInitialPairOfViews) {
+        return updateScale(isInitialPairOfViews, null, false);
+    }
+
+    /**
+     * Update scene scale using SLAM data and, optionally, also the orientation of the scene.
+     *
+     * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
+     * @param rotation             supplies the rotation to be applied to the scene along with the scale, or null to
+     *                             only apply the scale.
+     * @param alwaysDecompose      true to always decompose metric cameras, false to only decompose them if their
+     *                             center is not available.
+     * @return true if scale was successfully updated, false otherwise.
+     */
+    boolean updateScale(final boolean isInitialPairOfViews, final Supplier<Rotation3D> rotation,
+                        final boolean alwaysDecompose) {
         try {
-            var metricCamera1 = previousMetricEstimatedCamera.getCamera();
-            var metricCamera2 = currentMetricEstimatedCamera.getCamera();
+            final var metricCamera1 = previousMetricEstimatedCamera.getCamera();
+            final var metricCamera2 = currentMetricEstimatedCamera.getCamera();
 
             double slamPosX;
             double slamPosY;
@@ -223,10 +201,10 @@ public abstract class BaseSlamSparseReconstructor<
 
                 slamPosition.setInhomogeneousCoordinates(slamPosX, slamPosY, slamPosZ);
 
-                if (!metricCamera1.isCameraCenterAvailable()) {
+                if (alwaysDecompose || !metricCamera1.isCameraCenterAvailable()) {
                     metricCamera1.decompose(false, true);
                 }
-                if (!metricCamera2.isCameraCenterAvailable()) {
+                if (alwaysDecompose || !metricCamera2.isCameraCenterAvailable()) {
                     metricCamera2.decompose(false, true);
                 }
 
@@ -242,12 +220,16 @@ public abstract class BaseSlamSparseReconstructor<
             }
 
             final var scaleTransformation = new MetricTransformation3D(scale);
+            if (rotation != null) {
+                // scene is also oriented
+                scaleTransformation.setRotation(rotation.get());
+            }
 
             // update scale of cameras
             final var euclideanCamera1 = scaleTransformation.transformAndReturnNew(metricCamera1);
             final var euclideanCamera2 = scaleTransformation.transformAndReturnNew(metricCamera2);
 
-            if (!euclideanCamera2.isCameraCenterAvailable()) {
+            if (alwaysDecompose || !euclideanCamera2.isCameraCenterAvailable()) {
                 euclideanCamera2.decompose(false, true);
             }
             slamEstimator.correctWithPositionMeasure(euclideanCamera2.getCameraCenter(),
@@ -281,56 +263,17 @@ public abstract class BaseSlamSparseReconstructor<
             }
             final var sqrScale = scale * scale;
 
-            previousEuclideanEstimatedCamera = new EstimatedCamera();
-            previousEuclideanEstimatedCamera.setCamera(euclideanCamera1);
-            previousEuclideanEstimatedCamera.setViewId(previousMetricEstimatedCamera.getViewId());
-            previousEuclideanEstimatedCamera.setQualityScore(previousMetricEstimatedCamera.getQualityScore());
-            if (previousMetricEstimatedCamera.getCovariance() != null) {
-                previousEuclideanEstimatedCamera.setCovariance(
-                        previousMetricEstimatedCamera.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
-            }
-
-            currentEuclideanEstimatedCamera = new EstimatedCamera();
-            currentEuclideanEstimatedCamera.setCamera(euclideanCamera2);
-            currentEuclideanEstimatedCamera.setViewId(currentMetricEstimatedCamera.getViewId());
-            currentEuclideanEstimatedCamera.setQualityScore(currentMetricEstimatedCamera.getQualityScore());
-            if (currentMetricEstimatedCamera.getCovariance() != null) {
-                currentEuclideanEstimatedCamera.setCovariance(
-                        currentMetricEstimatedCamera.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
-            }
+            previousEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(previousMetricEstimatedCamera,
+                    euclideanCamera1, sqrScale);
+            currentEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(currentMetricEstimatedCamera,
+                    euclideanCamera2, sqrScale);
 
             // update scale of reconstructed points
-            final var numPoints = activeMetricReconstructedPoints.size();
-            final var metricReconstructedPoints3D = new ArrayList<Point3D>();
-            for (final var reconstructedPoint : activeMetricReconstructedPoints) {
-                metricReconstructedPoints3D.add(reconstructedPoint.getPoint());
-            }
-
-            final var euclideanReconstructedPoints3D = scaleTransformation.transformPointsAndReturnNew(
-                    metricReconstructedPoints3D);
-
-            // set scaled points into result
-            activeEuclideanReconstructedPoints = new ArrayList<>();
-            ReconstructedPoint3D euclideanPoint;
-            ReconstructedPoint3D metricPoint;
-            for (var i = 0; i < numPoints; i++) {
-                metricPoint = activeMetricReconstructedPoints.get(i);
-
-                euclideanPoint = new ReconstructedPoint3D();
-                euclideanPoint.setId(metricPoint.getId());
-                euclideanPoint.setPoint(euclideanReconstructedPoints3D.get(i));
-                euclideanPoint.setInlier(metricPoint.isInlier());
-                euclideanPoint.setQualityScore(metricPoint.getQualityScore());
-                if (metricPoint.getCovariance() != null) {
-                    euclideanPoint.setCovariance(metricPoint.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
-                }
-                euclideanPoint.setColorData(metricPoint.getColorData());
-
-                activeEuclideanReconstructedPoints.add(euclideanPoint);
-            }
+            activeEuclideanReconstructedPoints = EuclideanReconstruction.createPoints(
+                    activeMetricReconstructedPoints, scaleTransformation, sqrScale);
 
             return true;
-        } catch (final Exception e) {
+        } catch (final Exception ignored) {
             failed = true;
             //noinspection unchecked
             listener.onFail((R) this);
@@ -347,33 +290,8 @@ public abstract class BaseSlamSparseReconstructor<
             return;
         }
 
-        final var positionX = slamEstimator.getStatePositionX();
-        final var positionY = slamEstimator.getStatePositionY();
-        final var positionZ = slamEstimator.getStatePositionZ();
-
-        final var velocityX = slamEstimator.getStateVelocityX();
-        final var velocityY = slamEstimator.getStateVelocityY();
-        final var velocityZ = slamEstimator.getStateVelocityZ();
-
-        final var accelerationX = slamEstimator.getStateAccelerationX();
-        final var accelerationY = slamEstimator.getStateAccelerationY();
-        final var accelerationZ = slamEstimator.getStateAccelerationZ();
-
-        final var quaternionA = slamEstimator.getStateQuaternionA();
-        final var quaternionB = slamEstimator.getStateQuaternionB();
-        final var quaternionC = slamEstimator.getStateQuaternionC();
-        final var quaternionD = slamEstimator.getStateQuaternionD();
-
-        final var angularSpeedX = slamEstimator.getStateAngularSpeedX();
-        final var angularSpeedY = slamEstimator.getStateAngularSpeedY();
-        final var angularSpeedZ = slamEstimator.getStateAngularSpeedZ();
-
         //noinspection unchecked
-        listener.onSlamDataAvailable((R) this, positionX, positionY, positionZ,
-                velocityX, velocityY, velocityZ,
-                accelerationX, accelerationY, accelerationZ,
-                quaternionA, quaternionB, quaternionC, quaternionD,
-                angularSpeedX, angularSpeedY, angularSpeedZ, slamEstimator.getStateCovariance());
+        SlamSupport.notifyState(listener, (R) this, SlamSupport.readState(slamEstimator));
     }
 
     /**
@@ -385,22 +303,13 @@ public abstract class BaseSlamSparseReconstructor<
             return;
         }
 
-        // try with current camera
-        var camera = currentEuclideanEstimatedCamera != null ? currentEuclideanEstimatedCamera.getCamera() : null;
-        if (camera == null) {
-            // if not available try with previous camera
-            camera = previousEuclideanEstimatedCamera != null ? previousEuclideanEstimatedCamera.getCamera() : null;
-        }
+        final var camera = SlamSupport.selectCamera(currentEuclideanEstimatedCamera,
+                previousEuclideanEstimatedCamera);
 
         try {
             PinholeCameraIntrinsicParameters intrinsicParameters = null;
             if (camera != null) {
-                if (!camera.areIntrinsicParametersAvailable()) {
-                    // decompose camera to obtain intrinsic parameters
-                    camera.decompose();
-                }
-
-                intrinsicParameters = camera.getIntrinsicParameters();
+                intrinsicParameters = SlamSupport.getIntrinsicParameters(camera);
             } else if (configuration.getInitialIntrinsic1() != null) {
                 intrinsicParameters = configuration.getInitialIntrinsic1();
             } else if (configuration.getInitialIntrinsic2() != null) {
@@ -413,21 +322,9 @@ public abstract class BaseSlamSparseReconstructor<
                 return;
             }
 
-            final var positionX = slamEstimator.getStatePositionX();
-            final var positionY = slamEstimator.getStatePositionY();
-            final var positionZ = slamEstimator.getStatePositionZ();
-            slamPosition.setInhomogeneousCoordinates(positionX, positionY, positionZ);
-
-            final var quaternionA = slamEstimator.getStateQuaternionA();
-            final var quaternionB = slamEstimator.getStateQuaternionB();
-            final var quaternionC = slamEstimator.getStateQuaternionC();
-            final var quaternionD = slamEstimator.getStateQuaternionD();
-            slamRotation.setA(quaternionA);
-            slamRotation.setB(quaternionB);
-            slamRotation.setC(quaternionC);
-            slamRotation.setD(quaternionD);
-
-            slamCamera.setIntrinsicAndExtrinsicParameters(intrinsicParameters, slamRotation, slamPosition);
+            final var slamCamera = slamCameraBuilder.build(slamEstimator, intrinsicParameters, slamPosition,
+                    slamEstimator.getStatePositionX(), slamEstimator.getStatePositionY(),
+                    slamEstimator.getStatePositionZ());
 
             //noinspection unchecked
             listener.onSlamCameraEstimated((R) this, slamCamera);

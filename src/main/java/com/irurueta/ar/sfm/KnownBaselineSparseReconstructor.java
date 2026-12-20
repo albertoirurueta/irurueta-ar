@@ -17,9 +17,6 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.geometry.MetricTransformation3D;
-import com.irurueta.geometry.Point3D;
-
-import java.util.ArrayList;
 
 /**
  * Class in charge of estimating cameras and 3D reconstructed points from sparse
@@ -30,7 +27,6 @@ import java.util.ArrayList;
 public class KnownBaselineSparseReconstructor extends
         BaseSparseReconstructor<KnownBaselineSparseReconstructorConfiguration, KnownBaselineSparseReconstructor,
                 KnownBaselineSparseReconstructorListener> {
-
     /**
      * Constructor.
      *
@@ -62,7 +58,6 @@ public class KnownBaselineSparseReconstructor extends
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if post-processing succeeded, false otherwise.
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     protected boolean postProcessOne(final boolean isInitialPairOfViews) {
         try {
@@ -96,56 +91,17 @@ public class KnownBaselineSparseReconstructor extends
             final var euclideanCamera1 = scaleTransformation.transformAndReturnNew(metricCamera1);
             final var euclideanCamera2 = scaleTransformation.transformAndReturnNew(metricCamera2);
 
-            previousEuclideanEstimatedCamera = new EstimatedCamera();
-            previousEuclideanEstimatedCamera.setCamera(euclideanCamera1);
-            previousEuclideanEstimatedCamera.setViewId(previousMetricEstimatedCamera.getViewId());
-            previousEuclideanEstimatedCamera.setQualityScore(previousMetricEstimatedCamera.getQualityScore());
-            if (previousMetricEstimatedCamera.getCovariance() != null) {
-                previousEuclideanEstimatedCamera.setCovariance(previousMetricEstimatedCamera.getCovariance()
-                        .multiplyByScalarAndReturnNew(sqrScale));
-            }
-
-            currentEuclideanEstimatedCamera = new EstimatedCamera();
-            currentEuclideanEstimatedCamera.setCamera(euclideanCamera2);
-            currentEuclideanEstimatedCamera.setViewId(currentMetricEstimatedCamera.getViewId());
-            currentEuclideanEstimatedCamera.setQualityScore(currentMetricEstimatedCamera.getQualityScore());
-            if (currentMetricEstimatedCamera.getCovariance() != null) {
-                currentEuclideanEstimatedCamera.setCovariance(
-                        currentMetricEstimatedCamera.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
-            }
+            previousEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(previousMetricEstimatedCamera,
+                    euclideanCamera1, sqrScale);
+            currentEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(currentMetricEstimatedCamera,
+                    euclideanCamera2, sqrScale);
 
             // update scale of reconstructed points
-            final var numPoints = activeMetricReconstructedPoints.size();
-            final var metricReconstructedPoints3D = new ArrayList<Point3D>();
-            for (final var activeMetricReconstructedPoint : activeMetricReconstructedPoints) {
-                metricReconstructedPoints3D.add(activeMetricReconstructedPoint.getPoint());
-            }
-
-            final var euclideanReconstructedPoints3D = scaleTransformation.transformPointsAndReturnNew(
-                    metricReconstructedPoints3D);
-
-            // set scaled points into result
-            activeEuclideanReconstructedPoints = new ArrayList<>();
-            ReconstructedPoint3D euclideanPoint;
-            ReconstructedPoint3D metricPoint;
-            for (var i = 0; i < numPoints; i++) {
-                metricPoint = activeMetricReconstructedPoints.get(i);
-
-                euclideanPoint = new ReconstructedPoint3D();
-                euclideanPoint.setId(metricPoint.getId());
-                euclideanPoint.setPoint(euclideanReconstructedPoints3D.get(i));
-                euclideanPoint.setInlier(metricPoint.isInlier());
-                euclideanPoint.setQualityScore(metricPoint.getQualityScore());
-                if (metricPoint.getCovariance() != null) {
-                    euclideanPoint.setCovariance(metricPoint.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
-                }
-                euclideanPoint.setColorData(metricPoint.getColorData());
-
-                activeEuclideanReconstructedPoints.add(euclideanPoint);
-            }
+            activeEuclideanReconstructedPoints = EuclideanReconstruction.createPoints(
+                    activeMetricReconstructedPoints, scaleTransformation, sqrScale);
 
             return true;
-        } catch (final Exception e) {
+        } catch (final Exception ignored) {
             failed = true;
             listener.onFail(this);
 

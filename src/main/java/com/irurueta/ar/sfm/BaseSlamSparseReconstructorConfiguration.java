@@ -16,10 +16,8 @@
 
 package com.irurueta.ar.sfm;
 
-import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.slam.BaseCalibrationData;
-import com.irurueta.geometry.Point3D;
 
 import java.io.Serializable;
 
@@ -35,7 +33,6 @@ import java.io.Serializable;
 public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationData,
         T extends BaseSlamSparseReconstructorConfiguration<C, T>> extends BaseSparseReconstructorConfiguration<T>
         implements Serializable {
-
     /**
      * Indicates that by default new available SLAM state is notified each time that a whole set of IMU
      * (Inertial Measurement Unit) data is received (accelerometer, gyroscope and orientation). SLAM state
@@ -50,55 +47,18 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
     public static final boolean DEFAULT_NOTIFY_ESTIMATED_SLAM_CAMERA = true;
 
     /**
-     * Default variance for coordinates of estimated camera positions.
+     * Properties of the SLAM configuration.
      */
-    private static final double DEFAULT_CAMERA_POSITION_VARIANCE = 1e-6;
-
-    /**
-     * Calibration data for accelerometer and gyroscope.
-     * This data is usually captured and estimated in an offline step previous
-     * to the actual scene reconstruction.
-     * Calibration data is usually obtained by keeping the system in a constant
-     * state of motion (e.g. acceleration and rotation).
-     * If this is null, no calibration data will be used.
-     */
-    private C calibrationData;
-
-    /**
-     * Matrix containing covariance of measured camera positions.
-     * This should usually be an "almost" diagonal matrix, where diagonal elements
-     * are close to the position estimation error variance.
-     * Values of this matrix are device specific and depends on factors such as
-     * resolution of images, pictures quality, gyroscope and accelerometer accuracy.
-     * This matrix must be a 3x3 symmetric positive definite matrix.
-     */
-    private Matrix cameraPositionCovariance;
-
-    /**
-     * Indicates whether new available SLAM state is notified each time that a whole set of IMU (Inertial
-     * Measurement Unit) data is received.
-     */
-    private boolean notifyAvailableSlamData = DEFAULT_NOTIFY_SLAM_DATA_AVAILABLE;
-
-    /**
-     * Indicates whether any new camera that can be estimated by means of SLAM using IMU data, will be
-     * notified each time that accelerometer, gyroscope and orientation data is received.
-     */
-    private boolean notifyEstimatedSlamCamera = DEFAULT_NOTIFY_ESTIMATED_SLAM_CAMERA;
+    private final SlamConfigurationData<C> slam = new SlamConfigurationData<>();
 
     /**
      * Constructor.
      */
     public BaseSlamSparseReconstructorConfiguration() {
-        // initialize default covariance
-        try {
-            cameraPositionCovariance = Matrix.identity(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
-                    Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
-            cameraPositionCovariance.multiplyByScalar(DEFAULT_CAMERA_POSITION_VARIANCE);
-        } catch (final AlgebraException ignored) {
-            // never happens
-        }
     }
+
+    // CPD-OFF: these accessors delegate to the SLAM configuration holder and are repeated in the SLAM
+    // configuration of the other re-constructor type, which has a different parent class and cannot inherit them
 
     /**
      * Gets calibration data for accelerometer and gyroscope.
@@ -111,7 +71,7 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * @return calibration data or null.
      */
     public C getCalibrationData() {
-        return calibrationData;
+        return slam.getCalibrationData();
     }
 
     /**
@@ -126,9 +86,8 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * @return this instance so that method can be easily chained.
      */
     public T setCalibrationData(final C calibrationData) {
-        this.calibrationData = calibrationData;
-
-        //noinspection all
+        slam.setCalibrationData(calibrationData);
+        //noinspection unchecked
         return (T) this;
     }
 
@@ -143,7 +102,7 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * @return covariance of measured camera positions.
      */
     public Matrix getCameraPositionCovariance() {
-        return cameraPositionCovariance;
+        return slam.getCameraPositionCovariance();
     }
 
     /**
@@ -159,14 +118,8 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * @throws IllegalArgumentException if provided matrix is not 3x3.
      */
     public T setCameraPositionCovariance(final Matrix cameraPositionCovariance) {
-        if (cameraPositionCovariance.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
-                || cameraPositionCovariance.getColumns() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH) {
-            throw new IllegalArgumentException();
-        }
-
-        this.cameraPositionCovariance = cameraPositionCovariance;
-
-        //noinspection all
+        slam.setCameraPositionCovariance(cameraPositionCovariance);
+        //noinspection unchecked
         return (T) this;
     }
 
@@ -179,15 +132,8 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * @return this instance so that method can be easily chained.
      */
     public T setCameraPositionVariance(final double variance) {
-        try {
-            cameraPositionCovariance = Matrix.identity(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
-                    Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
-            cameraPositionCovariance.multiplyByScalar(variance);
-        } catch (AlgebraException ignored) {
-            // never happens
-        }
-
-        //noinspection all
+        slam.setCameraPositionVariance(variance);
+        //noinspection unchecked
         return (T) this;
     }
 
@@ -200,7 +146,7 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * received.
      */
     public boolean isNotifyAvailableSlamDataEnabled() {
-        return notifyAvailableSlamData;
+        return slam.isNotifyAvailableSlamDataEnabled();
     }
 
     /**
@@ -213,9 +159,8 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * @return this instance so that method can be easily chained.
      */
     public T setNotifyAvailableSlamDataEnabled(final boolean notifyAvailableSlamData) {
-        this.notifyAvailableSlamData = notifyAvailableSlamData;
-
-        //noinspection all
+        slam.setNotifyAvailableSlamDataEnabled(notifyAvailableSlamData);
+        //noinspection unchecked
         return (T) this;
     }
 
@@ -226,7 +171,7 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * @return true if any newly estimated camera is notified, false otherwise.
      */
     public boolean isNotifyEstimatedSlamCameraEnabled() {
-        return notifyEstimatedSlamCamera;
+        return slam.isNotifyEstimatedSlamCameraEnabled();
     }
 
     /**
@@ -237,9 +182,9 @@ public class BaseSlamSparseReconstructorConfiguration<C extends BaseCalibrationD
      * @return this instance so that method can be easily chained.
      */
     public T setNotifyEstimatedSlamCameraEnabled(final boolean notifyEstimatedSlamCamera) {
-        this.notifyEstimatedSlamCamera = notifyEstimatedSlamCamera;
-
-        //noinspection all
+        slam.setNotifyEstimatedSlamCameraEnabled(notifyEstimatedSlamCamera);
+        //noinspection unchecked
         return (T) this;
     }
+    // CPD-ON
 }

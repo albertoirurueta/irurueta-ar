@@ -17,12 +17,9 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
-import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.geometry.PinholeCamera;
-import com.irurueta.geometry.Plane;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
-import com.irurueta.geometry.estimators.LockedException;
 
 import java.util.List;
 
@@ -32,28 +29,12 @@ import java.util.List;
  * each of those views by finding an LMSE solution to homogeneous systems of
  * equations.
  */
-public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTriangulator {
-
-    /**
-     * Indicates if by default an LMSE (the Least Mean Square Error) is allowed if
-     * more correspondences than the minimum are provided.
-     */
-    public static final boolean DEFAULT_ALLOW_LMSE_SOLUTION = false;
-
-    /**
-     * Indicates if an LMSE (the Least Mean Square Error) solution is allowed if
-     * more correspondences than the minimum are provided. If false, the
-     * exceeding correspondences will be ignored and only the 6 first
-     * correspondences will be used.
-     */
-    private boolean allowLMSESolution;
-
+public class LMSEInhomogeneousSinglePoint3DTriangulator extends LMSESinglePoint3DTriangulator {
     /**
      * Constructor.
      */
     public LMSEInhomogeneousSinglePoint3DTriangulator() {
         super();
-        allowLMSESolution = DEFAULT_ALLOW_LMSE_SOLUTION;
     }
 
     /**
@@ -68,7 +49,6 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTri
      */
     public LMSEInhomogeneousSinglePoint3DTriangulator(final List<Point2D> points2D, final List<PinholeCamera> cameras) {
         super(points2D, cameras);
-        allowLMSESolution = DEFAULT_ALLOW_LMSE_SOLUTION;
     }
 
     /**
@@ -79,7 +59,6 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTri
      */
     public LMSEInhomogeneousSinglePoint3DTriangulator(final SinglePoint3DTriangulatorListener listener) {
         super(listener);
-        allowLMSESolution = DEFAULT_ALLOW_LMSE_SOLUTION;
     }
 
     /**
@@ -98,35 +77,6 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTri
                                                       final List<PinholeCamera> cameras,
                                                       final SinglePoint3DTriangulatorListener listener) {
         super(points2D, cameras, listener);
-        allowLMSESolution = DEFAULT_ALLOW_LMSE_SOLUTION;
-    }
-
-    /**
-     * Indicates if an LMSE (the Least Mean Square Error) solution is allowed if
-     * more correspondences than the minimum are provided. If false, the
-     * exceeding correspondences will be ignored and only the 2 first matches
-     * corresponding to the first 2 views will be used.
-     *
-     * @return true if LMSE solution is allowed, false otherwise.
-     */
-    public boolean isLMSESolutionAllowed() {
-        return allowLMSESolution;
-    }
-
-    /**
-     * Specifies if an LMSE (the Least Mean Square Error) solution is allowed if
-     * more correspondences than the minimum are provided. If false, the
-     * exceeding correspondences will be ignored and only the 2 first matches
-     * corresponding to the first 2 views will be used.
-     *
-     * @param allowed true if LMSE solution is allowed, false otherwise.
-     * @throws LockedException if estimator is locked.
-     */
-    public void setLMSESolutionAllowed(final boolean allowed) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        allowLMSESolution = allowed;
     }
 
     /**
@@ -145,7 +95,7 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTri
      * At least 2 matched 2D points and their corresponding 2 cameras are
      * required to compute triangulation. If more views are provided, an
      * averaged solution is found.
-     * This method does not check whether instance is locked or ready
+     * This method does not check whether instance is locked or ready.
      *
      * @param points2D matched 2D points. Each point in the list is assumed to
      *                 be projected by the corresponding camera in the list.
@@ -156,7 +106,6 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTri
      *                                       other reason (i.e. degenerate geometry, numerical
      *                                       instabilities, etc.).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     protected void triangulate(
             final List<Point2D> points2D, final List<PinholeCamera> cameras, final Point3D result)
@@ -172,7 +121,7 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTri
 
             final Matrix a;
             final double[] b;
-            if (allowLMSESolution) {
+            if (isLMSESolutionAllowed()) {
                 // each view will add 2 equations to the linear system of
                 // equations
                 a = new Matrix(2 * numViews, 3);
@@ -182,86 +131,23 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTri
                 b = new double[2 * MIN_REQUIRED_VIEWS];
             }
 
-            Point2D point;
-            PinholeCamera camera;
-            final var horizontalAxisPlane = new Plane();
-            final var verticalAxisPlane = new Plane();
-            final var principalPlane = new Plane();
             var row = 0;
-            double rowNorm;
             for (var i = 0; i < numViews; i++) {
-                point = points2D.get(i);
-                camera = cameras.get(i);
+                final var point = points2D.get(i);
+                final var camera = cameras.get(i);
 
                 // to increase accuracy
                 point.normalize();
                 camera.normalize();
 
-                final var homX = point.getHomX();
-                final var homY = point.getHomY();
-                final var homW = point.getHomW();
+                row = TriangulationEquations.addInhomogeneousEquations(a, b, row, point, camera);
 
-                // pick rows of camera corresponding to different planes
-                // (we do not normalize planes, as it would introduce errors)
-
-                // 1st camera row (p1T)
-                camera.verticalAxisPlane(verticalAxisPlane);
-                // 2nd camera row (p2T)
-                camera.horizontalAxisPlane(horizontalAxisPlane);
-                // 3rd camera row (p3T)
-                camera.principalPlane(principalPlane);
-
-                // 1st equation
-                a.setElementAt(row, 0, homX * principalPlane.getA() - homW * verticalAxisPlane.getA());
-                a.setElementAt(row, 1, homX * principalPlane.getB() - homW * verticalAxisPlane.getB());
-                a.setElementAt(row, 2, homX * principalPlane.getC() - homW * verticalAxisPlane.getC());
-
-                b[row] = homW * verticalAxisPlane.getD() - homX * principalPlane.getD();
-
-                // normalize equation to increase accuracy
-                rowNorm = Math.sqrt(Math.pow(a.getElementAt(row, 0), 2.0)
-                        + Math.pow(a.getElementAt(row, 1), 2.0)
-                        + Math.pow(a.getElementAt(row, 2), 2.0));
-
-                a.setElementAt(row, 0, a.getElementAt(row, 0) / rowNorm);
-                a.setElementAt(row, 1, a.getElementAt(row, 1) / rowNorm);
-                a.setElementAt(row, 2, a.getElementAt(row, 2) / rowNorm);
-                b[row] /= rowNorm;
-
-                // 2nd equation
-                row++;
-
-                a.setElementAt(row, 0, homY * principalPlane.getA() - homW * horizontalAxisPlane.getA());
-                a.setElementAt(row, 1, homY * principalPlane.getB() - homW * horizontalAxisPlane.getB());
-                a.setElementAt(row, 2, homY * principalPlane.getC() - homW * horizontalAxisPlane.getC());
-
-                b[row] = homW * horizontalAxisPlane.getD() - homY * principalPlane.getD();
-
-                // normalize equation to increase accuracy
-                rowNorm = Math.sqrt(Math.pow(a.getElementAt(row, 0), 2.0)
-                        + Math.pow(a.getElementAt(row, 1), 2.0)
-                        + Math.pow(a.getElementAt(row, 2), 2.0));
-
-                a.setElementAt(row, 0, a.getElementAt(row, 0) / rowNorm);
-                a.setElementAt(row, 1, a.getElementAt(row, 1) / rowNorm);
-                a.setElementAt(row, 2, a.getElementAt(row, 2) / rowNorm);
-                b[row] /= rowNorm;
-
-                if (!allowLMSESolution && i == MIN_REQUIRED_VIEWS) {
+                if (!isLMSESolutionAllowed() && i == MIN_REQUIRED_VIEWS) {
                     break;
                 }
             }
 
-            // make SVD to find solution of A * M = b
-            final var decomposer = new SingularValueDecomposer(a);
-
-            decomposer.decompose();
-
-            // solve linear system of equations to obtain inhomogeneous
-            // coordinates of triangulated point
-            final var solution = decomposer.solve(b);
-
-            result.setInhomogeneousCoordinates(solution[0], solution[1], solution[2]);
+            TriangulationEquations.solveInhomogeneous(a, b, result);
 
             if (listener != null) {
                 listener.onTriangulateEnd(this);
@@ -272,5 +158,4 @@ public class LMSEInhomogeneousSinglePoint3DTriangulator extends SinglePoint3DTri
             locked = false;
         }
     }
-
 }

@@ -33,7 +33,6 @@ public abstract class BaseSlamTwoViewsSparseReconstructorConfiguration<
         C extends BaseCalibrationData,
         T extends BaseSlamTwoViewsSparseReconstructorConfiguration<C, T>> extends
         BaseTwoViewsSparseReconstructorConfiguration<T> implements Serializable {
-
     /**
      * Indicates that by default new available SLAM state is notified each time that a whole set of IMU
      * (Inertial Measurement Unit) data is received (accelerometer, gyroscope and orientation). SLAM state
@@ -48,26 +47,9 @@ public abstract class BaseSlamTwoViewsSparseReconstructorConfiguration<
     public static final boolean DEFAULT_NOTIFY_ESTIMATED_SLAM_CAMERA = true;
 
     /**
-     * Calibration data for accelerometer and gyroscope.
-     * This data is usually captured and estimated in an offline step previous
-     * to the actual scene reconstruction.
-     * Calibration data is usually obtained by keeping the system in a constant
-     * state of motion (e.g. acceleration and rotation).
-     * If this is null, no calibration data will be used.
+     * Properties of the SLAM configuration.
      */
-    private C calibrationData;
-
-    /**
-     * Indicates whether new available SLAM state is notified each time that a whole set of IMU (Inertial
-     * Measurement Unit) data is received.
-     */
-    private boolean notifyAvailableSlamData = DEFAULT_NOTIFY_SLAM_DATA_AVAILABLE;
-
-    /**
-     * Indicates whether any new camera that can be estimated by means of SLAM using IMU data, will be
-     * notified each time that accelerometer, gyroscope and orientation data is received.
-     */
-    private boolean notifyEstimatedSlamCamera = DEFAULT_NOTIFY_ESTIMATED_SLAM_CAMERA;
+    private final SlamConfigurationData<C> slam = new SlamConfigurationData<>();
 
     /**
      * Constructor.
@@ -86,7 +68,7 @@ public abstract class BaseSlamTwoViewsSparseReconstructorConfiguration<
      * @return calibration data or null.
      */
     public C getCalibrationData() {
-        return calibrationData;
+        return slam.getCalibrationData();
     }
 
     /**
@@ -101,7 +83,7 @@ public abstract class BaseSlamTwoViewsSparseReconstructorConfiguration<
      * @return this instance so that method can be easily chained.
      */
     public T setCalibrationData(final C calibrationData) {
-        this.calibrationData = calibrationData;
+        slam.setCalibrationData(calibrationData);
         //noinspection unchecked
         return (T) this;
     }
@@ -115,7 +97,7 @@ public abstract class BaseSlamTwoViewsSparseReconstructorConfiguration<
      * received.
      */
     public boolean isNotifyAvailableSlamDataEnabled() {
-        return notifyAvailableSlamData;
+        return slam.isNotifyAvailableSlamDataEnabled();
     }
 
     /**
@@ -128,8 +110,7 @@ public abstract class BaseSlamTwoViewsSparseReconstructorConfiguration<
      * @return this instance so that method can be easily chained.
      */
     public T setNotifyAvailableSlamDataEnabled(final boolean notifyAvailableSlamData) {
-        this.notifyAvailableSlamData = notifyAvailableSlamData;
-
+        slam.setNotifyAvailableSlamDataEnabled(notifyAvailableSlamData);
         //noinspection unchecked
         return (T) this;
     }
@@ -141,7 +122,7 @@ public abstract class BaseSlamTwoViewsSparseReconstructorConfiguration<
      * @return true if any newly estimated camera is notified, false otherwise.
      */
     public boolean isNotifyEstimatedSlamCameraEnabled() {
-        return notifyEstimatedSlamCamera;
+        return slam.isNotifyEstimatedSlamCameraEnabled();
     }
 
     /**
@@ -152,8 +133,7 @@ public abstract class BaseSlamTwoViewsSparseReconstructorConfiguration<
      * @return this instance so that method can be easily chained.
      */
     public T setNotifyEstimatedSlamCameraEnabled(final boolean notifyEstimatedSlamCamera) {
-        this.notifyEstimatedSlamCamera = notifyEstimatedSlamCamera;
-
+        slam.setNotifyEstimatedSlamCameraEnabled(notifyEstimatedSlamCamera);
         //noinspection unchecked
         return (T) this;
     }
