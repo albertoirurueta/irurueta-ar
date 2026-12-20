@@ -333,8 +333,10 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
 
                 // undo distortion of distorted (sampled) points using estimated
                 // distortion
-
-                final var undistortedPoints2 = distortion.undistort(sample.getSampledMarkers());
+                final var undistortedPoints2 = new ArrayList<Point2D>();
+                for (final var sampledMarker : sample.getSampledMarkers()) {
+                    undistortedPoints2.add(undistortIfPossible(distortion, sampledMarker));
+                }
 
                 sample.setUndistortedMarkers(undistortedPoints2);
             }

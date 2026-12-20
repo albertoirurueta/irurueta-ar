@@ -384,6 +384,25 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
     }
 
     /**
+     * Undoes the distortion of a sampled marker, if possible. It cannot be done for markers that are not finite, such
+     * as the ones that could not be detected. They must be kept instead of making the calibration fail, because robust
+     * estimators discard them.
+     *
+     * @param distortion    radial distortion to undo.
+     * @param sampledMarker sampled marker.
+     * @return undistorted marker, or the sampled marker if its distortion cannot be undone.
+     */
+    static Point2D undistortIfPossible(final RadialDistortion distortion, final Point2D sampledMarker) {
+        try {
+            final var undistortedMarker = Point2D.create();
+            distortion.undistort(sampledMarker, undistortedMarker);
+            return undistortedMarker;
+        } catch (final DistortionException e) {
+            return sampledMarker;
+        }
+    }
+
+    /**
      * Gathers the distorted points (sampled markers) and undistorted points (ideal pattern markers transformed using
      * the homography of each sample) of all the samples where a homography could be estimated, computing the camera
      * pose of each of them using the estimated intrinsic parameters.

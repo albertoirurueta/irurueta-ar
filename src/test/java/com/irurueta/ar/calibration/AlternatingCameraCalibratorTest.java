@@ -3092,6 +3092,47 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertEquals(expectedDistortion.getK2(), calibrator.getDistortion().getK2(), ABSOLUTE_ERROR);
     }
 
+    @Test
+    void testEstimateRadialDistortionWhenASampledMarkerIsNotFinite() throws Exception {
+        for (final var value : new double[]{Double.NaN, Double.POSITIVE_INFINITY}) {
+            final var expectedDistortion = new RadialDistortion(1e-2, 1e-3);
+
+            final var idealMarkers = new ArrayList<Point2D>();
+            final var sampledMarkers = new ArrayList<Point2D>();
+            for (var x = -2; x <= 2; x++) {
+                for (var y = -2; y <= 2; y++) {
+                    final var idealMarker = new InhomogeneousPoint2D(x, y);
+                    idealMarkers.add(idealMarker);
+                    sampledMarkers.add(expectedDistortion.distort(idealMarker));
+                }
+            }
+            final var notFiniteMarker = new InhomogeneousPoint2D(value, value);
+            sampledMarkers.set(0, notFiniteMarker);
+
+            final var sample = new CameraCalibratorSample(sampledMarkers);
+            sample.setHomography(new ProjectiveTransformation2D());
+
+            final var calibrator = new AlternatingCameraCalibrator();
+            calibrator.setDistortionMethod(RobustEstimatorMethod.RANSAC);
+            calibrator.samples = List.of(sample);
+            calibrator.intrinsic = new PinholeCameraIntrinsicParameters(1.0, 1.0, 0.0, 0.0, 0.0);
+
+            final var error = calibrator.estimateRadialDistortion(idealMarkers);
+
+            assertEquals(0.0, error, ABSOLUTE_ERROR);
+            assertEquals(expectedDistortion.getK1(), calibrator.getDistortion().getK1(), ABSOLUTE_ERROR);
+            assertEquals(expectedDistortion.getK2(), calibrator.getDistortion().getK2(), ABSOLUTE_ERROR);
+
+            // marker that is not finite is kept, and the remaining ones are undistorted
+            final var undistortedMarkers = sample.getUndistortedMarkers();
+            assertEquals(idealMarkers.size(), undistortedMarkers.size());
+            assertSame(notFiniteMarker, undistortedMarkers.get(0));
+            for (var i = 1; i < idealMarkers.size(); i++) {
+                assertEquals(0.0, idealMarkers.get(i).distanceTo(undistortedMarkers.get(i)), 1e-3);
+            }
+        }
+    }
+
     @Override
     public void onCalibrateStart(final CameraCalibrator calibrator) {
         calibrateStart++;

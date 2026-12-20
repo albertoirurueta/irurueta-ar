@@ -45,8 +45,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   may change (#41).
 - `DistortionException` and `RadialDistortionEstimatorException` no longer extend `ARException`, and `distort` and
   `undistort` declare `DistortionException` (#41).
-- `distort` and `undistort` fail for points that are not finite, instead of returning `NaN`. The camera calibrators ignore
-  the pattern markers that an inaccurate homography or camera transforms into points at infinity (#41).
+- `distort` and `undistort` fail for points that are not finite, instead of returning `NaN`. The camera calibrators still
+  ignore sampled markers that are not finite, and the pattern markers that an inaccurate homography or camera transforms
+  into points at infinity (#41).
 - Intrinsic parameters that cannot be inverted now make the robust distortion estimation fail instead of being ignored
   (#41).
 - The least mean squared error radial distortion estimator of `irurueta-geometry` no longer normalizes the rows of its

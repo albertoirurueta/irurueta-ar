@@ -405,82 +405,12 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         // optimize cost function to refine camera poses and radial distortion
 
         try {
-            // compute initial parameters to fit a function using
-            // Levenberg-Marquardt
-            final var initParams = new double[numParameters(totalHomographies)];
-            paramsFromData(initParams);
             // compute x data (input points)
             final var x = dataXToMatrix(idealFallbackPatternMarkers);
             // compute y data (output points)
             final var y = dataYToMatrix();
 
-            // Evaluator for Levenberg-Marquardt fitter. This is in charge of
-            // evaluating function to be fitted using current parameters and
-            // also in charge of estimating function Jacobian for each point
-            // where the function is evaluated
-            final var evaluator = new LevenbergMarquardtMultiVariateFunctionEvaluator() {
-
-                // position of current point being evaluated
-                private int i;
-
-                // current point being evaluated
-                private double[] point;
-
-                // Instance in charge of estimating Jacobian of function being
-                // fitted at current point and for provided parameters. Jacobian
-                // is computed by keeping point constant and computing the
-                // partial derivatives for each parameter
-                private final JacobianEstimator jacobianEstimator = new JacobianEstimator(
-                        new MultiVariateFunctionEvaluatorListener() {
-
-                            // We provide params so that jacobian is computed as the
-                            // partial derivatives respect parameters
-                            @Override
-                            public void evaluate(final double[] params, final double[] result)
-                                    throws EvaluationException {
-                                evaluateFunction(i, point, params, result);
-                            }
-
-                            // Function being fitted is multi variate returning 2D points
-                            // (having horizontal and vertical inhomogeneous coordinates)
-                            @Override
-                            public int getNumberOfVariables() {
-                                return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
-                            }
-                        });
-
-                // Function being fitted has as input data 2D points (having
-                // horizontal and vertical inhomogeneous coordinates)
-                @Override
-                public int getNumberOfDimensions() {
-                    return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
-                }
-
-                // Function being fitted is multi variate returning 2D points
-                // (having horizontal and vertical inhomogeneous coordinates)
-                @Override
-                public int getNumberOfVariables() {
-                    return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
-                }
-
-                // Creates array where parameters are stored. This array is
-                // initialized with the parameter values initially used by the
-                // Levenberg-Marquardt algorithm
-                @Override
-                public double[] createInitialParametersArray() {
-                    return initParams;
-                }
-
-                // Evaluates function to be fitted and computes Jacobian
-                @Override
-                public void evaluate(final int i, final double[] point, final double[] result, final double[] params,
-                                     final Matrix jacobian) throws EvaluationException {
-                    this.i = i;
-                    this.point = point;
-                    evaluateFunction(this.i, this.point, params, result);
-                    jacobianEstimator.jacobian(params, jacobian);
-                }
-            };
+            final var evaluator = createEvaluator(totalHomographies, y);
 
             // fits function
             final var sigma = 1.0;
@@ -505,6 +435,98 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         } catch (Exception e) {
             throw new CalibrationException(e);
         }
+    }
+
+    /**
+     * Creates the evaluator of the function to be fitted by the Levenberg-Marquardt algorithm, using current data to
+     * obtain its initial parameters. Markers that cannot be evaluated for some parameters, such as the ones projected
+     * at infinity, are ignored instead of making the fitting fail.
+     *
+     * @param totalHomographies number of samples where homography could be estimated.
+     * @param y                 sampled markers of those samples, having one marker on each row.
+     * @return evaluator of the function to be fitted.
+     */
+    LevenbergMarquardtMultiVariateFunctionEvaluator createEvaluator(final int totalHomographies, final Matrix y) {
+        // compute initial parameters to fit a function using
+        // Levenberg-Marquardt
+        final var initParams = new double[numParameters(totalHomographies)];
+        paramsFromData(initParams);
+
+        // Evaluator for Levenberg-Marquardt fitter. This is in charge of
+        // evaluating function to be fitted using current parameters and
+        // also in charge of estimating function Jacobian for each point
+        // where the function is evaluated
+        return new LevenbergMarquardtMultiVariateFunctionEvaluator() {
+
+            // position of current point being evaluated
+            private int i;
+
+            // current point being evaluated
+            private double[] point;
+
+            // Instance in charge of estimating Jacobian of function being
+            // fitted at current point and for provided parameters. Jacobian
+            // is computed by keeping point constant and computing the
+            // partial derivatives for each parameter
+            private final JacobianEstimator jacobianEstimator = new JacobianEstimator(
+                    new MultiVariateFunctionEvaluatorListener() {
+
+                        // We provide params so that jacobian is computed as the
+                        // partial derivatives respect parameters
+                        @Override
+                        public void evaluate(final double[] params, final double[] result)
+                                throws EvaluationException {
+                            evaluateFunction(i, point, params, result);
+                        }
+
+                        // Function being fitted is multi variate returning 2D points
+                        // (having horizontal and vertical inhomogeneous coordinates)
+                        @Override
+                        public int getNumberOfVariables() {
+                            return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
+                        }
+                    });
+
+            // Function being fitted has as input data 2D points (having
+            // horizontal and vertical inhomogeneous coordinates)
+            @Override
+            public int getNumberOfDimensions() {
+                return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
+            }
+
+            // Function being fitted is multi variate returning 2D points
+            // (having horizontal and vertical inhomogeneous coordinates)
+            @Override
+            public int getNumberOfVariables() {
+                return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
+            }
+
+            // Creates array where parameters are stored. This array is
+            // initialized with the parameter values initially used by the
+            // Levenberg-Marquardt algorithm
+            @Override
+            public double[] createInitialParametersArray() {
+                return initParams;
+            }
+
+            // Evaluates function to be fitted and computes Jacobian
+            @Override
+            public void evaluate(final int i, final double[] point, final double[] result, final double[] params,
+                                 final Matrix jacobian) {
+                this.i = i;
+                this.point = point;
+                try {
+                    evaluateFunction(this.i, this.point, params, result);
+                    jacobianEstimator.jacobian(params, jacobian);
+                } catch (final EvaluationException e) {
+                    // marker cannot be evaluated (i.e. it is projected at infinity), so it is ignored by
+                    // providing no error and no dependency on the parameters
+                    result[0] = y.getElementAt(i, 0);
+                    result[1] = y.getElementAt(i, 1);
+                    jacobian.initialize(0.0);
+                }
+            }
+        };
     }
 
     /**

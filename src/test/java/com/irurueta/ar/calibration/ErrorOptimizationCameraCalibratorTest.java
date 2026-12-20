@@ -34,6 +34,7 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -3010,6 +3011,29 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
         assertEquals(0.0, error, ABSOLUTE_ERROR);
         assertEquals(expectedDistortion.getK1(), calibrator.getDistortion().getK1(), ABSOLUTE_ERROR);
         assertEquals(expectedDistortion.getK2(), calibrator.getDistortion().getK2(), ABSOLUTE_ERROR);
+
+        // evaluator of the function to be fitted also ignores markers at infinity
+        final var numMarkers = idealMarkers.size();
+        final var y = new Matrix(numMarkers, 2);
+        for (var i = 0; i < numMarkers; i++) {
+            y.setElementAt(i, 0, sampledMarkers.get(i).getInhomX());
+            y.setElementAt(i, 1, sampledMarkers.get(i).getInhomY());
+        }
+        final var evaluator = calibrator.createEvaluator(1, y);
+        final var params = evaluator.createInitialParametersArray();
+        for (var i = 0; i < numMarkers; i++) {
+            final var idealMarker = idealMarkers.get(i);
+            final var result = new double[2];
+            final var jacobian = new Matrix(2, params.length);
+            jacobian.initialize(1.0);
+            evaluator.evaluate(i, new double[]{idealMarker.getInhomX(), idealMarker.getInhomY()}, result, params,
+                    jacobian);
+
+            assertEquals(y.getElementAt(i, 0), result[0], ABSOLUTE_ERROR);
+            assertEquals(y.getElementAt(i, 1), result[1], ABSOLUTE_ERROR);
+            final var isInfinite = idealMarker.getInhomX() == 4.0;
+            assertEquals(isInfinite, Arrays.stream(jacobian.getBuffer()).allMatch(value -> value == 0.0));
+        }
     }
 
     @Override
