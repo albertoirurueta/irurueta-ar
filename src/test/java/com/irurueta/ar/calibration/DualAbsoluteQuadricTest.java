@@ -331,6 +331,41 @@ class DualAbsoluteQuadricTest {
     }
 
     @Test
+    void testGetPlaneAtInfinityWhenQuadricWithLargePlaneIsNotValid() {
+        // the plane is not tangent to the quadric for any of these values of j. When the plane coefficients are
+        // large, j becomes negligible compared with the other parameters, but it does not make the quadric valid
+        for (final var j : new double[]{1e-9, 1e-3, 1.0}) {
+            final var invalid = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, j);
+
+            assertThrows(InvalidPlaneAtInfinityException.class, invalid::getPlaneAtInfinity);
+        }
+    }
+
+    @Test
+    void testGetPlaneAtInfinityWhenPolynomialIsFirstDegree() throws InvalidPlaneAtInfinityException {
+        // j is zero, so the plane is obtained from a first degree polynomial, as before scaling was introduced
+        final var daq = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0);
+
+        final var planeAtInfinity = daq.getPlaneAtInfinity();
+
+        assertEquals(-1.0, planeAtInfinity.getA(), 0.0);
+        assertEquals(0.0, planeAtInfinity.getB(), 0.0);
+        assertEquals(0.0, planeAtInfinity.getC(), 0.0);
+        assertEquals(0.5, planeAtInfinity.getD(), 0.0);
+    }
+
+    @Test
+    void testGetPlaneAtInfinityWhenParametersAreNotFinite() {
+        for (final var value : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            final var withG = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, value, 0.0, 0.0, 1.0);
+            final var withJ = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, value);
+
+            assertThrows(InvalidPlaneAtInfinityException.class, withG::getPlaneAtInfinity);
+            assertThrows(InvalidPlaneAtInfinityException.class, withJ::getPlaneAtInfinity);
+        }
+    }
+
+    @Test
     void testSetDualImageOfAbsoluteConicAndPlaneAtInfinity() throws AlgebraException {
         var succeeded = 0;
 

@@ -48,6 +48,11 @@ import java.io.Serializable;
 public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
 
     /**
+     * Message of the exception raised when the plane at infinity cannot be computed because parameters are not finite.
+     */
+    private static final String NOT_FINITE_PARAMETERS = "parameters are not finite";
+
+    /**
      * Index of the homogeneous coordinate of the quadric matrix, which is the only element of the diagonal that is
      * zero in the metric stratum.
      */
@@ -443,29 +448,33 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
                 2.0 * (g * planeA + h * planeB + i * planeC),
                 j
             };
+            if (!areFinite(planeA, planeB, planeC) || !areFinite(polyParams)) {
+                throw new InvalidPlaneAtInfinityException(NOT_FINITE_PARAMETERS);
+            }
+
+            // degree is decided before scaling, because scaling could make a non-zero parameter negligible
+            final var secondDegree = SecondDegreePolynomialRootsEstimator.isSecondDegree(polyParams);
+            final var firstDegree = !secondDegree && FirstDegreePolynomialRootsEstimator.isFirstDegree(polyParams);
             normalizeIfLarge(polyParams);
 
             double planeD;
-            if (SecondDegreePolynomialRootsEstimator.isSecondDegree(polyParams)) {
-                // second degree
-                final var estimator = new SecondDegreePolynomialRootsEstimator(polyParams);
-
-
-                final var hasDoubleRoot = estimator.hasDoubleRoot();
-
+            if (secondDegree) {
                 // a double REAL root (same root happening twice) must be present
-                // because only one plane at infinity should be defined
-                if (!hasDoubleRoot) {
+                // because only one plane at infinity should be defined.
+                // The roots estimator is not used, because it checks the degree
+                // again with the scaled parameters
+                if (!SecondDegreePolynomialRootsEstimator.hasDoubleRoot(polyParams)) {
                     throw new InvalidPlaneAtInfinityException("more than one possible solution");
                 }
 
-                estimator.estimate();
-
-                final var roots = estimator.getRoots();
-                planeD = roots[0].getReal();
+                // double root of c + b * x + a * x^2 = 0 is -b / (2 * a)
+                planeD = -polyParams[1] / (2.0 * polyParams[2]);
+                if (!Double.isFinite(planeD)) {
+                    throw new InvalidPlaneAtInfinityException(NOT_FINITE_PARAMETERS);
+                }
             } else {
                 // polynomial is not second degree, attempt to solve as 1 degree
-                if (FirstDegreePolynomialRootsEstimator.isFirstDegree(polyParams)) {
+                if (firstDegree) {
                     // first degree
                     final var estimatorFirst = new FirstDegreePolynomialRootsEstimator(
                             new double[]{polyParams[0], polyParams[1]});
@@ -487,11 +496,26 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
     }
 
     /**
+     * Indicates whether all provided values are finite (neither NaN nor infinite).
+     *
+     * @param values values to be checked.
+     * @return true if all values are finite, false otherwise.
+     */
+    private static boolean areFinite(final double... values) {
+        for (final var value : values) {
+            if (!Double.isFinite(value)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Scales polynomial parameters so that their largest absolute value is one, only if it is larger than one.
      * Scale does not change the roots, but the roots estimator compares the discriminant with an absolute value.
      * Without this, rounding errors of large parameters, which appear when the plane at infinity is close to the
      * origin, hide the double root. Small parameters are not scaled because they mean that the polynomial is
-     * degenerate.
+     * degenerate. Parameters must be finite, and the degree of the polynomial must be decided before scaling.
      *
      * @param polyParams polynomial parameters to be scaled.
      */
