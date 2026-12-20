@@ -443,6 +443,7 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
                 2.0 * (g * planeA + h * planeB + i * planeC),
                 j
             };
+            normalizeIfLarge(polyParams);
 
             double planeD;
             if (SecondDegreePolynomialRootsEstimator.isSecondDegree(polyParams)) {
@@ -482,6 +483,25 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
 
         } catch (final AlgebraException | NumericalException e) {
             throw new InvalidPlaneAtInfinityException(e);
+        }
+    }
+
+    /**
+     * Scales polynomial parameters so that their largest absolute value is one, only if it is larger than one.
+     * Scale does not change the roots, but the roots estimator compares the discriminant with an absolute value.
+     * Without this, rounding errors of large parameters, which appear when the plane at infinity is close to the
+     * origin, hide the double root. Small parameters are not scaled because they mean that the polynomial is
+     * degenerate.
+     *
+     * @param polyParams polynomial parameters to be scaled.
+     */
+    private static void normalizeIfLarge(final double[] polyParams) {
+        var max = 1.0;
+        for (final var param : polyParams) {
+            max = Math.max(max, Math.abs(param));
+        }
+        for (var i = 0; i < polyParams.length; i++) {
+            polyParams[i] /= max;
         }
     }
 

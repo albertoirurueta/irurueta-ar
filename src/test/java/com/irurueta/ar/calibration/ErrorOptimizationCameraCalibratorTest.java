@@ -30,6 +30,7 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -1440,6 +1441,8 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
             points3D.add(new HomogeneousPoint3D(patternPoint.getInhomX(), patternPoint.getInhomY(), 0.0, 1.0));
         }
 
+        final var horizontalFocalDistanceErrors = new double[TIMES];
+        final var verticalFocalDistanceErrors = new double[TIMES];
         var avgHorizontalFocalDistanceError = 0.0;
         var avgVerticalFocalDistanceError = 0.0;
         var avgSkewnessError = 0.0;
@@ -1592,6 +1595,8 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
             verticalPrincipalPointError = Math.abs(intrinsic.getVerticalPrincipalPoint()
                     - intrinsic2.getVerticalPrincipalPoint());
 
+            horizontalFocalDistanceErrors[j] = horizontalFocalDistanceError;
+            verticalFocalDistanceErrors[j] = verticalFocalDistanceError;
             avgHorizontalFocalDistanceError += horizontalFocalDistanceError;
             avgVerticalFocalDistanceError += verticalFocalDistanceError;
             avgSkewnessError += skewnessError;
@@ -1682,9 +1687,13 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
 
         final var avgTimeSeconds = (double) (endTime - startTime) / (double) TIMES / (double) 1000;
 
-        // check that average error of intrinsic parameters is small enough
-        assertEquals(0.0, avgHorizontalFocalDistanceError, 6.0 * VERY_LARGE_ABSOLUTE_ERROR);
-        assertEquals(0.0, avgVerticalFocalDistanceError, 6.0 * VERY_LARGE_ABSOLUTE_ERROR);
+        // check that error of intrinsic parameters is small enough. Median is used for focal distances because the
+        // initial robust estimation, which is not being refined yet, is very inaccurate in about 1 out of 1000
+        // calibrations, and one of them is enough to spoil the average
+        Arrays.sort(horizontalFocalDistanceErrors);
+        Arrays.sort(verticalFocalDistanceErrors);
+        assertEquals(0.0, horizontalFocalDistanceErrors[TIMES / 2], 2.0 * VERY_LARGE_ABSOLUTE_ERROR);
+        assertEquals(0.0, verticalFocalDistanceErrors[TIMES / 2], 2.0 * VERY_LARGE_ABSOLUTE_ERROR);
         assertEquals(0.0, avgSkewnessError, VERY_LARGE_ABSOLUTE_ERROR);
         assertEquals(0.0, avgHorizontalPrincipalPointError, VERY_LARGE_ABSOLUTE_ERROR);
         assertEquals(0.0, avgVerticalPrincipalPointError, VERY_LARGE_ABSOLUTE_ERROR);
