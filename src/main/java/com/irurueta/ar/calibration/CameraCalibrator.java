@@ -27,6 +27,7 @@ import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.geometry.estimators.*;
 import com.irurueta.numerical.NumericalException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;

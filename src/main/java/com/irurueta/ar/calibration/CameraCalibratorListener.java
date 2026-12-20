@@ -16,6 +16,7 @@
 package com.irurueta.ar.calibration;
 
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.distortion.RadialDistortion;
 
 /**
  * Listener to be notified when calibration starts, finishes or any progress

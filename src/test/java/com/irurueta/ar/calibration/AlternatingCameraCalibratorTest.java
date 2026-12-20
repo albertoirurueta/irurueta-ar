@@ -15,8 +15,12 @@
  */
 package com.irurueta.ar.calibration;
 
+import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.calibration.estimators.*;
 import com.irurueta.geometry.*;
+import com.irurueta.geometry.distortion.DistortionException;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.distortion.estimators.*;
 import com.irurueta.geometry.estimators.LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
@@ -30,6 +34,7 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -3039,6 +3044,93 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
         final var msg = "Real data - focal length: " + horizontalFocalLength + "Distortion K1: " + k1 + " K2: " + k2;
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
+    }
+
+    @Test
+    void testEstimateRadialDistortionWhenSomeMarkersAreTransformedToInfinity() throws Exception {
+        // homography of a camera rotated around the y axis. Markers having x = 4 are transformed to infinity
+        final var t = new Matrix(3, 3);
+        t.setSubmatrix(0, 0, 2, 2, new double[]{
+                0.8 / 0.6, 0.0, -1.0,
+                0.0, 1.0 / 0.6, 0.0,
+                -1.0, 0.0, 4.0}, false);
+        final var homography = new ProjectiveTransformation2D(t);
+        final var expectedDistortion = new RadialDistortion(1e-3, 1e-6);
+
+        final var idealMarkers = new ArrayList<Point2D>();
+        final var sampledMarkers = new ArrayList<Point2D>();
+        var numInfinite = 0;
+        for (var x = 0; x <= 4; x++) {
+            for (var y = 0; y <= 4; y++) {
+                final var idealMarker = new InhomogeneousPoint2D(x, y);
+                final var undistorted = homography.transformAndReturnNew(idealMarker);
+                final var sampled = Point2D.create();
+                if (Double.isFinite(undistorted.getInhomX())) {
+                    expectedDistortion.distort(undistorted, sampled);
+                } else {
+                    numInfinite++;
+                }
+                idealMarkers.add(idealMarker);
+                sampledMarkers.add(sampled);
+            }
+        }
+        assertEquals(5, numInfinite);
+
+        final var sample = new CameraCalibratorSample(sampledMarkers);
+        sample.setHomography(homography);
+
+        final var calibrator = new AlternatingCameraCalibrator();
+        calibrator.setDistortionMethod(RobustEstimatorMethod.RANSAC);
+        calibrator.samples = List.of(sample);
+        calibrator.intrinsic = new PinholeCameraIntrinsicParameters(1.0, 1.0, 0.0, 0.0, 0.0);
+
+        // markers at infinity are ignored
+        final var error = calibrator.estimateRadialDistortion(idealMarkers);
+
+        assertEquals(0.0, error, ABSOLUTE_ERROR);
+        assertEquals(expectedDistortion.getK1(), calibrator.getDistortion().getK1(), ABSOLUTE_ERROR);
+        assertEquals(expectedDistortion.getK2(), calibrator.getDistortion().getK2(), ABSOLUTE_ERROR);
+    }
+
+    @Test
+    void testEstimateRadialDistortionWhenASampledMarkerIsNotFinite() throws Exception {
+        for (final var value : new double[]{Double.NaN, Double.POSITIVE_INFINITY}) {
+            final var expectedDistortion = new RadialDistortion(1e-2, 1e-3);
+
+            final var idealMarkers = new ArrayList<Point2D>();
+            final var sampledMarkers = new ArrayList<Point2D>();
+            for (var x = -2; x <= 2; x++) {
+                for (var y = -2; y <= 2; y++) {
+                    final var idealMarker = new InhomogeneousPoint2D(x, y);
+                    idealMarkers.add(idealMarker);
+                    sampledMarkers.add(expectedDistortion.distort(idealMarker));
+                }
+            }
+            final var notFiniteMarker = new InhomogeneousPoint2D(value, value);
+            sampledMarkers.set(0, notFiniteMarker);
+
+            final var sample = new CameraCalibratorSample(sampledMarkers);
+            sample.setHomography(new ProjectiveTransformation2D());
+
+            final var calibrator = new AlternatingCameraCalibrator();
+            calibrator.setDistortionMethod(RobustEstimatorMethod.RANSAC);
+            calibrator.samples = List.of(sample);
+            calibrator.intrinsic = new PinholeCameraIntrinsicParameters(1.0, 1.0, 0.0, 0.0, 0.0);
+
+            final var error = calibrator.estimateRadialDistortion(idealMarkers);
+
+            assertEquals(0.0, error, ABSOLUTE_ERROR);
+            assertEquals(expectedDistortion.getK1(), calibrator.getDistortion().getK1(), ABSOLUTE_ERROR);
+            assertEquals(expectedDistortion.getK2(), calibrator.getDistortion().getK2(), ABSOLUTE_ERROR);
+
+            // marker that is not finite is kept, and the remaining ones are undistorted
+            final var undistortedMarkers = sample.getUndistortedMarkers();
+            assertEquals(idealMarkers.size(), undistortedMarkers.size());
+            assertSame(notFiniteMarker, undistortedMarkers.get(0));
+            for (var i = 1; i < idealMarkers.size(); i++) {
+                assertEquals(0.0, idealMarkers.get(i).distanceTo(undistortedMarkers.get(i)), 1e-3);
+            }
+        }
     }
 
     @Override
