@@ -17,20 +17,21 @@ package com.irurueta.ar.calibration;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
-import com.irurueta.geometry.AxisRotation3D;
 import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.HomogeneousPoint3D;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
-import com.irurueta.geometry.Rotation3DType;
+import com.irurueta.geometry.Quaternion;
 import com.irurueta.geometry.distortion.DistortionException;
 import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.distortion.RadialDistortionException;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.EvaluationException;
 import com.irurueta.numerical.JacobianEstimator;
 import com.irurueta.numerical.MultiVariateFunctionEvaluatorListener;
+import com.irurueta.numerical.fitting.FittingException;
 import com.irurueta.numerical.fitting.LevenbergMarquardtMultiVariateFitter;
 import com.irurueta.numerical.fitting.LevenbergMarquardtMultiVariateFunctionEvaluator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
@@ -45,6 +46,12 @@ import java.util.List;
  * for radial distortion and then use an optimization algorithm to minimize
  * error and adjust estimated camera pose, intrinsic parameters and radial
  * distortion parameters.
+ * <p>
+ * The optimization is a Levenberg-Marquardt fit, where the rotation of each view is parametrized
+ * as a 3-component rotation vector. If the fit does not converge (e.g. the maximum number of iterations
+ * is reached or a matrix is singular), calibration does not fail. Instead, the initial parameters or the
+ * best parameters reached by the fit are kept, whichever have the lower average re-projection error.
+ * Use {@link #isFitConverged()} to know whether the fit converged.
  * <p>
  * This class is based on technique described at:
  * Zhengyou Zhang. A Flexible New Technique for Camera Calibration. Technical
@@ -85,9 +92,10 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     private static final float HALF_PROGRESS_WEIGHT = 0.5f;
 
     /**
-     * Number of rotation parameters of each homography (angle and axis coordinates x, y, z).
+     * Number of rotation parameters of each homography (rotation vector, which is the rotation axis
+     * multiplied by the rotation angle).
      */
-    private static final int ROTATION_PARAMETERS = 4;
+    private static final int ROTATION_PARAMETERS = 3;
 
     /**
      * Number of translation parameters of each homography.
@@ -130,11 +138,36 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     private float fittingProgress;
 
     /**
+     * Indicates whether the Levenberg-Marquardt fit of the last calibration converged.
+     */
+    private boolean fitConverged;
+
+    /**
+     * Number of evaluation passes of the function being fitted during the current fit.
+     */
+    private int fitPasses;
+
+    /**
+     * Average re-projection error of the initial estimate used by the last fit.
+     */
+    private double initialReprojectionError;
+
+    /**
+     * Average re-projection error of the parameters kept by the last fit.
+     */
+    private double fittedReprojectionError;
+
+    /**
      * Array to keep a relation between each point at index i-th and the sample
      * (i.e. view) where it belongs to.
      */
     private int[] indexToView;
 
+    /**
+     * Array containing, for each sample (i.e. view), the position in the parameters array of the first
+     * parameter of that view. Samples without an estimated homography have a negative position.
+     */
+    private int[] viewParamPos;
 
     /**
      * Constructor.
@@ -193,7 +226,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
     /**
      * Sets maximum number of iterations to be used when adjusting parameters
-     * using Levenberg-Marquardt algorithm.
+     * using Levenberg-Marquardt algorithm. If the fit does not reach convergence within this number of
+     * iterations, the best parameters are kept and {@link #isFitConverged()} returns false.
      *
      * @param levenbergMarquardtMaxIters maximum number of iterations to be used
      *                                   when adjusting parameters using Levenberg-Marquardt algorithm.
@@ -219,6 +253,37 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      */
     public double getLevenbergMarquardtTolerance() {
         return levenbergMarquardtTolerance;
+    }
+
+    /**
+     * Indicates whether the Levenberg-Marquardt fit of the last calibration converged.
+     * When it does not converge, the calibrator keeps the initial or the best fitted parameters,
+     * whichever has the lower average re-projection error.
+     * This value is only meaningful after calling {@link #calibrate()} with radial distortion
+     * estimation enabled.
+     *
+     * @return true if the fit converged, false otherwise or if it was not run.
+     */
+    public boolean isFitConverged() {
+        return fitConverged;
+    }
+
+    /**
+     * Gets the average re-projection error of the initial estimate, before the fit.
+     *
+     * @return average re-projection error before fitting.
+     */
+    double getInitialReprojectionError() {
+        return initialReprojectionError;
+    }
+
+    /**
+     * Gets the average re-projection error of the parameters kept after the fit.
+     *
+     * @return average re-projection error after fitting.
+     */
+    double getFittedReprojectionError() {
+        return fittedReprojectionError;
     }
 
     /**
@@ -276,6 +341,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
         reset();
         radialDistortionProgress = fittingProgress = previousNotifiedProgress = 0.0f;
+        fitConverged = false;
 
         final var idealFallbackPatternMarkers = pattern.getIdealPoints();
 
@@ -399,7 +465,12 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             }
 
             // set initial radial distortion as if there was no distortion
-            distortion = new RadialDistortion(0.0, 0.0);
+            try {
+                distortion = new RadialDistortion(0.0, 0.0);
+                distortion.setIntrinsic(intrinsic);
+            } catch (final RadialDistortionException e) {
+                throw new CalibrationException(e);
+            }
         }
 
         // optimize cost function to refine camera poses and radial distortion
@@ -418,13 +489,40 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             fitter.setItmax(levenbergMarquardtMaxIters);
             fitter.setTol(levenbergMarquardtTolerance);
 
-            final var estimatedParams = fitter.getA();
-            // updates camera poses from estimated parameters
-            dataFromParams(estimatedParams);
+            // the fitter modifies the initial parameters while fitting, so they are copied first
+            final var initialParams = fitter.getA().clone();
+            initialReprojectionError = computeReprojectionError(idealFallbackPatternMarkers);
 
-            // computes re-projection errors between sampled and ideal data using
-            // fitted parameters
-            final var error = computeReprojectionError(idealFallbackPatternMarkers);
+            fitPasses = 0;
+            try {
+                fitter.fit();
+                fitConverged = true;
+            } catch (final FittingException e) {
+                // fit did not converge (too many iterations or numerical instability). Solver only accepts
+                // steps lowering the error, so its parameters are the best ones reached
+                fitConverged = false;
+            }
+
+            // updates camera poses from the parameters reached by the fit
+            var error = Double.NaN;
+            try {
+                dataFromParams(fitter.getA());
+                error = computeReprojectionError(idealFallbackPatternMarkers);
+            } catch (final EvaluationException e) {
+                // parameters reached by the fit are not valid (e.g. non-finite intrinsic parameters)
+                fitConverged = false;
+            }
+
+            if (!(error <= initialReprojectionError)) {
+                // fit made things worse (or produced invalid values), so initial parameters are restored
+                fitConverged = false;
+                dataFromParams(initialParams);
+                error = computeReprojectionError(idealFallbackPatternMarkers);
+            }
+            fittedReprojectionError = error;
+
+            fittingProgress = 1.0f;
+            notifyProgress();
 
             if (listener != null) {
                 listener.onRadialDistortionEstimationEnds(this, distortion);
@@ -434,6 +532,118 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
         } catch (Exception e) {
             throw new CalibrationException(e);
+        }
+    }
+
+    /**
+     * Sets the view of each point. Only intended to evaluate the function to be fitted without running a full
+     * radial distortion estimation.
+     *
+     * @param indexToView index of the sample (i.e. view) each point belongs to.
+     */
+    void setIndexToView(final int[] indexToView) {
+        this.indexToView = indexToView;
+    }
+
+    /**
+     * Sets parameters of function to be fitted using Levenberg-Marquardt
+     * algorithm.
+     * These parameters will be used as an initial solution and on each
+     * iteration of the Levenberg-Marquardt algorithm.
+     *
+     * @param params arrays where parameters will be set using current data.
+     */
+    void paramsFromData(final double[] params) {
+        var pos = 0;
+        final var quaternion = new Quaternion();
+        final var rotationVector = new double[ROTATION_PARAMETERS];
+
+        // common parameters (intrinsic camera parameters and radial distortion
+        // parameters)
+
+        // intrinsic parameters
+        if (!isZeroSkewness()) {
+            // aspect ratio is not known (2 different focal distances) and
+            // skewness is not zero
+            params[pos] = intrinsic.getHorizontalFocalLength();
+            pos++;
+            params[pos] = intrinsic.getVerticalFocalLength();
+            pos++;
+            params[pos] = intrinsic.getSkewness();
+            pos++;
+        } else {
+            // skewness is always zero (so it is not stored in vector)
+            params[pos] = intrinsic.getHorizontalFocalLength();
+            pos++;
+
+            if (!isFocalDistanceAspectRatioKnown()) {
+                // focal distances are different, so we also store vertical
+                // one
+                params[pos] = intrinsic.getVerticalFocalLength();
+                pos++;
+            }
+        }
+
+        if (!isPrincipalPointAtOrigin()) {
+            // principal point is not zero
+            params[pos] = intrinsic.getHorizontalPrincipalPoint();
+            pos++;
+            params[pos] = intrinsic.getVerticalPrincipalPoint();
+            pos++;
+        }
+
+        // radial distortion parameters
+        final var kParams = distortion.getKParams();
+        for (final var kParam : kParams) {
+            params[pos] = kParam;
+            pos++;
+        }
+
+
+        // parameters for each sample (camera rotation and translation)
+        for (final var sample : samples) {
+            if (sample.getHomography() == null) {
+                continue;
+            }
+
+            // 3 rotation parameters (rotation vector)
+            sample.getRotation().toQuaternion(quaternion);
+            quaternion.toRotationVector(rotationVector);
+            for (final var component : rotationVector) {
+                params[pos] = component;
+                pos++;
+            }
+
+            // 3 translation parameters (camera center)
+            final var center = sample.getCameraCenter();
+            params[pos] = center.getInhomX();
+            pos++;
+            params[pos] = center.getInhomY();
+            pos++;
+            params[pos] = center.getInhomZ();
+            pos++;
+        }
+    }
+
+    /**
+     * Sets data in samples from parameters values fitted by the
+     * Levenberg-Marquardt algorithm.
+     * This updates the intrinsic parameters, the radial distortion and the camera of every view.
+     *
+     * @param params vector containing estimated parameters .
+     * @throws EvaluationException if the distortion cannot be updated from the intrinsic parameters.
+     */
+    void dataFromParams(final double[] params) throws EvaluationException {
+        var pos = commonDataFromParams(params);
+
+        // sample parameters
+        for (final var sample : samples) {
+            if (sample.getHomography() == null) {
+                continue;
+            }
+
+            viewDataFromParams(params, pos, sample);
+            pos += PARAMETERS_PER_HOMOGRAPHY;
         }
     }
 
@@ -452,6 +662,20 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         final var initParams = new double[numParameters(totalHomographies)];
         paramsFromData(initParams);
 
+        // position of the first parameter of each view
+        final var commonParams = numIntrinsicParameters() + distortion.getKParams().length;
+        viewParamPos = new int[samples.size()];
+        var nextViewPos = commonParams;
+        for (var v = 0; v < viewParamPos.length; v++) {
+            if (samples.get(v).getHomography() == null) {
+                viewParamPos[v] = -1;
+            } else {
+                viewParamPos[v] = nextViewPos;
+                nextViewPos += PARAMETERS_PER_HOMOGRAPHY;
+            }
+        }
+        final var compactLength = commonParams + PARAMETERS_PER_HOMOGRAPHY;
+
         // Evaluator for Levenberg-Marquardt fitter. This is in charge of
         // evaluating function to be fitted using current parameters and
         // also in charge of estimating function Jacobian for each point
@@ -463,6 +687,18 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
             // current point being evaluated
             private double[] point;
+
+            // full parameters used to evaluate the function while computing the Jacobian
+            private final double[] scratchParams = new double[initParams.length];
+
+            // first parameter of the view of the point being evaluated
+            private int viewPos;
+
+            // compact parameters (common parameters and parameters of the view of the point)
+            private final double[] compactParams = new double[compactLength];
+
+            // compact Jacobian (common parameters and parameters of the view of the point)
+            private final Matrix compactJacobian = createCompactJacobian();
 
             // Instance in charge of estimating Jacobian of function being
             // fitted at current point and for provided parameters. Jacobian
@@ -476,7 +712,12 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                         @Override
                         public void evaluate(final double[] params, final double[] result)
                                 throws EvaluationException {
-                            evaluateFunction(i, point, params, result);
+                            // params is the compact vector (common parameters followed by the parameters of
+                            // the view of the point being evaluated). It is copied into the full vector
+                            System.arraycopy(params, 0, scratchParams, 0, commonParams);
+                            System.arraycopy(params, commonParams, scratchParams, viewPos,
+                                    PARAMETERS_PER_HOMOGRAPHY);
+                            evaluateFunction(i, point, scratchParams, result);
                         }
 
                         // Function being fitted is multi variate returning 2D points
@@ -515,15 +756,47 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                                  final Matrix jacobian) {
                 this.i = i;
                 this.point = point;
+                if (i == 0) {
+                    // each pass of the solver over all points evaluates the first one once
+                    fitPasses++;
+                    fittingProgress = Math.min(1.0f, fitPasses / (float) (levenbergMarquardtMaxIters + 1));
+                    notifyProgress();
+                }
+                viewPos = viewParamPos[indexToView[i]];
                 try {
                     evaluateFunction(this.i, this.point, params, result);
-                    jacobianEstimator.jacobian(params, jacobian);
+
+                    // The point only depends on the common parameters and on the parameters of its own view, so
+                    // the partial derivatives respect the remaining parameters are zero
+                    System.arraycopy(params, 0, compactParams, 0, commonParams);
+                    System.arraycopy(params, viewPos, compactParams, commonParams, PARAMETERS_PER_HOMOGRAPHY);
+                    jacobianEstimator.jacobian(compactParams, compactJacobian);
+
+                    jacobian.initialize(0.0);
+                    for (var row = 0; row < Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH; row++) {
+                        for (var col = 0; col < commonParams; col++) {
+                            jacobian.setElementAt(row, col, compactJacobian.getElementAt(row, col));
+                        }
+                        for (var col = 0; col < PARAMETERS_PER_HOMOGRAPHY; col++) {
+                            jacobian.setElementAt(row, viewPos + col,
+                                    compactJacobian.getElementAt(row, commonParams + col));
+                        }
+                    }
                 } catch (final EvaluationException e) {
                     // marker cannot be evaluated (i.e. it is projected at infinity), so it is ignored by
                     // providing no error and no dependency on the parameters
                     result[0] = y.getElementAt(i, 0);
                     result[1] = y.getElementAt(i, 1);
                     jacobian.initialize(0.0);
+                }
+            }
+
+            private Matrix createCompactJacobian() {
+                try {
+                    return new Matrix(Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH, compactLength);
+                } catch (final WrongSizeException e) {
+                    // never thrown because sizes are always positive
+                    throw new IllegalStateException(e);
                 }
             }
         };
@@ -542,14 +815,15 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      */
     private void evaluateFunction(final int i, final double[] point, final double[] params, final double[] result)
             throws EvaluationException {
-        // set data from current params (updates camera poses for each sample -
-        // i.e. view)
-        dataFromParams(params);
-
         final var numView = indexToView[i];
 
         // obtain camera pose for numView
         final var sample = samples.get(numView);
+
+        // set data from current params. Only intrinsic parameters, distortion and the view of the point are
+        // updated, since the evaluated point does not depend on anything else
+        commonDataFromParams(params);
+        viewDataFromParams(params, viewParamPos[numView], sample);
         final var camera = sample.getCamera();
 
         final var idealPoint3D = new HomogeneousPoint3D();
@@ -668,99 +942,15 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
-     * Sets parameters of function to be fitted using Levenberg-Marquardt
-     * algorithm.
-     * These parameters will be used as an initial solution and on each
-     * iteration of the Levenberg-Marquardt algorithm.
+     * Sets the intrinsic parameters and the radial distortion from parameters values fitted by the
+     * Levenberg-Marquardt algorithm. The intrinsic parameters of the distortion are also updated so that it
+     * remains consistent with them.
      *
-     * @param params arrays where parameters will be set using current data.
+     * @param params vector containing estimated parameters.
+     * @return position of the first parameter of the first view.
+     * @throws EvaluationException if the distortion cannot be updated from the intrinsic parameters.
      */
-    private void paramsFromData(final double[] params) {
-        var pos = 0;
-
-        // common parameters (intrinsic camera parameters and radial distortion
-        // parameters)
-
-        // intrinsic parameters
-        if (!isZeroSkewness()) {
-            // aspect ratio is not known (2 different focal distances) and
-            // skewness is not zero
-            params[pos] = intrinsic.getHorizontalFocalLength();
-            pos++;
-            params[pos] = intrinsic.getVerticalFocalLength();
-            pos++;
-            params[pos] = intrinsic.getSkewness();
-            pos++;
-        } else {
-            // skewness is always zero (so it is not stored in vector)
-            params[pos] = intrinsic.getHorizontalFocalLength();
-            pos++;
-
-            if (!isFocalDistanceAspectRatioKnown()) {
-                // focal distances are different, so we also store vertical
-                // one
-                params[pos] = intrinsic.getVerticalFocalLength();
-                pos++;
-            }
-        }
-
-        if (!isPrincipalPointAtOrigin()) {
-            // principal point is not zero
-            params[pos] = intrinsic.getHorizontalPrincipalPoint();
-            pos++;
-            params[pos] = intrinsic.getVerticalPrincipalPoint();
-            pos++;
-        }
-
-        // radial distortion parameters
-        final var kParams = distortion.getKParams();
-        for (final var kParam : kParams) {
-            params[pos] = kParam;
-            pos++;
-        }
-
-
-        // parameters for each sample (camera rotation and translation)
-        for (final var sample : samples) {
-            if (sample.getHomography() == null) {
-                continue;
-            }
-
-            // 4 rotation parameters
-            AxisRotation3D rot;
-            if (sample.getRotation().getType() == Rotation3DType.AXIS_ROTATION3D) {
-                rot = (AxisRotation3D) sample.getRotation();
-            } else {
-                rot = new AxisRotation3D(sample.getRotation());
-            }
-
-            params[pos] = rot.getRotationAngle();
-            pos++;
-            params[pos] = rot.getAxisX();
-            pos++;
-            params[pos] = rot.getAxisY();
-            pos++;
-            params[pos] = rot.getAxisZ();
-            pos++;
-
-            // 3 translation parameters (camera center)
-            final var center = sample.getCameraCenter();
-            params[pos] = center.getInhomX();
-            pos++;
-            params[pos] = center.getInhomY();
-            pos++;
-            params[pos] = center.getInhomZ();
-            pos++;
-        }
-    }
-
-    /**
-     * Sets data in samples from parameters values fitted by the
-     * Levenberg-Marquardt algorithm.
-     *
-     * @param params vector containing estimated parameters .
-     */
-    private void dataFromParams(final double[] params) {
+    private int commonDataFromParams(final double[] params) throws EvaluationException {
         var pos = 0;
 
         // intrinsic parameters
@@ -820,47 +1010,54 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             pos++;
         }
 
-        // sample parameters
-        for (final var sample : samples) {
-            if (sample.getHomography() == null) {
-                continue;
-            }
-
-            // 4 rotation parameters
-            final AxisRotation3D rot;
-            if (sample.getRotation().getType() == Rotation3DType.AXIS_ROTATION3D) {
-                rot = (AxisRotation3D) sample.getRotation();
-            } else {
-                rot = new AxisRotation3D();
-                // update sample
-                sample.setRotation(rot);
-            }
-
-            final var rotAngle = params[pos];
-            pos++;
-            final var axisX = params[pos];
-            pos++;
-            final var axisY = params[pos];
-            pos++;
-            final var axisZ = params[pos];
-            pos++;
-
-            rot.setAxisAndRotation(axisX, axisY, axisZ, rotAngle);
-
-            // 3 translation parameters (camera center)
-            final var inhomX = params[pos];
-            pos++;
-            final var inhomY = params[pos];
-            pos++;
-            final var inhomZ = params[pos];
-            pos++;
-            final var center = sample.getCameraCenter();
-            center.setInhomogeneousCoordinates(inhomX, inhomY, inhomZ);
-
-            // update camera
-            final var camera = sample.getCamera();
-            camera.setIntrinsicAndExtrinsicParameters(intrinsic, rot, center);
+        // distortion must normalize points using the same intrinsic parameters
+        try {
+            distortion.setIntrinsic(intrinsic);
+        } catch (final RadialDistortionException e) {
+            throw new EvaluationException(e);
         }
+
+        return pos;
+    }
+
+    /**
+     * Sets the camera rotation, center and camera of a single view from parameters values fitted by the
+     * Levenberg-Marquardt algorithm. Intrinsic parameters must have already been updated.
+     *
+     * @param params  vector containing estimated parameters.
+     * @param viewPos position of the first parameter of the view.
+     * @param sample  sample (i.e. view) to be updated.
+     */
+    private void viewDataFromParams(final double[] params, final int viewPos, final CameraCalibratorSample sample) {
+        var pos = viewPos;
+
+        // 3 rotation parameters (rotation vector)
+        final Quaternion rot;
+        if (sample.getRotation() instanceof Quaternion quaternion) {
+            rot = quaternion;
+        } else {
+            rot = new Quaternion();
+            // update sample
+            sample.setRotation(rot);
+        }
+
+        final var rotationVector = new double[ROTATION_PARAMETERS];
+        System.arraycopy(params, pos, rotationVector, 0, ROTATION_PARAMETERS);
+        pos += ROTATION_PARAMETERS;
+        rot.setFromRotationVector(rotationVector);
+
+        // 3 translation parameters (camera center)
+        final var inhomX = params[pos];
+        pos++;
+        final var inhomY = params[pos];
+        pos++;
+        final var inhomZ = params[pos];
+        final var center = sample.getCameraCenter();
+        center.setInhomogeneousCoordinates(inhomX, inhomY, inhomZ);
+
+        // update camera
+        final var camera = sample.getCamera();
+        camera.setIntrinsicAndExtrinsicParameters(intrinsic, rot, center);
     }
 
     /**
@@ -941,7 +1138,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      */
     private int numParameters(final int numHomographies) {
         // For each homography there are:
-        // - 4 rotation parameters (angle and axis coordinates x, y, z)
+        // - 3 rotation parameters (rotation vector)
         // - 3 translation parameters
         // - x intrinsic parameters (depending on settings)
         // - x radial distortion parameters (K params length)

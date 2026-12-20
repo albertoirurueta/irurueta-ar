@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Added copy constructors and `copy()` to `ImageOfAbsoluteConic`, `DualImageOfAbsoluteConic` and
   `DualAbsoluteQuadric` (#34).
+- Added `ErrorOptimizationCameraCalibrator.isFitConverged()` and a non-convergence fallback: when the fit does not
+  converge (too many iterations or a singular matrix) or yields non-finite parameters, the state with the lower error
+  is kept and `isFitConverged()` returns false (#47).
 
 ### Changed
 
@@ -60,7 +63,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   can be read from a thread other than the one running the reconstruction (#35).
 - Fixed the sample assigned to each point in `ErrorOptimizationCameraCalibrator`. All points were assigned to the first
   sample unless the distortion method was PROSAC or PROMedS, and samples without homography shifted the following ones.
-  Calibration results do not change, because the fitting step that uses this assignment is not being executed yet.
+  The fitting step that uses this assignment now runs (#47).
+- Fixed `ErrorOptimizationCameraCalibrator`, whose Levenberg-Marquardt fit was never executed. It now runs, so
+  calibration results change when radial distortion is estimated (#47).
+- Fixed the rotation parametrization of the cost function of `ErrorOptimizationCameraCalibrator`, so the fit optimizes
+  the rotations consistently (#47).
+- Fixed the consistency of the intrinsic parameters used with the distortion in `ErrorOptimizationCameraCalibrator`
+  during the fit (#47).
 - Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which rejected some valid quadrics with an
   `InvalidPlaneAtInfinityException` when the plane at infinity was close to the origin.
 - Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which returned a wrong plane instead of throwing
