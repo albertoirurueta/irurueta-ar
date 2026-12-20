@@ -47,6 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Calibration results do not change, because the fitting step that uses this assignment is not being executed yet.
 - Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which rejected some valid quadrics with an
   `InvalidPlaneAtInfinityException` when the plane at infinity was close to the origin.
+- Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which returned a wrong plane instead of throwing
+  `InvalidPlaneAtInfinityException` for some quadrics with large or non-finite parameters.
 
 ### Removed
 
