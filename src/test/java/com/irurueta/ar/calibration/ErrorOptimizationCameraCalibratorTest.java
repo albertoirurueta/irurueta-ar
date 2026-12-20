@@ -66,7 +66,7 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
     private static final int TIMES = 10;
 
     // limits the iterations of the fit in the tests that calibrate many views, to keep their runtime low
-    private static final int FIT_MAX_ITERS = 20;
+    private static final int FIT_MAX_ITERS = 100;
 
     private static final double STD_ERROR = 10.0;
     private static final int PERCENTAGE_OUTLIERS = 20;
