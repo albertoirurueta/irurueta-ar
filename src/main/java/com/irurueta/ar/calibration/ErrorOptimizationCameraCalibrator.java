@@ -19,7 +19,6 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.HomogeneousPoint3D;
-import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.Quaternion;
@@ -114,6 +113,29 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     private static final int MAX_INTRINSIC_PARAMETERS = 5;
 
     /**
+     * Residual, on each coordinate, of a marker that cannot be evaluated for the parameters being tried by the
+     * fit although it could be evaluated for the initial ones. It is large enough to make the fit reject such
+     * parameters.
+     */
+    private static final double UNEVALUABLE_RESIDUAL = 1e6;
+
+    /**
+     * Number of robust standard deviations of the re-projection error above which a marker is considered an
+     * outlier after the first fit.
+     */
+    private static final double OUTLIER_FACTOR = 3.0;
+
+    /**
+     * Factor to convert the median of absolute values into a standard deviation.
+     */
+    private static final double MEDIAN_TO_STD = 1.4826;
+
+    /**
+     * Median re-projection error below which data is considered exact and outliers are not searched.
+     */
+    private static final double MIN_MEDIAN_ERROR = 1e-9;
+
+    /**
      * Maximum number of iterations to be used when adjusting parameters using
      * Levenberg-Marquardt algorithm.
      */
@@ -168,6 +190,13 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * parameter of that view. Samples without an estimated homography have a negative position.
      */
     private int[] viewParamPos;
+
+    /**
+     * Indicates the points that are not used by the fit: sampled markers that are not finite, markers that
+     * cannot be evaluated for the initial parameters and outliers found after the first fit. It is null when
+     * no fit is being run.
+     */
+    private boolean[] ignoredPoints;
 
     /**
      * Constructor.
@@ -481,44 +510,25 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             // compute y data (output points)
             final var y = dataYToMatrix();
 
-            final var evaluator = createEvaluator(totalHomographies, y);
+            ignoredPoints = null;
+            var evaluator = createEvaluator(totalHomographies, y);
 
-            // fits function
-            final var sigma = 1.0;
-            final var fitter = new LevenbergMarquardtMultiVariateFitter(evaluator, x, y, sigma);
-            fitter.setItmax(levenbergMarquardtMaxIters);
-            fitter.setTol(levenbergMarquardtTolerance);
-
-            // the fitter modifies the initial parameters while fitting, so they are copied first
-            final var initialParams = fitter.getA().clone();
+            // sampled markers that are not finite and markers that cannot be evaluated are not fitted
+            ignoredPoints = findIgnoredPoints(evaluator, x, y);
             initialReprojectionError = computeReprojectionError(idealFallbackPatternMarkers);
 
+            // fits function
             fitPasses = 0;
-            try {
-                fitter.fit();
-                fitConverged = true;
-            } catch (final FittingException e) {
-                // fit did not converge (too many iterations or numerical instability). Solver only accepts
-                // steps lowering the error, so its parameters are the best ones reached
-                fitConverged = false;
+            fitConverged = fit(evaluator, x, y, idealFallbackPatternMarkers);
+
+            if (ignoreOutliers(idealFallbackPatternMarkers)) {
+                // least squares are not robust, so the fit is repeated without the outliers, starting from the
+                // parameters that have just been fitted
+                evaluator = createEvaluator(totalHomographies, y);
+                fitConverged = fit(evaluator, x, y, idealFallbackPatternMarkers);
             }
 
-            // updates camera poses from the parameters reached by the fit
-            var error = Double.NaN;
-            try {
-                dataFromParams(fitter.getA());
-                error = computeReprojectionError(idealFallbackPatternMarkers);
-            } catch (final EvaluationException e) {
-                // parameters reached by the fit are not valid (e.g. non-finite intrinsic parameters)
-                fitConverged = false;
-            }
-
-            if (!(error <= initialReprojectionError)) {
-                // fit made things worse (or produced invalid values), so initial parameters are restored
-                fitConverged = false;
-                dataFromParams(initialParams);
-                error = computeReprojectionError(idealFallbackPatternMarkers);
-            }
+            final var error = computeReprojectionError(idealFallbackPatternMarkers);
             fittedReprojectionError = error;
 
             fittingProgress = 1.0f;
@@ -533,6 +543,130 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         } catch (Exception e) {
             throw new CalibrationException(e);
         }
+    }
+
+    /**
+     * Fits the function of provided evaluator and keeps the fitted parameters, unless the initial ones have a
+     * lower average re-projection error.
+     *
+     * @param evaluator                   evaluator of the function to be fitted.
+     * @param x                           ideal markers, having one marker on each row.
+     * @param y                           sampled markers, having one marker on each row.
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
+     * @return true if the fit converged and its parameters were kept, false otherwise.
+     * @throws NotReadyException   if the fitter is not ready.
+     * @throws EvaluationException if the initial parameters cannot be restored.
+     */
+    private boolean fit(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator, final Matrix x,
+                        final Matrix y, final List<Point2D> idealFallbackPatternMarkers)
+            throws com.irurueta.numerical.NotReadyException, EvaluationException {
+        final LevenbergMarquardtMultiVariateFitter fitter;
+        try {
+            fitter = new LevenbergMarquardtMultiVariateFitter(evaluator, x, y, 1.0);
+        } catch (final FittingException e) {
+            return false;
+        }
+        fitter.setItmax(levenbergMarquardtMaxIters);
+        fitter.setTol(levenbergMarquardtTolerance);
+
+        // the fitter modifies the initial parameters while fitting, so they are copied first
+        final var startParams = fitter.getA().clone();
+        final var startError = computeReprojectionError(idealFallbackPatternMarkers);
+
+        var converged = true;
+        try {
+            fitter.fit();
+        } catch (final FittingException e) {
+            // fit did not converge (too many iterations or numerical instability). Solver only accepts
+            // steps lowering the error, so its parameters are the best ones reached
+            converged = false;
+        }
+
+        // updates camera poses from the parameters reached by the fit
+        var error = Double.NaN;
+        try {
+            dataFromParams(fitter.getA());
+            error = computeReprojectionError(idealFallbackPatternMarkers);
+        } catch (final EvaluationException e) {
+            // parameters reached by the fit are not valid (e.g. non-finite intrinsic parameters)
+            converged = false;
+        }
+
+        if (!(error <= startError)) {
+            // fit made things worse (or produced invalid values), so initial parameters are restored
+            converged = false;
+            dataFromParams(startParams);
+        }
+
+        return converged;
+    }
+
+    /**
+     * Finds the points that the fit must not use: sampled markers that are not finite (their coordinates are
+     * replaced by zero in provided matrix, so that they produce no error) and markers that cannot be evaluated
+     * for the initial parameters, such as the ones projected at infinity.
+     *
+     * @param evaluator evaluator of the function to be fitted.
+     * @param x         ideal markers, having one marker on each row.
+     * @param y         sampled markers, having one marker on each row.
+     * @return array indicating the points to be ignored.
+     */
+    private boolean[] findIgnoredPoints(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator,
+                                        final Matrix x, final Matrix y) {
+        final var numPoints = y.getRows();
+        final var ignored = new boolean[numPoints];
+        final var params = evaluator.createInitialParametersArray();
+        final var point = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];
+        final var result = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];
+        for (var i = 0; i < numPoints; i++) {
+            if (!Double.isFinite(y.getElementAt(i, 0)) || !Double.isFinite(y.getElementAt(i, 1))) {
+                y.setElementAt(i, 0, 0.0);
+                y.setElementAt(i, 1, 0.0);
+                ignored[i] = true;
+                continue;
+            }
+
+            point[0] = x.getElementAt(i, 0);
+            point[1] = x.getElementAt(i, 1);
+            try {
+                evaluateFunction(i, point, params, result);
+                ignored[i] = !Double.isFinite(result[0]) || !Double.isFinite(result[1]);
+            } catch (final EvaluationException e) {
+                ignored[i] = true;
+            }
+        }
+        return ignored;
+    }
+
+    /**
+     * Marks as ignored the points whose re-projection error for current parameters is much larger than the
+     * typical one, using the median of the errors as a robust estimation of their deviation.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
+     * @return true if any outlier was found, false otherwise.
+     */
+    private boolean ignoreOutliers(final List<Point2D> idealFallbackPatternMarkers) {
+        final var errors = computePointErrors(idealFallbackPatternMarkers);
+        final var sorted = Arrays.stream(errors).filter(Double::isFinite).sorted().toArray();
+        if (sorted.length == 0) {
+            return false;
+        }
+
+        final var median = sorted[sorted.length / 2];
+        if (median < MIN_MEDIAN_ERROR) {
+            return false;
+        }
+
+        final var threshold = OUTLIER_FACTOR * MEDIAN_TO_STD * median;
+        var found = false;
+        final var numPoints = Math.min(errors.length, ignoredPoints.length);
+        for (var i = 0; i < numPoints; i++) {
+            if (errors[i] > threshold) {
+                ignoredPoints[i] = true;
+                found = true;
+            }
+        }
+        return found;
     }
 
     /**
@@ -762,9 +896,19 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                     fittingProgress = Math.min(1.0f, fitPasses / (float) (levenbergMarquardtMaxIters + 1));
                     notifyProgress();
                 }
+                if (ignoredPoints != null && ignoredPoints[i]) {
+                    // point is not fitted, so it provides no error and no dependency on the parameters
+                    result[0] = y.getElementAt(i, 0);
+                    result[1] = y.getElementAt(i, 1);
+                    jacobian.initialize(0.0);
+                    return;
+                }
                 viewPos = viewParamPos[indexToView[i]];
                 try {
                     evaluateFunction(this.i, this.point, params, result);
+                    if (!Double.isFinite(result[0]) || !Double.isFinite(result[1])) {
+                        throw new EvaluationException();
+                    }
 
                     // The point only depends on the common parameters and on the parameters of its own view, so
                     // the partial derivatives respect the remaining parameters are zero
@@ -783,10 +927,12 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                         }
                     }
                 } catch (final EvaluationException e) {
-                    // marker cannot be evaluated (i.e. it is projected at infinity), so it is ignored by
-                    // providing no error and no dependency on the parameters
-                    result[0] = y.getElementAt(i, 0);
-                    result[1] = y.getElementAt(i, 1);
+                    // marker cannot be evaluated (i.e. it is projected at infinity). When no fit is running it is
+                    // ignored by providing no error. During a fit the marker could be evaluated for the initial
+                    // parameters, so a large error is provided to make the fit reject the parameters being tried
+                    final var residual = ignoredPoints != null ? UNEVALUABLE_RESIDUAL : 0.0;
+                    result[0] = y.getElementAt(i, 0) + residual;
+                    result[1] = y.getElementAt(i, 1) + residual;
                     jacobian.initialize(0.0);
                 }
             }
@@ -1072,34 +1218,72 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * infinity, are ignored.
      */
     private double computeReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
+        var totalPoints = 0;
+        var avgError = 0.0;
+        for (final var error : computePointErrors(idealFallbackPatternMarkers)) {
+            if (Double.isFinite(error)) {
+                avgError += error;
+                totalPoints++;
+            }
+        }
+
+        if (totalPoints == 0) {
+            avgError = Double.MAX_VALUE;
+        } else {
+            avgError /= totalPoints;
+        }
+
+        return avgError;
+    }
+
+    /**
+     * Computes the re-projection error of each marker of the samples having a camera, in the same order used by
+     * the fit: ideal pattern markers are projected using estimated cameras, distorted and compared with sampled
+     * points.
+     *
+     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
+     *                                    as fallback in case that a given sample does not have an
+     *                                    associated pattern.
+     * @return re-projection error of each marker. It is NaN for markers that are not used: the ones ignored by the
+     * fit, sampled markers that are not finite and markers whose projection cannot be distorted.
+     */
+    private double[] computePointErrors(final List<Point2D> idealFallbackPatternMarkers) {
+        var numPoints = 0;
+        for (final var sample : samples) {
+            if (sample.getCamera() != null) {
+                numPoints += markersOf(sample, idealFallbackPatternMarkers).size();
+            }
+        }
+
+        final var errors = new double[numPoints];
+        Arrays.fill(errors, Double.NaN);
+
         // distorted points are the sampled points
         // undistorted points are the ideal pattern marker points projected
         // using current camera pose
-        PinholeCamera camera;
-        Point2D marker2D;
         final var marker3D = Point3D.create();
         final var undistortedPoint = Point2D.create();
-        var totalPoints = 0;
         final var distortedPoint = Point2D.create();
-        Point2D sampledPoint;
-        var avgError = 0.0;
+        var index = -1;
         for (final var sample : samples) {
-            camera = sample.getCamera();
+            final var camera = sample.getCamera();
             if (camera == null) {
                 continue;
             }
 
-            final List<Point2D> idealPatternMarkers;
-            if (sample.getPattern() != null) {
-                idealPatternMarkers = sample.getPattern().getIdealPoints();
-            } else {
-                idealPatternMarkers = idealFallbackPatternMarkers;
-            }
-
+            final var idealPatternMarkers = markersOf(sample, idealFallbackPatternMarkers);
             final var pointsPerSample = idealPatternMarkers.size();
             for (var i = 0; i < pointsPerSample; i++) {
-                marker2D = idealPatternMarkers.get(i);
-                sampledPoint = sample.getSampledMarkers().get(i);
+                index++;
+                if (ignoredPoints != null && index < ignoredPoints.length && ignoredPoints[index]) {
+                    continue;
+                }
+
+                final var marker2D = idealPatternMarkers.get(i);
+                final var sampledPoint = sample.getSampledMarkers().get(i);
+                if (!Double.isFinite(sampledPoint.getInhomX()) || !Double.isFinite(sampledPoint.getInhomY())) {
+                    continue;
+                }
 
                 // convert ideal marker point into a 3D point placed in plane
                 // z = 0
@@ -1116,18 +1300,23 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
                 // obtain distance between sampled point and ideal projected
                 // point with added distortion
-                avgError += sampledPoint.distanceTo(distortedPoint);
-                totalPoints++;
+                errors[index] = sampledPoint.distanceTo(distortedPoint);
             }
         }
 
-        if (totalPoints == 0) {
-            avgError = Double.MAX_VALUE;
-        } else {
-            avgError /= totalPoints;
-        }
+        return errors;
+    }
 
-        return avgError;
+    /**
+     * Gets the ideal markers of a sample.
+     *
+     * @param sample                      a sample.
+     * @param idealFallbackPatternMarkers markers to be used when the sample has no pattern.
+     * @return ideal markers of the sample.
+     */
+    private static List<Point2D> markersOf(
+            final CameraCalibratorSample sample, final List<Point2D> idealFallbackPatternMarkers) {
+        return sample.getPattern() != null ? sample.getPattern().getIdealPoints() : idealFallbackPatternMarkers;
     }
 
     /**

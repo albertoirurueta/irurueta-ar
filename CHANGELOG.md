@@ -70,6 +70,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the rotations consistently (#47).
 - Fixed the consistency of the intrinsic parameters used with the distortion in `ErrorOptimizationCameraCalibrator`
   during the fit (#47).
+- The fit of `ErrorOptimizationCameraCalibrator` leaves out sampled markers that are not finite and markers that
+  cannot be evaluated for the initial estimate, rejects parameters for which the remaining markers cannot be
+  evaluated, and is repeated without outliers (markers whose re-projection error is above 3 robust standard
+  deviations after the first fit). The re-projection errors it compares are computed over the markers it uses (#47).
 - Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which rejected some valid quadrics with an
   `InvalidPlaneAtInfinityException` when the plane at infinity was close to the origin.
 - Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which returned a wrong plane instead of throwing

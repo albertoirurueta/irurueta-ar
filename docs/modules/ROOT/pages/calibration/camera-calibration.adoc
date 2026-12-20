@@ -47,6 +47,11 @@ The solver is limited by `setLevenbergMarquardtMaxIters` (1000 by default) and
 `setLevenbergMarquardtTolerance` (1e-12 by default). Fitting progress is reported through
 `CameraCalibratorListener.onCalibrateProgressChange`.
 
+Sampled markers that are not finite (for example, markers that could not be detected) and markers that cannot be
+evaluated for the initial estimate are left out of the fit. Least squares are not robust, so after a first fit the
+markers whose re-projection error is above 3 robust standard deviations are considered outliers and the fit is
+repeated without them.
+
 The fit does not always converge (for example, too many iterations or a singular matrix when the initial estimate is
 poor). In that case `calibrate()` does not fail: it keeps whichever of the initial and best-fitted parameters has the
 lower average re-projection error, and `isFitConverged()` returns `false`. `isFitConverged()` is only meaningful after

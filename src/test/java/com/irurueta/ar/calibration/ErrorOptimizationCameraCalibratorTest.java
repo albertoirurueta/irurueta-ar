@@ -3328,12 +3328,67 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
             assertNotNull(sample.getCamera());
         }
 
-        // a fresh calibration resets the flag
+        // a fresh calibration with default settings also keeps the best estimate. Convergence is not asserted
+        // because it depends on the randomized initial estimate
         calibrator.setLevenbergMarquardtMaxIters(ErrorOptimizationCameraCalibrator.DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS);
         calibrator.setLevenbergMarquardtTolerance(ErrorOptimizationCameraCalibrator
                 .DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE);
         calibrator.calibrate();
+        assertTrue(calibrator.getFittedReprojectionError() <= calibrator.getInitialReprojectionError());
+    }
+
+    @Test
+    void testFitIgnoresNonFiniteSampledMarkers() throws Exception {
+        final var simulation = new Simulation(4, 12, 0.5);
+        // a marker that could not be detected
+        simulation.samples.get(0).getSampledMarkers().set(3, new InhomogeneousPoint2D(Double.NaN, Double.NaN));
+        final var calibrator = simulation.createCalibrator();
+
+        calibrator.calibrate();
+
+        final var initialError = calibrator.getInitialReprojectionError();
+        final var fittedError = calibrator.getFittedReprojectionError();
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Non-finite marker: initial error {0} fitted error {1} converged {2}",
+                new Object[]{initialError, fittedError, calibrator.isFitConverged()});
+        // the fit is not disabled by the marker: errors are finite and the fit improves the initial estimate
+        assertTrue(Double.isFinite(initialError));
+        assertTrue(Double.isFinite(fittedError));
+        assertTrue(fittedError < initialError);
+    }
+
+    @Test
+    void testFitIgnoresOutliers() throws Exception {
+        // convergence depends on the randomized initial estimate, so a calibration is attempted a few times
+        ErrorOptimizationCameraCalibrator calibrator = null;
+        for (var attempt = 0; attempt < 3; attempt++) {
+            final var simulation = new Simulation(5, 12, 0.5);
+            // displaces a couple of markers of each view by 100 pixels
+            for (final var sample : simulation.samples) {
+                final var markers = sample.getSampledMarkers();
+                for (final var pos : new int[]{1, 7}) {
+                    final var marker = markers.get(pos);
+                    markers.set(pos, new InhomogeneousPoint2D(marker.getInhomX() + 100.0,
+                            marker.getInhomY() - 100.0));
+                }
+            }
+            calibrator = simulation.createCalibrator();
+            calibrator.calibrate();
+            if (calibrator.isFitConverged()) {
+                break;
+            }
+        }
+
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Outliers: initial error {0} fitted error {1} converged {2} focal length {3}",
+                new Object[]{calibrator.getInitialReprojectionError(), calibrator.getFittedReprojectionError(),
+                        calibrator.isFitConverged(),
+                        calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength()});
         assertTrue(calibrator.isFitConverged());
+        // outliers are left out of the final fit, so its error is the one of the noise (0.5 pixels)
+        assertTrue(calibrator.getFittedReprojectionError() < 1.0);
+        assertEquals(Simulation.FOCAL_LENGTH, calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength(),
+                0.05 * Simulation.FOCAL_LENGTH);
     }
 
     @Test
