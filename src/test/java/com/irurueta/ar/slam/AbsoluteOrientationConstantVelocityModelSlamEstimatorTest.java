@@ -7321,6 +7321,35 @@ class AbsoluteOrientationConstantVelocityModelSlamEstimatorTest implements
     }
 
     @Test
+    void testAccelerationDoesNotChangeVelocityOrPosition() {
+        final var estimator = new AbsoluteOrientationConstantVelocityModelSlamEstimator();
+        final var orientation = new Quaternion();
+
+        for (var i = 0; i < TIMES; i++) {
+            final var timestamp = (long) i * DELTA_NANOS;
+            estimator.updateAccelerometerSample(timestamp, 1.0f, 2.0f, 3.0f);
+            estimator.updateOrientationSample(timestamp, orientation);
+            estimator.updateGyroscopeSample(timestamp, 0.0f, 0.0f, 0.0f);
+        }
+
+        assertFalse(estimator.hasError());
+
+        // acceleration is available in the state, but this model assumes that
+        // it does not modify velocity
+        assertEquals(1.0, estimator.getStateAccelerationX(), 0.0);
+        assertEquals(2.0, estimator.getStateAccelerationY(), 0.0);
+        assertEquals(3.0, estimator.getStateAccelerationZ(), 0.0);
+
+        assertEquals(0.0, estimator.getStateVelocityX(), 0.0);
+        assertEquals(0.0, estimator.getStateVelocityY(), 0.0);
+        assertEquals(0.0, estimator.getStateVelocityZ(), 0.0);
+
+        assertEquals(0.0, estimator.getStatePositionX(), 0.0);
+        assertEquals(0.0, estimator.getStatePositionY(), 0.0);
+        assertEquals(0.0, estimator.getStatePositionZ(), 0.0);
+    }
+
+    @Test
     void testSerializeDeserialize() throws WrongSizeException, IOException, ClassNotFoundException {
         final var estimator1 = new AbsoluteOrientationConstantVelocityModelSlamEstimator();
 

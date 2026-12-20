@@ -560,21 +560,24 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
 
         final var orientationComponents = fillOrientationControl(u);
         var i = orientationComponents;
-        if (accelerated) {
-            // change in linear speed
-            u[i] = u[i + 1] = u[i + 2] = 0.0;
-            i += VECTOR_COMPONENTS;
 
+        // change in linear speed
+        if (accelerated || orientationComponents > 0) {
+            // the constant velocity model with absolute orientation assumes no
+            // change in linear speed, regardless of the measured acceleration
+            u[i] = u[i + 1] = u[i + 2] = 0.0;
+        } else {
+            u[i] = accumulatedAccelerationSampleX * deltaTimestamp;
+            u[i + 1] = accumulatedAccelerationSampleY * deltaTimestamp;
+            u[i + 2] = accumulatedAccelerationSampleZ * deltaTimestamp;
+        }
+        i += VECTOR_COMPONENTS;
+
+        if (accelerated) {
             // change in linear acceleration
             u[i] = accumulatedAccelerationSampleX - lastAccelerationX;
             u[i + 1] = accumulatedAccelerationSampleY - lastAccelerationY;
             u[i + 2] = accumulatedAccelerationSampleZ - lastAccelerationZ;
-            i += VECTOR_COMPONENTS;
-        } else {
-            // change in linear speed
-            u[i] = accumulatedAccelerationSampleX * deltaTimestamp;
-            u[i + 1] = accumulatedAccelerationSampleY * deltaTimestamp;
-            u[i + 2] = accumulatedAccelerationSampleZ * deltaTimestamp;
             i += VECTOR_COMPONENTS;
         }
 
