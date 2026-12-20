@@ -65,35 +65,16 @@ public class PositionPredictor {
             final double ax, final double ay, final double az, final double dt,
             final InhomogeneousPoint3D result, final Matrix jacobianR,
             final Matrix jacobianV, final Matrix jacobianA) {
-        if (jacobianR != null && (jacobianR.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
-                || jacobianR.getColumns() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH)) {
-            throw new IllegalArgumentException("jacobian wrt r must be 3x3");
-        }
-        if (jacobianV != null && (jacobianV.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
-                || jacobianV.getColumns() != SPEED_COMPONENTS)) {
-            throw new IllegalArgumentException(
-                    "jacobian wrt speed must be 3x3");
-        }
-        if (jacobianA != null && (jacobianA.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
-                || jacobianA.getColumns() != ACCELERATION_COMPONENTS)) {
-            throw new IllegalArgumentException(
-                    "jacobian wrt acceleration must be 3x3");
-        }
+        checkJacobianSize(jacobianR, Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
+                "jacobian wrt r must be 3x3");
+        checkJacobianSize(jacobianV, SPEED_COMPONENTS,
+                "jacobian wrt speed must be 3x3");
+        checkJacobianSize(jacobianA, ACCELERATION_COMPONENTS,
+                "jacobian wrt acceleration must be 3x3");
 
-        if (jacobianR != null) {
-            // set to the identity
-            jacobianR.initialize(0.0);
-            jacobianR.setElementAt(0, 0, 1.0);
-            jacobianR.setElementAt(1, 1, 1.0);
-            jacobianR.setElementAt(2, 2, 1.0);
-        }
-        if (jacobianV != null) {
-            // identity multiplied by dt
-            jacobianV.initialize(0.0);
-            jacobianV.setElementAt(0, 0, dt);
-            jacobianV.setElementAt(1, 1, dt);
-            jacobianV.setElementAt(2, 2, dt);
-        }
+        setScaledIdentity(jacobianR, 1.0);
+        // identity multiplied by dt
+        setScaledIdentity(jacobianV, dt);
 
 
         if (ax == 0.0 && ay == 0.0 && az == 0.0) {
@@ -111,14 +92,8 @@ public class PositionPredictor {
                     r.getInhomY() + vy * dt + 0.5 * ay * dt * dt,
                     r.getInhomZ() + vz * dt + 0.5 * az * dt * dt);
 
-            if (jacobianA != null) {
-                // identity multiplied by 0.5*dt^2
-                final var value = 0.5 * dt * dt;
-                jacobianA.initialize(0.0);
-                jacobianA.setElementAt(0, 0, value);
-                jacobianA.setElementAt(1, 1, value);
-                jacobianA.setElementAt(2, 2, value);
-            }
+            // identity multiplied by 0.5*dt^2
+            setScaledIdentity(jacobianA, 0.5 * dt * dt);
         }
     }
 
@@ -479,45 +454,19 @@ public class PositionPredictor {
             final double ax, final double ay, final double az, final double dt,
             final InhomogeneousPoint3D result, final Matrix jacobianR, final Matrix jacobianDR,
             final Matrix jacobianV, final Matrix jacobianA) {
-        if (jacobianR != null && (jacobianR.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
-                || jacobianR.getColumns() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH)) {
-            throw new IllegalArgumentException("jacobian wrt r must be 3x3");
-        }
-        if (jacobianDR != null && (jacobianDR.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
-                || jacobianDR.getColumns() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH)) {
-            throw new IllegalArgumentException("jacobian wrt dr must be 3x3");
-        }
-        if (jacobianV != null && (jacobianV.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
-                || jacobianV.getColumns() != SPEED_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt speed must be 3x3");
-        }
-        if (jacobianA != null && (jacobianA.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
-                || jacobianA.getColumns() != ACCELERATION_COMPONENTS)) {
-            throw new IllegalArgumentException(
-                    "jacobian wrt acceleration must be 3x3");
-        }
+        checkJacobianSize(jacobianR, Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
+                "jacobian wrt r must be 3x3");
+        checkJacobianSize(jacobianDR, Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
+                "jacobian wrt dr must be 3x3");
+        checkJacobianSize(jacobianV, SPEED_COMPONENTS,
+                "jacobian wrt speed must be 3x3");
+        checkJacobianSize(jacobianA, ACCELERATION_COMPONENTS,
+                "jacobian wrt acceleration must be 3x3");
 
-        if (jacobianR != null) {
-            // set to identity
-            jacobianR.initialize(0.0);
-            jacobianR.setElementAt(0, 0, 1.0);
-            jacobianR.setElementAt(1, 1, 1.0);
-            jacobianR.setElementAt(2, 2, 1.0);
-        }
-        if (jacobianDR != null) {
-            // set to identity
-            jacobianDR.initialize(0.0);
-            jacobianDR.setElementAt(0, 0, 1.0);
-            jacobianDR.setElementAt(1, 1, 1.0);
-            jacobianDR.setElementAt(2, 2, 1.0);
-        }
-        if (jacobianV != null) {
-            // identity multiplied by dt
-            jacobianV.initialize(0.0);
-            jacobianV.setElementAt(0, 0, dt);
-            jacobianV.setElementAt(1, 1, dt);
-            jacobianV.setElementAt(2, 2, dt);
-        }
+        setScaledIdentity(jacobianR, 1.0);
+        setScaledIdentity(jacobianDR, 1.0);
+        // identity multiplied by dt
+        setScaledIdentity(jacobianV, dt);
 
         if (ax == 0.0 && ay == 0.0 && az == 0.0) {
             result.setCoordinates(
@@ -534,14 +483,8 @@ public class PositionPredictor {
                     r.getInhomY() + dry + vy * dt + 0.5 * ay * dt * dt,
                     r.getInhomZ() + drz + vz * dt + 0.5 * az * dt * dt);
 
-            if (jacobianA != null) {
-                // identity multiplied by 0.5*dt^2
-                final var value = 0.5 * dt * dt;
-                jacobianA.initialize(0.0);
-                jacobianA.setElementAt(0, 0, value);
-                jacobianA.setElementAt(1, 1, value);
-                jacobianA.setElementAt(2, 2, value);
-            }
+            // identity multiplied by 0.5*dt^2
+            setScaledIdentity(jacobianA, 0.5 * dt * dt);
         }
     }
 
@@ -732,5 +675,36 @@ public class PositionPredictor {
         final var result = new InhomogeneousPoint3D();
         predictWithPositionAdjustment(r, dr, v, a, dt, result);
         return result;
+    }
+
+    /**
+     * Checks that a jacobian, if provided, has 3 rows and the expected number of
+     * columns.
+     *
+     * @param jacobian jacobian to be checked (might be null).
+     * @param columns  expected number of columns.
+     * @param message  message of the exception to be thrown.
+     * @throws IllegalArgumentException if the jacobian does not have proper size.
+     */
+    private static void checkJacobianSize(final Matrix jacobian, final int columns, final String message) {
+        if (jacobian != null && (jacobian.getRows() != Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH
+                || jacobian.getColumns() != columns)) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    /**
+     * Sets a jacobian, if provided, to the 3x3 identity multiplied by a scale.
+     *
+     * @param jacobian jacobian to be set (might be null).
+     * @param scale    scale to multiply the identity by.
+     */
+    private static void setScaledIdentity(final Matrix jacobian, final double scale) {
+        if (jacobian != null) {
+            jacobian.initialize(0.0);
+            jacobian.setElementAt(0, 0, scale);
+            jacobian.setElementAt(1, 1, scale);
+            jacobian.setElementAt(2, 2, scale);
+        }
     }
 }
