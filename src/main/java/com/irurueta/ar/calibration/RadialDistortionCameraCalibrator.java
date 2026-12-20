@@ -15,14 +15,16 @@
  */
 package com.irurueta.ar.calibration;
 
-import com.irurueta.ar.calibration.estimators.LMedSRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.MSACRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.PROMedSRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.PROSACRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.RANSACRadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.RadialDistortionRobustEstimator;
-import com.irurueta.ar.calibration.estimators.RadialDistortionRobustEstimatorListener;
 import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.distortion.DistortionException;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.distortion.estimators.LMedSRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.MSACRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.PROMedSRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.PROSACRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.RANSACRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.RadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.RadialDistortionRobustEstimatorListener;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
@@ -52,6 +54,7 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
 
     /**
      * Robust estimator of radial distortion.
+     * By default, the estimator refines the result over the inliers.
      */
     protected RadialDistortionRobustEstimator distortionEstimator;
 
@@ -359,6 +362,27 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
 
         this.distortionMethod = newDistortionMethod;
     }
+
+    /**
+     * Distorts a point, if possible. Distortion cannot be computed for points that are not finite, such as the pattern
+     * markers that an inaccurate homography or camera transforms into points at infinity. A few of them are expected
+     * when samples contain outliers, so they must be skipped instead of making the calibration fail.
+     *
+     * @param distortion       radial distortion to apply.
+     * @param undistortedPoint point to be distorted.
+     * @param distortedPoint   point where the result is stored. It must not be used if this method returns false.
+     * @return true if the point was distorted, false if its distortion cannot be computed.
+     */
+    static boolean distortIfPossible(
+            final RadialDistortion distortion, final Point2D undistortedPoint, final Point2D distortedPoint) {
+        try {
+            distortion.distort(undistortedPoint, distortedPoint);
+            return true;
+        } catch (final DistortionException e) {
+            return false;
+        }
+    }
+
     /**
      * Gathers the distorted points (sampled markers) and undistorted points (ideal pattern markers transformed using
      * the homography of each sample) of all the samples where a homography could be estimated, computing the camera

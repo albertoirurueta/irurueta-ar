@@ -37,6 +37,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `AlternatingCameraCalibrator` and `ErrorOptimizationCameraCalibrator`, and `focalDistanceAspectRatioKnown`,
   `focalDistanceAspectRatio` and `locked` in `KruppaDualImageOfAbsoluteConicEstimator`. The `locked` field of the robust
   estimators is now `volatile`.
+- The camera calibrators use the radial distortion model and estimators of `irurueta-geometry` (#41).
+  `getDistortion()`, `CameraCalibratorListener.onRadialDistortionEstimationEnds` and the protected fields
+  `distortion`, `distortionEstimator` and `distortionEstimatorListener` now use the types of
+  `com.irurueta.geometry.distortion` and `com.irurueta.geometry.distortion.estimators`.
+- The distortion estimated by the camera calibrators is now refined over the inliers by default, so calibration results
+  may change (#41).
+- `DistortionException` and `RadialDistortionEstimatorException` no longer extend `ARException`, and `distort` and
+  `undistort` declare `DistortionException` (#41).
+- `distort` and `undistort` fail for points that are not finite, instead of returning `NaN`. The camera calibrators ignore
+  the pattern markers that an inaccurate homography or camera transforms into points at infinity (#41).
+- Intrinsic parameters that cannot be inverted now make the robust distortion estimation fail instead of being ignored
+  (#41).
+- The least mean squared error radial distortion estimator of `irurueta-geometry` no longer normalizes the rows of its
+  system of equations, so results with noisy data differ, and are closer to the true distortion. Its weighted variant
+  fixes the weights it applies, and points aligned with the distortion center no longer produce `NaN` (#41).
 
 ### Fixed
 
@@ -56,6 +71,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   estimated from IMU measurements by these classes was wrong by design. Correct inertial navigation is provided by
   `irurueta-navigation-inertial` and `irurueta-android-navigation-inertial`. Use `KnownBaselineSparseReconstructor` or
   `KnownBaselineTwoViewsSparseReconstructor` to obtain metric scale (#44).
+- Removed the radial distortion classes of `com.irurueta.ar.calibration`: `Distortion`, `DistortionException`,
+  `DistortionKind`, `RadialDistortion` and `RadialDistortionException`. Use the classes of the same name of
+  `com.irurueta.geometry.distortion` of `irurueta-geometry` instead (#41).
+- Removed the radial distortion estimators of `com.irurueta.ar.calibration.estimators`:
+  `RadialDistortionEstimator`, `LMSERadialDistortionEstimator`, `WeightedRadialDistortionEstimator`,
+  `RadialDistortionEstimatorException`, `RadialDistortionEstimatorListener`, `RadialDistortionEstimatorType`,
+  `RadialDistortionRobustEstimator`, `RadialDistortionRobustEstimatorListener` and the `RANSAC`, `LMedS`, `MSAC`,
+  `PROSAC` and `PROMedS` `RadialDistortionRobustEstimator` classes. Use the classes of the same name of
+  `com.irurueta.geometry.distortion.estimators` of `irurueta-geometry` instead (#41).
 
 ## [1.6.2] - 2026-11-25
 

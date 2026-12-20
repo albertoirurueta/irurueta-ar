@@ -33,8 +33,10 @@ Lens radial distortion is estimated separately from the pinhole intrinsics, foll
 xref:estimation/robust-vs-nonrobust.adoc[robust/non-robust] pattern: `LMSERadialDistortionEstimator` /
 `WeightedRadialDistortionEstimator` fit distortion coefficients from distorted/undistorted point pairs, and
 `{RANSAC,LMedS,MSAC,PROSAC,PROMedS}RadialDistortionRobustEstimator` add outlier rejection when those pairs come
-from noisy detections. Maps to `com.irurueta.ar.calibration.RadialDistortion` /
-`com.irurueta.ar.calibration.estimators.RadialDistortionEstimator`.
+from noisy detections. These classes are provided by `irurueta-geometry`, not by this library: see
+`com.irurueta.geometry.distortion.RadialDistortion` and
+`com.irurueta.geometry.distortion.estimators.RadialDistortionEstimator`. The calibrators refine the estimated
+distortion over the inliers by default.
 
 == Example
 
@@ -67,8 +69,8 @@ RadialDistortion distortion = calibrator.getDistortion();
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/calibration/CameraCalibrator.html[Javadoc]
 
 |`RadialDistortion`
-|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/calibration/RadialDistortion.java[Source]
-|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/calibration/RadialDistortion.html[Javadoc]
+|https://github.com/albertoirurueta/irurueta-geometry/blob/develop/src/main/java/com/irurueta/geometry/distortion/RadialDistortion.java[Source (irurueta-geometry)]
+|https://albertoirurueta.github.io/irurueta-geometry/mvn-site/apidocs/com/irurueta/geometry/distortion/RadialDistortion.html[Javadoc (irurueta-geometry)]
 |===
 
 == References

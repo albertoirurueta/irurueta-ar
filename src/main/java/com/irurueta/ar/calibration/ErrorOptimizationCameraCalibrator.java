@@ -24,6 +24,8 @@ import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.Rotation3DType;
+import com.irurueta.geometry.distortion.DistortionException;
+import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.EvaluationException;
@@ -434,7 +436,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                             // We provide params so that jacobian is computed as the
                             // partial derivatives respect parameters
                             @Override
-                            public void evaluate(final double[] params, final double[] result) {
+                            public void evaluate(final double[] params, final double[] result)
+                                    throws EvaluationException {
                                 evaluateFunction(i, point, params, result);
                             }
 
@@ -513,8 +516,10 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * @param point  input point to be evaluated.
      * @param params parameters to evaluate function.
      * @param result result of evaluation.
+     * @throws EvaluationException if the distortion of the projected point cannot be computed.
      */
-    private void evaluateFunction(final int i, final double[] point, final double[] params, final double[] result) {
+    private void evaluateFunction(final int i, final double[] point, final double[] params, final double[] result)
+            throws EvaluationException {
         // set data from current params (updates camera poses for each sample -
         // i.e. view)
         dataFromParams(params);
@@ -534,7 +539,11 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
         // add distortion
         final var distortedPoint = new HomogeneousPoint2D();
-        distortion.distort(undistortedPoint, distortedPoint);
+        try {
+            distortion.distort(undistortedPoint, distortedPoint);
+        } catch (final DistortionException e) {
+            throw new EvaluationException(e);
+        }
 
         result[0] = distortedPoint.getInhomX();
         result[1] = distortedPoint.getInhomY();
@@ -840,7 +849,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
      *                                    as fallback in case that a given sample does not have an
      *                                    associated pattern.
-     * @return average re-projection error.
+     * @return average re-projection error. Markers whose projection cannot be distorted, such as the ones projected at
+     * infinity, are ignored.
      */
     private double computeReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
         // distorted points are the sampled points
@@ -881,7 +891,9 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                 camera.project(marker3D, undistortedPoint);
 
                 // add distortion to ideal projected point
-                distortion.distort(undistortedPoint, distortedPoint);
+                if (!distortIfPossible(distortion, undistortedPoint, distortedPoint)) {
+                    continue;
+                }
 
                 // obtain distance between sampled point and ideal projected
                 // point with added distortion

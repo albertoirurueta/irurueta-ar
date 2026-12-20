@@ -6,8 +6,8 @@
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 Every geometric quantity `irurueta-ar` estimates -- the fundamental and essential matrices, the image/dual
-absolute conic, the dual absolute quadric, radial distortion, triangulated 3D points -- follows the same
-two-tier pattern:
+absolute conic, the dual absolute quadric, radial distortion (whose estimators come from `irurueta-geometry`),
+triangulated 3D points -- follows the same two-tier pattern:
 
 * A **non-robust estimator** that computes an exact (or least-mean-squared-error) solution from a fixed,
   minimal or over-determined set of correspondences, assuming every correspondence is a genuine inlier.
@@ -114,7 +114,7 @@ xref:reference.adoc#ref-press-2007[Press et al., 2007] (chapter 15, "Modeling of
 |`LMSEImageOfAbsoluteConicEstimator`, `WeightedImageOfAbsoluteConicEstimator`, `KruppaDualImageOfAbsoluteConicEstimator`
 |`{RANSAC,LMedS,MSAC,PROSAC,PROMedS}ImageOfAbsoluteConicRobustEstimator` -- see xref:calibration/self-calibration.adoc[]
 
-|Radial distortion
+|Radial distortion (provided by `irurueta-geometry`, package `com.irurueta.geometry.distortion.estimators`)
 |`LMSERadialDistortionEstimator`, `WeightedRadialDistortionEstimator`
 |`{RANSAC,LMedS,MSAC,PROSAC,PROMedS}RadialDistortionRobustEstimator` -- see xref:calibration/camera-calibration.adoc[]
 

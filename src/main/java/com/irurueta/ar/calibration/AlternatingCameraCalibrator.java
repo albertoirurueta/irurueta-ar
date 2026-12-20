@@ -18,6 +18,7 @@ package com.irurueta.ar.calibration;
 import com.irurueta.geometry.GeometryException;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.NumericalException;
@@ -323,10 +324,6 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
 
             final var distortion = distortionEstimator.estimate();
 
-            // add distortion to undistorted points (which are ideal pattern
-            // markers with homography applied)
-            final var distortedPoints2 = distortion.distort(undistortedPoints);
-
             // set undistorted points obtained after un-distorting sampled points
             // to refine homography on next iteration
             for (final var sample : samples) {
@@ -343,16 +340,19 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
             }
 
             // compare distortedPoints (obtained by using sampled data)
-            // with distortedPoints2 (obtained after applying homography to
+            // with distortedPoint2 (obtained after applying homography to
             // ideal marker points and applying distortion with estimated
             // distortion)
             Point2D distortedPoint1;
-            Point2D distortedPoint2;
+            final var distortedPoint2 = Point2D.create();
             totalPoints = distortedPoints.size();
             var inlierCount = 0;
             for (var i = 0; i < totalPoints; i++) {
                 distortedPoint1 = distortedPoints.get(i);
-                distortedPoint2 = distortedPoints2.get(i);
+                if (!distortIfPossible(distortion, undistortedPoints.get(i), distortedPoint2)) {
+                    // point is not an inlier
+                    continue;
+                }
 
                 final var distance = distortedPoint1.distanceTo(distortedPoint2);
                 if (distance < getDistortionEstimatorThreshold()) {
@@ -369,7 +369,7 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
 
             this.distortion = distortion;
 
-        } catch (final GeometryException | NumericalException | DistortionException e) {
+        } catch (final GeometryException | NumericalException e) {
             throw new CalibrationException(e);
         }
 
