@@ -390,12 +390,10 @@ public abstract class BasePairedViewsSparseReconstructor<
      * last kept location and rotation and upgrades cameras from metric stratum to
      * Euclidean stratum.
      *
-     * @param isInitialPairOfViews   true if initial pair of views is being processed, false otherwise.
-     * @param hasAbsoluteOrientation true if absolute orientation is required, false otherwise.
+     * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if cameras were successfully transformed.
      */
-    protected boolean transformPairOfCamerasAndPoints(
-            final boolean isInitialPairOfViews, final boolean hasAbsoluteOrientation) {
+    protected boolean transformPairOfCamerasAndPoints(final boolean isInitialPairOfViews) {
         if (isInitialPairOfViews) {
             // initial pair does not need transformation
             return true;
@@ -557,14 +555,6 @@ public abstract class BasePairedViewsSparseReconstructor<
     }
 
     /**
-     * Indicates whether implementations of a re-constructor uses absolute orientation or
-     * not.
-     *
-     * @return true if absolute orientation is used, false, otherwise.
-     */
-    protected abstract boolean hasAbsoluteOrientation();
-
-    /**
      * Estimates fundamental matrix for provided newMatches, when 3D points lay in
      * a general non-degenerate 3D configuration.
      *
@@ -678,7 +668,7 @@ public abstract class BasePairedViewsSparseReconstructor<
                         settings, wiring);
             };
             return storeEstimation(result)
-                    && transformPairOfCamerasAndPoints(isInitialPairOfViews, hasAbsoluteOrientation());
+                    && transformPairOfCamerasAndPoints(isInitialPairOfViews);
         } catch (final RuntimeException ignored) {
             return false;
         }
@@ -711,7 +701,7 @@ public abstract class BasePairedViewsSparseReconstructor<
         if (intrinsic1 != null && intrinsic2 != null) {
             return storeEstimation(InitialCamerasEstimation.estimateEssential(currentEstimatedFundamentalMatrix,
                     intrinsic1, intrinsic2, settings, wiring))
-                    && transformPairOfCamerasAndPoints(isInitialPairOfViews, hasAbsoluteOrientation());
+                    && transformPairOfCamerasAndPoints(isInitialPairOfViews);
         } else {
             // missing intrinsic parameters
 

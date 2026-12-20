@@ -24,17 +24,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `mvn pmd:pmd` (also with `minimumTokens=100` for CPD) and `mvn spotbugs:spotbugs` now use the project configuration
   (`checkstyle.xml`, `spotbugs-exclude.xml`) from the command line, the same one used by the site reports. Numerical
   results and the source-level public API are unchanged.
-- Duplicated code of the robust estimators, camera calibrators, estimators, reconstructors and their configurations, and
-  SLAM estimators and calibrators was moved to new package-private base classes and helpers. Public and protected
-  members keep their source signature, so callers compile unchanged, but classes compiled against earlier versions must
-  be recompiled (for example the erased types of the fluent setters of the reconstructor configurations, of
-  `getListener()`/`setListener()` of the robust estimators and of `getListener()` of the reconstructors changed).
+- Duplicated code of the robust estimators, camera calibrators, estimators, reconstructors and their configurations was
+  moved to new package-private base classes and helpers. Public and protected members keep their source signature, so
+  callers compile unchanged, but classes compiled against earlier versions must be recompiled (for example the erased
+  types of the fluent setters of the reconstructor configurations, of `getListener()`/`setListener()` of the robust
+  estimators and of `getListener()` of the reconstructors changed).
 - Serialized objects of earlier versions can no longer be read for `BaseSparseReconstructorConfiguration`,
-  `BaseTwoViewsSparseReconstructorConfiguration`, `BasePairedViewsSparseReconstructorConfiguration`, the
-  `BaseSlam*ReconstructorConfiguration` classes and their subclasses, and for `BaseSlamEstimator` and the SLAM estimators
-  `SlamEstimator`, `ConstantVelocityModelSlamEstimator`, `AbsoluteOrientationSlamEstimator` and
-  `AbsoluteOrientationConstantVelocityModelSlamEstimator`, because their fields moved to new base classes. The SLAM
-  calibrators and `BaseSlamCalibrator` now also implement `Serializable` through the shared base.
+  `BaseTwoViewsSparseReconstructorConfiguration` and `BasePairedViewsSparseReconstructorConfiguration` and their
+  subclasses, because their fields moved to new base classes.
 - New protected members are visible to subclasses: `distortionMethod`, `distortionEstimator`,
   `distortionEstimatorListener`, `radialDistortionProgress` and `previousNotifiedProgress` in
   `AlternatingCameraCalibrator` and `ErrorOptimizationCameraCalibrator`, and `focalDistanceAspectRatioKnown`,
@@ -48,6 +45,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed the sample assigned to each point in `ErrorOptimizationCameraCalibrator`. All points were assigned to the first
   sample unless the distortion method was PROSAC or PROMedS, and samples without homography shifted the following ones.
   Calibration results do not change, because the fitting step that uses this assignment is not being executed yet.
+
+### Removed
+
+- Removed the `com.irurueta.ar.slam` package (`BaseSlamEstimator`, `SlamEstimator`, `ConstantVelocityModelSlamEstimator`,
+  `AbsoluteOrientationSlamEstimator`, `AbsoluteOrientationConstantVelocityModelSlamEstimator`, the SLAM calibrators and
+  their related classes) and the `*Slam*` sparse reconstructors of the `sfm` package (`Slam*SparseReconstructor`,
+  `AbsoluteOrientationSlam*SparseReconstructor` and their constant-velocity-model variants, including the
+  `BaseSlam*` base classes, their configurations and listeners), together with `hasAbsoluteOrientation`. Motion
+  estimated from IMU measurements by these classes was wrong by design. Correct inertial navigation is provided by
+  `irurueta-navigation-inertial` and `irurueta-android-navigation-inertial`. Use `KnownBaselineSparseReconstructor` or
+  `KnownBaselineTwoViewsSparseReconstructor` to obtain metric scale (#44).
 
 ## [1.6.2] - 2026-11-25
 

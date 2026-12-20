@@ -109,8 +109,7 @@ var reconstructor = new TwoViewsSparseReconstructor(configuration, listener);
 reconstructor.start();
 ```
 
-See the [Documentation](#documentation) links above for the full API reference, including `SLAM`-fused
-reconstructors that combine visual estimation with accelerometer/gyroscope data.
+See the [Documentation](#documentation) links above for the full API reference.
 
 ## License
 

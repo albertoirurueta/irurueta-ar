@@ -1,13 +1,12 @@
 = Overview
 :description: Java library for augmented reality and 3D reconstruction: estimates camera geometry and recovers 3D scene structure from image correspondences.
-:keywords: augmented reality, 3D reconstruction, structure from motion, Java library, computer vision, camera geometry, SLAM, epipolar geometry, camera calibration
+:keywords: augmented reality, 3D reconstruction, structure from motion, Java library, computer vision, camera geometry, epipolar geometry, camera calibration
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
 `irurueta-ar` is a Java library for augmented reality and 3D reconstruction. Given point correspondences observed
 across multiple images of a scene taken from a moving camera, it estimates the cameras' geometry and recovers the
-3D structure of the scene, optionally fusing inertial sensor data (accelerometer/gyroscope) for scale and
-orientation estimation.
+3D structure of the scene.
 
 == Why it exists
 
@@ -29,12 +28,9 @@ that consumers don't have to implement multi-view geometry and robust estimation
   the image/dual absolute conic, dual absolute quadric, and Kruppa equations, plus
   xref:calibration/camera-calibration.adoc[pattern-based calibration] and radial distortion estimation.
 * **Structure from Motion** (xref:sfm/structure-from-motion.adoc[], `com.irurueta.ar.sfm`) — the
-  `SparseReconstructor` family (and its `TwoViews`, `PairedViews`, and SLAM-fused variants) drives the
+  `SparseReconstructor` family (and its `TwoViews`, `PairedViews`, and known-baseline variants) drives the
   end-to-end pipeline from matched 2D points to reconstructed 3D points and cameras, upgrading from a
   projective to a metric stratum via self-calibration when camera intrinsics are unknown.
-* **SLAM** (`com.irurueta.ar.slam`) — Kalman-filter based estimators that predict a device's position, velocity,
-  acceleration, and orientation from accelerometer and gyroscope readings, which can be fused into the SfM
-  pipeline to resolve absolute scale.
 
 == The reconstruction pipeline
 
@@ -52,7 +48,6 @@ flowchart LR
     D2 --> E["Self-calibration<br/>(DAQ / Kruppa)"]
     E --> F
     F --> G["Reconstructed 3D points<br/>&amp; cameras, up to scale"]
-    H["Accelerometer /<br/>gyroscope data"] -.SLAM fusion.-> G
 ....
 
 See xref:estimation/robust-vs-nonrobust.adoc[], xref:epipolar/fundamental-matrix.adoc[],

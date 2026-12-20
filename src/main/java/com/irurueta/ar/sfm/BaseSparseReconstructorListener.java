@@ -145,10 +145,7 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
     /**
      * Called when cameras for provided matched pair of views have been estimated in an Euclidean stratum
      * (when possible and up to a certain accuracy).
-     * Except {@link SparseReconstructor}, which can only make estimations in a metric stratum, other
-     * reconstructor implementations either have calibration knowledge to estimate scale, or use SLAM
-     * techniques by mixing additional sensor data (i.e. gyroscope and accelerometer) to estimate such
-     * scale.
+     * Scale is only known when the baseline between cameras is known. Otherwise, scale is arbitrary.
      *
      * @param reconstructor  re-constructor raising this event.
      * @param previousViewId id of previous view (i.e. first view).
@@ -166,10 +163,7 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
 
     /**
      * Called when reconstructed points have been estimated from a series of 2D matches.
-     * Except {@link SparseReconstructor}, which can only make estimations in a metric stratum, other
-     * re-constructor implementations either have calibration knowledge to estimate scale, or use SLAM
-     * techniques by mixing additional sensor data (i.e. gyroscope and accelerometer) to estimate such
-     * scale.
+     * Scale is only known when the baseline between cameras is known. Otherwise, scale is arbitrary.
      *
      * @param reconstructor re-constructor raising this event.
      * @param scale         estimated scale. This will typically converge to a constant value as more views

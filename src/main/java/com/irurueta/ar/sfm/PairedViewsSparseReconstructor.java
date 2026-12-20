@@ -51,27 +51,14 @@ public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconst
     }
 
     /**
-     * Indicates whether implementations of a re-constructor uses absolute orientation or
-     * not.
-     *
-     * @return true if absolute orientation is used, false, otherwise.
-     */
-    @Override
-    protected boolean hasAbsoluteOrientation() {
-        return false;
-    }
-
-    /**
      * Transforms metric cameras on current pair of views so that they are referred to
      * last kept location and rotation.
      *
-     * @param isInitialPairOfViews   true if initial pair of views is being processed, false otherwise.
-     * @param hasAbsoluteOrientation true if absolute orientation is required, false otherwise.
+     * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if cameras were successfully transformed.
      */
     @Override
-    protected boolean transformPairOfCamerasAndPoints(
-            final boolean isInitialPairOfViews, final boolean hasAbsoluteOrientation) {
+    protected boolean transformPairOfCamerasAndPoints(final boolean isInitialPairOfViews) {
         final var previousMetricCamera = previousMetricEstimatedCamera.getCamera();
         final var currentMetricCamera = currentMetricEstimatedCamera.getCamera();
         if (previousMetricCamera == null || currentMetricCamera == null) {
@@ -104,6 +91,6 @@ public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconst
             return false;
         }
 
-        return super.transformPairOfCamerasAndPoints(isInitialPairOfViews, hasAbsoluteOrientation);
+        return super.transformPairOfCamerasAndPoints(isInitialPairOfViews);
     }
 }
