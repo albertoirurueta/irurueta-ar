@@ -20,6 +20,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Objects serialized with previous versions that contain `irurueta-geometry` entities, including `ImageOfAbsoluteConic`,
   `DualImageOfAbsoluteConic` and `DualAbsoluteQuadric`, can no longer be read, because their default `serialVersionUID`
   has changed (#34).
+- Fixed all Checkstyle, PMD, CPD and SpotBugs findings of `src/main` (#35). `mvn checkstyle:checkstyle`,
+  `mvn pmd:pmd` (also with `minimumTokens=100` for CPD) and `mvn spotbugs:spotbugs` now use the project configuration
+  (`checkstyle.xml`, `spotbugs-exclude.xml`) from the command line, the same one used by the site reports. Numerical
+  results and the source-level public API are unchanged.
+- Duplicated code of the robust estimators, camera calibrators, estimators, reconstructors and their configurations, and
+  SLAM estimators and calibrators was moved to new package-private base classes and helpers. Public and protected
+  members keep their source signature, so callers compile unchanged, but classes compiled against earlier versions must
+  be recompiled (for example the erased types of the fluent setters of the reconstructor configurations, of
+  `getListener()`/`setListener()` of the robust estimators and of `getListener()` of the reconstructors changed).
+- Serialized objects of earlier versions can no longer be read for `BaseSparseReconstructorConfiguration`,
+  `BaseTwoViewsSparseReconstructorConfiguration`, `BasePairedViewsSparseReconstructorConfiguration`, the
+  `BaseSlam*ReconstructorConfiguration` classes and their subclasses, and for `BaseSlamEstimator` and the SLAM estimators
+  `SlamEstimator`, `ConstantVelocityModelSlamEstimator`, `AbsoluteOrientationSlamEstimator` and
+  `AbsoluteOrientationConstantVelocityModelSlamEstimator`, because their fields moved to new base classes. The SLAM
+  calibrators and `BaseSlamCalibrator` now also implement `Serializable` through the shared base.
+- New protected members are visible to subclasses: `distortionMethod`, `distortionEstimator`,
+  `distortionEstimatorListener`, `radialDistortionProgress` and `previousNotifiedProgress` in
+  `AlternatingCameraCalibrator` and `ErrorOptimizationCameraCalibrator`, and `focalDistanceAspectRatioKnown`,
+  `focalDistanceAspectRatio` and `locked` in `KruppaDualImageOfAbsoluteConicEstimator`. The `locked` field of the robust
+  estimators is now `volatile`.
+
+### Fixed
+
+- Fixed visibility across threads of the state of the sparse reconstructors (`finished` flag and view counter), which
+  can be read from a thread other than the one running the reconstruction (#35).
 
 ## [1.6.2] - 2026-11-25
 
