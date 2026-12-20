@@ -24,12 +24,12 @@ public interface SingleHomographyPinholeCameraEstimatorListener {
      *
      * @param estimator reference to an estimator.
      */
-    void onEstimateStart(final SingleHomographyPinholeCameraEstimator estimator);
+    void onEstimateStart(SingleHomographyPinholeCameraEstimator estimator);
 
     /**
      * Called when an estimator ends.
      *
      * @param estimator reference to an estimator.
      */
-    void onEstimateEnd(final SingleHomographyPinholeCameraEstimator estimator);
+    void onEstimateEnd(SingleHomographyPinholeCameraEstimator estimator);
 }

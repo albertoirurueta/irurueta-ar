@@ -163,19 +163,21 @@ public class AbsoluteOrientationSlamCalibrator extends
         final var deltaAngularSpeedY = accumulatedAngularSpeedSampleY - lastAngularSpeedY;
         final var deltaAngularSpeedZ = accumulatedAngularSpeedSampleZ - lastAngularSpeedZ;
 
-        sample[0] = deltaOrientation.getA();
-        sample[1] = deltaOrientation.getB();
-        sample[2] = deltaOrientation.getC();
-        sample[3] = deltaOrientation.getD();
-        sample[4] = sample[5] = sample[6] = 0.0;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_QUATERNION_A_INDEX] = deltaOrientation.getA();
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_QUATERNION_B_INDEX] = deltaOrientation.getB();
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_QUATERNION_C_INDEX] = deltaOrientation.getC();
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_QUATERNION_D_INDEX] = deltaOrientation.getD();
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_VELOCITY_X_INDEX] = 0.0;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_VELOCITY_Y_INDEX] = 0.0;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_VELOCITY_Z_INDEX] = 0.0;
 
-        sample[7] = deltaAccelerationX;
-        sample[8] = deltaAccelerationY;
-        sample[9] = deltaAccelerationZ;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_ACCELERATION_X_INDEX] = deltaAccelerationX;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_ACCELERATION_Y_INDEX] = deltaAccelerationY;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_ACCELERATION_Z_INDEX] = deltaAccelerationZ;
 
-        sample[10] = deltaAngularSpeedX;
-        sample[11] = deltaAngularSpeedY;
-        sample[12] = deltaAngularSpeedZ;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_ANGULAR_SPEED_X_INDEX] = deltaAngularSpeedX;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_ANGULAR_SPEED_Y_INDEX] = deltaAngularSpeedY;
+        sample[ConstantAccelerationStateIndices.ORIENTED_CONTROL_ANGULAR_SPEED_Z_INDEX] = deltaAngularSpeedZ;
         updateSample();
 
         lastOrientation.combine(deltaOrientation);

@@ -34,7 +34,8 @@ import java.util.List;
  * Implementions of this class should be able to detect and discard outliers
  * in order to find the best solution.
  */
-public abstract class ImageOfAbsoluteConicRobustEstimator {
+public abstract class ImageOfAbsoluteConicRobustEstimator
+        extends RobustEstimatorBase<ImageOfAbsoluteConicRobustEstimatorListener> {
     /**
      * Default robust estimator method when none is provided.
      * In general for IAC estimation is best to use PROSAC or RANSAC than
@@ -43,47 +44,9 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
     public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.PROSAC;
 
     /**
-     * Default amount of progress variation before notifying a change in
-     * estimation progress. By default, this is set to 5%.
+     * Factor to compute the mean of the two errors of a homography.
      */
-    public static final float DEFAULT_PROGRESS_DELTA = 0.05f;
-
-    /**
-     * Minimum allowed value for progress delta.
-     */
-    public static final float MIN_PROGRESS_DELTA = 0.0f;
-
-    /**
-     * Maximum allowed value for progress delta.
-     */
-    public static final float MAX_PROGRESS_DELTA = 1.0f;
-
-    /**
-     * Constant defining default confidence of the estimated result, which is
-     * 99%. This means that with a probability of 99% estimation will be
-     * accurate because chosen sub-samples will be inliers.
-     */
-    public static final double DEFAULT_CONFIDENCE = 0.99;
-
-    /**
-     * Default maximum allowed number of iterations.
-     */
-    public static final int DEFAULT_MAX_ITERATIONS = 5000;
-
-    /**
-     * Minimum allowed confidence value.
-     */
-    public static final double MIN_CONFIDENCE = 0.0;
-
-    /**
-     * Maximum allowed confidence value.
-     */
-    public static final double MAX_CONFIDENCE = 1.0;
-
-    /**
-     * Minimum allowed number of iterations.
-     */
-    public static final int MIN_ITERATIONS = 1;
+    private static final double MEAN_FACTOR = 0.5;
 
     /**
      * Homographies to estimate image of absolute conic (IAC).
@@ -94,39 +57,6 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
      * Internal non-robust estimator of IAC.
      */
     protected final LMSEImageOfAbsoluteConicEstimator iacEstimator;
-
-    /**
-     * Listener to be notified of events such as when estimation starts, ends or
-     * its progress significantly changes.
-     */
-    protected ImageOfAbsoluteConicRobustEstimatorListener listener;
-
-    /**
-     * Indicates if this estimator is locked because an estimation is being
-     * computed.
-     */
-    protected boolean locked;
-
-    /**
-     * Amount of progress variation before notifying a progress change during
-     * estimation.
-     */
-    protected float progressDelta;
-
-    /**
-     * Amount of confidence expressed as a value between 0.0 and 1.0 (which is
-     * equivalent to 100%). The amount of confidence indicates the probability
-     * that the estimated result is correct. Usually this value will be close
-     * to 1.0, but not exactly 1.0.
-     */
-    protected double confidence;
-
-    /**
-     * Maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     */
-    protected int maxIterations;
 
     // internal members to compute residuals
 
@@ -170,9 +100,7 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
      * Constructor.
      */
     protected ImageOfAbsoluteConicRobustEstimator() {
-        progressDelta = DEFAULT_PROGRESS_DELTA;
-        confidence = DEFAULT_CONFIDENCE;
-        maxIterations = DEFAULT_MAX_ITERATIONS;
+        super();
         iacEstimator = new LMSEImageOfAbsoluteConicEstimator();
     }
 
@@ -244,10 +172,7 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setZeroSkewness(final boolean zeroSkewness) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         iacEstimator.setZeroSkewness(zeroSkewness);
     }
 
@@ -277,10 +202,7 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setPrincipalPointAtOrigin(final boolean principalPointAtOrigin) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         iacEstimator.setPrincipalPointAtOrigin(principalPointAtOrigin);
     }
 
@@ -315,10 +237,7 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setFocalDistanceAspectRatioKnown(final boolean focalDistanceAspectRatioKnown) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         iacEstimator.setFocalDistanceAspectRatioKnown(focalDistanceAspectRatioKnown);
     }
 
@@ -368,152 +287,8 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
      *                                  close to zero, as it might produce numerical instabilities.
      */
     public void setFocalDistanceAspectRatio(final double focalDistanceAspectRatio) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         iacEstimator.setFocalDistanceAspectRatio(focalDistanceAspectRatio);
-    }
-
-    /**
-     * Returns reference to listener to be notified of events such as when
-     * estimation starts, ends or its progress significantly changes.
-     *
-     * @return listener to be notified of events.
-     */
-    public ImageOfAbsoluteConicRobustEstimatorListener getListener() {
-        return listener;
-    }
-
-    /**
-     * Sets listener to be notified of events such as when estimation starts,
-     * ends or its progress significantly changes.
-     *
-     * @param listener listener to be notified of events.
-     * @throws LockedException if robust estimator is locked.
-     */
-    public void setListener(final ImageOfAbsoluteConicRobustEstimatorListener listener) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.listener = listener;
-    }
-
-    /**
-     * Indicates whether listener has been provided and is available for
-     * retrieval.
-     *
-     * @return true if available, false otherwise.
-     */
-    public boolean isListenerAvailable() {
-        return listener != null;
-    }
-
-    /**
-     * Indicates if this instance is locked because estimation is being
-     * computed.
-     *
-     * @return true if locked, false otherwise.
-     */
-    public boolean isLocked() {
-        return locked;
-    }
-
-    /**
-     * Returns amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @return amount of progress variation before notifying a progress change
-     * during estimation.
-     */
-    public float getProgressDelta() {
-        return progressDelta;
-    }
-
-    /**
-     * Sets amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @param progressDelta amount of progress variation before notifying a
-     *                      progress change during estimation.
-     * @throws IllegalArgumentException if progress delta is less than zero or
-     *                                  greater than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setProgressDelta(final float progressDelta) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (progressDelta < MIN_PROGRESS_DELTA || progressDelta > MAX_PROGRESS_DELTA) {
-            throw new IllegalArgumentException();
-        }
-        this.progressDelta = progressDelta;
-    }
-
-    /**
-     * Returns amount of confidence expressed as a value between 0.0 and 1.0
-     * (which is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @return amount of confidence as a value between 0.0 and 1.0.
-     */
-    public double getConfidence() {
-        return confidence;
-    }
-
-    /**
-     * Sets amount of confidence expressed as a value between 0.0 and 1.0 (which
-     * is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @param confidence confidence to be set as a value between 0.0 and 1.0.
-     * @throws IllegalArgumentException if provided value is not between 0.0 and
-     *                                  1.0.
-     * @throws LockedException          if this estimator is locked because an estimator
-     *                                  is being computed.
-     */
-    public void setConfidence(final double confidence) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (confidence < MIN_CONFIDENCE || confidence > MAX_CONFIDENCE) {
-            throw new IllegalArgumentException();
-        }
-        this.confidence = confidence;
-    }
-
-    /**
-     * Returns maximum allowed number of iterations. If maximum allowed number
-     * of iterations is achieved without converging to a result when calling
-     * estimate(), a RobustEstimatorException will be raised.
-     *
-     * @return maximum allowed number of iterations.
-     */
-    public int getMaxIterations() {
-        return maxIterations;
-    }
-
-    /**
-     * Sets maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     *
-     * @param maxIterations maximum allowed number of iterations to be set.
-     * @throws IllegalArgumentException if provided value is less than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setMaxIterations(final int maxIterations) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (maxIterations < MIN_ITERATIONS) {
-            throw new IllegalArgumentException();
-        }
-        this.maxIterations = maxIterations;
     }
 
     /**
@@ -535,9 +310,7 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
      *                                  settings.
      */
     public void setHomographies(final List<Transformation2D> homographies) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         internalSetHomographies(homographies);
     }
 
@@ -568,6 +341,7 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
      *
      * @return true if estimator is ready, false otherwise.
      */
+    @Override
     public boolean isReady() {
         return homographies != null && homographies.size() >= getMinNumberOfRequiredHomographies();
     }
@@ -807,25 +581,25 @@ public abstract class ImageOfAbsoluteConicRobustEstimator {
 
             final var error2 = Math.abs(error2a - error2b);
 
-            return 0.5 * (error1 + error2);
+            return MEAN_FACTOR * (error1 + error2);
         } catch (final AlgebraException e) {
             return Double.MAX_VALUE;
         }
     }
 
     /**
-     * Sets list of homographies.
+     * Sets list of newHomographies.
      * This method does not check whether estimator is locked.
      *
-     * @param homographies list of homographies to estimate IAC.
-     * @throws IllegalArgumentException if provided list of homographies is null
+     * @param newHomographies list of newHomographies to estimate IAC.
+     * @throws IllegalArgumentException if provided list of newHomographies is null
      *                                  or too small.
      */
-    private void internalSetHomographies(final List<Transformation2D> homographies) {
-        if (homographies == null || homographies.size() < getMinNumberOfRequiredHomographies()) {
+    private void internalSetHomographies(final List<Transformation2D> newHomographies) {
+        if (newHomographies == null || newHomographies.size() < getMinNumberOfRequiredHomographies()) {
             throw new IllegalArgumentException();
         }
 
-        this.homographies = homographies;
+        this.homographies = newHomographies;
     }
 }

@@ -141,7 +141,7 @@ public class DualImageOfAbsoluteConic extends DualConic implements Serializable 
         final var kMatrix = k.getInternalMatrix();
         try {
             setParameters(kMatrix.multiplyAndReturnNew(kMatrix.transposeAndReturnNew()));
-        } catch (final WrongSizeException | NonSymmetricMatrixException ignore) {
+        } catch (final WrongSizeException | NonSymmetricMatrixException ignored) {
             // never happens
         }
     }

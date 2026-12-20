@@ -119,6 +119,18 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
     public static final float MAX_PROGRESS_DELTA = 1.0f;
 
     /**
+     * Number of distances (left and right distances to the estimated and real fundamental matrices) averaged on
+     * each iteration.
+     */
+    private static final double DISTANCES_PER_ITERATION = 4.0;
+
+    /**
+     * Amount of progress variation before notifying a progress change during
+     * comparison.
+     */
+    protected float progressDelta;
+
+    /**
      * Minimum horizontal coordinate when generating random samples.
      */
     private double minX;
@@ -194,12 +206,6 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
     private double maxIterationsFactor;
 
     /**
-     * Amount of progress variation before notifying a progress change during
-     * comparison.
-     */
-    protected float progressDelta;
-
-    /**
      * Constructor.
      */
     public EpipolarDistanceFundamentalMatrixComparator() {
@@ -267,22 +273,22 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * Sets minimum and maximum horizontal coordinates when generating random
      * samples.
      *
-     * @param minX minimum horizontal coordinate when generating random samples.
-     * @param maxX maximum horizontal coordinate when generating random samples.
+     * @param newMinX minimum horizontal coordinate when generating random samples.
+     * @param newMaxX maximum horizontal coordinate when generating random samples.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if minimum value is larger or equal
      *                                  than maximum one.
      */
-    public void setMinMaxX(final double minX, final double maxX) throws LockedException {
+    public void setMinMaxX(final double newMinX, final double newMaxX) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (minX >= maxX) {
+        if (newMinX >= newMaxX) {
             throw new IllegalArgumentException();
         }
 
-        this.minX = minX;
-        this.maxX = maxX;
+        this.minX = newMinX;
+        this.maxX = newMaxX;
     }
 
     /**
@@ -307,22 +313,22 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * Sets minimum and maximum vertical coordinates when generating random
      * samples.
      *
-     * @param minY minimum vertical coordinate when generating random samples.
-     * @param maxY maximum vertical coordinate when generating random samples.
+     * @param newMinY minimum vertical coordinate when generating random samples.
+     * @param newMaxY maximum vertical coordinate when generating random samples.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if minimum value is larger or equal
      *                                  than maximum one.
      */
-    public void setMinMaxY(final double minY, final double maxY) throws LockedException {
+    public void setMinMaxY(final double newMinY, final double newMaxY) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (minY >= maxY) {
+        if (newMinY >= newMaxY) {
             throw new IllegalArgumentException();
         }
 
-        this.minY = minY;
-        this.maxY = maxY;
+        this.minY = newMinY;
+        this.maxY = newMaxY;
     }
 
     /**
@@ -339,20 +345,20 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
     /**
      * Sets number of random samples to generate to compare fundamental matrices.
      *
-     * @param nSamples number of random samples to generate to compare
+     * @param newNSamples number of random samples to generate to compare
      *                 fundamental matrices.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if provided value is less than 1.
      */
-    public void setNSamples(final int nSamples) throws LockedException {
+    public void setNSamples(final int newNSamples) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (nSamples < MIN_N_SAMPLES) {
+        if (newNSamples < MIN_N_SAMPLES) {
             throw new IllegalArgumentException();
         }
 
-        this.nSamples = nSamples;
+        this.nSamples = newNSamples;
     }
 
     /**
@@ -394,24 +400,24 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * sample is generated on the original view to determine the distance to
      * such line and the original sample.
      *
-     * @param minHorizontalDisparityFactor minimum horizontal disparity factor.
-     * @param maxHorizontalDisparityFactor maximum horizontal disparity factor.
+     * @param newMinHorizontalDisparityFactor minimum horizontal disparity factor.
+     * @param newMaxHorizontalDisparityFactor maximum horizontal disparity factor.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if minimum value is larger or equal
      *                                  than maximum one.
      */
     public void setMinMaxHorizontalDisparityFactor(
-            final double minHorizontalDisparityFactor, final double maxHorizontalDisparityFactor)
+            final double newMinHorizontalDisparityFactor, final double newMaxHorizontalDisparityFactor)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (minHorizontalDisparityFactor >= maxHorizontalDisparityFactor) {
+        if (newMinHorizontalDisparityFactor >= newMaxHorizontalDisparityFactor) {
             throw new IllegalArgumentException();
         }
 
-        this.minHorizontalDisparityFactor = minHorizontalDisparityFactor;
-        this.maxHorizontalDisparityFactor = maxHorizontalDisparityFactor;
+        this.minHorizontalDisparityFactor = newMinHorizontalDisparityFactor;
+        this.maxHorizontalDisparityFactor = newMaxHorizontalDisparityFactor;
     }
 
     /**
@@ -453,23 +459,24 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
      * sample is generated on the original view to determine the distance to
      * such line and the original sample.
      *
-     * @param minVerticalDisparityFactor minimum vertical disparity factor.
-     * @param maxVerticalDisparityFactor maximum vertical disparity factor.
+     * @param newMinVerticalDisparityFactor minimum vertical disparity factor.
+     * @param newMaxVerticalDisparityFactor maximum vertical disparity factor.
      * @throws LockedException          if this instance is locked.
      * @throws IllegalArgumentException if minimum value is larger or equal
      *                                  than maximum one.
      */
     public void setMinMaxVerticalDisparityFactor(
-            final double minVerticalDisparityFactor, final double maxVerticalDisparityFactor) throws LockedException {
+            final double newMinVerticalDisparityFactor, final double newMaxVerticalDisparityFactor)
+                    throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
-        if (minVerticalDisparityFactor >= maxVerticalDisparityFactor) {
+        if (newMinVerticalDisparityFactor >= newMaxVerticalDisparityFactor) {
             throw new IllegalArgumentException();
         }
 
-        this.minVerticalDisparityFactor = minVerticalDisparityFactor;
-        this.maxVerticalDisparityFactor = maxVerticalDisparityFactor;
+        this.minVerticalDisparityFactor = newMinVerticalDisparityFactor;
+        this.maxVerticalDisparityFactor = newMaxVerticalDisparityFactor;
     }
 
     /**
@@ -605,33 +612,9 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
                     groundTruthFundamentalMatrix.rightEpipolarLine(m1, l2real);
                     l2real.normalize();
 
-                    // check that epipolar line lies within retinal plane size
-                    // taking into account the following equation
-                    // x*l2.getA() + y*l2.getB() + l2.getC() = 0
-                    double yMinX;
-                    double yMaxX;
-                    if (Math.abs(l2real.getB()) > Double.MIN_VALUE) {
-                        // for x = mMinX
-                        yMinX = -(minX * l2real.getA() + l2real.getC()) / l2real.getB();
-
-                        // for x = mMaxX
-                        yMaxX = -(maxX * l2real.getA() + l2real.getC()) / l2real.getB();
-                    } else {
-                        yMinX = l2real.getA() >= 0.0 ? -Double.MAX_VALUE : Double.MAX_VALUE;
-                        yMaxX = -yMinX;
-                    }
-
-                    // for y = mMinY
-                    final var xMinY = -(minY * l2real.getB() + l2real.getC()) / l2real.getA();
-
-                    // for y = mMaxY
-                    final var xMaxY = -(maxY * l2real.getB() + l2real.getC()) / l2real.getA();
-
                     // if epipolar line does not intersect second image, we need
                     // to repeat with a different sample
-                    repeat = (((yMinX < minY) && (yMaxX < minY)) || ((yMinX > maxY)
-                            && (yMaxX > maxY)) || ((xMinY < minX) && (xMaxY < minX))
-                            || ((xMinY > maxX) && (xMaxY > maxX)));
+                    repeat = !intersectsImage(l2real, minX, maxX, minY, maxY);
                     counter++;
                     currentIter++;
                 }
@@ -690,33 +673,9 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
                     otherFundamentalMatrix.rightEpipolarLine(m1, l2est);
                     l2est.normalize();
 
-                    // check that epipolar line lies within retinal plane size
-                    // taking into account the following equation
-                    // x*l2.getA() + y*l2.getB() + l2.getC() = 0
-                    double yMinX;
-                    double yMaxX;
-                    if (Math.abs(l2est.getB()) > Double.MIN_VALUE) {
-                        // for x = mMinX
-                        yMinX = -(minX * l2est.getA() + l2est.getC()) / l2est.getB();
-
-                        // for x = mMaxX
-                        yMaxX = -(maxX * l2est.getA() + l2est.getC()) / l2est.getB();
-                    } else {
-                        yMinX = l2est.getA() >= 0.0 ? -Double.MAX_VALUE : Double.MAX_VALUE;
-                        yMaxX = -yMinX;
-                    }
-
-                    // for y = mMinY
-                    final var xMinY = -(minY * l2est.getB() + l2est.getC()) / l2est.getA();
-
-                    // for y = mMaxY
-                    final var xMaxY = -(maxY * l2est.getB() + l2est.getC()) / l2est.getA();
-
                     // if epipolar line does not intersect second image, we need
                     // to repeat with a different sample
-                    repeat = (((yMinX < minY) && (yMaxX < minY)) || ((yMinX > maxY)
-                            && (yMaxX > maxY)) || ((xMinY < minX) && (xMaxY < minX))
-                            || ((xMinY > maxX) && (xMaxY > maxX)));
+                    repeat = !intersectsImage(l2est, minX, maxX, minY, maxY);
                     counter++;
                     currentIter++;
                 }
@@ -758,7 +717,7 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
                 l1real.normalize();
                 d2 = Math.abs(l1real.signedDistance(m1));
 
-                avgDist += (d1 + d1prime + d2 + d2prime) / 4.0;
+                avgDist += (d1 + d1prime + d2 + d2prime) / DISTANCES_PER_ITERATION;
 
                 if (currentIter > maxIterations) {
                     throw new FundamentalMatrixComparatorException();
@@ -807,5 +766,41 @@ public class EpipolarDistanceFundamentalMatrixComparator extends FundamentalMatr
         maxHorizontalDisparityFactor = maxVerticalDisparityFactor = DEFAULT_MAX_DISPARITY_FACTOR;
         maxIterationsFactor = DEFAULT_MAX_ITERATIONS_FACTOR;
         progressDelta = DEFAULT_PROGRESS_DELTA;
+    }
+
+    /**
+     * Checks whether provided epipolar line intersects the retinal plane, taking into account the following
+     * equation x*l.getA() + y*l.getB() + l.getC() = 0.
+     *
+     * @param line line to be checked.
+     * @param minX minimum x value of the retinal plane.
+     * @param maxX maximum x value of the retinal plane.
+     * @param minY minimum y value of the retinal plane.
+     * @param maxY maximum y value of the retinal plane.
+     * @return true if the line intersects the retinal plane, false otherwise.
+     */
+    private static boolean intersectsImage(
+            final Line2D line, final double minX, final double maxX, final double minY, final double maxY) {
+        final double yMinX;
+        final double yMaxX;
+        if (Math.abs(line.getB()) > Double.MIN_VALUE) {
+            // for x = mMinX
+            yMinX = -(minX * line.getA() + line.getC()) / line.getB();
+
+            // for x = mMaxX
+            yMaxX = -(maxX * line.getA() + line.getC()) / line.getB();
+        } else {
+            yMinX = line.getA() >= 0.0 ? -Double.MAX_VALUE : Double.MAX_VALUE;
+            yMaxX = -yMinX;
+        }
+
+        // for y = mMinY
+        final var xMinY = -(minY * line.getB() + line.getC()) / line.getA();
+
+        // for y = mMaxY
+        final var xMaxY = -(maxY * line.getB() + line.getC()) / line.getA();
+
+        return !(((yMinX < minY) && (yMaxX < minY)) || ((yMinX > maxY) && (yMaxX > maxY))
+                || ((xMinY < minX) && (xMaxY < minX)) || ((xMinY > maxX) && (xMaxY > maxX)));
     }
 }

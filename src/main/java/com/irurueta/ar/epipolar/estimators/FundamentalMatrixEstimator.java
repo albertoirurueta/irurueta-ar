@@ -94,18 +94,19 @@ public abstract class FundamentalMatrixEstimator {
     /**
      * Sets matched 2D points on both left and right views.
      *
-     * @param leftPoints  matched 2D points on left view.
-     * @param rightPoints matched 2D points on right view.
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
      * @throws LockedException          if this fundamental matrix estimator is locked.
      * @throws IllegalArgumentException if provided matched points on left and
      *                                  right views do not have the same length.
      */
-    public void setPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) throws LockedException {
+    public void setPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints)
+            throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        internalSetPoints(leftPoints, rightPoints);
+        internalSetPoints(newLeftPoints, newRightPoints);
     }
 
     /**
@@ -251,17 +252,17 @@ public abstract class FundamentalMatrixEstimator {
      * Sets matched 2D points on left and right views.
      * This method does not check whether instance is locked or not.
      *
-     * @param leftPoints  matched 2D points on left view.
-     * @param rightPoints matched 2D points on right view.
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      */
-    private void internalSetPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) {
-        if (leftPoints.size() != rightPoints.size()) {
+    private void internalSetPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints) {
+        if (newLeftPoints.size() != newRightPoints.size()) {
             throw new IllegalArgumentException();
         }
 
-        this.leftPoints = leftPoints;
-        this.rightPoints = rightPoints;
+        this.leftPoints = newLeftPoints;
+        this.rightPoints = newRightPoints;
     }
 }

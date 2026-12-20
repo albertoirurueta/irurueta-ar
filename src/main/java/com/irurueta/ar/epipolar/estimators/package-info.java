@@ -15,6 +15,6 @@
  */
 
 /**
- * This package contains classes to estimate fundamental matrices
+ * This package contains classes to estimate fundamental matrices.
  */
 package com.irurueta.ar.epipolar.estimators;

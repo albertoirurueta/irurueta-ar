@@ -20,12 +20,9 @@ import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.PROMedSRobustEstimator;
-import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
-import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -352,15 +349,12 @@ public class PROMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRo
      */
     @Override
     public void setPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         if (leftPoints.size() < EightPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS) {
             throw new IllegalArgumentException();
         }
         super.setPoints(leftPoints, rightPoints);
     }
-
 
     /**
      * Returns threshold to be used to keep the algorithm iterating in case that
@@ -408,14 +402,7 @@ public class PROMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRo
      *                                  estimation is already in progress.
      */
     public void setStopThreshold(final double stopThreshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (stopThreshold <= MIN_STOP_THRESHOLD) {
-            throw new IllegalArgumentException();
-        }
-
-        this.stopThreshold = stopThreshold;
+        this.stopThreshold = checkThreshold(stopThreshold, MIN_STOP_THRESHOLD);
     }
 
     /**
@@ -443,9 +430,7 @@ public class PROMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRo
      */
     @Override
     public void setQualityScores(final double[] qualityScores) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         internalSetQualityScores(qualityScores);
     }
 
@@ -476,120 +461,19 @@ public class PROMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRo
      * @throws RobustEstimatorException if estimation fails for any reason
      *                                  (i.e. numerical instability, no solution available, etc).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public FundamentalMatrix estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        final var innerEstimator = new PROMedSRobustEstimator<FundamentalMatrix>(
-                new PROMedSRobustEstimatorListener<>() {
-
-                    // subset of left points
-                    private final List<Point2D> subsetLeftPoints = new ArrayList<>();
-
-                    // subset of right points
-                    private final List<Point2D> subsetRightPoints = new ArrayList<>();
-
-                    @Override
-                    public double getThreshold() {
-                        return stopThreshold;
-                    }
-
-                    @Override
-                    public int getTotalSamples() {
-                        return leftPoints.size();
-                    }
-
-                    @Override
-                    public int getSubsetSize() {
-                        return getMinRequiredPoints();
-                    }
-
-                    @Override
-                    public void estimatePreliminarSolutions(
-                            final int[] samplesIndices, final List<FundamentalMatrix> solutions) {
-
-                        subsetLeftPoints.clear();
-                        subsetRightPoints.clear();
-                        for (final var samplesIndex : samplesIndices) {
-                            subsetLeftPoints.add(leftPoints.get(samplesIndex));
-                            subsetRightPoints.add(rightPoints.get(samplesIndex));
-                        }
-
-                        nonRobustEstimate(solutions, subsetLeftPoints, subsetRightPoints);
-                    }
-
-                    @Override
-                    public double computeResidual(final FundamentalMatrix currentEstimation, final int i) {
-                        final var leftPoint = leftPoints.get(i);
-                        final var rightPoint = rightPoints.get(i);
-                        return residual(currentEstimation, leftPoint, rightPoint);
-                    }
-
-                    @Override
-                    public boolean isReady() {
-                        return PROMedSFundamentalMatrixRobustEstimator.this.isReady();
-                    }
-
-                    @Override
-                    public void onEstimateStart(final RobustEstimator<FundamentalMatrix> estimator) {
-                        if (listener != null) {
-                            listener.onEstimateStart(PROMedSFundamentalMatrixRobustEstimator.this);
-                        }
-                    }
-
-                    @Override
-                    public void onEstimateEnd(final RobustEstimator<FundamentalMatrix> estimator) {
-                        if (listener != null) {
-                            listener.onEstimateEnd(PROMedSFundamentalMatrixRobustEstimator.this);
-                        }
-                    }
-
-                    @Override
-                    public void onEstimateNextIteration(
-                            final RobustEstimator<FundamentalMatrix> estimator, final int iteration) {
-                        if (listener != null) {
-                            listener.onEstimateNextIteration(
-                                    PROMedSFundamentalMatrixRobustEstimator.this, iteration);
-                        }
-                    }
-
-                    @Override
-                    public void onEstimateProgressChange(
-                            final RobustEstimator<FundamentalMatrix> estimator, final float progress) {
-                        if (listener != null) {
-                            listener.onEstimateProgressChange(
-                                    PROMedSFundamentalMatrixRobustEstimator.this, progress);
-                        }
-                    }
-
-                    @Override
-                    public double[] getQualityScores() {
-                        return qualityScores;
-                    }
-                });
-
-        try {
-            locked = true;
+        return estimateLocked(() -> {
             inliersData = null;
+            final var innerEstimator = new PROMedSRobustEstimator<FundamentalMatrix>(
+                    new FundamentalMatrixInnerListener(this, stopThreshold, qualityScores));
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             final var result = innerEstimator.estimate();
             inliersData = innerEstimator.getInliersData();
             return attemptRefine(result);
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final com.irurueta.numerical.NotReadyException e) {
-            throw new NotReadyException(e);
-        } finally {
-            locked = false;
-        }
+        });
     }
 
     /**
@@ -625,15 +509,15 @@ public class PROMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRo
      * This method is used internally and does not check whether instance is
      * locked or not.
      *
-     * @param qualityScores quality scores to be set.
+     * @param newQualityScores quality scores to be set.
      * @throws IllegalArgumentException if provided quality scores length is
      *                                  smaller than 8 points.
      */
-    private void internalSetQualityScores(final double[] qualityScores) {
-        if (qualityScores.length < getMinRequiredPoints()) {
+    private void internalSetQualityScores(final double[] newQualityScores) {
+        if (newQualityScores.length < getMinRequiredPoints()) {
             throw new IllegalArgumentException();
         }
 
-        this.qualityScores = qualityScores;
+        this.qualityScores = newQualityScores;
     }
 }

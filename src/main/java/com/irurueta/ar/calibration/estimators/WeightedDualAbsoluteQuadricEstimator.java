@@ -146,7 +146,7 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
         sortWeights = DEFAULT_SORT_WEIGHTS;
         try {
             setWeights(weights);
-        } catch (final LockedException ignore) {
+        } catch (final LockedException ignored) {
             // never thrown
         }
     }
@@ -172,7 +172,7 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
         sortWeights = DEFAULT_SORT_WEIGHTS;
         try {
             setWeights(weights);
-        } catch (final LockedException ignore) {
+        } catch (final LockedException ignored) {
             // never thrown
         }
     }
@@ -223,27 +223,28 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
     }
 
     /**
-     * Sets list of cameras and corresponding weights.
+     * Sets list of cameras and corresponding newWeights.
      *
      * @param cameras list of cameras used to estimate the Dual Absolute Quadric
      *                (DAQ).
-     * @param weights array containing a weight amount for each corresponding
+     * @param newWeights array containing a weight amount for each corresponding
      *                camera. The largest the value of a weight, the most significant the
      *                corresponding camera data will be.
-     * @throws IllegalArgumentException if provided lists of cameras and weights
+     * @throws IllegalArgumentException if provided lists of cameras and newWeights
      *                                  don't have the same size or enough cameras.
      * @throws LockedException          if estimator is locked.
      */
-    public void setCamerasAndWeights(final List<PinholeCamera> cameras, final double[] weights) throws LockedException {
-        if (!areValidCamerasAndWeights(cameras, weights)) {
-            throw new IllegalArgumentException("cameras and weights must have the same length");
+    public void setCamerasAndWeights(final List<PinholeCamera> cameras, final double[] newWeights)
+            throws LockedException {
+        if (!areValidCamerasAndWeights(cameras, newWeights)) {
+            throw new IllegalArgumentException("cameras and newWeights must have the same length");
         }
         if (isLocked()) {
             throw new LockedException();
         }
 
         this.cameras = cameras;
-        this.weights = weights;
+        this.weights = newWeights;
     }
 
     /**
@@ -295,16 +296,16 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
      * Specifies whether weights are sorted by default so that largest weighted
      * cameras are used first.
      *
-     * @param sortWeights true if weights are sorted by default, false
+     * @param newSortWeights true if weights are sorted by default, false
      *                    otherwise.
      * @throws LockedException if estimator is locked.
      */
-    public void setSortWeightsEnabled(final boolean sortWeights) throws LockedException {
+    public void setSortWeightsEnabled(final boolean newSortWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        this.sortWeights = sortWeights;
+        this.sortWeights = newSortWeights;
     }
 
     /**
@@ -332,38 +333,7 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
     @Override
     public void estimate(final DualAbsoluteQuadric result) throws LockedException, NotReadyException,
             DualAbsoluteQuadricEstimatorException {
-
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        try {
-            locked = true;
-            if (listener != null) {
-                listener.onEstimateStart(this);
-            }
-
-            if (principalPointAtOrigin) {
-                if (zeroSkewness) {
-                    if (focalDistanceAspectRatioKnown) {
-                        estimateZeroSkewnessPrincipalPointAtOriginAndKnownFocalDistanceAspectRatio(result);
-                    } else {
-                        estimateZeroSkewnessAndPrincipalPointAtOrigin(result);
-                    }
-                } else {
-                    estimatePrincipalPointAtOrigin(result);
-                }
-            }
-
-            if (listener != null) {
-                listener.onEstimateEnd(this);
-            }
-        } finally {
-            locked = false;
-        }
+        DualAbsoluteQuadricEquations.estimate(this, kind -> estimateKind(result, kind));
     }
 
     /**
@@ -389,314 +359,50 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
     }
 
     /**
-     * Estimates Dual Absolute Quadric (DAQ) assuming that skewness is zero,
-     * principal point is located at origin of coordinates and that aspect ratio
-     * of focal distances is known.
+     * Estimates the Dual Absolute Quadric (DAQ) for a combination of constraints.
      *
-     * @param result instance where resulting estimated Dual Absolute Quadric
-     *               will be stored.
-     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during
-     *                                               estimation, usually because repeated cameras are
-     *                                               provided, or cameras corresponding to critical motion
-     *                                               sequences such as pure parallel translations are
-     *                                               provided, where no additional data is really provided.
+     * @param result instance where estimated DAQ will be stored.
+     * @param kind   combination of constraints.
+     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during estimation.
      */
-    private void estimateZeroSkewnessPrincipalPointAtOriginAndKnownFocalDistanceAspectRatio(
-            final DualAbsoluteQuadric result) throws DualAbsoluteQuadricEstimatorException {
-
-        try {
-            final var nCams = Math.min(cameras.size(), maxCameras);
-
-            final var selection = WeightSelection.selectWeights(weights, sortWeights, nCams);
-            final var selected = selection.getSelected();
-
-            final var a = new Matrix(BaseQuadric.N_PARAMS, BaseQuadric.N_PARAMS);
-            final var row = new Matrix(4, BaseQuadric.N_PARAMS);
-            final var transRow = new Matrix(BaseQuadric.N_PARAMS, 4);
-            final var tmp = new Matrix(BaseQuadric.N_PARAMS, BaseQuadric.N_PARAMS);
-
-            Matrix cameraMatrix;
-            double p11;
-            double p12;
-            double p13;
-            double p14;
-            double p21;
-            double p22;
-            double p23;
-            double p24;
-            double p31;
-            double p32;
-            double p33;
-            double p34;
-            int eqCounter;
-            var cameraCounter = 0;
-            double weight;
-            var previousNorm = 1.0;
-            for (final var camera : cameras) {
-                if (selected[cameraCounter]) {
-                    eqCounter = 0;
-
-                    // normalize cameras to increase accuracy
-                    camera.normalize();
-
-                    cameraMatrix = camera.getInternalMatrix();
-
-                    p11 = cameraMatrix.getElementAt(0, 0);
-                    p21 = cameraMatrix.getElementAt(1, 0);
-                    p31 = cameraMatrix.getElementAt(2, 0);
-
-                    p12 = cameraMatrix.getElementAt(0, 1);
-                    p22 = cameraMatrix.getElementAt(1, 1);
-                    p32 = cameraMatrix.getElementAt(2, 1);
-
-                    p13 = cameraMatrix.getElementAt(0, 2);
-                    p23 = cameraMatrix.getElementAt(1, 2);
-                    p33 = cameraMatrix.getElementAt(2, 2);
-
-                    p14 = cameraMatrix.getElementAt(0, 3);
-                    p24 = cameraMatrix.getElementAt(1, 3);
-                    p34 = cameraMatrix.getElementAt(2, 3);
-
-                    weight = weights[cameraCounter];
-
-                    // 1st row
-                    fill2ndRowAnd1stRowEquation(p11, p21, p12, p22, p13, p23, p14, p24, row, eqCounter);
-                    applyWeight(row, eqCounter, weight);
-                    eqCounter++;
-
-                    // 2nd row
-                    fill3rdRowAnd1stRowEquation(p11, p31, p12, p32, p13, p33, p14, p34, row, eqCounter);
-                    applyWeight(row, eqCounter, weight);
-                    eqCounter++;
-
-                    // 3rd row
-                    fill3rdRowAnd2ndRowEquation(p21, p31, p22, p32, p23, p33, p24, p34, row, eqCounter);
-                    applyWeight(row, eqCounter, weight);
-                    eqCounter++;
-
-                    // 4th row
-                    fill1stRowEqualTo2ndRowEquation(p11, p21, p12, p22, p13, p23, p14, p24, row, eqCounter);
-                    applyWeight(row, eqCounter, weight);
-
-                    // transRow = row'
-                    row.transpose(transRow);
-                    transRow.multiply(row, tmp);
-
-                    tmp.multiplyByScalar(1.0 / previousNorm);
-
-                    // a += 1.0 / previousNorm * tmp
-                    a.add(tmp);
-                    // normalize
-                    previousNorm = Utils.normF(a);
-                    a.multiplyByScalar(1.0 / previousNorm);
-                }
-
-                cameraCounter++;
-            }
-
-            final var decomposer = new SingularValueDecomposer(a);
-            enforceRank3IfNeeded(decomposer, result);
-
-        } catch (final AlgebraException | SortingException | NumericalException e) {
-            throw new DualAbsoluteQuadricEstimatorException(e);
-        }
-    }
-
-    /**
-     * Estimates Dual Absolute Quadric (DAQ) assuming that skewness is zero,
-     * and principal point is located at origin of coordinates.
-     *
-     * @param result instance where resulting estimated Dual Absolute Quadrics
-     *               will be stored.
-     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during
-     *                                               estimation, usually because repeated cameras are
-     *                                               provided, or cameras corresponding to critical motion
-     *                                               sequences such as pure parallel translations are
-     *                                               provided, where no additional data is really provided.
-     */
-    private void estimateZeroSkewnessAndPrincipalPointAtOrigin(final DualAbsoluteQuadric result)
+    private void estimateKind(final DualAbsoluteQuadric result, final DualAbsoluteQuadricEquations.Kind kind)
             throws DualAbsoluteQuadricEstimatorException {
-
         try {
             final var nCams = Math.min(cameras.size(), maxCameras);
-
             final var selection = WeightSelection.selectWeights(weights, sortWeights, nCams);
             final var selected = selection.getSelected();
 
+            final var equationsPerCamera = kind.getEquationsPerCamera();
             final var a = new Matrix(BaseQuadric.N_PARAMS, BaseQuadric.N_PARAMS);
-            final var row = new Matrix(3, BaseQuadric.N_PARAMS);
-            final var transRow = new Matrix(BaseQuadric.N_PARAMS, 3);
+            final var row = new Matrix(equationsPerCamera, BaseQuadric.N_PARAMS);
+            final var transRow = new Matrix(BaseQuadric.N_PARAMS, equationsPerCamera);
             final var tmp = new Matrix(BaseQuadric.N_PARAMS, BaseQuadric.N_PARAMS);
 
-            Matrix cameraMatrix;
-            double p11;
-            double p12;
-            double p13;
-            double p14;
-            double p21;
-            double p22;
-            double p23;
-            double p24;
-            double p31;
-            double p32;
-            double p33;
-            double p34;
-            int eqCounter;
+            // the equations are stored in row only when the aspect ratio of the focal distances is known, otherwise
+            // they are stored in a (this behaviour is kept for backwards compatibility)
+            final var target = kind == DualAbsoluteQuadricEquations.Kind
+                    .ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO ? row : a;
+            final var equations = new DualAbsoluteQuadricEquations(this, kind);
+
             var cameraCounter = 0;
-            double weight;
             var previousNorm = 1.0;
             for (final var camera : cameras) {
                 if (selected[cameraCounter]) {
-                    eqCounter = 0;
+                    equations.fill(camera, target, 0);
 
-                    // normalize cameras to increase accuracy
-                    camera.normalize();
-
-                    cameraMatrix = camera.getInternalMatrix();
-
-                    p11 = cameraMatrix.getElementAt(0, 0);
-                    p21 = cameraMatrix.getElementAt(1, 0);
-                    p31 = cameraMatrix.getElementAt(2, 0);
-
-                    p12 = cameraMatrix.getElementAt(0, 1);
-                    p22 = cameraMatrix.getElementAt(1, 1);
-                    p32 = cameraMatrix.getElementAt(2, 1);
-
-                    p13 = cameraMatrix.getElementAt(0, 2);
-                    p23 = cameraMatrix.getElementAt(1, 2);
-                    p33 = cameraMatrix.getElementAt(2, 2);
-
-                    p14 = cameraMatrix.getElementAt(0, 3);
-                    p24 = cameraMatrix.getElementAt(1, 3);
-                    p34 = cameraMatrix.getElementAt(2, 3);
-
-                    weight = weights[cameraCounter];
-
-                    // 1st row
-                    fill2ndRowAnd1stRowEquation(p11, p21, p12, p22, p13, p23, p14, p24, a, eqCounter);
-                    applyWeight(row, eqCounter, weight);
-                    eqCounter++;
-
-                    // 2nd row
-                    fill3rdRowAnd1stRowEquation(p11, p31, p12, p32, p13, p33, p14, p34, a, eqCounter);
-                    applyWeight(row, eqCounter, weight);
-                    eqCounter++;
-
-                    // 3rd row
-                    fill3rdRowAnd2ndRowEquation(p21, p31, p22, p32, p23, p33, p24, p34, a, eqCounter);
-                    applyWeight(row, eqCounter, weight);
+                    final var weight = weights[cameraCounter];
+                    for (var i = 0; i < equationsPerCamera; i++) {
+                        applyWeight(row, i, weight);
+                    }
 
                     // transRow = row'
                     row.transpose(transRow);
                     transRow.multiply(row, tmp);
-
                     tmp.multiplyByScalar(1.0 / previousNorm);
 
                     // a += 1.0 / previousNorm * tmp
                     a.add(tmp);
-                    // normalize
-                    previousNorm = Utils.normF(a);
-                    a.multiplyByScalar(1.0 / previousNorm);
-                }
 
-                cameraCounter++;
-            }
-
-            final var decomposer = new SingularValueDecomposer(a);
-            enforceRank3IfNeeded(decomposer, result);
-
-        } catch (final AlgebraException | SortingException | NumericalException e) {
-            throw new DualAbsoluteQuadricEstimatorException(e);
-        }
-    }
-
-    /**
-     * Estimates Dual Absolute Quadric (DAQ) assuming that principal point is
-     * zero.
-     *
-     * @param result instance where resulting estimated Dual Absolute Quadrics
-     *               will be stored.
-     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during
-     *                                               estimation, usually because repeated cameras are
-     *                                               provided, or cameras corresponding to critical motion
-     *                                               sequences such as pure parallel translations are
-     *                                               provided, where no additional data is really provided.
-     */
-    private void estimatePrincipalPointAtOrigin(DualAbsoluteQuadric result)
-            throws DualAbsoluteQuadricEstimatorException {
-
-        try {
-            final var nCams = Math.min(cameras.size(), maxCameras);
-
-            final var selection = WeightSelection.selectWeights(weights, sortWeights, nCams);
-            final var selected = selection.getSelected();
-
-            final var a = new Matrix(BaseQuadric.N_PARAMS, BaseQuadric.N_PARAMS);
-            final var row = new Matrix(2, BaseQuadric.N_PARAMS);
-            final var transRow = new Matrix(BaseQuadric.N_PARAMS, 2);
-            final var tmp = new Matrix(BaseQuadric.N_PARAMS, BaseQuadric.N_PARAMS);
-
-            Matrix cameraMatrix;
-            double p11;
-            double p12;
-            double p13;
-            double p14;
-            double p21;
-            double p22;
-            double p23;
-            double p24;
-            double p31;
-            double p32;
-            double p33;
-            double p34;
-            int eqCounter;
-            var cameraCounter = 0;
-            double weight;
-            var previousNorm = 1.0;
-            for (final var camera : cameras) {
-                if (selected[cameraCounter]) {
-                    eqCounter = 0;
-
-                    // normalize cameras to increase accuracy
-                    camera.normalize();
-
-                    cameraMatrix = camera.getInternalMatrix();
-
-                    p11 = cameraMatrix.getElementAt(0, 0);
-                    p21 = cameraMatrix.getElementAt(1, 0);
-                    p31 = cameraMatrix.getElementAt(2, 0);
-
-                    p12 = cameraMatrix.getElementAt(0, 1);
-                    p22 = cameraMatrix.getElementAt(1, 1);
-                    p32 = cameraMatrix.getElementAt(2, 1);
-
-                    p13 = cameraMatrix.getElementAt(0, 2);
-                    p23 = cameraMatrix.getElementAt(1, 2);
-                    p33 = cameraMatrix.getElementAt(2, 2);
-
-                    p14 = cameraMatrix.getElementAt(0, 3);
-                    p24 = cameraMatrix.getElementAt(1, 3);
-                    p34 = cameraMatrix.getElementAt(2, 3);
-
-                    weight = weights[cameraCounter];
-
-                    // 1st row
-                    fill3rdRowAnd1stRowEquation(p11, p31, p12, p32, p13, p33, p14, p34, a, eqCounter);
-                    applyWeight(row, eqCounter, weight);
-                    eqCounter++;
-
-                    // 2nd row
-                    fill3rdRowAnd2ndRowEquation(p21, p31, p22, p32, p23, p33, p24, p34, a, eqCounter);
-                    applyWeight(row, eqCounter, weight);
-
-                    // transRow = row'
-                    row.transpose(transRow);
-                    transRow.multiply(row, tmp);
-
-                    tmp.multiplyByScalar(1.0 / previousNorm);
-
-                    // a += 1.0 / previousNorm * tmp
-                    a.add(tmp);
                     // normalize
                     previousNorm = Utils.normF(a);
                     a.multiplyByScalar(1.0 / previousNorm);

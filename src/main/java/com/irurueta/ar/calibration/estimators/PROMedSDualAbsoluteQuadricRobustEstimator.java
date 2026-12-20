@@ -20,12 +20,9 @@ import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.PROMedSRobustEstimator;
-import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
-import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -236,13 +233,7 @@ public class PROMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadr
      *                                  estimation is already in progress.
      */
     public void setStopThreshold(final double stopThreshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (stopThreshold <= MIN_STOP_THRESHOLD) {
-            throw new IllegalArgumentException();
-        }
-        this.stopThreshold = stopThreshold;
+        this.stopThreshold = checkThreshold(stopThreshold, MIN_STOP_THRESHOLD);
     }
 
     /**
@@ -270,9 +261,7 @@ public class PROMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadr
      */
     @Override
     public void setQualityScores(final double[] qualityScores) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         internalSetQualityScores(qualityScores);
     }
 
@@ -299,116 +288,16 @@ public class PROMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadr
      * @throws RobustEstimatorException if estimation fails for any reason
      *                                  (i.e. numerical instability, no solution available, etc).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public DualAbsoluteQuadric estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        final var innerEstimator = new PROMedSRobustEstimator<DualAbsoluteQuadric>(new PROMedSRobustEstimatorListener<>() {
-
-            // subset of cameras picked on each iteration
-            private final List<PinholeCamera> subsetCameras = new ArrayList<>();
-
-            @Override
-            public double getThreshold() {
-                return stopThreshold;
-            }
-
-            @Override
-            public int getTotalSamples() {
-                return cameras.size();
-            }
-
-            @Override
-            public int getSubsetSize() {
-                return daqEstimator.getMinNumberOfRequiredCameras();
-            }
-
-            @Override
-            public void estimatePreliminarSolutions(
-                    final int[] samplesIndices, final List<DualAbsoluteQuadric> solutions) {
-                subsetCameras.clear();
-                for (final var samplesIndex : samplesIndices) {
-                    subsetCameras.add(cameras.get(samplesIndex));
-                }
-
-                try {
-                    daqEstimator.setLMSESolutionAllowed(false);
-                    daqEstimator.setCameras(subsetCameras);
-
-                    final var daq = daqEstimator.estimate();
-                    solutions.add(daq);
-                } catch (final Exception e) {
-                    // if anything fails, no solution is added
-                }
-            }
-
-            @Override
-            public double computeResidual(final DualAbsoluteQuadric currentEstimation, final int i) {
-                return residual(currentEstimation, cameras.get(i));
-            }
-
-            @Override
-            public boolean isReady() {
-                return PROMedSDualAbsoluteQuadricRobustEstimator.this.isReady();
-            }
-
-            @Override
-            public void onEstimateStart(final RobustEstimator<DualAbsoluteQuadric> estimator) {
-                if (listener != null) {
-                    listener.onEstimateStart(PROMedSDualAbsoluteQuadricRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateEnd(final RobustEstimator<DualAbsoluteQuadric> estimator) {
-                if (listener != null) {
-                    listener.onEstimateEnd(PROMedSDualAbsoluteQuadricRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateNextIteration(
-                    final RobustEstimator<DualAbsoluteQuadric> estimator, final int iteration) {
-                if (listener != null) {
-                    listener.onEstimateNextIteration(PROMedSDualAbsoluteQuadricRobustEstimator.this,
-                            iteration);
-                }
-            }
-
-            @Override
-            public void onEstimateProgressChange(
-                    final RobustEstimator<DualAbsoluteQuadric> estimator, final float progress) {
-                if (listener != null) {
-                    listener.onEstimateProgressChange(PROMedSDualAbsoluteQuadricRobustEstimator.this,
-                            progress);
-                }
-            }
-
-            @Override
-            public double[] getQualityScores() {
-                return qualityScores;
-            }
-        });
-
-        try {
-            locked = true;
+        return estimateLocked(() -> {
+            final var innerEstimator = new PROMedSRobustEstimator<DualAbsoluteQuadric>(
+                    new DualAbsoluteQuadricInnerListener(this, stopThreshold, qualityScores));
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             return innerEstimator.estimate();
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final com.irurueta.numerical.NotReadyException e) {
-            throw new NotReadyException(e);
-        } finally {
-            locked = false;
-        }
+        });
     }
 
     /**
@@ -426,16 +315,16 @@ public class PROMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadr
      * This method is used internally and does not check whether instance is
      * locked or not.
      *
-     * @param qualityScores quality scores to be set.
+     * @param newQualityScores quality scores to be set.
      * @throws IllegalArgumentException if provided quality scores length is
      *                                  smaller than the minimum number of required homographies for
      *                                  current settings.
      */
-    private void internalSetQualityScores(final double[] qualityScores) {
-        if (qualityScores.length < daqEstimator.getMinNumberOfRequiredCameras()) {
+    private void internalSetQualityScores(final double[] newQualityScores) {
+        if (newQualityScores.length < daqEstimator.getMinNumberOfRequiredCameras()) {
             throw new IllegalArgumentException();
         }
 
-        this.qualityScores = qualityScores;
+        this.qualityScores = newQualityScores;
     }
 }

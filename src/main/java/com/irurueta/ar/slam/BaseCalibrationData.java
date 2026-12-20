@@ -29,6 +29,16 @@ import java.io.Serializable;
 public abstract class BaseCalibrationData implements Serializable {
 
     /**
+     * Error message: wrong covariance size.
+     */
+    private static final String WRONG_COVARIANCE_SIZE = "wrong covariance size";
+
+    /**
+     * Error message: wrong mean length.
+     */
+    private static final String WRONG_MEAN_LENGTH = "wrong mean length";
+
+    /**
      * Length of control signal.
      */
     private final int controlLength;
@@ -107,7 +117,7 @@ public abstract class BaseCalibrationData implements Serializable {
      */
     public void setControlMean(final double[] controlMean) {
         if (controlMean.length != controlLength) {
-            throw new IllegalArgumentException("wrong mean length");
+            throw new IllegalArgumentException(WRONG_MEAN_LENGTH);
         }
 
         this.controlMean = controlMean;
@@ -132,7 +142,7 @@ public abstract class BaseCalibrationData implements Serializable {
      */
     public void setControlCovariance(final Matrix controlCovariance) {
         if (controlCovariance.getRows() != controlLength || controlCovariance.getColumns() != controlLength) {
-            throw new IllegalArgumentException("wrong covariance size");
+            throw new IllegalArgumentException(WRONG_COVARIANCE_SIZE);
         }
 
         this.controlCovariance = controlCovariance;
@@ -143,21 +153,21 @@ public abstract class BaseCalibrationData implements Serializable {
      * signal and to take into account for estimation process noise during
      * Kalman prediction stage.
      *
-     * @param controlMean       control signal mean.
-     * @param controlCovariance control signal covariance.
+     * @param newControlMean       control signal mean.
+     * @param newControlCovariance control signal covariance.
      * @throws IllegalArgumentException if provided mean or covariance do not
      *                                  have proper size or length.
      */
-    public void setControlMeanAndCovariance(final double[] controlMean, final Matrix controlCovariance) {
-        if (controlMean.length != controlLength) {
-            throw new IllegalArgumentException("wrong mean length");
+    public void setControlMeanAndCovariance(final double[] newControlMean, final Matrix newControlCovariance) {
+        if (newControlMean.length != controlLength) {
+            throw new IllegalArgumentException(WRONG_MEAN_LENGTH);
         }
-        if (controlCovariance.getRows() != controlLength || controlCovariance.getColumns() != controlLength) {
-            throw new IllegalArgumentException("wrong covariance size");
+        if (newControlCovariance.getRows() != controlLength || newControlCovariance.getColumns() != controlLength) {
+            throw new IllegalArgumentException(WRONG_COVARIANCE_SIZE);
         }
 
-        this.controlMean = controlMean;
-        this.controlCovariance = controlCovariance;
+        this.controlMean = newControlMean;
+        this.controlCovariance = newControlCovariance;
     }
 
     /**

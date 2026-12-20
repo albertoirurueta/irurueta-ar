@@ -139,16 +139,19 @@ public class AbsoluteOrientationConstantVelocityModelSlamCalibrator extends
         final var deltaAngularSpeedZ = accumulatedAngularSpeedSampleZ - lastAngularSpeedZ;
         final var deltaTimestamp = (timestamp - lastTimestampNanos) * NANOS_TO_SECONDS;
 
-        sample[0] = deltaOrientation.getA();
-        sample[1] = deltaOrientation.getB();
-        sample[2] = deltaOrientation.getC();
-        sample[3] = deltaOrientation.getD();
-        sample[4] = accumulatedAccelerationSampleX * deltaTimestamp;
-        sample[5] = accumulatedAccelerationSampleY * deltaTimestamp;
-        sample[6] = accumulatedAccelerationSampleZ * deltaTimestamp;
-        sample[7] = deltaAngularSpeedX;
-        sample[8] = deltaAngularSpeedY;
-        sample[9] = deltaAngularSpeedZ;
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_QUATERNION_A_INDEX] = deltaOrientation.getA();
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_QUATERNION_B_INDEX] = deltaOrientation.getB();
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_QUATERNION_C_INDEX] = deltaOrientation.getC();
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_QUATERNION_D_INDEX] = deltaOrientation.getD();
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_VELOCITY_X_INDEX] =
+                accumulatedAccelerationSampleX * deltaTimestamp;
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_VELOCITY_Y_INDEX] =
+                accumulatedAccelerationSampleY * deltaTimestamp;
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_VELOCITY_Z_INDEX] =
+                accumulatedAccelerationSampleZ * deltaTimestamp;
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_ANGULAR_SPEED_X_INDEX] = deltaAngularSpeedX;
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_ANGULAR_SPEED_Y_INDEX] = deltaAngularSpeedY;
+        sample[ConstantVelocityStateIndices.ORIENTED_CONTROL_ANGULAR_SPEED_Z_INDEX] = deltaAngularSpeedZ;
         updateSample();
 
         lastOrientation.combine(deltaOrientation);

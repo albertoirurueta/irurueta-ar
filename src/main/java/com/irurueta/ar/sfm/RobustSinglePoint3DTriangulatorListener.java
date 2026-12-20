@@ -26,14 +26,14 @@ public interface RobustSinglePoint3DTriangulatorListener {
      *
      * @param triangulator reference to robust triangulator.
      */
-    void onTriangulateStart(final RobustSinglePoint3DTriangulator triangulator);
+    void onTriangulateStart(RobustSinglePoint3DTriangulator triangulator);
 
     /**
      * Called when triangulation ends.
      *
      * @param triangulator reference to robust triangulator.
      */
-    void onTriangulateEnd(final RobustSinglePoint3DTriangulator triangulator);
+    void onTriangulateEnd(RobustSinglePoint3DTriangulator triangulator);
 
     /**
      * Called when robust triangulator iterates to refine a possible solution.
@@ -41,7 +41,7 @@ public interface RobustSinglePoint3DTriangulatorListener {
      * @param triangulator reference to robust triangulator.
      * @param iteration    current iteration.
      */
-    void onTriangulateNextIteration(final RobustSinglePoint3DTriangulator triangulator, final int iteration);
+    void onTriangulateNextIteration(RobustSinglePoint3DTriangulator triangulator, int iteration);
 
     /**
      * Called when estimation progress changes significantly.
@@ -50,5 +50,5 @@ public interface RobustSinglePoint3DTriangulatorListener {
      * @param progress     progress of estimation expressed as a value between 0.0
      *                     and 1.0.
      */
-    void onTriangulateProgressChange(final RobustSinglePoint3DTriangulator triangulator, final float progress);
+    void onTriangulateProgressChange(RobustSinglePoint3DTriangulator triangulator, float progress);
 }

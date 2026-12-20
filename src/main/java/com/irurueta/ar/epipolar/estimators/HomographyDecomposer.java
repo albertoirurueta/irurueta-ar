@@ -42,7 +42,7 @@ import java.util.List;
  * environment.
  */
 @SuppressWarnings("DuplicatedCode")
-public class HomographyDecomposer {
+public class HomographyDecomposer extends HomographyViewsSettings {
 
     /**
      * Number of inhomogeneous coordinates in 3D.
@@ -55,19 +55,9 @@ public class HomographyDecomposer {
     public static final double EQUAL_SINGULAR_VALUE_THRESHOLD = 1e-12;
 
     /**
-     * 2D transformation relating two views (left view to right view).
+     * Error message: undefined plane normal.
      */
-    private Transformation2D homography;
-
-    /**
-     * Intrinsic parameters to be used on left view.
-     */
-    private PinholeCameraIntrinsicParameters leftIntrinsics;
-
-    /**
-     * Intrinsic parameters to be used on right view.
-     */
-    private PinholeCameraIntrinsicParameters rightIntrinsics;
+    private static final String UNDEFINED_PLANE_NORMAL = "undefined plane normal";
 
     /**
      * Listener to handle events raised by this instance.
@@ -96,9 +86,7 @@ public class HomographyDecomposer {
     public HomographyDecomposer(final Transformation2D homography,
                                 final PinholeCameraIntrinsicParameters leftIntrinsics,
                                 final PinholeCameraIntrinsicParameters rightIntrinsics) {
-        this.homography = homography;
-        this.leftIntrinsics = leftIntrinsics;
-        this.rightIntrinsics = rightIntrinsics;
+        super(homography, leftIntrinsics, rightIntrinsics);
     }
 
     /**
@@ -116,72 +104,6 @@ public class HomographyDecomposer {
                                 final HomographyDecomposerListener listener) {
         this(homography, leftIntrinsics, rightIntrinsics);
         this.listener = listener;
-    }
-
-    /**
-     * Gets 2D transformation relating two views (left view to right view).
-     *
-     * @return 2D transformation relating two views.
-     */
-    public Transformation2D getHomography() {
-        return homography;
-    }
-
-    /**
-     * Sets 2D transformation relating two views (left view to right view).
-     *
-     * @param homography 2D transformation relating two views.
-     * @throws LockedException if estimator is locked.
-     */
-    public void setHomography(final Transformation2D homography) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.homography = homography;
-    }
-
-    /**
-     * Gets intrinsic parameters to be used on left view.
-     *
-     * @return intrinsic parameters to be used on left view.
-     */
-    public PinholeCameraIntrinsicParameters getLeftIntrinsics() {
-        return leftIntrinsics;
-    }
-
-    /**
-     * Sets intrinsic parameters to be used on left view.
-     *
-     * @param leftIntrinsics intrinsic parameters to be used on left view.
-     * @throws LockedException if estimator is locked.
-     */
-    public void setLeftIntrinsics(final PinholeCameraIntrinsicParameters leftIntrinsics) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.leftIntrinsics = leftIntrinsics;
-    }
-
-    /**
-     * Gets intrinsic parameters to be used on right view.
-     *
-     * @return intrinsic parameters to be used on right view.
-     */
-    public PinholeCameraIntrinsicParameters getRightIntrinsics() {
-        return rightIntrinsics;
-    }
-
-    /**
-     * Sets intrinsic parameters to be used on right view.
-     *
-     * @param rightIntrinsics intrinsic parameters to be used on right view.
-     * @throws LockedException if estimator is locked.
-     */
-    public void setRightIntrinsics(final PinholeCameraIntrinsicParameters rightIntrinsics) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.rightIntrinsics = rightIntrinsics;
     }
 
     /**
@@ -207,18 +129,9 @@ public class HomographyDecomposer {
      *
      * @return true if decomposer is locked, false otherwise.
      */
+    @Override
     public boolean isLocked() {
         return locked;
-    }
-
-    /**
-     * Indicates whether decomposer is ready to start the decomposition when all
-     * required data has been provided.
-     *
-     * @return true if decomposer is ready, false otherwise.
-     */
-    public boolean isReady() {
-        return homography != null && leftIntrinsics != null && rightIntrinsics != null;
     }
 
     /**
@@ -386,7 +299,7 @@ public class HomographyDecomposer {
                 r2 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
                 r3 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
                 r4 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
-            } catch (final AlgebraException ignore) {
+            } catch (final AlgebraException ignored) {
                 // never thrown
             }
 
@@ -435,7 +348,7 @@ public class HomographyDecomposer {
             try {
                 r1 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
                 r2 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);
-            } catch (final AlgebraException ignore) {
+            } catch (final AlgebraException ignored) {
                 // never thrown
             }
 
@@ -463,7 +376,7 @@ public class HomographyDecomposer {
 
         } else {
             // Three equal singular values
-            throw new HomographyDecomposerException("undefined plane normal");
+            throw new HomographyDecomposerException(UNDEFINED_PLANE_NORMAL);
         }
     }
 
@@ -501,7 +414,7 @@ public class HomographyDecomposer {
     }
 
     /**
-     * Decomposes one possible solution using provided singular values and signs
+     * Decomposes one possible solution using provided singular values and signs.
      *
      * @param singularValues singular values to use for
      * @param n              array where plane normal will be store.
@@ -524,10 +437,12 @@ public class HomographyDecomposer {
             // Three different singular values
             if (d2 > 0.0) {
                 // Three different singular values d1 != d2 != d3 and d'= d2 > 0
-                return decomposeFromThreeDifferentSingularValuesPositive(d1, d2, d3, n, r, t, positive1, positive3);
+                return decomposeFromThreeDifferentSingularValuesPositive(
+                        new SingularValues(d1, d2, d3), n, r, t, positive1, positive3);
             } else {
                 // Three different singular values and d' = d2 < 0
-                return decomposeFromThreeDifferentSingularValuesNegative(d1, d2, d3, n, r, t, positive1, positive3);
+                return decomposeFromThreeDifferentSingularValuesNegative(
+                        new SingularValues(d1, d2, d3), n, r, t, positive1, positive3);
             }
         }
         if (areTwoEqualSingularValues(singularValues)) {
@@ -543,7 +458,7 @@ public class HomographyDecomposer {
             }
         } else {
             // Three equal singular values
-            throw new HomographyDecomposerException("undefined plane normal");
+            throw new HomographyDecomposerException(UNDEFINED_PLANE_NORMAL);
         }
     }
 
@@ -648,9 +563,7 @@ public class HomographyDecomposer {
      * assuming that there are three different singular values and that d2 is
      * negative.
      *
-     * @param d1        1st singular value.
-     * @param d2        2nd singular value.
-     * @param d3        3rd singular value.
+     * @param values    three different singular values.
      * @param n         plane normal.
      * @param r         rotation.
      * @param t         translation.
@@ -659,60 +572,9 @@ public class HomographyDecomposer {
      * @return distance to plane.
      */
     private double decomposeFromThreeDifferentSingularValuesNegative(
-            final double d1, final double d2, final double d3, final double[] n, final Matrix r, final double[] t,
+            final SingularValues values, final double[] n, final Matrix r, final double[] t,
             final boolean positive1, final boolean positive3) {
-        final var d1Sqr = d1 * d1;
-        final var d2Sqr = d2 * d2;
-        final var d3Sqr = d3 * d3;
-
-        // compute plane normal
-        final var denom = d1Sqr - d3Sqr;
-
-        var x1 = Math.sqrt((d1Sqr - d2Sqr) / denom);
-        if (!positive1) {
-            x1 = -x1;
-        }
-
-        final var x2 = 0.0;
-
-        var x3 = Math.sqrt((d2Sqr - d3Sqr) / denom);
-        if (!positive3) {
-            x3 = -x3;
-        }
-
-        // fill plane normal solution
-        n[0] = x1;
-        n[1] = x2;
-        n[2] = x3;
-
-        // compute rotation
-        final var x1Sqr = x1 * x1;
-        final var x3Sqr = x3 * x3;
-
-        final var sinTheta = (d1 + d3) * x1 * x3 / d2;
-        final var cosTheta = (d3 * x1Sqr - d1 * x3Sqr) / d2;
-
-        // fill rotation matrix
-        r.setElementAt(0, 0, cosTheta);
-        r.setElementAt(1, 0, 0.0);
-        r.setElementAt(2, 0, sinTheta);
-
-        r.setElementAt(0, 1, 0.0);
-        r.setElementAt(1, 1, 1.0);
-        r.setElementAt(2, 1, 0.0);
-
-        r.setElementAt(0, 2, -sinTheta);
-        r.setElementAt(1, 2, 0.0);
-        r.setElementAt(2, 2, cosTheta);
-
-        // compute translation
-        final var sum = d1 + d3;
-        t[0] = sum * x1;
-        t[1] = 0.0;
-        t[2] = sum * x3;
-
-        // plane distance
-        return d2;
+        return decomposeFromThreeDifferentSingularValues(values, n, r, t, positive1, positive3, true);
     }
 
     /**
@@ -720,9 +582,7 @@ public class HomographyDecomposer {
      * assuming that there are three different singular values and that d2 is
      * positive.
      *
-     * @param d1        1st singular value.
-     * @param d2        2nd singular value.
-     * @param d3        3rd singular value.
+     * @param values    three different singular values.
      * @param n         plane normal.
      * @param r         rotation.
      * @param t         translation.
@@ -731,8 +591,30 @@ public class HomographyDecomposer {
      * @return distance to plane.
      */
     private double decomposeFromThreeDifferentSingularValuesPositive(
-            final double d1, final double d2, final double d3, final double[] n, final Matrix r, final double[] t,
+            final SingularValues values, final double[] n, final Matrix r, final double[] t,
             final boolean positive1, final boolean positive3) {
+        return decomposeFromThreeDifferentSingularValues(values, n, r, t, positive1, positive3, false);
+    }
+
+    /**
+     * Generates one homography decomposition using provided singular values and
+     * assuming that there are three different singular values.
+     *
+     * @param values    three different singular values.
+     * @param n         plane normal.
+     * @param r         rotation.
+     * @param t         translation.
+     * @param positive1 true to assume positive x1, false otherwise.
+     * @param positive3 true to assume positive x3, false otherwise.
+     * @param negative  true to assume that d2 is negative, false to assume that it is positive.
+     * @return distance to plane.
+     */
+    private static double decomposeFromThreeDifferentSingularValues(
+            final SingularValues values, final double[] n, final Matrix r, final double[] t,
+            final boolean positive1, final boolean positive3, final boolean negative) {
+        final var d1 = values.d1();
+        final var d2 = values.d2();
+        final var d3 = values.d3();
         final var d1Sqr = d1 * d1;
         final var d2Sqr = d2 * d2;
         final var d3Sqr = d3 * d3;
@@ -761,8 +643,15 @@ public class HomographyDecomposer {
         final var x1Sqr = x1 * x1;
         final var x3Sqr = x3 * x3;
 
-        final var sinTheta = (d1 - d3) * x1 * x3 / d2;
-        final var cosTheta = (d1 * x3Sqr + d3 * x1Sqr) / d2;
+        final double sinTheta;
+        final double cosTheta;
+        if (negative) {
+            sinTheta = (d1 + d3) * x1 * x3 / d2;
+            cosTheta = (d3 * x1Sqr - d1 * x3Sqr) / d2;
+        } else {
+            sinTheta = (d1 - d3) * x1 * x3 / d2;
+            cosTheta = (d1 * x3Sqr + d3 * x1Sqr) / d2;
+        }
 
         // fill rotation matrix
         r.setElementAt(0, 0, cosTheta);
@@ -777,12 +666,11 @@ public class HomographyDecomposer {
         r.setElementAt(1, 2, 0.0);
         r.setElementAt(2, 2, cosTheta);
 
-
         // compute translation
-        final var diff = d1 - d3;
-        t[0] = diff * x1;
+        final var factor = negative ? d1 + d3 : d1 - d3;
+        t[0] = factor * x1;
         t[1] = 0.0;
-        t[2] = -diff * x3;
+        t[2] = negative ? factor * x3 : -factor * x3;
 
         // plane distance
         return d2;
@@ -810,13 +698,23 @@ public class HomographyDecomposer {
         // and so we obtain:
         // H = K2^-1*G*K1, which is an homography in normalized coordinates
 
-        final var k1 = leftIntrinsics.getInternalMatrix();
-        final var invK2 = rightIntrinsics.getInverseInternalMatrix();
-        final var g = homography.asMatrix();
+        final var k1 = getLeftIntrinsics().getInternalMatrix();
+        final var invK2 = getRightIntrinsics().getInverseInternalMatrix();
+        final var g = getHomography().asMatrix();
 
         // compute H = K2^-1*G*K1
         g.multiply(k1);
         invK2.multiply(g);
         return invK2;
+    }
+
+    /**
+     * Three different singular values.
+     *
+     * @param d1 1st singular value.
+     * @param d2 2nd singular value.
+     * @param d3 3rd singular value.
+     */
+    private record SingularValues(double d1, double d2, double d3) {
     }
 }

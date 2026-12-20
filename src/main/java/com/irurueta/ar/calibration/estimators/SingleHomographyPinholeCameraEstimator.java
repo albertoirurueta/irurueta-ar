@@ -54,7 +54,7 @@ public class SingleHomographyPinholeCameraEstimator {
     /**
      * True when estimation is in progress.
      */
-    private boolean locked = false;
+    private boolean locked;
 
     /**
      * Listener to be notified of events such as when estimation starts or ends.
@@ -212,7 +212,7 @@ public class SingleHomographyPinholeCameraEstimator {
      * @throws SingleHomographyPinholeCameraEstimatorException if estimation
      *                                                         fails.
      */
-    public void estimate(PinholeCamera result) throws LockedException, NotReadyException,
+    public void estimate(final PinholeCamera result) throws LockedException, NotReadyException,
             SingleHomographyPinholeCameraEstimatorException {
         if (locked) {
             throw new LockedException();
@@ -260,15 +260,15 @@ public class SingleHomographyPinholeCameraEstimator {
     }
 
     /**
-     * Sets homography to estimate camera and intrinsic parameters.
+     * Sets newHomography to estimate camera and intrinsic parameters.
      *
-     * @param homography homography to be set.
-     * @throws NullPointerException if provided homography is null.
+     * @param newHomography newHomography to be set.
+     * @throws NullPointerException if provided newHomography is null.
      */
-    private void internalSetHomography(final Transformation2D homography) {
-        if (homography == null) {
+    private void internalSetHomography(final Transformation2D newHomography) {
+        if (newHomography == null) {
             throw new NullPointerException();
         }
-        this.homography = homography;
+        this.homography = newHomography;
     }
 }

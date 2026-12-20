@@ -15,9 +15,12 @@
  */
 package com.irurueta.ar.epipolar.refiners;
 
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
 import com.irurueta.geometry.HomogeneousPoint2D;
+import com.irurueta.geometry.InhomogeneousPoint2D;
 import com.irurueta.geometry.Line2D;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Transformation2D;
@@ -25,6 +28,8 @@ import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.refiners.PairMatchesAndInliersDataRefiner;
 import com.irurueta.geometry.refiners.RefinerException;
+import com.irurueta.numerical.fitting.FittingException;
+import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFitter;
 import com.irurueta.numerical.robust.InliersData;
 
 import java.util.BitSet;
@@ -41,7 +46,6 @@ import java.util.List;
  * degenerate (e.g. planar scene) and provided point correspondences would
  * generate an inaccurate fundamental matrix.
  */
-@SuppressWarnings("DuplicatedCode")
 public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefiner<Point2D, Point2D, Point2D> {
 
     /**
@@ -89,6 +93,7 @@ public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefin
      *                                    to generate a fundamental matrix and its corresponding
      *                                    epipolar geometry.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     protected RightEpipoleRefiner(
             final Point2D initialEpipoleEstimation, final boolean keepCovariance, final BitSet inliers,
             final double[] residuals, final int numInliers, final List<Point2D> samples1, final List<Point2D> samples2,
@@ -229,6 +234,116 @@ public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefin
     }
 
     /**
+     * Refines provided initial right epipole estimation using Levenberg-Marquardt fitting.
+     * This method always sets a value into provided result instance regardless
+     * of the fact that error has actually improved in LMSE terms or not.
+     *
+     * @param result      instance where refined estimation will be stored.
+     * @param homogeneous true to refine homogeneous coordinates of the epipole, false to refine inhomogeneous ones.
+     * @param maxIters    maximum allowed number of refinement iterations.
+     * @return true if result improves (decreases) in LMSE terms respect to
+     * initial estimation, false if no improvement has been achieved.
+     * @throws NotReadyException if not enough input data has been provided.
+     * @throws LockedException   if estimator is locked because refinement is
+     *                           already in progress.
+     * @throws RefinerException  if refinement fails for some reason (e.g. unable
+     *                           to converge to a result).
+     */
+    boolean refineEpipole(final Point2D result, final boolean homogeneous, final int maxIters)
+            throws NotReadyException, LockedException, RefinerException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (!isReady()) {
+            throw new NotReadyException();
+        }
+
+        locked = true;
+
+        if (listener != null) {
+            listener.onRefineStart(this, initialEstimation);
+        }
+
+        try {
+            final var epipole = homogeneous
+                    ? new HomogeneousPoint2D(initialEstimation) : new InhomogeneousPoint2D(initialEstimation);
+            var errorDecreased = false;
+            boolean iterErrorDecreased;
+            var numIter = 0;
+            do {
+                final var fundamentalMatrix = new FundamentalMatrix();
+                computeFundamentalMatrix(homography, epipole, fundamentalMatrix);
+                final var initialTotalResidual = totalResidual(fundamentalMatrix);
+                final var initParams = epipole.asArray();
+
+                // output values to be fitted/optimized will contain residuals
+                final var y = new double[numInliers];
+                // input values will contain 2 points to compute residuals
+                final var nDims = 2 * (homogeneous ? Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH
+                        : Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH);
+                final var x = new Matrix(numInliers, nDims);
+                RefinementSupport.fillInliers(inliers, samples1, samples2, residuals, homogeneous, x, y);
+
+                final var evaluator = new EpipoleEvaluator(initParams, homography, homogeneous, this::residual);
+
+                final var fitter = new LevenbergMarquardtMultiDimensionFitter(evaluator, x, y,
+                        getRefinementStandardDeviation());
+
+                fitter.fit();
+
+                // obtain estimated params
+                final var params = fitter.getA();
+
+                // update initial epipole for next iteration
+                setCoordinates(epipole, params, homogeneous);
+
+                computeFundamentalMatrix(homography, epipole, fundamentalMatrix);
+
+                final var finalTotalResidual = totalResidual(fundamentalMatrix);
+                iterErrorDecreased = finalTotalResidual < initialTotalResidual;
+                if (iterErrorDecreased || !errorDecreased) {
+                    errorDecreased = true;
+                    // update final result
+                    setCoordinates(result, params, homogeneous);
+
+                    if (keepCovariance) {
+                        // keep covariance
+                        covariance = fitter.getCovar();
+                    }
+                }
+                numIter++;
+            } while (iterErrorDecreased && numIter < maxIters);
+
+            if (listener != null) {
+                listener.onRefineEnd(this, initialEstimation, result, errorDecreased);
+            }
+
+            return errorDecreased;
+
+        } catch (final InvalidFundamentalMatrixException | WrongSizeException | FittingException
+                | com.irurueta.numerical.NotReadyException | RuntimeException e) {
+            throw new RefinerException(e);
+        } finally {
+            locked = false;
+        }
+    }
+
+    /**
+     * Sets the coordinates of a point from the fitted parameters.
+     *
+     * @param point       point to be updated.
+     * @param params      fitted parameters.
+     * @param homogeneous true to set homogeneous coordinates, false to set inhomogeneous ones.
+     */
+    private static void setCoordinates(final Point2D point, final double[] params, final boolean homogeneous) {
+        if (homogeneous) {
+            point.setHomogeneousCoordinates(params[0], params[1], params[2]);
+        } else {
+            point.setInhomogeneousCoordinates(params[0], params[1]);
+        }
+    }
+
+    /**
      * Computes the residual between a fundamental matrix and a pair of matched
      * points.
      *
@@ -239,19 +354,7 @@ public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefin
      */
     protected double residual(
             final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint) {
-        try {
-            leftPoint.normalize();
-            rightPoint.normalize();
-            fundamentalMatrix.normalize();
-            fundamentalMatrix.leftEpipolarLine(rightPoint, testLine);
-            final var leftDistance = Math.abs(testLine.signedDistance(leftPoint));
-            fundamentalMatrix.rightEpipolarLine(leftPoint, testLine);
-            final var rightDistance = Math.abs(testLine.signedDistance(rightPoint));
-            // return average distance as an error residual
-            return 0.5 * (leftDistance + rightDistance);
-        } catch (final NotReadyException e) {
-            return Double.MAX_VALUE;
-        }
+        return RefinementSupport.residual(fundamentalMatrix, leftPoint, rightPoint, testLine);
     }
 
     /**
@@ -261,20 +364,6 @@ public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefin
      * @return total residual.
      */
     protected double totalResidual(final FundamentalMatrix fundamentalMatrix) {
-        var result = 0.0;
-
-        final var nSamples = inliers.length();
-        for (var i = 0; i < nSamples; i++) {
-            if (inliers.get(i)) {
-                // sample is inlier
-                final var leftPoint = samples1.get(i);
-                final var rightPoint = samples2.get(i);
-                leftPoint.normalize();
-                rightPoint.normalize();
-                result += residual(fundamentalMatrix, leftPoint, rightPoint);
-            }
-        }
-
-        return result;
+        return RefinementSupport.totalResidual(fundamentalMatrix, inliers, samples1, samples2, testLine);
     }
 }

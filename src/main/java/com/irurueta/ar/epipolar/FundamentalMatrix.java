@@ -57,6 +57,11 @@ public class FundamentalMatrix implements Serializable {
     public static final int FUNDAMENTAL_MATRIX_RANK = 2;
 
     /**
+     * Column of a camera matrix containing its translation.
+     */
+    private static final int CAMERA_TRANSLATION_COLUMN = PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS - 1;
+
+    /**
      * Contains the internal representation of the fundamental matrix, which is
      * a 3x3 matrix having rank 2 defined up to scale.
      */
@@ -156,18 +161,18 @@ public class FundamentalMatrix implements Serializable {
      * instance.
      * This method makes a copy of provided matrix.
      *
-     * @param internalMatrix matrix to be assigned to this instance.
+     * @param newInternalMatrix matrix to be assigned to this instance.
      * @throws InvalidFundamentalMatrixException if provided matrix is not 3x3
      *                                           or does not have rank 2.
      */
-    private void internalSetInternalMatrix(final Matrix internalMatrix) throws InvalidFundamentalMatrixException {
-        if (!isValidInternalMatrix(internalMatrix)) {
+    private void internalSetInternalMatrix(final Matrix newInternalMatrix) throws InvalidFundamentalMatrixException {
+        if (!isValidInternalMatrix(newInternalMatrix)) {
             throw new InvalidFundamentalMatrixException();
         }
 
         // because provided matrix is valid, we proceed to setting it
 
-        this.internalMatrix = new Matrix(internalMatrix);
+        this.internalMatrix = new Matrix(newInternalMatrix);
         normalized = false;
         leftEpipole = rightEpipole = null;
     }
@@ -294,13 +299,13 @@ public class FundamentalMatrix implements Serializable {
      * Sets fundamental matrix from provided 2D homography and right epipole.
      *
      * @param homography   2D homography.
-     * @param rightEpipole right epipole.
+     * @param newRightEpipole right epipole.
      * @throws InvalidFundamentalMatrixException if resulting fundamental matrix
      *                                           is invalid, typically because of numerical instabilities.
      */
-    public void setFromHomography(final Transformation2D homography, final Point2D rightEpipole)
+    public void setFromHomography(final Transformation2D homography, final Point2D newRightEpipole)
             throws InvalidFundamentalMatrixException {
-        internalSetFromHomography(homography, rightEpipole);
+        internalSetFromHomography(homography, newRightEpipole);
     }
 
     /**
@@ -308,25 +313,25 @@ public class FundamentalMatrix implements Serializable {
      * and right epipole.
      *
      * @param homography   2D homography.
-     * @param rightEpipole right epipole.
+     * @param newRightEpipole right epipole.
      * @throws InvalidFundamentalMatrixException if resulting fundamental matrix
      *                                           is invalid, typically because of numerical instabilities.
      */
     private void internalSetFromHomography(
-            final Transformation2D homography, final Point2D rightEpipole) throws InvalidFundamentalMatrixException {
+            final Transformation2D homography, final Point2D newRightEpipole) throws InvalidFundamentalMatrixException {
 
-        rightEpipole.normalize();
+        newRightEpipole.normalize();
 
         Matrix f = null;
         try {
             f = Utils.skewMatrix(new double[]{
-                    rightEpipole.getHomX(),
-                    rightEpipole.getHomY(),
-                    rightEpipole.getHomW()
+                    newRightEpipole.getHomX(),
+                    newRightEpipole.getHomY(),
+                    newRightEpipole.getHomW()
             });
 
             f.multiply(homography.asMatrix());
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never happens
         }
 
@@ -369,19 +374,18 @@ public class FundamentalMatrix implements Serializable {
      * @param result     line instance where result will be stored.
      * @throws NotReadyException if internal matrix has not yet been set.
      */
-    public void leftEpipolarLine(Point2D rightPoint, final Line2D result) throws NotReadyException {
+    public void leftEpipolarLine(final Point2D rightPoint, final Line2D result) throws NotReadyException {
 
         if (!isInternalMatrixAvailable()) {
             throw new NotReadyException();
         }
 
         //make sure that point is homogeneous
-        if (rightPoint.getType() != CoordinatesType.HOMOGENEOUS_COORDINATES) {
-            rightPoint = new HomogeneousPoint2D(rightPoint);
-        }
+        final var homogeneousPoint = rightPoint.getType() != CoordinatesType.HOMOGENEOUS_COORDINATES
+                ? new HomogeneousPoint2D(rightPoint) : rightPoint;
 
         // normalize to increase accuracy
-        rightPoint.normalize();
+        homogeneousPoint.normalize();
         normalize();
 
         // compute transposed fundamental matrix
@@ -389,14 +393,14 @@ public class FundamentalMatrix implements Serializable {
 
         // compute left epipolar line as the product of transposed fundamental
         // matrix with homogeneous right 2D point
-        final var rightPointArray = rightPoint.asArray();
+        final var rightPointArray = homogeneousPoint.asArray();
         final var rightPointMatrix = Matrix.newFromArray(rightPointArray, true);
 
         try {
             final var leftEpipolarLineMatrix = transFundMatrix.multiplyAndReturnNew(rightPointMatrix);
 
             result.setParameters(leftEpipolarLineMatrix.getBuffer());
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // this exception will never occur
         }
 
@@ -424,30 +428,29 @@ public class FundamentalMatrix implements Serializable {
      * @param result    line instance where result will be stored.
      * @throws NotReadyException if internal matrix has not yet been set.
      */
-    public void rightEpipolarLine(Point2D leftPoint, final Line2D result) throws NotReadyException {
+    public void rightEpipolarLine(final Point2D leftPoint, final Line2D result) throws NotReadyException {
 
         if (!isInternalMatrixAvailable()) {
             throw new NotReadyException();
         }
 
         // make sure that point is homogeneous
-        if (leftPoint.getType() != CoordinatesType.HOMOGENEOUS_COORDINATES) {
-            leftPoint = new HomogeneousPoint2D(leftPoint);
-        }
+        final var homogeneousPoint = leftPoint.getType() != CoordinatesType.HOMOGENEOUS_COORDINATES
+                ? new HomogeneousPoint2D(leftPoint) : leftPoint;
 
         // normalize to increase accuracy
-        leftPoint.normalize();
+        homogeneousPoint.normalize();
         normalize();
 
         // compute right epipolar line as the product of fundamental matrix with
         // homogeneous left 2D point
-        final var leftPointArray = leftPoint.asArray();
+        final var leftPointArray = homogeneousPoint.asArray();
         final var leftPointMatrix = Matrix.newFromArray(leftPointArray, true);
         try {
             final var rightEpipolarPointMatrix = internalMatrix.multiplyAndReturnNew(leftPointMatrix);
 
             result.setParameters(rightEpipolarPointMatrix.getBuffer());
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // this exception will never occur
         }
 
@@ -644,12 +647,12 @@ public class FundamentalMatrix implements Serializable {
             final var rightCameraMatrix = new Matrix(PinholeCamera.PINHOLE_CAMERA_MATRIX_ROWS,
                     PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS);
             rightCameraMatrix.setSubmatrix(0, 0, 2, 2, tmp);
-            rightCameraMatrix.setSubmatrix(0, 3, 2, 3, e2);
+            rightCameraMatrix.setSubmatrix(0, CAMERA_TRANSLATION_COLUMN, 2, CAMERA_TRANSLATION_COLUMN, e2);
 
             leftCamera.setInternalMatrix(leftCameraMatrix);
             rightCamera.setInternalMatrix(rightCameraMatrix);
 
-        } catch (final NotAvailableException | WrongSizeException ignore) {
+        } catch (final NotAvailableException | WrongSizeException ignored) {
             // never happens
         }
     }

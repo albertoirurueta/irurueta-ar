@@ -95,16 +95,6 @@ public class SampsonSingleCorrector extends SingleCorrector {
     }
 
     /**
-     * Gets type of correction being used.
-     *
-     * @return type of correction.
-     */
-    @Override
-    public CorrectorType getType() {
-        return CorrectorType.SAMPSON_CORRECTOR;
-    }
-
-    /**
      * Corrects the pair of provided matched points to be corrected using
      * provided fundamental matrix and stores the corrected points into provided
      * instances.
@@ -184,5 +174,15 @@ public class SampsonSingleCorrector extends SingleCorrector {
 
         correctedLeftPoint.setInhomogeneousCoordinates(correctedLeftX, correctedLeftY);
         correctedRightPoint.setInhomogeneousCoordinates(correctedRightX, correctedRightY);
+    }
+
+    /**
+     * Gets type of correction being used.
+     *
+     * @return type of correction.
+     */
+    @Override
+    public CorrectorType getType() {
+        return CorrectorType.SAMPSON_CORRECTOR;
     }
 }

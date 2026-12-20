@@ -17,7 +17,7 @@ package com.irurueta.ar.calibration.estimators;
 
 /**
  * Listener to be notified when estimation starts, finishes or any progress
- * changes
+ * changes.
  */
 public interface RadialDistortionEstimatorListener {
 
@@ -26,14 +26,14 @@ public interface RadialDistortionEstimatorListener {
      *
      * @param estimator reference to a radial distortion estimator.
      */
-    void onEstimateStart(final RadialDistortionEstimator estimator);
+    void onEstimateStart(RadialDistortionEstimator estimator);
 
     /**
      * Called when an estimator ends the radial distortion estimation process.
      *
      * @param estimator reference to a radial distortion estimator.
      */
-    void onEstimateEnd(final RadialDistortionEstimator estimator);
+    void onEstimateEnd(RadialDistortionEstimator estimator);
 
     /**
      * Called to notify changes in radial distortion estimation progress.
@@ -42,5 +42,5 @@ public interface RadialDistortionEstimatorListener {
      * @param progress  current percentage of progress expressed as a value
      *                  between 0.0f and 1.0f.
      */
-    void onEstimationProgressChange(final RadialDistortionEstimator estimator, final float progress);
+    void onEstimationProgressChange(RadialDistortionEstimator estimator, float progress);
 }

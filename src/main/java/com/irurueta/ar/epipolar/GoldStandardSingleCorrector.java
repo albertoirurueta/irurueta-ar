@@ -110,16 +110,6 @@ public class GoldStandardSingleCorrector extends SingleCorrector {
     }
 
     /**
-     * Gets type of correction being used.
-     *
-     * @return type of correction.
-     */
-    @Override
-    public CorrectorType getType() {
-        return CorrectorType.GOLD_STANDARD;
-    }
-
-    /**
      * Corrects the pair of provided matched points to be corrected using
      * provided fundamental matrix and stores the corrected points into provided
      * instances.
@@ -268,10 +258,10 @@ public class GoldStandardSingleCorrector extends SingleCorrector {
 
             final var realA = -tmp1 * c * Math.pow(f1, 4.0);
             final var realB = Math.pow(tmp2, 2.0) - ((Math.pow(a, 2) * d - a * b * c) * d + tmp4) * Math.pow(f1, 4.0);
-            final var realC = (4.0 * tmp2 * tmp5 - (2.0 * tmp1 * c * Math.pow(f1, 2.0) + tmp3 * d * Math.pow(f1, 4.0)));
+            final var realC = 4.0 * tmp2 * tmp5 - (2.0 * tmp1 * c * Math.pow(f1, 2.0) + tmp3 * d * Math.pow(f1, 4.0));
             final var realD = 2.0 * (tmp2 * tmp6 + 2.0 * Math.pow(tmp5, 2.0) - (tmp1 * d + tmp4) * Math.pow(f1, 2.0));
-            final var realE = (4.0 * tmp5 * tmp6 - (tmp1 * c + 2.0 * tmp3 * d * Math.pow(f1, 2.0)));
-            final var realF = (Math.pow(tmp6, 2.0) - (tmp1 * d + tmp4));
+            final var realE = 4.0 * tmp5 * tmp6 - (tmp1 * c + 2.0 * tmp3 * d * Math.pow(f1, 2.0));
+            final var realF = Math.pow(tmp6, 2.0) - (tmp1 * d + tmp4);
             final var realG = -tmp3 * d;
 
             final var complexA = new Complex(realA);
@@ -350,6 +340,16 @@ public class GoldStandardSingleCorrector extends SingleCorrector {
         } catch (final AlgebraException | GeometryException | NumericalException e) {
             throw new CorrectionException(e);
         }
+    }
+
+    /**
+     * Gets type of correction being used.
+     *
+     * @return type of correction.
+     */
+    @Override
+    public CorrectorType getType() {
+        return CorrectorType.GOLD_STANDARD;
     }
 
     /**

@@ -16,10 +16,6 @@
 package com.irurueta.ar.slam;
 
 import com.irurueta.algebra.Matrix;
-import com.irurueta.algebra.WrongSizeException;
-import com.irurueta.geometry.InhomogeneousPoint3D;
-import com.irurueta.geometry.Point3D;
-import com.irurueta.geometry.Quaternion;
 
 /**
  * Utility class to predict device state (position, orientation, linear
@@ -90,6 +86,93 @@ public class StatePredictor {
     public static final int CONTROL_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS = 16;
 
     /**
+     * Error message: jacobian wrt u must be 16x13.
+     */
+    private static final String JACOBIAN_WRT_U_MUST_BE_16X13 = "jacobian wrt u must be 16x13";
+
+    /**
+     * Error message: jacobian wrt x must be 16x16.
+     */
+    private static final String JACOBIAN_WRT_X_MUST_BE_16X16 = "jacobian wrt x must be 16x16";
+
+    /**
+     * Error message: result must have length 16.
+     */
+    private static final String RESULT_MUST_HAVE_LENGTH_16 = "result must have length 16";
+
+    /**
+     * Error message: u must have length 13.
+     */
+    private static final String U_MUST_HAVE_LENGTH_13 = "u must have length 13";
+
+    /**
+     * Error message: x must have length 16.
+     */
+    private static final String X_MUST_HAVE_LENGTH_16 = "x must have length 16";
+
+    /**
+     * Expected sizes and messages for validation of predict sizes arguments.
+     */
+    private static final StatePredictorSupport.SizeSpec PREDICT_SIZES =
+            new StatePredictorSupport.SizeSpec(
+                STATE_COMPONENTS,
+                CONTROL_COMPONENTS,
+                null, null, null, null, null);
+
+    /**
+     * Kind of prediction of predict model.
+     */
+    private static final StatePredictorSupport.Model PREDICT_MODEL =
+            new StatePredictorSupport.Model(true, false, false);
+
+    /**
+     * Expected sizes and messages for validation of position sizes arguments.
+     */
+    private static final StatePredictorSupport.SizeSpec POSITION_SIZES =
+            new StatePredictorSupport.SizeSpec(
+                STATE_WITH_POSITION_ADJUSTMENT_COMPONENTS,
+                CONTROL_WITH_POSITION_ADJUSTMENT_COMPONENTS,
+                null, null, null, null, null);
+
+    /**
+     * Kind of prediction of position model.
+     */
+    private static final StatePredictorSupport.Model POSITION_MODEL =
+            new StatePredictorSupport.Model(true, true, false);
+
+    /**
+     * Expected sizes and messages for validation of rotation sizes arguments.
+     */
+    private static final StatePredictorSupport.SizeSpec ROTATION_SIZES =
+            new StatePredictorSupport.SizeSpec(
+                STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS,
+                CONTROL_WITH_ROTATION_ADJUSTMENT_COMPONENTS,
+                X_MUST_HAVE_LENGTH_16, U_MUST_HAVE_LENGTH_13,
+                RESULT_MUST_HAVE_LENGTH_16, JACOBIAN_WRT_X_MUST_BE_16X16, JACOBIAN_WRT_U_MUST_BE_16X13);
+
+    /**
+     * Kind of prediction of rotation model.
+     */
+    private static final StatePredictorSupport.Model ROTATION_MODEL =
+            new StatePredictorSupport.Model(true, false, true);
+
+    /**
+     * Expected sizes and messages for validation of position and rotation sizes arguments.
+     */
+    private static final StatePredictorSupport.SizeSpec POSITION_AND_ROTATION_SIZES =
+            new StatePredictorSupport.SizeSpec(
+                STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS,
+                CONTROL_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS,
+                X_MUST_HAVE_LENGTH_16, U_MUST_HAVE_LENGTH_13,
+                RESULT_MUST_HAVE_LENGTH_16, JACOBIAN_WRT_X_MUST_BE_16X16, JACOBIAN_WRT_U_MUST_BE_16X13);
+
+    /**
+     * Kind of prediction of position and rotation model.
+     */
+    private static final StatePredictorSupport.Model POSITION_AND_ROTATION_MODEL =
+            new StatePredictorSupport.Model(true, true, true);
+
+    /**
      * Constructor.
      */
     private StatePredictor() {
@@ -123,169 +206,8 @@ public class StatePredictor {
     public static void predict(
             final double[] x, final double[] u, final double dt, final double[] result, final Matrix jacobianX,
             final Matrix jacobianU) {
-        if (x.length != STATE_COMPONENTS) {
-            // x must have length 16
-            throw new IllegalArgumentException();
-        }
-        if (u.length != CONTROL_COMPONENTS) {
-            // u must have length 9
-            throw new IllegalArgumentException();
-        }
-        if (result.length != STATE_COMPONENTS) {
-            // result must have length 16
-            throw new IllegalArgumentException();
-        }
-        if (jacobianX != null && (jacobianX.getRows() != STATE_COMPONENTS
-                || jacobianX.getColumns() != STATE_COMPONENTS)) {
-            // jacobian wrt x must be 16x16
-            throw new IllegalArgumentException();
-        }
-        if (jacobianU != null && (jacobianU.getRows() != STATE_COMPONENTS
-                || jacobianU.getColumns() != CONTROL_COMPONENTS)) {
-            // jacobian wrt u must be 16x9
-            throw new IllegalArgumentException();
-        }
-
-        // position
-        final var r = new InhomogeneousPoint3D(x[0], x[1], x[2]);
-
-        // orientation
-        var q = new Quaternion(x[3], x[4], x[5], x[6]);
-
-        // linear velocity
-        var vx = x[7];
-        var vy = x[8];
-        var vz = x[9];
-
-        // linear acceleration
-        var ax = x[10];
-        var ay = x[11];
-        var az = x[12];
-
-        // angular velocity
-        var wx = x[13];
-        var wy = x[14];
-        var wz = x[15];
-
-        // linear velocity change (control)
-        final var uvx = u[0];
-        final var uvy = u[1];
-        final var uvz = u[2];
-
-        // linear acceleration change (control)
-        final var uax = u[3];
-        final var uay = u[4];
-        final var uaz = u[5];
-
-        // angular velocity change (control)
-        final var uwx = u[6];
-        final var uwy = u[7];
-        final var uwz = u[8];
-
-        try {
-            // update velocity
-            final var vv = new Matrix(SPEED_COMPONENTS, SPEED_COMPONENTS);
-            final var va = new Matrix(SPEED_COMPONENTS, ACCELERATION_COMPONENTS);
-            final var v = VelocityPredictor.predict(vx, vy, vz, ax, ay, az, dt, vv, va);
-
-            // update position
-            Matrix rr = null;
-            Matrix rv = null;
-            Matrix ra = null;
-            if (jacobianX != null) {
-                rr = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
-                        Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
-                rv = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH, SPEED_COMPONENTS);
-                ra = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH, ACCELERATION_COMPONENTS);
-            }
-            PositionPredictor.predict(r, vx, vy, vz, ax, ay, az, dt, r, rr, rv, ra);
-
-            // update orientation
-            Matrix qq = null;
-            Matrix qw = null;
-            if (jacobianX != null) {
-                qq = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-                qw = new Matrix(Quaternion.N_PARAMS, ANGULAR_SPEED_COMPONENTS);
-            }
-            q = QuaternionPredictor.predict(q, wx, wy, wz, dt, true, qq, qw);
-
-            // set updated linear velocity
-            vx = v[0];
-            vy = v[1];
-            vz = v[2];
-
-            // apply control signals
-            vx += uvx;
-            vy += uvy;
-            vz += uvz;
-
-            ax += uax;
-            ay += uay;
-            az += uaz;
-
-            wx += uwx;
-            wy += uwy;
-            wz += uwz;
-
-            // set new state
-            result[0] = r.getInhomX();
-            result[1] = r.getInhomY();
-            result[2] = r.getInhomZ();
-
-            result[3] = q.getA();
-            result[4] = q.getB();
-            result[5] = q.getC();
-            result[6] = q.getD();
-
-            result[7] = vx;
-            result[8] = vy;
-            result[9] = vz;
-
-            result[10] = ax;
-            result[11] = ay;
-            result[12] = az;
-
-            result[13] = wx;
-            result[14] = wy;
-            result[15] = wz;
-
-            // jacobians
-            if (jacobianX != null) {
-                // [Rr   0   Rv  Ra  0  ]
-                // [0    Qq  0   0   Qw ]
-                // [0    0   Vv  Va  0  ]
-                // [0    0   0   eye 0  ]
-                // [0    0   0   0   eye]
-                jacobianX.initialize(0.0);
-                jacobianX.setSubmatrix(0, 0, 2, 2, rr);
-
-                jacobianX.setSubmatrix(3, 3, 6, 6, qq);
-
-                jacobianX.setSubmatrix(0, 7, 2, 9, rv);
-
-                jacobianX.setSubmatrix(7, 7, 9, 9, vv);
-
-                jacobianX.setSubmatrix(0, 10, 2, 12, ra);
-
-                jacobianX.setSubmatrix(7, 10, 9, 12, va);
-
-                jacobianX.setSubmatrix(3, 13, 6, 15, qw);
-
-                for (var i = 10; i < STATE_COMPONENTS; i++) {
-                    jacobianX.setElementAt(i, i, 1.0);
-                }
-            }
-
-            if (jacobianU != null) {
-                jacobianU.initialize(0.0);
-
-                for (int i = 7, j = 0; i < STATE_COMPONENTS; i++, j++) {
-                    jacobianU.setElementAt(i, j, 1.0);
-                }
-            }
-        } catch (final WrongSizeException ignore) {
-            // never thrown
-        }
+        StatePredictorSupport.checkSizes(x, u, result, jacobianX, jacobianU, PREDICT_SIZES);
+        StatePredictorSupport.predict(PREDICT_MODEL, x, u, dt, result, jacobianX, jacobianU);
     }
 
     /**
@@ -404,181 +326,8 @@ public class StatePredictor {
     public static void predictWithPositionAdjustment(
             final double[] x, final double[] u, final double dt, final double[] result, final Matrix jacobianX,
             final Matrix jacobianU) {
-        if (x.length != STATE_WITH_POSITION_ADJUSTMENT_COMPONENTS) {
-            // x must have length 16
-            throw new IllegalArgumentException();
-        }
-        if (u.length != CONTROL_WITH_POSITION_ADJUSTMENT_COMPONENTS) {
-            // u must have length 12
-            throw new IllegalArgumentException();
-        }
-        if (result.length != STATE_WITH_POSITION_ADJUSTMENT_COMPONENTS) {
-            // result must have length 16
-            throw new IllegalArgumentException();
-        }
-        if (jacobianX != null && (jacobianX.getRows() != STATE_WITH_POSITION_ADJUSTMENT_COMPONENTS
-                || jacobianX.getColumns() != STATE_WITH_POSITION_ADJUSTMENT_COMPONENTS)) {
-            // jacobian wrt x must be 16x16
-            throw new IllegalArgumentException();
-        }
-        if (jacobianU != null && (jacobianU.getRows() != STATE_WITH_POSITION_ADJUSTMENT_COMPONENTS
-                || jacobianU.getColumns() != CONTROL_WITH_POSITION_ADJUSTMENT_COMPONENTS)) {
-            // jacobian wrt u must be 16x12
-            throw new IllegalArgumentException();
-        }
-
-        // position
-        final var r = new InhomogeneousPoint3D(x[0], x[1], x[2]);
-
-        // orientation
-        var q = new Quaternion(x[3], x[4], x[5], x[6]);
-
-        // linear velocity
-        var vx = x[7];
-        var vy = x[8];
-        var vz = x[9];
-
-        // linear acceleration
-        var ax = x[10];
-        var ay = x[11];
-        var az = x[12];
-
-        // angular velocity
-        var wx = x[13];
-        var wy = x[14];
-        var wz = x[15];
-
-        // position change (control)
-        final var drx = u[0];
-        final var dry = u[1];
-        final var drz = u[2];
-
-        // linear velocity change (control)
-        final var uvx = u[3];
-        final var uvy = u[4];
-        final var uvz = u[5];
-
-        // linear acceleration change (control)
-        final var uax = u[6];
-        final var uay = u[7];
-        final var uaz = u[8];
-
-        // angular velocity change (control)
-        final var uwx = u[9];
-        final var uwy = u[10];
-        final var uwz = u[11];
-
-        try {
-            // update velocity
-            final var vv = new Matrix(SPEED_COMPONENTS, SPEED_COMPONENTS);
-            final var va = new Matrix(SPEED_COMPONENTS, ACCELERATION_COMPONENTS);
-            final var v = VelocityPredictor.predict(vx, vy, vz, ax, ay, az, dt, vv, va);
-
-            // update position
-            Matrix rr = null;
-            Matrix rv = null;
-            Matrix ra = null;
-            if (jacobianX != null) {
-                rr = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
-                        Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
-                rv = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH, SPEED_COMPONENTS);
-                ra = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH, ACCELERATION_COMPONENTS);
-            }
-            PositionPredictor.predictWithPositionAdjustment(r, drx, dry, drz, vx, vy, vz, ax, ay, az, dt, r, rr,
-                    null, rv, ra);
-
-            // update orientation
-            Matrix qq = null;
-            Matrix qw = null;
-            if (jacobianX != null) {
-                qq = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-                qw = new Matrix(Quaternion.N_PARAMS, ANGULAR_SPEED_COMPONENTS);
-            }
-            q = QuaternionPredictor.predict(q, wx, wy, wz, dt, true, qq, qw);
-
-            // set updated linear velocity
-            vx = v[0];
-            vy = v[1];
-            vz = v[2];
-
-            // apply control signals
-            vx += uvx;
-            vy += uvy;
-            vz += uvz;
-
-            ax += uax;
-            ay += uay;
-            az += uaz;
-
-            wx += uwx;
-            wy += uwy;
-            wz += uwz;
-
-            // set new state
-            result[0] = r.getInhomX();
-            result[1] = r.getInhomY();
-            result[2] = r.getInhomZ();
-
-            result[3] = q.getA();
-            result[4] = q.getB();
-            result[5] = q.getC();
-            result[6] = q.getD();
-
-            result[7] = vx;
-            result[8] = vy;
-            result[9] = vz;
-
-            result[10] = ax;
-            result[11] = ay;
-            result[12] = az;
-
-            result[13] = wx;
-            result[14] = wy;
-            result[15] = wz;
-
-            // jacobians
-            if (jacobianX != null) {
-                // [Rr   0   Rv  Ra  0  ]
-                // [0    Qq  0   0   Qw ]
-                // [0    0   Vv  Va  0  ]
-                // [0    0   0   eye 0  ]
-                // [0    0   0   0   eye]
-                jacobianX.initialize(0.0);
-                jacobianX.setSubmatrix(0, 0, 2, 2, rr);
-
-                jacobianX.setSubmatrix(3, 3, 6, 6, qq);
-
-                jacobianX.setSubmatrix(0, 7, 2, 9, rv);
-
-                jacobianX.setSubmatrix(7, 7, 9, 9, vv);
-
-                jacobianX.setSubmatrix(0, 10, 2, 12, ra);
-
-                jacobianX.setSubmatrix(7, 10, 9, 12, va);
-
-                jacobianX.setSubmatrix(3, 13, 6, 15, qw);
-
-                for (var i = 10; i < STATE_WITH_POSITION_ADJUSTMENT_COMPONENTS; i++) {
-                    jacobianX.setElementAt(i, i, 1.0);
-                }
-            }
-
-            if (jacobianU != null) {
-                jacobianU.initialize(0.0);
-
-                // variation of position
-                for (var i = 0; i < Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH; i++) {
-                    jacobianU.setElementAt(i, i, 1.0);
-                }
-                // variation of linear speed and acceleration, and angular speed
-                for (int i = 7, j = Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH;
-                     i < STATE_WITH_POSITION_ADJUSTMENT_COMPONENTS; i++, j++) {
-                    jacobianU.setElementAt(i, j, 1.0);
-                }
-            }
-        } catch (final WrongSizeException ignore) {
-            // never thrown
-        }
+        StatePredictorSupport.checkSizes(x, u, result, jacobianX, jacobianU, POSITION_SIZES);
+        StatePredictorSupport.predict(POSITION_MODEL, x, u, dt, result, jacobianX, jacobianU);
     }
 
     /**
@@ -704,176 +453,8 @@ public class StatePredictor {
     public static void predictWithRotationAdjustment(
             final double[] x, final double[] u, final double dt, final double[] result, final Matrix jacobianX,
             final Matrix jacobianU) {
-        if (x.length != STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS) {
-            throw new IllegalArgumentException("x must have length 16");
-        }
-        if (u.length != CONTROL_WITH_ROTATION_ADJUSTMENT_COMPONENTS) {
-            throw new IllegalArgumentException("u must have length 13");
-        }
-        if (result.length != STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS) {
-            throw new IllegalArgumentException("result must have length 16");
-        }
-        if (jacobianX != null && (jacobianX.getRows() != STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS
-                || jacobianX.getColumns() != STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt x must be 16x16");
-        }
-        if (jacobianU != null && (jacobianU.getRows() != STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS
-                || jacobianU.getColumns() != CONTROL_WITH_ROTATION_ADJUSTMENT_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt u must be 16x13");
-        }
-
-        // position
-        final var r = new InhomogeneousPoint3D(x[0], x[1], x[2]);
-
-        // orientation
-        var q = new Quaternion(x[3], x[4], x[5], x[6]);
-
-        // linear velocity
-        var vx = x[7];
-        var vy = x[8];
-        var vz = x[9];
-
-        // linear acceleration
-        var ax = x[10];
-        var ay = x[11];
-        var az = x[12];
-
-        // angular velocity
-        var wx = x[13];
-        var wy = x[14];
-        var wz = x[15];
-
-        // rotation change (control)
-        final var dq = new Quaternion(u[0], u[1], u[2], u[3]);
-
-        // linear velocity change (control)
-        final var uvx = u[4];
-        final var uvy = u[5];
-        final var uvz = u[6];
-
-        // linear acceleration change (control)
-        final var uax = u[7];
-        final var uay = u[8];
-        final var uaz = u[9];
-
-        // angular velocity change (control)
-        final var uwx = u[10];
-        final var uwy = u[11];
-        final var uwz = u[12];
-
-        try {
-            // update velocity
-            final var vv = new Matrix(SPEED_COMPONENTS, SPEED_COMPONENTS);
-            final var va = new Matrix(SPEED_COMPONENTS, ACCELERATION_COMPONENTS);
-            final var v = VelocityPredictor.predict(vx, vy, vz, ax, ay, az, dt, vv, va);
-
-            // update position
-            Matrix rr = null;
-            Matrix rv = null;
-            Matrix ra = null;
-            if (jacobianX != null) {
-                rr = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
-                        Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
-                rv = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH, SPEED_COMPONENTS);
-                ra = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH, ACCELERATION_COMPONENTS);
-            }
-            PositionPredictor.predict(r, vx, vy, vz, ax, ay, az, dt, r, rr, rv, ra);
-
-            // update orientation
-            Matrix qq = null;
-            Matrix qdq = null;
-            Matrix qw = null;
-            if (jacobianX != null) {
-                qq = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-                qw = new Matrix(Quaternion.N_PARAMS, ANGULAR_SPEED_COMPONENTS);
-            }
-            if (jacobianU != null) {
-                qdq = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-            }
-            q = QuaternionPredictor.predictWithRotationAdjustment(q, dq, wx, wy, wz, dt, qq, qdq, qw);
-
-
-            // set updated linear velocity
-            vx = v[0];
-            vy = v[1];
-            vz = v[2];
-
-            // apply control signals
-            vx += uvx;
-            vy += uvy;
-            vz += uvz;
-
-            ax += uax;
-            ay += uay;
-            az += uaz;
-
-            wx += uwx;
-            wy += uwy;
-            wz += uwz;
-
-            // set new state
-            result[0] = r.getInhomX();
-            result[1] = r.getInhomY();
-            result[2] = r.getInhomZ();
-
-            result[3] = q.getA();
-            result[4] = q.getB();
-            result[5] = q.getC();
-            result[6] = q.getD();
-
-            result[7] = vx;
-            result[8] = vy;
-            result[9] = vz;
-
-            result[10] = ax;
-            result[11] = ay;
-            result[12] = az;
-
-            result[13] = wx;
-            result[14] = wy;
-            result[15] = wz;
-
-            // jacobians
-            if (jacobianX != null) {
-                // [Rr   0   Rv  Ra  0  ]
-                // [0    Qq  0   0   Qw ]
-                // [0    0   Vv  Va  0  ]
-                // [0    0   0   eye 0  ]
-                // [0    0   0   0   eye]
-                jacobianX.initialize(0.0);
-                jacobianX.setSubmatrix(0, 0, 2, 2, rr);
-
-                jacobianX.setSubmatrix(3, 3, 6, 6, qq);
-
-                jacobianX.setSubmatrix(0, 7, 2, 9, rv);
-
-                jacobianX.setSubmatrix(7, 7, 9, 9, vv);
-
-                jacobianX.setSubmatrix(0, 10, 2, 12, ra);
-
-                jacobianX.setSubmatrix(7, 10, 9, 12, va);
-
-                jacobianX.setSubmatrix(3, 13, 6, 15, qw);
-
-                for (var i = 10; i < STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS; i++) {
-                    jacobianX.setElementAt(i, i, 1.0);
-                }
-            }
-
-            if (jacobianU != null) {
-                jacobianU.initialize(0.0);
-
-                // variation of rotation
-                jacobianU.setSubmatrix(3, 0, 6, 3, qdq);
-
-                // variation of linear speed and acceleration, and angular speed
-                for (int i = 7, j = Quaternion.N_PARAMS; i < STATE_WITH_ROTATION_ADJUSTMENT_COMPONENTS; i++, j++) {
-                    jacobianU.setElementAt(i, j, 1.0);
-                }
-            }
-        } catch (final WrongSizeException ignore) {
-            // never thrown
-        }
+        StatePredictorSupport.checkSizes(x, u, result, jacobianX, jacobianU, ROTATION_SIZES);
+        StatePredictorSupport.predict(ROTATION_MODEL, x, u, dt, result, jacobianX, jacobianU);
     }
 
     /**
@@ -1000,186 +581,8 @@ public class StatePredictor {
     public static void predictWithPositionAndRotationAdjustment(
             final double[] x, final double[] u, final double dt, final double[] result, final Matrix jacobianX,
             final Matrix jacobianU) {
-        if (x.length != STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS) {
-            throw new IllegalArgumentException("x must have length 16");
-        }
-        if (u.length != CONTROL_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS) {
-            throw new IllegalArgumentException("u must have length 13");
-        }
-        if (result.length != STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS) {
-            throw new IllegalArgumentException("result must have length 16");
-        }
-        if (jacobianX != null && (jacobianX.getRows() != STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS
-                || jacobianX.getColumns() != STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt x must be 16x16");
-        }
-        if (jacobianU != null && (jacobianU.getRows() != STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS
-                || jacobianU.getColumns() != CONTROL_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS)) {
-            throw new IllegalArgumentException("jacobian wrt u must be 16x13");
-        }
-
-        // position
-        final var r = new InhomogeneousPoint3D(x[0], x[1], x[2]);
-
-        // orientation
-        var q = new Quaternion(x[3], x[4], x[5], x[6]);
-
-        // linear velocity
-        var vx = x[7];
-        var vy = x[8];
-        var vz = x[9];
-
-        // linear acceleration
-        var ax = x[10];
-        var ay = x[11];
-        var az = x[12];
-
-        // angular velocity
-        var wx = x[13];
-        var wy = x[14];
-        var wz = x[15];
-
-        // position change (control)
-        final var drx = u[0];
-        final var dry = u[1];
-        final var drz = u[2];
-
-        // rotation change (control)
-        final var dq = new Quaternion(u[3], u[4], u[5], u[6]);
-
-        // linear velocity change (control)
-        final var uvx = u[7];
-        final var uvy = u[8];
-        final var uvz = u[9];
-
-        // linear acceleration change (control)
-        final var uax = u[10];
-        final var uay = u[11];
-        final var uaz = u[12];
-
-        // angular velocity change (control)
-        final var uwx = u[13];
-        final var uwy = u[14];
-        final var uwz = u[15];
-
-        try {
-            // update velocity
-            final var vv = new Matrix(SPEED_COMPONENTS, SPEED_COMPONENTS);
-            final var va = new Matrix(SPEED_COMPONENTS, ACCELERATION_COMPONENTS);
-            final var v = VelocityPredictor.predict(vx, vy, vz, ax, ay, az, dt, vv, va);
-
-            // update position
-            Matrix rr = null;
-            Matrix rv = null;
-            Matrix ra = null;
-            if (jacobianX != null) {
-                rr = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH,
-                        Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH);
-                rv = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH, SPEED_COMPONENTS);
-                ra = new Matrix(Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH, ACCELERATION_COMPONENTS);
-            }
-            PositionPredictor.predictWithPositionAdjustment(r, drx, dry, drz, vx, vy, vz, ax, ay, az, dt, r, rr,
-                    null, rv, ra);
-
-            // update orientation
-            Matrix qq = null;
-            Matrix qdq = null;
-            Matrix qw = null;
-            if (jacobianX != null) {
-                qq = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-                qw = new Matrix(Quaternion.N_PARAMS, ANGULAR_SPEED_COMPONENTS);
-            }
-            if (jacobianU != null) {
-                qdq = new Matrix(Quaternion.N_PARAMS, Quaternion.N_PARAMS);
-            }
-            q = QuaternionPredictor.predictWithRotationAdjustment(q, dq, wx, wy, wz, dt, qq, qdq, qw);
-
-            // set updated linear velocity
-            vx = v[0];
-            vy = v[1];
-            vz = v[2];
-
-            // apply control signals
-            vx += uvx;
-            vy += uvy;
-            vz += uvz;
-
-            ax += uax;
-            ay += uay;
-            az += uaz;
-
-            wx += uwx;
-            wy += uwy;
-            wz += uwz;
-
-            // set new state
-            result[0] = r.getInhomX();
-            result[1] = r.getInhomY();
-            result[2] = r.getInhomZ();
-
-            result[3] = q.getA();
-            result[4] = q.getB();
-            result[5] = q.getC();
-            result[6] = q.getD();
-
-            result[7] = vx;
-            result[8] = vy;
-            result[9] = vz;
-
-            result[10] = ax;
-            result[11] = ay;
-            result[12] = az;
-
-            result[13] = wx;
-            result[14] = wy;
-            result[15] = wz;
-
-            // jacobians
-            if (jacobianX != null) {
-                // [Rr   0   Rv  Ra  0  ]
-                // [0    Qq  0   0   Qw ]
-                // [0    0   Vv  Va  0  ]
-                // [0    0   0   eye 0  ]
-                // [0    0   0   0   eye]
-                jacobianX.initialize(0.0);
-                jacobianX.setSubmatrix(0, 0, 2, 2, rr);
-
-                jacobianX.setSubmatrix(3, 3, 6, 6, qq);
-
-                jacobianX.setSubmatrix(0, 7, 2, 9, rv);
-
-                jacobianX.setSubmatrix(7, 7, 9, 9, vv);
-
-                jacobianX.setSubmatrix(0, 10, 2, 12, ra);
-
-                jacobianX.setSubmatrix(7, 10, 9, 12, va);
-
-                jacobianX.setSubmatrix(3, 13, 6, 15, qw);
-
-                for (int i = 10; i < STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS; i++) {
-                    jacobianX.setElementAt(i, i, 1.0);
-                }
-            }
-
-            if (jacobianU != null) {
-                jacobianU.initialize(0.0);
-
-                // variation of position
-                for (var i = 0; i < Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH; i++) {
-                    jacobianU.setElementAt(i, i, 1.0);
-                }
-
-                // variation of rotation
-                jacobianU.setSubmatrix(3, 3, 6, 6, qdq);
-
-                // variation of linear speed and acceleration, and angular speed
-                for (var i = 7; i < STATE_WITH_POSITION_AND_ROTATION_ADJUSTMENT_COMPONENTS; i++) {
-                    jacobianU.setElementAt(i, i, 1.0);
-                }
-            }
-        } catch (final WrongSizeException ignore) {
-            // never thrown
-        }
+        StatePredictorSupport.checkSizes(x, u, result, jacobianX, jacobianU, POSITION_AND_ROTATION_SIZES);
+        StatePredictorSupport.predict(POSITION_AND_ROTATION_MODEL, x, u, dt, result, jacobianX, jacobianU);
     }
 
     /**

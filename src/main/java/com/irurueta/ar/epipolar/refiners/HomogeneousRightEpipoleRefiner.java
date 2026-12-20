@@ -15,20 +15,11 @@
  */
 package com.irurueta.ar.epipolar.refiners;
 
-import com.irurueta.algebra.Matrix;
-import com.irurueta.ar.epipolar.FundamentalMatrix;
-import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
-import com.irurueta.geometry.CoordinatesType;
-import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.refiners.RefinerException;
-import com.irurueta.numerical.EvaluationException;
-import com.irurueta.numerical.GradientEstimator;
-import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFitter;
-import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFunctionEvaluator;
 import com.irurueta.numerical.robust.InliersData;
 
 import java.util.BitSet;
@@ -79,6 +70,7 @@ public class HomogeneousRightEpipoleRefiner extends RightEpipoleRefiner {
      *                                    used to generate a fundamental matrix and its corresponding
      *                                    epipolar geometry.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public HomogeneousRightEpipoleRefiner(
             final Point2D initialEpipoleEstimation, final boolean keepCovariance, final BitSet inliers,
             final double[] residuals, final int numInliers, final List<Point2D> samples1, final List<Point2D> samples2,
@@ -126,147 +118,8 @@ public class HomogeneousRightEpipoleRefiner extends RightEpipoleRefiner {
      * @throws RefinerException  if refinement fails for some reason (e.g. unable
      *                           to converge to a result).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public boolean refine(final Point2D result) throws NotReadyException, LockedException, RefinerException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        locked = true;
-
-        if (listener != null) {
-            listener.onRefineStart(this, initialEstimation);
-        }
-
-        try {
-            final var epipole = new HomogeneousPoint2D(initialEstimation);
-            var errorDecreased = false;
-            boolean iterErrorDecreased;
-            var numIter = 0;
-            do {
-                final var fundamentalMatrix = new FundamentalMatrix();
-                computeFundamentalMatrix(homography, epipole, fundamentalMatrix);
-                final var initialTotalResidual = totalResidual(fundamentalMatrix);
-                final var initParams = epipole.asArray();
-
-                // output values to be fitted/optimized will contain residuals
-                final var y = new double[numInliers];
-                // input values will contain 2 points to compute residuals
-                final var nDims = 2 * Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH;
-                final var x = new Matrix(numInliers, nDims);
-                final var nSamples = inliers.length();
-                var pos = 0;
-                for (var i = 0; i < nSamples; i++) {
-                    if (inliers.get(i)) {
-                        // sample is inlier
-                        final var leftPoint = samples1.get(i);
-                        final var rightPoint = samples2.get(i);
-                        leftPoint.normalize();
-                        rightPoint.normalize();
-                        x.setElementAt(pos, 0, leftPoint.getHomX());
-                        x.setElementAt(pos, 1, leftPoint.getHomY());
-                        x.setElementAt(pos, 2, leftPoint.getHomW());
-                        x.setElementAt(pos, 3, rightPoint.getHomX());
-                        x.setElementAt(pos, 4, rightPoint.getHomY());
-                        x.setElementAt(pos, 5, rightPoint.getHomW());
-
-                        y[pos] = residuals[i];
-                        pos++;
-                    }
-                }
-
-                final var evaluator = new LevenbergMarquardtMultiDimensionFunctionEvaluator() {
-
-                    private final Point2D leftPoint = Point2D.create(CoordinatesType.HOMOGENEOUS_COORDINATES);
-
-                    private final Point2D rightPoint = Point2D.create(CoordinatesType.HOMOGENEOUS_COORDINATES);
-
-                    private final HomogeneousPoint2D epipole = new HomogeneousPoint2D();
-
-                    private final FundamentalMatrix fundMatrix = new FundamentalMatrix();
-
-                    private final GradientEstimator gradientEstimator = new GradientEstimator(point -> {
-                        try {
-                            epipole.setCoordinates(point);
-                            computeFundamentalMatrix(homography, epipole, fundMatrix);
-                            return residual(fundMatrix, leftPoint, rightPoint);
-                        } catch (final InvalidFundamentalMatrixException e) {
-                            throw new EvaluationException(e);
-                        }
-                    });
-
-                    @Override
-                    public int getNumberOfDimensions() {
-                        return nDims;
-                    }
-
-                    @Override
-                    public double[] createInitialParametersArray() {
-                        return initParams;
-                    }
-
-                    @Override
-                    public double evaluate(final int i, final double[] point, final double[] params,
-                                           final double[] derivatives) throws EvaluationException {
-                        try {
-                            leftPoint.setHomogeneousCoordinates(point[0], point[1], point[2]);
-                            rightPoint.setHomogeneousCoordinates(point[3], point[4], point[5]);
-
-                            epipole.setCoordinates(params);
-                            computeFundamentalMatrix(homography, epipole, fundMatrix);
-
-                            final var y = residual(fundMatrix, leftPoint, rightPoint);
-                            gradientEstimator.gradient(params, derivatives);
-
-                            return y;
-                        } catch (final InvalidFundamentalMatrixException e) {
-                            throw new EvaluationException(e);
-                        }
-                    }
-                };
-
-                final var fitter = new LevenbergMarquardtMultiDimensionFitter(evaluator, x, y,
-                        getRefinementStandardDeviation());
-
-                fitter.fit();
-
-                // obtain estimated params
-                final var params = fitter.getA();
-
-                // update initial epipole for next iteration
-                epipole.setHomogeneousCoordinates(params[0], params[1], params[2]);
-
-                computeFundamentalMatrix(homography, epipole, fundamentalMatrix);
-
-                final var finalTotalResidual = totalResidual(fundamentalMatrix);
-                iterErrorDecreased = finalTotalResidual < initialTotalResidual;
-                if (iterErrorDecreased || !errorDecreased) {
-                    errorDecreased = true;
-                    // update final result
-                    result.setHomogeneousCoordinates(params[0], params[1], params[2]);
-
-                    if (keepCovariance) {
-                        // keep covariance
-                        covariance = fitter.getCovar();
-                    }
-                }
-                numIter++;
-            } while (iterErrorDecreased && numIter < MAX_ITERS);
-
-            if (listener != null) {
-                listener.onRefineEnd(this, initialEstimation, result, true);
-            }
-
-            return true;
-
-        } catch (final Exception e) {
-            throw new RefinerException(e);
-        } finally {
-            locked = false;
-        }
+        return refineEpipole(result, true, MAX_ITERS);
     }
 }

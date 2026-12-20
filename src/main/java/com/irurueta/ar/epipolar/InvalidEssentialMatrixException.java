@@ -21,7 +21,7 @@ package com.irurueta.ar.epipolar;
 public class InvalidEssentialMatrixException extends InvalidFundamentalMatrixException {
 
     /**
-     * Constructor
+     * Constructor.
      */
     public InvalidEssentialMatrixException() {
         super();

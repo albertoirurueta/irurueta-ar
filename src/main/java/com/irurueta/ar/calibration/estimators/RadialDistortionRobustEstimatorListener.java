@@ -25,14 +25,14 @@ public interface RadialDistortionRobustEstimatorListener {
      *
      * @param estimator reference to robust estimator.
      */
-    void onEstimateStart(final RadialDistortionRobustEstimator estimator);
+    void onEstimateStart(RadialDistortionRobustEstimator estimator);
 
     /**
      * Called when estimation ends.
      *
      * @param estimator reference to robust estimator.
      */
-    void onEstimateEnd(final RadialDistortionRobustEstimator estimator);
+    void onEstimateEnd(RadialDistortionRobustEstimator estimator);
 
     /**
      * Called when estimator iterates to refine a possible solution.
@@ -41,7 +41,7 @@ public interface RadialDistortionRobustEstimatorListener {
      * @param iteration current iteration.
      */
     void onEstimateNextIteration(
-            final RadialDistortionRobustEstimator estimator, final int iteration);
+            RadialDistortionRobustEstimator estimator, int iteration);
 
     /**
      * Called when estimation progress changes significantly.
@@ -51,5 +51,5 @@ public interface RadialDistortionRobustEstimatorListener {
      *                  and 1.0.
      */
     void onEstimateProgressChange(
-            final RadialDistortionRobustEstimator estimator, final float progress);
+            RadialDistortionRobustEstimator estimator, float progress);
 }

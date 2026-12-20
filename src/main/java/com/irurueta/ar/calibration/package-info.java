@@ -16,6 +16,6 @@
 
 /**
  * This package contains classes used for camera calibration on 3D
- * reconstruction
+ * reconstruction.
  */
 package com.irurueta.ar.calibration;

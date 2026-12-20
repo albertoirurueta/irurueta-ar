@@ -26,12 +26,12 @@ public interface KruppaDualImageOfAbsoluteConicEstimatorListener {
      *
      * @param estimator reference to a DIAC estimator.
      */
-    void onEstimateStart(final KruppaDualImageOfAbsoluteConicEstimator estimator);
+    void onEstimateStart(KruppaDualImageOfAbsoluteConicEstimator estimator);
 
     /**
      * Called when an estimator ends the DIAC estimation process.
      *
      * @param estimator reference to a DIAC estimator.
      */
-    void onEstimateEnd(final KruppaDualImageOfAbsoluteConicEstimator estimator);
+    void onEstimateEnd(KruppaDualImageOfAbsoluteConicEstimator estimator);
 }

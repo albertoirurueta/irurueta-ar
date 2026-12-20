@@ -15,10 +15,10 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.MetricTransformation3D;
-import com.irurueta.geometry.Point3D;
-
-import java.util.ArrayList;
+import com.irurueta.geometry.NotAvailableException;
 
 /**
  * Class in charge of estimating cameras and 3D reconstructed points from sparse
@@ -29,7 +29,6 @@ import java.util.ArrayList;
 public class KnownBaselineTwoViewsSparseReconstructor extends
         BaseTwoViewsSparseReconstructor<KnownBaselineTwoViewsSparseReconstructorConfiguration,
                 KnownBaselineTwoViewsSparseReconstructor, KnownBaselineTwoViewsSparseReconstructorListener> {
-
     /**
      * Constructor.
      *
@@ -60,7 +59,6 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
      *
      * @return true if post-processing succeeded, false otherwise.
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     protected boolean postProcessOne() {
         try {
@@ -83,29 +81,11 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
 
             final var scaleTransformation = new MetricTransformation3D(scale);
 
-            // update scale of cameras
-            scaleTransformation.transform(camera1);
-            scaleTransformation.transform(camera2);
-
-            estimatedCamera1.setCamera(camera1);
-            estimatedCamera2.setCamera(camera2);
-
-            // update scale of reconstructed points
-            final var numPoints = reconstructedPoints.size();
-            final var reconstructedPoints3D = new ArrayList<Point3D>();
-            for (final var reconstructedPoint : reconstructedPoints) {
-                reconstructedPoints3D.add(reconstructedPoint.getPoint());
-            }
-
-            scaleTransformation.transformAndOverwritePoints(reconstructedPoints3D);
-
-            // set scaled points into result
-            for (var i = 0; i < numPoints; i++) {
-                reconstructedPoints.get(i).setPoint(reconstructedPoints3D.get(i));
-            }
+            EuclideanReconstruction.transformInPlace(estimatedCamera1, estimatedCamera2, reconstructedPoints,
+                    scaleTransformation);
 
             return true;
-        } catch (final Exception e) {
+        } catch (final AlgebraException | CameraException | NotAvailableException | RuntimeException ignored) {
             failed = true;
             listener.onFail(this);
 

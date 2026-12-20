@@ -17,7 +17,7 @@ package com.irurueta.ar.calibration.estimators;
 
 /**
  * Listener to be notified when estimation starts, finishes or any progress
- * changes
+ * changes.
  */
 public interface ImageOfAbsoluteConicEstimatorListener {
     /**
@@ -25,14 +25,14 @@ public interface ImageOfAbsoluteConicEstimatorListener {
      *
      * @param estimator reference to an IAC estimator
      */
-    void onEstimateStart(final ImageOfAbsoluteConicEstimator estimator);
+    void onEstimateStart(ImageOfAbsoluteConicEstimator estimator);
 
     /**
-     * Called when an estimator ends the IAC estimation process
+     * Called when an estimator ends the IAC estimation process.
      *
      * @param estimator reference to an IAC estimator
      */
-    void onEstimateEnd(final ImageOfAbsoluteConicEstimator estimator);
+    void onEstimateEnd(ImageOfAbsoluteConicEstimator estimator);
 
     /**
      * Called to notify changes in IAC estimation progress.
@@ -41,5 +41,5 @@ public interface ImageOfAbsoluteConicEstimatorListener {
      * @param progress  current percentage of progress expressed as a value
      *                  between 0.0f and 1.0f
      */
-    void onEstimationProgressChange(final ImageOfAbsoluteConicEstimator estimator, final float progress);
+    void onEstimationProgressChange(ImageOfAbsoluteConicEstimator estimator, float progress);
 }

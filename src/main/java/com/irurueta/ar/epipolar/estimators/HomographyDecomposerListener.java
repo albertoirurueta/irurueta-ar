@@ -27,7 +27,7 @@ public interface HomographyDecomposerListener {
      *
      * @param decomposer an homography decomposer.
      */
-    void onDecomposeStart(final HomographyDecomposer decomposer);
+    void onDecomposeStart(HomographyDecomposer decomposer);
 
     /**
      * Called when decomposition ends.
@@ -35,5 +35,5 @@ public interface HomographyDecomposerListener {
      * @param decomposer an homography decomposer.
      * @param result     estimated possible homography decompositions.
      */
-    void onDecomposeEnd(final HomographyDecomposer decomposer, final List<HomographyDecomposition> result);
+    void onDecomposeEnd(HomographyDecomposer decomposer, List<HomographyDecomposition> result);
 }

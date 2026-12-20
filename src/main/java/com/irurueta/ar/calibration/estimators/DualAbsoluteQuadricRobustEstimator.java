@@ -31,55 +31,13 @@ import java.util.List;
  * in order to find the best solution.
  */
 @SuppressWarnings("DuplicatedCode")
-public abstract class DualAbsoluteQuadricRobustEstimator {
+public abstract class DualAbsoluteQuadricRobustEstimator
+        extends RobustEstimatorBase<DualAbsoluteQuadricRobustEstimatorListener> {
 
     /**
      * Default robust estimator method when none is provided.
      */
     public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.LMEDS;
-
-    /**
-     * Default amount of progress variation before notifying a change in
-     * estimation progress. By default, this is set to 5%.
-     */
-    public static final float DEFAULT_PROGRESS_DELTA = 0.05f;
-
-    /**
-     * Minimum allowed value for progress delta.
-     */
-    public static final float MIN_PROGRESS_DELTA = 0.0f;
-
-    /**
-     * Maximum allowed value for progress delta.
-     */
-    public static final float MAX_PROGRESS_DELTA = 1.0f;
-
-    /**
-     * Constant defining default confidence of the estimated result, which is
-     * 99%. This means that with a probability of 99% estimation will be
-     * accurate because chosen sub-samples will be inliers.
-     */
-    public static final double DEFAULT_CONFIDENCE = 0.99;
-
-    /**
-     * Default maximum allowed number of iterations.
-     */
-    public static final int DEFAULT_MAX_ITERATIONS = 5000;
-
-    /**
-     * Minimum allowed confidence value.
-     */
-    public static final double MIN_CONFIDENCE = 0.0;
-
-    /**
-     * Maximum allowed confidence value.
-     */
-    public static final double MAX_CONFIDENCE = 1.0;
-
-    /**
-     * Minimum allowed number of iterations.
-     */
-    public static final int MIN_ITERATIONS = 1;
 
     /**
      * Cameras to estimate dual absolute quadric (DAQ).
@@ -92,45 +50,10 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
     protected final LMSEDualAbsoluteQuadricEstimator daqEstimator;
 
     /**
-     * Listener to be notified of events such as when estimation starts, ends or
-     * its progress significantly changes.
-     */
-    protected DualAbsoluteQuadricRobustEstimatorListener listener;
-
-    /**
-     * Indicates if this estimator is locked because an estimation is being
-     * computed.
-     */
-    protected boolean locked;
-
-    /**
-     * Amount of progress variation before notifying a progress change during
-     * estimation.
-     */
-    protected float progressDelta;
-
-    /**
-     * Amount of confidence expressed as a value between 0.0 and 1.0 (which is
-     * equivalent to 100%). The amount of confidence indicates the probability
-     * that the estimated result is correct. Usually this value will be close
-     * to 1.0, but not exactly 1.0.
-     */
-    protected double confidence;
-
-    /**
-     * Maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     */
-    protected int maxIterations;
-
-    /**
      * Constructor.
      */
     protected DualAbsoluteQuadricRobustEstimator() {
-        progressDelta = DEFAULT_PROGRESS_DELTA;
-        confidence = DEFAULT_CONFIDENCE;
-        maxIterations = DEFAULT_MAX_ITERATIONS;
+        super();
         daqEstimator = new LMSEDualAbsoluteQuadricEstimator();
     }
 
@@ -202,10 +125,7 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setZeroSkewness(final boolean zeroSkewness) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         daqEstimator.setZeroSkewness(zeroSkewness);
     }
 
@@ -235,10 +155,7 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setPrincipalPointAtOrigin(final boolean principalPointAtOrigin) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         daqEstimator.setPrincipalPointAtOrigin(principalPointAtOrigin);
     }
 
@@ -273,10 +190,7 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setFocalDistanceAspectRatioKnown(final boolean focalDistanceAspectRatioKnown) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         daqEstimator.setFocalDistanceAspectRatioKnown(focalDistanceAspectRatioKnown);
     }
 
@@ -326,10 +240,7 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      *                                  close to zero, as it might produce numerical instabilities.
      */
     public void setFocalDistanceAspectRatio(final double focalDistanceAspectRatio) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         daqEstimator.setFocalDistanceAspectRatio(focalDistanceAspectRatio);
     }
 
@@ -356,9 +267,7 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setSingularityEnforced(final boolean singularityEnforced) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         daqEstimator.setSingularityEnforced(singularityEnforced);
     }
 
@@ -383,9 +292,7 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      * @throws LockedException if estimator is locked.
      */
     public void setEnforcedSingularityValidated(final boolean validateEnforcedSingularity) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         daqEstimator.setEnforcedSingularityValidated(validateEnforcedSingularity);
     }
 
@@ -409,151 +316,8 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      * @throws LockedException          if estimator is locked.
      */
     public void setDeterminantThreshold(final double determinantThreshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         daqEstimator.setDeterminantThreshold(determinantThreshold);
-    }
-
-    /**
-     * Returns reference to listener to be notified of events such as when
-     * estimation starts, ends or its progress significantly changes.
-     *
-     * @return listener to be notified of events.
-     */
-    public DualAbsoluteQuadricRobustEstimatorListener getListener() {
-        return listener;
-    }
-
-    /**
-     * Sets listener to be notified of events such as when estimation starts,
-     * ends or its progress significantly changes.
-     *
-     * @param listener listener to be notified of events.
-     * @throws LockedException if robust estimator is locked.
-     */
-    public void setListener(final DualAbsoluteQuadricRobustEstimatorListener listener) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.listener = listener;
-    }
-
-    /**
-     * Indicates whether listener has been provided and is available for
-     * retrieval.
-     *
-     * @return true if available, false otherwise.
-     */
-    public boolean isListenerAvailable() {
-        return listener != null;
-    }
-
-    /**
-     * Indicates whether this instance is locked.
-     *
-     * @return true if this estimator is busy estimating the Dual Absolute
-     * Quadric, false otherwise.
-     */
-    public boolean isLocked() {
-        return locked;
-    }
-
-    /**
-     * Returns amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @return amount of progress variation before notifying a progress change
-     * during estimation.
-     */
-    public float getProgressDelta() {
-        return progressDelta;
-    }
-
-    /**
-     * Sets amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @param progressDelta amount of progress variation before notifying a
-     *                      progress change during estimation.
-     * @throws IllegalArgumentException if progress delta is less than zero or
-     *                                  greater than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setProgressDelta(final float progressDelta) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (progressDelta < MIN_PROGRESS_DELTA || progressDelta > MAX_PROGRESS_DELTA) {
-            throw new IllegalArgumentException();
-        }
-        this.progressDelta = progressDelta;
-    }
-
-    /**
-     * Returns amount of confidence expressed as a value between 0.0 and 1.0
-     * (which is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @return amount of confidence as a value between 0.0 and 1.0.
-     */
-    public double getConfidence() {
-        return confidence;
-    }
-
-    /**
-     * Sets amount of confidence expressed as a value between 0.0 and 1.0 (which
-     * is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @param confidence confidence to be set as a value between 0.0 and 1.0.
-     * @throws IllegalArgumentException if provided value is not between 0.0 and
-     *                                  1.0.
-     * @throws LockedException          if this estimator is locked because an estimator
-     *                                  is being computed.
-     */
-    public void setConfidence(final double confidence) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (confidence < MIN_CONFIDENCE || confidence > MAX_CONFIDENCE) {
-            throw new IllegalArgumentException();
-        }
-        this.confidence = confidence;
-    }
-
-    /**
-     * Returns maximum allowed number of iterations. If maximum allowed number
-     * of iterations is achieved without converging to a result when calling
-     * estimate(), a RobustEstimatorException will be raised.
-     *
-     * @return maximum allowed number of iterations.
-     */
-    public int getMaxIterations() {
-        return maxIterations;
-    }
-
-    /**
-     * Sets maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     *
-     * @param maxIterations maximum allowed number of iterations to be set.
-     * @throws IllegalArgumentException if provided value is less than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setMaxIterations(final int maxIterations) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (maxIterations < MIN_ITERATIONS) {
-            throw new IllegalArgumentException();
-        }
-        this.maxIterations = maxIterations;
     }
 
     /**
@@ -575,9 +339,7 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      * @throws LockedException          if estimator is locked.
      */
     public final void setCameras(final List<PinholeCamera> cameras) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
+        checkNotLocked();
         internalSetCameras(cameras);
     }
 
@@ -629,6 +391,7 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      *
      * @return true if estimator is ready, false otherwise.
      */
+    @Override
     public boolean isReady() {
         return cameras != null && cameras.size() >= getMinNumberOfRequiredCameras() && areValidConstraints();
     }
@@ -789,56 +552,39 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
     protected double residual(final DualAbsoluteQuadric daq, final PinholeCamera camera) {
 
         daq.normalize();
-        camera.normalize();
-        final var cameraMatrix = camera.getInternalMatrix();
-
-        final var p11 = cameraMatrix.getElementAt(0, 0);
-        final var p21 = cameraMatrix.getElementAt(1, 0);
-        final var p31 = cameraMatrix.getElementAt(2, 0);
-
-        final var p12 = cameraMatrix.getElementAt(0, 1);
-        final var p22 = cameraMatrix.getElementAt(1, 1);
-        final var p32 = cameraMatrix.getElementAt(2, 1);
-
-        final var p13 = cameraMatrix.getElementAt(0, 2);
-        final var p23 = cameraMatrix.getElementAt(1, 2);
-        final var p33 = cameraMatrix.getElementAt(2, 2);
-
-        final var p14 = cameraMatrix.getElementAt(0, 3);
-        final var p24 = cameraMatrix.getElementAt(1, 3);
-        final var p34 = cameraMatrix.getElementAt(2, 3);
+        final var e = DualAbsoluteQuadricEquations.CameraElements.of(camera);
 
         var residual = 0.0;
         if (isPrincipalPointAtOrigin()) {
             if (isZeroSkewness()) {
                 if (isFocalDistanceAspectRatioKnown()) {
                     // p2T*daq*p1 = 0
-                    residual += residual2ndRowAnd1stRow(daq, p11, p21, p12, p22, p13, p23, p14, p24);
+                    residual += residual2ndRowAnd1stRow(daq, e);
 
                     // p3T*daq*p1 = 0
-                    residual += residual3rdRowAnd1stRow(daq, p11, p31, p12, p32, p13, p33, p14, p34);
+                    residual += residual3rdRowAnd1stRow(daq, e);
 
                     // p3T*daw*p2 = 0
-                    residual += residual3rdRowAnd2ndRow(daq, p21, p31, p22, p32, p23, p33, p24, p34);
+                    residual += residual3rdRowAnd2ndRow(daq, e);
 
                     // p1T*daq*p1*aspectRatio^2 = p2T*daq*p1
-                    residual += residual1stRowEqualTo2ndRow(daq, p11, p21, p12, p22, p13, p23, p14, p24);
+                    residual += residual1stRowEqualTo2ndRow(daq, e);
                 } else {
                     // p2T*daq*p1 = 0
-                    residual += residual2ndRowAnd1stRow(daq, p11, p21, p12, p22, p13, p23, p14, p24);
+                    residual += residual2ndRowAnd1stRow(daq, e);
 
                     // p3T*daq*p1 = 0
-                    residual += residual3rdRowAnd1stRow(daq, p11, p31, p12, p32, p13, p33, p14, p34);
+                    residual += residual3rdRowAnd1stRow(daq, e);
 
                     //p3T*daq*p2 = 0
-                    residual += residual3rdRowAnd2ndRow(daq, p21, p31, p22, p32, p23, p33, p24, p34);
+                    residual += residual3rdRowAnd2ndRow(daq, e);
                 }
             } else {
                 // p3T*daq*p1 = 0
-                residual += residual3rdRowAnd1stRow(daq, p11, p31, p12, p32, p13, p33, p14, p34);
+                residual += residual3rdRowAnd1stRow(daq, e);
 
                 // p3T*daq*p2 = 0
-                residual += residual3rdRowAnd2ndRow(daq, p21, p31, p22, p32, p23, p33, p24, p34);
+                residual += residual3rdRowAnd2ndRow(daq, e);
             }
         } else {
             return Double.MAX_VALUE;
@@ -851,158 +597,127 @@ public abstract class DualAbsoluteQuadricRobustEstimator {
      * Computes residual for the equation p2T*daq*p1.
      *
      * @param daq estimated DAQ.
-     * @param p11 element (1,1) of camera matrix.
-     * @param p21 element (2,1) of camera matrix.
-     * @param p12 element (1,2) of camera matrix.
-     * @param p22 element (2,2) of camera matrix.
-     * @param p13 element (1,3) of camera matrix.
-     * @param p23 element (2,3) of camera matrix.
-     * @param p14 element (1,4) of camera matrix.
-     * @param p24 element (2,4) of camera matrix.
+     * @param e   elements of the normalized camera matrix.
      * @return obtained residual (ideally should be zero).
      */
-    private double residual2ndRowAnd1stRow(
-            final DualAbsoluteQuadric daq, final double p11, final double p21, final double p12, final double p22,
-            final double p13, final double p23, final double p14, final double p24) {
+    private double residual2ndRowAnd1stRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
 
-        final var a = daq.getA();
-        final var b = daq.getB();
-        final var c = daq.getC();
-        final var d = daq.getD();
-        final var e = daq.getE();
-        final var f = daq.getF();
-        final var g = daq.getG();
-        final var h = daq.getH();
-        final var i = daq.getI();
-        final var j = daq.getJ();
+        final var q = QuadricCoefficients.of(daq);
 
-        return a * p21 * p11 + b * p22 * p12 + c * p23 * p13 + d * (p22 * p11 + p21 * p12)
-                + e * (p23 * p12 + p22 * p13) + f * (p23 * p11 + p21 * p13)
-                + g * (p24 * p11 + p21 * p14) + h * (p24 * p12 + p22 * p14)
-                + i * (p24 * p13 + p23 * p14) + j * p24 * p14;
+        return q.a() * e.p21() * e.p11() + q.b() * e.p22() * e.p12() + q.c() * e.p23() * e.p13()
+                + q.d() * (e.p22() * e.p11() + e.p21() * e.p12())
+                + q.e() * (e.p23() * e.p12() + e.p22() * e.p13()) + q.f() * (e.p23() * e.p11() + e.p21() * e.p13())
+                + q.g() * (e.p24() * e.p11() + e.p21() * e.p14()) + q.h() * (e.p24() * e.p12() + e.p22() * e.p14())
+                + q.i() * (e.p24() * e.p13() + e.p23() * e.p14()) + q.j() * e.p24() * e.p14();
     }
 
     /**
      * Computes residual for the equation p3T*daq*p1.
      *
      * @param daq estimated DAQ.
-     * @param p11 element (1,1) of camera matrix.
-     * @param p31 element (3,1) of camera matrix.
-     * @param p12 element (1,2) of camera matrix.
-     * @param p32 element (3,2) of camera matrix.
-     * @param p13 element (1,3) of camera matrix.
-     * @param p33 element (3,3) of camera matrix.
-     * @param p14 element (1,4) of camera matrix.
-     * @param p34 element (3,4) of camera matrix.
+     * @param e   elements of the normalized camera matrix.
      * @return obtained residual (ideally should be zero).
      */
-    private double residual3rdRowAnd1stRow(
-            final DualAbsoluteQuadric daq, final double p11, final double p31, final double p12, final double p32,
-            final double p13, final double p33, final double p14, final double p34) {
+    private double residual3rdRowAnd1stRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
 
-        final var a = daq.getA();
-        final var b = daq.getB();
-        final var c = daq.getC();
-        final var d = daq.getD();
-        final var e = daq.getE();
-        final var f = daq.getF();
-        final var g = daq.getG();
-        final var h = daq.getH();
-        final var i = daq.getI();
-        final var j = daq.getJ();
+        final var q = QuadricCoefficients.of(daq);
 
-        return a * p31 * p11 + b * p32 * p12 + c * p33 * p13 + d * (p32 * p11 + p32 * p12)
-                + e * (p33 * p12 + p32 * p13) + f * (p33 * p11 + p31 * p13)
-                + g * (p34 * p11 + p31 * p14) + h * (p34 * p12 + p32 * p14)
-                + i * (p34 * p13 + p13 * p14) + j * p34 * p14;
+        return q.a() * e.p31() * e.p11() + q.b() * e.p32() * e.p12() + q.c() * e.p33() * e.p13()
+                + q.d() * (e.p32() * e.p11() + e.p32() * e.p12())
+                + q.e() * (e.p33() * e.p12() + e.p32() * e.p13()) + q.f() * (e.p33() * e.p11() + e.p31() * e.p13())
+                + q.g() * (e.p34() * e.p11() + e.p31() * e.p14()) + q.h() * (e.p34() * e.p12() + e.p32() * e.p14())
+                + q.i() * (e.p34() * e.p13() + e.p13() * e.p14()) + q.j() * e.p34() * e.p14();
     }
 
     /**
      * Computes residual for the equation p3T*daq*p2.
      *
      * @param daq estimated DAQ.
-     * @param p21 element (2,1) of camera matrix.
-     * @param p31 element (3,1) of camera matrix.
-     * @param p22 element (2,2) of camera matrix.
-     * @param p32 element (3,2) of camera matrix.
-     * @param p23 element (2,3) of camera matrix.
-     * @param p33 element (3,3) of camera matrix.
-     * @param p24 element (2,4) of camera matrix.
-     * @param p34 element (3,4) of camera matrix.
+     * @param e   elements of the normalized camera matrix.
      * @return obtained residual (ideally should be zero).
      */
-    private double residual3rdRowAnd2ndRow(
-            final DualAbsoluteQuadric daq, final double p21, final double p31, final double p22, final double p32,
-            final double p23, final double p33, final double p24, final double p34) {
+    private double residual3rdRowAnd2ndRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
 
-        final var a = daq.getA();
-        final var b = daq.getB();
-        final var c = daq.getC();
-        final var d = daq.getD();
-        final var e = daq.getE();
-        final var f = daq.getF();
-        final var g = daq.getG();
-        final var h = daq.getH();
-        final var i = daq.getI();
-        final var j = daq.getJ();
+        final var q = QuadricCoefficients.of(daq);
 
-        return a * p31 * p21 + b * p32 * p22 + c * p33 * p23 + d * (p32 * p21 + p31 * p22)
-                + e * (p33 * p22 + p32 * p23) + f * (p33 * p21 + p31 * p23)
-                + g * (p34 * p21 + p31 * p24) + h * (p34 * p22 + p32 * p24)
-                + i * (p34 * p23 + p33 * p24) + j * p34 * p24;
+        return q.a() * e.p31() * e.p21() + q.b() * e.p32() * e.p22() + q.c() * e.p33() * e.p23()
+                + q.d() * (e.p32() * e.p21() + e.p31() * e.p22())
+                + q.e() * (e.p33() * e.p22() + e.p32() * e.p23()) + q.f() * (e.p33() * e.p21() + e.p31() * e.p23())
+                + q.g() * (e.p34() * e.p21() + e.p31() * e.p24()) + q.h() * (e.p34() * e.p22() + e.p32() * e.p24())
+                + q.i() * (e.p34() * e.p23() + e.p33() * e.p24()) + q.j() * e.p34() * e.p24();
     }
 
     /**
      * Computes residual for the equation p1T*daq*p1 = r^2*p2T*daq*p2.
      *
      * @param daq estimated DAQ.
-     * @param p11 element (1,1) of camera matrix.
-     * @param p21 element (2,1) of camera matrix.
-     * @param p12 element (1,2) of camera matrix.
-     * @param p22 element (2,2) of camera matrix.
-     * @param p13 element (1,3) of camera matrix.
-     * @param p23 element (2,3) of camera matrix.
-     * @param p14 element (1,4) of camera matrix.
-     * @param p24 element (2,4) of camera matrix.
+     * @param e   elements of the normalized camera matrix.
      * @return obtained residual (ideally should be zero).
      */
-    private double residual1stRowEqualTo2ndRow(
-            final DualAbsoluteQuadric daq, final double p11, final double p21, final double p12, final double p22,
-            final double p13, final double p23, final double p14, final double p24) {
+    private double residual1stRowEqualTo2ndRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
 
         final var r = getFocalDistanceAspectRatio();
         final var r2 = r * r;
 
-        final var a = daq.getA();
-        final var b = daq.getB();
-        final var c = daq.getC();
-        final var d = daq.getD();
-        final var e = daq.getE();
-        final var f = daq.getF();
-        final var g = daq.getG();
-        final var h = daq.getH();
-        final var i = daq.getI();
-        final var j = daq.getJ();
+        final var q = QuadricCoefficients.of(daq);
 
-        return a * (p11 * p11 * r2 - p21 * p21) + b * (p12 * p12 * r2 - p22 * p22)
-                + c * (p13 * p13 * r2 - p23 * p23) + d * 2.0 * (p12 * p11 * r2 - p22 * p21)
-                + e * 2.0 * (p13 * p12 * r2 - p23 * p22) + f * 2.0 * (p13 * p11 * r2 - p23 * p21)
-                + g * 2.0 * (p14 * p11 * r2 - p24 * p21) + h * 2.0 * (p14 * p12 * r2 - p24 * p22)
-                + i * 2.0 * (p14 * p13 * r2 - p24 * p23) + j * (p14 * p14 * r2 - p24 * p24);
+        return q.a() * (e.p11() * e.p11() * r2 - e.p21() * e.p21()) + q.b() * (e.p12() * e.p12() * r2
+                - e.p22() * e.p22())
+                + q.c() * (e.p13() * e.p13() * r2 - e.p23() * e.p23()) + q.d() * 2.0 * (e.p12() * e.p11() * r2
+                - e.p22() * e.p21())
+                + q.e() * 2.0 * (e.p13() * e.p12() * r2 - e.p23() * e.p22())
+                + q.f() * 2.0 * (e.p13() * e.p11() * r2 - e.p23() * e.p21())
+                + q.g() * 2.0 * (e.p14() * e.p11() * r2 - e.p24() * e.p21())
+                + q.h() * 2.0 * (e.p14() * e.p12() * r2 - e.p24() * e.p22())
+                + q.i() * 2.0 * (e.p14() * e.p13() * r2 - e.p24() * e.p23()) + q.j() * (e.p14() * e.p14() * r2
+                - e.p24() * e.p24());
     }
 
     /**
-     * Sets list of cameras.
+     * Sets list of newCameras.
      * This method does not check whether estimator is locked.
      *
-     * @param cameras list of cameras to estimate DAQ.
-     * @throws IllegalArgumentException if provided list of cameras is null
+     * @param newCameras list of newCameras to estimate DAQ.
+     * @throws IllegalArgumentException if provided list of newCameras is null
      *                                  or too small.
      */
-    private void internalSetCameras(final List<PinholeCamera> cameras) {
-        if (cameras == null || cameras.size() < getMinNumberOfRequiredCameras()) {
+    private void internalSetCameras(final List<PinholeCamera> newCameras) {
+        if (newCameras == null || newCameras.size() < getMinNumberOfRequiredCameras()) {
             throw new IllegalArgumentException();
         }
-        this.cameras = cameras;
+        this.cameras = newCameras;
+    }
+
+    /**
+     * Coefficients of a dual absolute quadric, read once to evaluate the residuals of the constraints.
+     *
+     * @param a a coefficient.
+     * @param b b coefficient.
+     * @param c c coefficient.
+     * @param d d coefficient.
+     * @param e e coefficient.
+     * @param f f coefficient.
+     * @param g g coefficient.
+     * @param h h coefficient.
+     * @param i i coefficient.
+     * @param j j coefficient.
+     */
+    private record QuadricCoefficients(
+            double a, double b, double c, double d, double e, double f, double g, double h, double i, double j) {
+
+        /**
+         * Reads the coefficients of provided dual absolute quadric.
+         *
+         * @param daq dual absolute quadric.
+         * @return coefficients of the dual absolute quadric.
+         */
+        static QuadricCoefficients of(final DualAbsoluteQuadric daq) {
+            return new QuadricCoefficients(daq.getA(), daq.getB(), daq.getC(), daq.getD(), daq.getE(), daq.getF(),
+                    daq.getG(), daq.getH(), daq.getI(), daq.getJ());
+        }
     }
 }

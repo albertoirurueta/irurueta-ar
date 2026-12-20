@@ -893,6 +893,72 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
     }
 
     @Test
+    void testGatherPointsAssignsEachPointToItsSample() throws Exception {
+        final var pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+        final var idealMarkers = pattern.getIdealPoints();
+        final var points3D = new ArrayList<Point3D>();
+        for (final var marker : idealMarkers) {
+            points3D.add(new HomogeneousPoint3D(marker.getInhomX(), marker.getInhomY(), 0.0, 1.0));
+        }
+
+        final var intrinsic = new PinholeCameraIntrinsicParameters(5.0, 5.0, 0.0, 0.0, 0.0);
+        final var numSamples = 4;
+        final var failedSample = 1;
+        final var numMarkers = idealMarkers.size();
+
+        for (final var method : RobustEstimatorMethod.values()) {
+            final var samples = new ArrayList<CameraCalibratorSample>();
+            for (var i = 0; i < numSamples; i++) {
+                final var rotation = new MatrixRotation3D(Math.toRadians(2.0 * i + 1.0), Math.toRadians(3.0 - i),
+                        Math.toRadians(i));
+                final var center = new InhomogeneousPoint3D(-20.0 + i, -15.0 - i, -30.0);
+                final var camera = new PinholeCamera(intrinsic, rotation, center);
+                camera.normalize();
+                samples.add(new CameraCalibratorSample(camera.project(points3D)));
+            }
+
+            // homography of one of the samples in the middle could not be estimated
+            for (var i = 0; i < numSamples; i++) {
+                final var sample = samples.get(i);
+                sample.setHomography(i == failedSample ? null : sample.estimateHomography(
+                        new LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator(), idealMarkers));
+            }
+
+            final var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
+            calibrator.setDistortionMethod(method);
+            calibrator.intrinsic = intrinsic;
+            // there is one quality score for each estimated homography
+            calibrator.homographyQualityScores = new double[]{0.1, 0.2, 0.3};
+
+            final var distortedPoints = new ArrayList<Point2D>();
+            final var undistortedPoints = new ArrayList<Point2D>();
+            final var totalPoints = (numSamples - 1) * numMarkers;
+            final var indexToView = new int[totalPoints];
+            final var qualityScores = calibrator.gatherPoints(idealMarkers, distortedPoints, undistortedPoints,
+                    totalPoints, indexToView);
+
+            assertEquals(totalPoints, distortedPoints.size());
+            assertEquals(totalPoints, undistortedPoints.size());
+
+            // views are positions in the list of samples, including the failed one
+            final var expectedViews = new int[]{0, 2, 3};
+            for (var i = 0; i < totalPoints; i++) {
+                final var view = expectedViews[i / numMarkers];
+                assertEquals(view, indexToView[i], method.name());
+                assertSame(samples.get(view).getSampledMarkers().get(i % numMarkers), distortedPoints.get(i));
+            }
+
+            if (method == RobustEstimatorMethod.PROSAC || method == RobustEstimatorMethod.PROMEDS) {
+                for (var i = 0; i < totalPoints; i++) {
+                    assertEquals(calibrator.homographyQualityScores[i / numMarkers], qualityScores[i], 0.0);
+                }
+            } else {
+                assertNull(qualityScores);
+            }
+        }
+    }
+
+    @Test
     void testCalibrateCirclesPatternNoDistortion() throws LockedException, CalibrationException, NotReadyException {
 
         final var startTime = System.currentTimeMillis();

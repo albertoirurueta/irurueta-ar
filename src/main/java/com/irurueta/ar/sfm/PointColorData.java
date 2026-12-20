@@ -91,5 +91,5 @@ public abstract class PointColorData implements Serializable {
      * @param other  other instance to average color data with.
      * @param result instance where result of average will be stored.
      */
-    public abstract void average(final PointColorData other, final PointColorData result);
+    public abstract void average(PointColorData other, PointColorData result);
 }

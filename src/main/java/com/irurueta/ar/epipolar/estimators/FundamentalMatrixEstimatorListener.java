@@ -28,7 +28,7 @@ public interface FundamentalMatrixEstimatorListener {
      *
      * @param estimator a non-robust fundamental matrix estimator.
      */
-    void onEstimateStart(final FundamentalMatrixEstimator estimator);
+    void onEstimateStart(FundamentalMatrixEstimator estimator);
 
     /**
      * Called when fundamental matrix estimation ends.
@@ -36,5 +36,5 @@ public interface FundamentalMatrixEstimatorListener {
      * @param estimator         a non-robust fundamental matrix estimator.
      * @param fundamentalMatrix estimated fundamental matrix.
      */
-    void onEstimateEnd(final FundamentalMatrixEstimator estimator, final FundamentalMatrix fundamentalMatrix);
+    void onEstimateEnd(FundamentalMatrixEstimator estimator, FundamentalMatrix fundamentalMatrix);
 }

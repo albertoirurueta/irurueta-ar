@@ -39,6 +39,16 @@ public class CameraCalibratorSample {
     public static final int MIN_REQUIRED_SAMPLED_MARKERS = 4;
 
     /**
+     * Index of the last marker used to estimate an homography.
+     */
+    private static final int LAST_MARKER_INDEX = MIN_REQUIRED_SAMPLED_MARKERS - 1;
+
+    /**
+     * Index of the marker before the last one used to estimate an homography.
+     */
+    private static final int PENULTIMATE_MARKER_INDEX = LAST_MARKER_INDEX - 1;
+
+    /**
      * Pattern used for camera calibration. Each pattern contains a unique
      * combination of 2D points that must be sampled using the camera to be
      * calibrated.
@@ -468,8 +478,9 @@ public class CameraCalibratorSample {
             // is faster and will produce the same result as a robust
             // estimator
             return new ProjectiveTransformation2D(idealPatternMarkers.get(0), idealPatternMarkers.get(1),
-                    idealPatternMarkers.get(2), idealPatternMarkers.get(3), markers.get(0), markers.get(1),
-                    markers.get(2), markers.get(3));
+                    idealPatternMarkers.get(PENULTIMATE_MARKER_INDEX), idealPatternMarkers.get(LAST_MARKER_INDEX),
+                    markers.get(0), markers.get(1), markers.get(PENULTIMATE_MARKER_INDEX),
+                    markers.get(LAST_MARKER_INDEX));
         } else {
             // use robust projective transformation estimation
             estimator.setPoints(idealPatternMarkers, markers);

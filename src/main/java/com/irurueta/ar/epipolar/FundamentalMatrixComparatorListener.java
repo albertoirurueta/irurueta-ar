@@ -25,14 +25,14 @@ public interface FundamentalMatrixComparatorListener {
      *
      * @param comparator instance that raised the event.
      */
-    void onCompareStart(final FundamentalMatrixComparator comparator);
+    void onCompareStart(FundamentalMatrixComparator comparator);
 
     /**
      * Called when comparison finishes.
      *
      * @param comparator instance that raised the event.
      */
-    void onCompareEnd(final FundamentalMatrixComparator comparator);
+    void onCompareEnd(FundamentalMatrixComparator comparator);
 
     /**
      * Called when progress of comparison significantly changes.
@@ -41,5 +41,5 @@ public interface FundamentalMatrixComparatorListener {
      * @param progress   progress of comparison expressed as a value between 0.0
      *                   and 1.0.
      */
-    void onCompareProgressChange(final FundamentalMatrixComparator comparator, final float progress);
+    void onCompareProgressChange(FundamentalMatrixComparator comparator, float progress);
 }

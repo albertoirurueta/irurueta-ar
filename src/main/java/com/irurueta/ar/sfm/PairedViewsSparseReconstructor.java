@@ -16,11 +16,8 @@
 
 package com.irurueta.ar.sfm;
 
-import com.irurueta.algebra.AlgebraException;
 import com.irurueta.geometry.MetricTransformation3D;
 import com.irurueta.geometry.Point3D;
-
-import java.util.ArrayList;
 
 /**
  * Class in charge of estimating pairs of cameras and 3D reconstruction points from
@@ -72,7 +69,6 @@ public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconst
      * @param hasAbsoluteOrientation true if absolute orientation is required, false otherwise.
      * @return true if cameras were successfully transformed.
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     protected boolean transformPairOfCamerasAndPoints(
             final boolean isInitialPairOfViews, final boolean hasAbsoluteOrientation) {
@@ -104,50 +100,7 @@ public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconst
             referenceEuclideanTransformation.setTranslation(lastEuclideanCameraCenter);
         }
 
-        try {
-            // transform cameras
-            final var previousEuclideanCamera = referenceEuclideanTransformation.transformAndReturnNew(
-                    previousMetricCamera);
-            final var currentEuclideanCamera = referenceEuclideanTransformation.transformAndReturnNew(
-                    currentMetricCamera);
-
-            previousEuclideanEstimatedCamera = new EstimatedCamera();
-            previousEuclideanEstimatedCamera.setCamera(previousEuclideanCamera);
-            previousEuclideanEstimatedCamera.setViewId(previousMetricEstimatedCamera.getViewId());
-            previousEuclideanEstimatedCamera.setQualityScore(previousMetricEstimatedCamera.getQualityScore());
-            if (previousMetricEstimatedCamera.getCovariance() != null) {
-                previousEuclideanEstimatedCamera.setCovariance(
-                        previousMetricEstimatedCamera.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
-            }
-
-            currentEuclideanEstimatedCamera = new EstimatedCamera();
-            currentEuclideanEstimatedCamera.setCamera(currentEuclideanCamera);
-            currentEuclideanEstimatedCamera.setViewId(currentMetricEstimatedCamera.getViewId());
-            currentEuclideanEstimatedCamera.setQualityScore(currentMetricEstimatedCamera.getQualityScore());
-            if (currentMetricEstimatedCamera.getCovariance() != null) {
-                currentEuclideanEstimatedCamera.setCovariance(
-                        currentMetricEstimatedCamera.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
-            }
-
-            // transform points
-            euclideanReconstructedPoints = new ArrayList<>();
-            for (final var metricReconstructedPoint : metricReconstructedPoints) {
-                final var metricPoint = metricReconstructedPoint.getPoint();
-                final var euclideanPoint = referenceEuclideanTransformation.transformAndReturnNew(metricPoint);
-                final var euclideanReconstructedPoint = new ReconstructedPoint3D();
-                euclideanReconstructedPoint.setPoint(euclideanPoint);
-                euclideanReconstructedPoint.setInlier(metricReconstructedPoint.isInlier());
-                euclideanReconstructedPoint.setId(metricReconstructedPoint.getId());
-                euclideanReconstructedPoint.setColorData(metricReconstructedPoint.getColorData());
-                if (metricReconstructedPoint.getCovariance() != null) {
-                    euclideanReconstructedPoint.setCovariance(
-                            metricReconstructedPoint.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
-                }
-                euclideanReconstructedPoint.setQualityScore(metricReconstructedPoint.getQualityScore());
-                euclideanReconstructedPoints.add(euclideanReconstructedPoint);
-            }
-
-        } catch (final AlgebraException e) {
+        if (!upgradeToEuclidean(sqrScale)) {
             return false;
         }
 

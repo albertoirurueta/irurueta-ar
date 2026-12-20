@@ -139,13 +139,15 @@ public class SlamCalibrator extends BaseSlamCalibrator<SlamCalibrationData> {
         final var deltaAngularSpeedY = accumulatedAngularSpeedSampleY - lastAngularSpeedY;
         final var deltaAngularSpeedZ = accumulatedAngularSpeedSampleZ - lastAngularSpeedZ;
 
-        sample[0] = sample[1] = sample[2] = 0.0;
-        sample[3] = deltaAccelerationX;
-        sample[4] = deltaAccelerationY;
-        sample[5] = deltaAccelerationZ;
-        sample[6] = deltaAngularSpeedX;
-        sample[7] = deltaAngularSpeedY;
-        sample[8] = deltaAngularSpeedZ;
+        sample[ConstantAccelerationStateIndices.CONTROL_VELOCITY_X_INDEX] = 0.0;
+        sample[ConstantAccelerationStateIndices.CONTROL_VELOCITY_Y_INDEX] = 0.0;
+        sample[ConstantAccelerationStateIndices.CONTROL_VELOCITY_Z_INDEX] = 0.0;
+        sample[ConstantAccelerationStateIndices.CONTROL_ACCELERATION_X_INDEX] = deltaAccelerationX;
+        sample[ConstantAccelerationStateIndices.CONTROL_ACCELERATION_Y_INDEX] = deltaAccelerationY;
+        sample[ConstantAccelerationStateIndices.CONTROL_ACCELERATION_Z_INDEX] = deltaAccelerationZ;
+        sample[ConstantAccelerationStateIndices.CONTROL_ANGULAR_SPEED_X_INDEX] = deltaAngularSpeedX;
+        sample[ConstantAccelerationStateIndices.CONTROL_ANGULAR_SPEED_Y_INDEX] = deltaAngularSpeedY;
+        sample[ConstantAccelerationStateIndices.CONTROL_ANGULAR_SPEED_Z_INDEX] = deltaAngularSpeedZ;
         updateSample();
 
         lastAccelerationX = accumulatedAccelerationSampleX;

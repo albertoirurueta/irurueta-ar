@@ -137,7 +137,7 @@ public class AlgebraicFundamentalMatrixComparator extends FundamentalMatrixCompa
     }
 
     /**
-     * Returns type of comparator
+     * Returns type of comparator.
      *
      * @return type of comparator
      */

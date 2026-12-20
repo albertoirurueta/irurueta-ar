@@ -20,12 +20,9 @@ import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.MSACRobustEstimator;
-import com.irurueta.numerical.robust.MSACRobustEstimatorListener;
-import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -129,13 +126,7 @@ public class MSACDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadricR
      *                                  estimation is already in progress.
      */
     public void setThreshold(final double threshold) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (threshold <= MIN_THRESHOLD) {
-            throw new IllegalArgumentException();
-        }
-        this.threshold = threshold;
+        this.threshold = checkThreshold(threshold, MIN_THRESHOLD);
     }
 
     /**
@@ -148,109 +139,16 @@ public class MSACDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadricR
      * @throws RobustEstimatorException if estimation fails for any reason
      *                                  (i.e. numerical instability, no solution available, etc).
      */
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public DualAbsoluteQuadric estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        final var innerEstimator = new MSACRobustEstimator<DualAbsoluteQuadric>(new MSACRobustEstimatorListener<>() {
-
-            // subset of cameras picked on each iteration
-            private final List<PinholeCamera> subsetCameras = new ArrayList<>();
-
-            @Override
-            public double getThreshold() {
-                return threshold;
-            }
-
-            @Override
-            public int getTotalSamples() {
-                return cameras.size();
-            }
-
-            @Override
-            public int getSubsetSize() {
-                return daqEstimator.getMinNumberOfRequiredCameras();
-            }
-
-            @Override
-            public void estimatePreliminarSolutions(
-                    final int[] samplesIndices, final List<DualAbsoluteQuadric> solutions) {
-                subsetCameras.clear();
-                for (final var samplesIndex : samplesIndices) {
-                    subsetCameras.add(cameras.get(samplesIndex));
-                }
-
-                try {
-                    daqEstimator.setLMSESolutionAllowed(false);
-                    daqEstimator.setCameras(subsetCameras);
-
-                    final var daq = daqEstimator.estimate();
-                    solutions.add(daq);
-                } catch (final Exception e) {
-                    // if anything fails, no solution is added
-                }
-            }
-
-            @Override
-            public double computeResidual(final DualAbsoluteQuadric currentEstimation, final int i) {
-                return residual(currentEstimation, cameras.get(i));
-            }
-
-            @Override
-            public boolean isReady() {
-                return MSACDualAbsoluteQuadricRobustEstimator.this.isReady();
-            }
-
-            @Override
-            public void onEstimateStart(final RobustEstimator<DualAbsoluteQuadric> estimator) {
-                if (listener != null) {
-                    listener.onEstimateStart(MSACDualAbsoluteQuadricRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateEnd(final RobustEstimator<DualAbsoluteQuadric> estimator) {
-                if (listener != null) {
-                    listener.onEstimateEnd(MSACDualAbsoluteQuadricRobustEstimator.this);
-                }
-            }
-
-            @Override
-            public void onEstimateNextIteration(
-                    final RobustEstimator<DualAbsoluteQuadric> estimator, final int iteration) {
-                if (listener != null) {
-                    listener.onEstimateNextIteration(MSACDualAbsoluteQuadricRobustEstimator.this, iteration);
-                }
-            }
-
-            @Override
-            public void onEstimateProgressChange(
-                    final RobustEstimator<DualAbsoluteQuadric> estimator, final float progress) {
-                if (listener != null) {
-                    listener.onEstimateProgressChange(MSACDualAbsoluteQuadricRobustEstimator.this, progress);
-                }
-            }
-        });
-
-        try {
-            locked = true;
+        return estimateLocked(() -> {
+            final var innerEstimator = new MSACRobustEstimator<DualAbsoluteQuadric>(
+                    new DualAbsoluteQuadricInnerListener(this, threshold, null));
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             return innerEstimator.estimate();
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final com.irurueta.numerical.NotReadyException e) {
-            throw new NotReadyException(e);
-        } finally {
-            locked = false;
-        }
+        });
     }
 
     /**

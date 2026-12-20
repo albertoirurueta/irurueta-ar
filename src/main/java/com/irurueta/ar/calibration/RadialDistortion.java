@@ -76,6 +76,11 @@ public class RadialDistortion extends Distortion implements Serializable {
     public static final double DEFAULT_TOLERANCE = 1e-5;
 
     /**
+     * Number of rows and columns of the matrix of intrinsic parameters.
+     */
+    private static final int INTRINSIC_MATRIX_SIZE = 3;
+
+    /**
      * Radial distortion center.
      */
     private Point2D center;
@@ -111,7 +116,7 @@ public class RadialDistortion extends Distortion implements Serializable {
     public RadialDistortion() {
         try {
             setIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -127,7 +132,7 @@ public class RadialDistortion extends Distortion implements Serializable {
         kParams = new double[]{k1, k2};
         try {
             setIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -146,7 +151,7 @@ public class RadialDistortion extends Distortion implements Serializable {
         this.kParams = kParams;
         try {
             setIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -163,7 +168,7 @@ public class RadialDistortion extends Distortion implements Serializable {
         this(k1, k2);
         try {
             setIntrinsic(center, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -180,7 +185,7 @@ public class RadialDistortion extends Distortion implements Serializable {
         this(kParams);
         try {
             setIntrinsic(center, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -301,7 +306,7 @@ public class RadialDistortion extends Distortion implements Serializable {
     public void setCenter(final Point2D center) {
         try {
             setIntrinsic(center, horizontalFocalLength, verticalFocalLength, skew);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -363,7 +368,7 @@ public class RadialDistortion extends Distortion implements Serializable {
     public void setSkew(final double skew) {
         try {
             setIntrinsic(center, horizontalFocalLength, verticalFocalLength, skew);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -399,34 +404,34 @@ public class RadialDistortion extends Distortion implements Serializable {
     /**
      * Sets intrinsic parameters.
      *
-     * @param center                radial distortion center.
-     * @param horizontalFocalLength horizontal focal length expressed in pixels.
-     * @param verticalFocalLength   vertical focal length expressed in pixels.
-     * @param skew                  skew expressed in pixels.
+     * @param newCenter                radial distortion newCenter.
+     * @param newHorizontalFocalLength horizontal focal length expressed in pixels.
+     * @param newVerticalFocalLength   vertical focal length expressed in pixels.
+     * @param newSkew                  newSkew expressed in pixels.
      * @throws RadialDistortionException if focal length is degenerate (i.e.
      *                                   zero).
      */
     public final void setIntrinsic(
-            final Point2D center, final double horizontalFocalLength, final double verticalFocalLength,
-            final double skew) throws RadialDistortionException {
-        this.center = center;
-        this.horizontalFocalLength = horizontalFocalLength;
-        this.verticalFocalLength = verticalFocalLength;
-        this.skew = skew;
+            final Point2D newCenter, final double newHorizontalFocalLength, final double newVerticalFocalLength,
+            final double newSkew) throws RadialDistortionException {
+        this.center = newCenter;
+        this.horizontalFocalLength = newHorizontalFocalLength;
+        this.verticalFocalLength = newVerticalFocalLength;
+        this.skew = newSkew;
 
         try {
             if (kInv == null) {
-                kInv = new Matrix(3, 3);
+                kInv = new Matrix(INTRINSIC_MATRIX_SIZE, INTRINSIC_MATRIX_SIZE);
             }
 
             // initially matrix is zero
             final var k = new Matrix(3, 3);
 
-            k.setElementAt(0, 0, horizontalFocalLength);
-            k.setElementAt(1, 1, verticalFocalLength);
-            k.setElementAt(0, 1, skew);
+            k.setElementAt(0, 0, newHorizontalFocalLength);
+            k.setElementAt(1, 1, newVerticalFocalLength);
+            k.setElementAt(0, 1, newSkew);
             if (this.center != null) {
-                // if center is not provided, values are zero
+                // if newCenter is not provided, values are zero
                 k.setElementAt(0, 2, this.center.getInhomX());
                 k.setElementAt(1, 2, this.center.getInhomY());
             }
@@ -495,10 +500,10 @@ public class RadialDistortion extends Distortion implements Serializable {
      * Sets all radial distortion parameters. With this method more than 2
      * radial distortion parameters can be set if needed.
      *
-     * @param kParams radial distortion parameters to be set.
+     * @param newKParams radial distortion parameters to be set.
      */
-    public void setKParams(final double[] kParams) {
-        this.kParams = kParams;
+    public void setKParams(final double[] newKParams) {
+        this.kParams = newKParams;
     }
 
     /**
@@ -561,7 +566,7 @@ public class RadialDistortion extends Distortion implements Serializable {
 
     /**
      * Un-distorts provided 2D point and stores result into provided undistorted
-     * point
+     * point.
      *
      * @param distortedPoint   distorted point to be undistorted
      * @param undistortedPoint undistorted point where result is stored

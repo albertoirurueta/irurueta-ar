@@ -17,7 +17,6 @@ package com.irurueta.ar.calibration.estimators;
 
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
-import com.irurueta.algebra.Utils;
 import com.irurueta.ar.calibration.RadialDistortion;
 import com.irurueta.ar.calibration.RadialDistortionException;
 import com.irurueta.geometry.Point2D;
@@ -208,22 +207,22 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @param distortedPoints list of distorted points. Distorted points are
      * obtained after radial distortion is applied to an undistorted point.
      * @param undistortedPoints list of undistorted points.
-     * @param weights array containing a weight amount for each correspondence.
+     * @param newWeights array containing a weight amount for each correspondence.
      * The larger the value of a weight, the most significant the
      * correspondence will be.
      * @throws LockedException if estimator is locked.
      * @throws IllegalArgumentException if any of the lists or arrays are null 
      * or if provided lists of points don't have the same size and enough points 
-     * or if the length of the weights array is not equal to the number of point 
+     * or if the length of the newWeights array is not equal to the number of point 
      * correspondences.
      */
     public void setPointsAndWeights(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints,
-                                    final double[] weights) throws LockedException {
+                                    final double[] newWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
         
-        internalSetPointsAndWeights(distortedPoints, undistortedPoints, weights);
+        internalSetPointsAndWeights(distortedPoints, undistortedPoints, newWeights);
     }       
     
     /**
@@ -234,18 +233,18 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @param distortedPoints list of distorted points. Distorted points are
      * obtained after radial distortion is applied to an undistorted point.
      * @param undistortedPoints list of undistorted points.
-     * @param weights array containing a weight amount for each correspondence.
+     * @param newWeights array containing a weight amount for each correspondence.
      * The larger the value of a weight, the most significant the
      * correspondence will be.
      * @return true if lists of points are valid, false otherwise.
      */
     public boolean areValidPointsAndWeights(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints,
-                                            final double[] weights){
-        if (distortedPoints == null || undistortedPoints == null || weights == null) {
+                                            final double[] newWeights) {
+        if (distortedPoints == null || undistortedPoints == null || newWeights == null) {
             return false;
         }
         
-        return distortedPoints.size() == undistortedPoints.size() && distortedPoints.size() == weights.length
+        return distortedPoints.size() == undistortedPoints.size() && distortedPoints.size() == newWeights.length
                 && distortedPoints.size() >= getMinNumberOfMatchedPoints();
     }    
     
@@ -308,15 +307,15 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
     /**
      * Specifies whether weights are sorted by so that largest weighted
      * correspondences are used first.
-     * @param sortWeights true if weights are sorted, false otherwise.
+     * @param newSortWeights true if weights are sorted, false otherwise.
      * @throws LockedException if this instance is locked.
      */
-    public void setSortWeightsEnabled(final boolean sortWeights) throws LockedException {
+    public void setSortWeightsEnabled(final boolean newSortWeights) throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
         
-        this.sortWeights = sortWeights;
+        this.sortWeights = newSortWeights;
     }
     
     /**
@@ -337,7 +336,6 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @throws RadialDistortionEstimatorException if an error occurs during
      * estimation, usually because input data is not valid.
      */    
-    @SuppressWarnings("DuplicatedCode")
     @Override
     public RadialDistortion estimate() throws LockedException, NotReadyException, RadialDistortionEstimatorException {
         if (isLocked()) {
@@ -361,139 +359,27 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
             final var aMatrix = new Matrix(2 * nPoints, numKParams);
             final var b = new double[2 * nPoints];
             
+            final var equations = new RadialDistortionEquations(this, aMatrix, b);
             final var iteratorDistorted = distortedPoints.iterator();
             final var iteratorUndistorted = undistortedPoints.iterator();
-            
-            Point2D distorted;
-            Point2D undistorted;
+
             var index = 0;
             var counter = 0;
-            
-            // undistorted normalized homogeneous coordinates
-            double uNormHomX;
-            double uNormHomY;
-            double uNormHomW;
-            // undistorted normalized inhomogeneous coordinates
-            double uNormInhomX;
-            double uNormInhomY;
-            // undistorted denormalized homogeneous coordinates
-            double uDenormHomX;
-            double uDenormHomY;
-            double uDenormHomW;
-            // undistorted denormalized inhomogeneous coordinates
-            double uDenormInhomX;
-            double uDenormInhomY;
-            // distorted inhomogeneous coordinates
-            double dInhomX;
-            double dInhomY;
-            double rowNormX;
-            double rowNormY;
-            
-            // radial distortion center
-            var centerX = 0.0;
-            var centerY = 0.0;
-            if (distortionCenter != null) {
-                centerX = distortionCenter.getInhomX();
-                centerY = distortionCenter.getInhomY();
-            }
-            
-            // radial distance of undistorted normalized (calibration independent)
-            // coordinates
-            double r2; 
-            double a;
-            double value;
-            double weight;
-
             while (iteratorDistorted.hasNext() && iteratorUndistorted.hasNext()) {
-                distorted = iteratorDistorted.next();
-                undistorted = iteratorUndistorted.next();                
-                
+                final var distorted = iteratorDistorted.next();
+                final var undistorted = iteratorUndistorted.next();
+
                 if (selected[index]) {
-                    undistorted.normalize();                    
-                    
-                    weight = weights[index];
-                    
-                    uDenormHomX = undistorted.getHomX();
-                    uDenormHomY = undistorted.getHomY();
-                    uDenormHomW = undistorted.getHomW();
-                
-                    uDenormInhomX = uDenormHomX / uDenormHomW;
-                    uDenormInhomY = uDenormHomY / uDenormHomW;
-                
-                    // multiply intrinsic parameters by undistorted point
-                    uNormHomX = kInv.getElementAt(0, 0) * uDenormHomX
-                            + kInv.getElementAt(0, 1) * uDenormHomY
-                            + kInv.getElementAt(0, 2) * uDenormHomW;
-                    uNormHomY = kInv.getElementAt(1, 0) * uDenormHomX
-                            + kInv.getElementAt(1, 1) * uDenormHomY
-                            + kInv.getElementAt(1, 2) * uDenormHomW;
-                    uNormHomW = kInv.getElementAt(2, 0) * uDenormHomX
-                            + kInv.getElementAt(2, 1) * uDenormHomY
-                            + kInv.getElementAt(2, 2) * uDenormHomW;
-                
-                    uNormInhomX = uNormHomX / uNormHomW;
-                    uNormInhomY = uNormHomY / uNormHomW;
-                
-                    r2 = uNormInhomX * uNormInhomX + uNormInhomY * uNormInhomY;
-                
-                    dInhomX = distorted.getInhomX();
-                    dInhomY = distorted.getInhomY();
-                    
-                    a = 1.0;
-                    rowNormX = rowNormY = 0.0;
-                    for (var i = 0; i < numKParams; i++) {
-                        a *= r2;
-                        
-                        // x and y coordinates generate linear dependent equations, for
-                        // that reason we need more than one point
-                    
-                        // x coordinates
-                        value = (uDenormInhomX - centerX) * a * weight;
-                        aMatrix.setElementAt(counter * 2, i, value);
-                    
-                        rowNormX += Math.pow(value, 2.0);
-                    
-                        // y coordinates
-                        value = (uDenormInhomY - centerY) * a * weight;
-                        aMatrix.setElementAt(counter * 2 + 1, i, value);
-                    
-                        rowNormY += Math.pow(value, 2.0);                        
-                    }
-                    
-                    // x coordinates
-                    value = (dInhomX - uDenormInhomX) * weight;
-                    b[counter * 2] = value;
-                
-                    rowNormX += Math.pow(value, 2.0);
-                
-                    // y coordinates
-                    value = (dInhomY - uDenormInhomY) * weight;
-                    b[counter * 2 + 1] = value;
-                
-                    rowNormY += Math.pow(value, 2.0);
-                    
-                    // normalize rows to increase accuracy
-                    for (var i = 0; i < numKParams; i++) {
-                        aMatrix.setElementAt(counter * 2, i,
-                                aMatrix.getElementAt(counter * 2, i) / rowNormX);
-                        aMatrix.setElementAt(counter * 2 + 1, i,
-                                aMatrix.getElementAt(counter * 2 + 1, i) / rowNormY);
-                    }
-                
-                    b[counter * 2] /= rowNormX;
-                    b[counter * 2 +1] /= rowNormY;
-                                
-                    counter++;                                                            
+                    equations.fillWeighted(distorted, undistorted, counter, weights[index]);
+
+                    counter++;
                 }
 
                 index++;
             }
-            
-            final var params = Utils.solve(aMatrix, b);
-            
-            final var distortion = new RadialDistortion(params, distortionCenter, horizontalFocalLength,
-                    verticalFocalLength, skew);
-            
+
+            final var distortion = equations.solve();
+
             if (listener != null) {
                 listener.onEstimateEnd(this);
             }
@@ -521,27 +407,27 @@ public class WeightedRadialDistortionEstimator extends RadialDistortionEstimator
      * @param distortedPoints list of distorted points. Distorted points are
      * obtained after radial distortion is applied to an undistorted point.
      * @param undistortedPoints list of undistorted points.
-     * @param weights array containing a weight amount for each correspondence.
+     * @param newWeights array containing a weight amount for each correspondence.
      * The larger the value of a weight, the most significant the
      * correspondence will be.
      * @throws IllegalArgumentException if any of the lists or arrays are null 
      * or if provided lists of points don't have the same size and enough points 
-     * or if the length of the weights array is not equal to the number of point 
+     * or if the length of the newWeights array is not equal to the number of point 
      * correspondences.
      */
     private void internalSetPointsAndWeights(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints,
-                                             final double[] weights) {
+                                             final double[] newWeights) {
         
-        if (distortedPoints == null || undistortedPoints == null || weights == null) {
+        if (distortedPoints == null || undistortedPoints == null || newWeights == null) {
             throw new IllegalArgumentException();
         }
         
-        if (!areValidPointsAndWeights(distortedPoints, undistortedPoints, weights)) {
+        if (!areValidPointsAndWeights(distortedPoints, undistortedPoints, newWeights)) {
             throw new IllegalArgumentException();
         }
         
         this.distortedPoints = distortedPoints;
         this.undistortedPoints = undistortedPoints;
-        this.weights = weights;
+        this.weights = newWeights;
     }        
 }

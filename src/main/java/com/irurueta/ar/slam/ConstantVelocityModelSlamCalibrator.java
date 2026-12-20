@@ -117,12 +117,12 @@ public class ConstantVelocityModelSlamCalibrator extends BaseSlamCalibrator<Cons
         final var deltaAngularSpeedZ = accumulatedAngularSpeedSampleZ - lastAngularSpeedZ;
         final var deltaTimestamp = (timestamp - lastTimestampNanos) * NANOS_TO_SECONDS;
 
-        sample[0] = accumulatedAccelerationSampleX * deltaTimestamp;
-        sample[1] = accumulatedAccelerationSampleY * deltaTimestamp;
-        sample[2] = accumulatedAccelerationSampleZ * deltaTimestamp;
-        sample[3] = deltaAngularSpeedX;
-        sample[4] = deltaAngularSpeedY;
-        sample[5] = deltaAngularSpeedZ;
+        sample[ConstantVelocityStateIndices.CONTROL_VELOCITY_X_INDEX] = accumulatedAccelerationSampleX * deltaTimestamp;
+        sample[ConstantVelocityStateIndices.CONTROL_VELOCITY_Y_INDEX] = accumulatedAccelerationSampleY * deltaTimestamp;
+        sample[ConstantVelocityStateIndices.CONTROL_VELOCITY_Z_INDEX] = accumulatedAccelerationSampleZ * deltaTimestamp;
+        sample[ConstantVelocityStateIndices.CONTROL_ANGULAR_SPEED_X_INDEX] = deltaAngularSpeedX;
+        sample[ConstantVelocityStateIndices.CONTROL_ANGULAR_SPEED_Y_INDEX] = deltaAngularSpeedY;
+        sample[ConstantVelocityStateIndices.CONTROL_ANGULAR_SPEED_Z_INDEX] = deltaAngularSpeedZ;
         updateSample();
 
         lastAngularSpeedX = accumulatedAngularSpeedSampleX;

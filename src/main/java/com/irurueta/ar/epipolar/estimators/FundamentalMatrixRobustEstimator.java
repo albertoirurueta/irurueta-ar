@@ -23,6 +23,7 @@ import com.irurueta.geometry.Line2D;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.refiners.RefinerException;
 import com.irurueta.numerical.robust.InliersData;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
@@ -35,7 +36,8 @@ import java.util.List;
  * Implementations of this class should be able to detect and discard outliers
  * in order to find the best solution.
  */
-public abstract class FundamentalMatrixRobustEstimator {
+public abstract class FundamentalMatrixRobustEstimator
+        extends RobustEstimatorBase<FundamentalMatrixRobustEstimatorListener> {
 
     /**
      * Default robust estimator method when none is provided.
@@ -60,47 +62,9 @@ public abstract class FundamentalMatrixRobustEstimator {
     public static final boolean DEFAULT_KEEP_COVARIANCE = false;
 
     /**
-     * Default amount of progress variation before notifying a change in
-     * estimation progress. By default, this is set to 5%.
+     * Factor to compute the mean of the left and right distances.
      */
-    public static final float DEFAULT_PROGRESS_DELTA = 0.05f;
-
-    /**
-     * Minimum allowed value for progress delta.
-     */
-    public static final float MIN_PROGRESS_DELTA = 0.0f;
-
-    /**
-     * Maximum allowed value for progress delta.
-     */
-    public static final float MAX_PROGRESS_DELTA = 1.0f;
-
-    /**
-     * Constant defining default confidence of the estimated result, which is
-     * 99%. This means that with a probability of 99% estimation will be
-     * accurate because chosen sub-samples will be inliers.
-     */
-    public static final double DEFAULT_CONFIDENCE = 0.99;
-
-    /**
-     * Default maximum allowed number of iterations.
-     */
-    public static final int DEFAULT_MAX_ITERATIONS = 5000;
-
-    /**
-     * Minimum allowed confidence value.
-     */
-    public static final double MIN_CONFIDENCE = 0.0;
-
-    /**
-     * Maximum allowed confidence value.
-     */
-    public static final double MAX_CONFIDENCE = 1.0;
-
-    /**
-     * Minimum allowed number of iterations.
-     */
-    public static final int MIN_ITERATIONS = 1;
+    private static final double MEAN_FACTOR = 0.5;
 
     /**
      * List of 2D points corresponding to left view.
@@ -111,39 +75,6 @@ public abstract class FundamentalMatrixRobustEstimator {
      * List of 2D points corresponding to right view.
      */
     protected List<Point2D> rightPoints;
-
-    /**
-     * Listener to be notified of events such as when estimation starts, ends or
-     * its progress significantly changes.
-     */
-    protected FundamentalMatrixRobustEstimatorListener listener;
-
-    /**
-     * Indicates if this estimator is locked because an estimation is being
-     * computed.
-     */
-    protected boolean locked;
-
-    /**
-     * Amount of progress variation before notifying a progress change during
-     * estimation.
-     */
-    protected float progressDelta;
-
-    /**
-     * Amount of confidence expressed as a value between 0.0 and 1.0 (which is
-     * equivalent to 100%). The amount of confidence indicates the probability
-     * that the estimated result is correct. Usually this value will be close
-     * to 1.0, but not exactly 1.0.
-     */
-    protected double confidence;
-
-    /**
-     * Maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     */
-    protected int maxIterations;
 
     /**
      * Data related to inliers found after estimation.
@@ -188,9 +119,6 @@ public abstract class FundamentalMatrixRobustEstimator {
      *                                  estimator.
      */
     protected FundamentalMatrixRobustEstimator(final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod) {
-        progressDelta = DEFAULT_PROGRESS_DELTA;
-        confidence = DEFAULT_CONFIDENCE;
-        maxIterations = DEFAULT_MAX_ITERATIONS;
         fundMatrixEstimator = FundamentalMatrixEstimator.create(fundMatrixEstimatorMethod);
         refineResult = DEFAULT_REFINE_RESULT;
         keepCovariance = DEFAULT_KEEP_COVARIANCE;
@@ -272,10 +200,7 @@ public abstract class FundamentalMatrixRobustEstimator {
      */
     public void setNonRobustFundamentalMatrixEstimatorMethod(final FundamentalMatrixEstimatorMethod method)
             throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
+        checkNotLocked();
         if (method != getNonRobustFundamentalMatrixEstimatorMethod()) {
             // if method changes, recreate internal non-robust fundamental matrix
             // estimator
@@ -304,160 +229,17 @@ public abstract class FundamentalMatrixRobustEstimator {
     /**
      * Sets matched 2D points on both left and right views.
      *
-     * @param leftPoints  matched 2D points on left view.
-     * @param rightPoints matched 2D points on right view.
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
      * @throws LockedException          if this fundamental matrix estimator is locked.
      * @throws IllegalArgumentException if provided matched points on left and
      *                                  right views do not have the same length or if their length is
      *                                  less than 7 points.
      */
-    public void setPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-
-        internalSetPoints(leftPoints, rightPoints);
-    }
-
-    /**
-     * Returns reference to listener to be notified of events such as when
-     * estimation starts, ends or its progress significantly changes.
-     *
-     * @return listener to be notified of events.
-     */
-    public FundamentalMatrixRobustEstimatorListener getListener() {
-        return listener;
-    }
-
-    /**
-     * Sets listener to be notified of events such as when estimation starts,
-     * ends or its progress significantly changes.
-     *
-     * @param listener listener to be notified of events.
-     * @throws LockedException if robust estimator is locked.
-     */
-    public void setListener(final FundamentalMatrixRobustEstimatorListener listener) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.listener = listener;
-    }
-
-    /**
-     * Indicates whether listener has been provided and is available for
-     * retrieval.
-     *
-     * @return true if available, false otherwise.
-     */
-    public boolean isListenerAvailable() {
-        return listener != null;
-    }
-
-    /**
-     * Returns boolean indicating if estimator is locked because estimation is
-     * under progress.
-     *
-     * @return true if estimator is locked, false otherwise.
-     */
-    public boolean isLocked() {
-        return locked;
-    }
-
-    /**
-     * Returns amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @return amount of progress variation before notifying a progress change
-     * during estimation.
-     */
-    public float getProgressDelta() {
-        return progressDelta;
-    }
-
-    /**
-     * Sets amount of progress variation before notifying a progress change
-     * during estimation.
-     *
-     * @param progressDelta amount of progress variation before notifying a
-     *                      progress change during estimation.
-     * @throws IllegalArgumentException if progress delta is less than zero or
-     *                                  greater than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setProgressDelta(final float progressDelta) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (progressDelta < MIN_PROGRESS_DELTA || progressDelta > MAX_PROGRESS_DELTA) {
-            throw new IllegalArgumentException();
-        }
-        this.progressDelta = progressDelta;
-    }
-
-    /**
-     * Returns amount of confidence expressed as a value between 0.0 and 1.0
-     * (which is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @return amount of confidence as a value between 0.0 and 1.0.
-     */
-    public double getConfidence() {
-        return confidence;
-    }
-
-    /**
-     * Sets amount of confidence expressed as a value between 0.0 and 1.0 (which
-     * is equivalent to 100%). The amount of confidence indicates the
-     * probability that the estimated result is correct. Usually this value will
-     * be close to 1.0, but not exactly 1.0.
-     *
-     * @param confidence confidence to be set as a value between 0.0 and 1.0.
-     * @throws IllegalArgumentException if provided value is not between 0.0 and
-     *                                  1.0.
-     * @throws LockedException          if this estimator is locked because an estimator
-     *                                  is being computed.
-     */
-    public void setConfidence(final double confidence) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (confidence < MIN_CONFIDENCE || confidence > MAX_CONFIDENCE) {
-            throw new IllegalArgumentException();
-        }
-        this.confidence = confidence;
-    }
-
-    /**
-     * Returns maximum allowed number of iterations. If maximum allowed number
-     * of iterations is achieved without converting to a result when calling
-     * estimate(), a RobustEstimatorException will be raised.
-     *
-     * @return maximum allowed number of iterations.
-     */
-    public int getMaxIterations() {
-        return maxIterations;
-    }
-
-    /**
-     * Sets maximum allowed number of iterations. When the maximum number of
-     * iterations is exceeded, result will not be available, however an
-     * approximate result will be available for retrieval.
-     *
-     * @param maxIterations maximum allowed number of iterations to be set.
-     * @throws IllegalArgumentException if provided value is less than 1.
-     * @throws LockedException          if this estimator is locked because an estimation
-     *                                  is being computed.
-     */
-    public void setMaxIterations(final int maxIterations) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        if (maxIterations < MIN_ITERATIONS) {
-            throw new IllegalArgumentException();
-        }
-        this.maxIterations = maxIterations;
+    public void setPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints)
+            throws LockedException {
+        checkNotLocked();
+        internalSetPoints(newLeftPoints, newRightPoints);
     }
 
     /**
@@ -486,15 +268,13 @@ public abstract class FundamentalMatrixRobustEstimator {
      * Specifies whether result must be refined using Levenberg-Marquardt
      * fitting algorithm over found inliers.
      *
-     * @param refineResult true to refine result, false to simply use result
+     * @param newRefineResult true to refine result, false to simply use result
      *                     found by robust estimator without further refining.
      * @throws LockedException if estimator is locked.
      */
-    public void setResultRefined(final boolean refineResult) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.refineResult = refineResult;
+    public void setResultRefined(final boolean newRefineResult) throws LockedException {
+        checkNotLocked();
+        this.refineResult = newRefineResult;
     }
 
     /**
@@ -512,15 +292,13 @@ public abstract class FundamentalMatrixRobustEstimator {
      * Specifies whether covariance must be kept after refining result.
      * This setting is only taken into account if result is refined.
      *
-     * @param keepCovariance true if covariance must be kept after refining
+     * @param newKeepCovariance true if covariance must be kept after refining
      *                       result, false otherwise.
      * @throws LockedException if estimator is locked.
      */
-    public void setCovarianceKept(final boolean keepCovariance) throws LockedException {
-        if (isLocked()) {
-            throw new LockedException();
-        }
-        this.keepCovariance = keepCovariance;
+    public void setCovarianceKept(final boolean newKeepCovariance) throws LockedException {
+        checkNotLocked();
+        this.keepCovariance = newKeepCovariance;
     }
 
     /**
@@ -542,6 +320,7 @@ public abstract class FundamentalMatrixRobustEstimator {
      *
      * @return true if estimator is ready, false otherwise.
      */
+    @Override
     public boolean isReady() {
         return leftPoints != null && rightPoints != null && leftPoints.size() == rightPoints.size()
                 && leftPoints.size() >= SevenPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS;
@@ -724,19 +503,15 @@ public abstract class FundamentalMatrixRobustEstimator {
      * @param rightPoint        right 2D point.
      * @return residual (distance of point to epipolar line).
      */
-    @SuppressWarnings("DuplicatedCode")
     protected double residual(
             final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint) {
         try {
             leftPoint.normalize();
             rightPoint.normalize();
             fundamentalMatrix.normalize();
-            fundamentalMatrix.leftEpipolarLine(rightPoint, testLine);
-            final var leftDistance = Math.abs(testLine.signedDistance(leftPoint));
-            fundamentalMatrix.rightEpipolarLine(leftPoint, testLine);
-            final var rightDistance = Math.abs(testLine.signedDistance(rightPoint));
             // return average distance as an error residual
-            return 0.5 * (leftDistance + rightDistance);
+            return MEAN_FACTOR * (leftDistance(fundamentalMatrix, leftPoint, rightPoint)
+                    + rightDistance(fundamentalMatrix, leftPoint, rightPoint));
         } catch (final NotReadyException e) {
             return Double.MAX_VALUE;
         }
@@ -762,7 +537,7 @@ public abstract class FundamentalMatrixRobustEstimator {
             } else {
                 solutions.add(fundMatrixEstimator.estimate());
             }
-        } catch (final GeometryException e) {
+        } catch (final GeometryException ignored) {
             // if anything fails, no solution is added
         }
     }
@@ -794,7 +569,7 @@ public abstract class FundamentalMatrixRobustEstimator {
                 }
 
                 return improved ? result : fundamentalMatrix;
-            } catch (final Exception e) {
+            } catch (final NotReadyException | LockedException | RefinerException | RuntimeException e) {
                 // refinement failed, so we return input value
                 return fundamentalMatrix;
             }
@@ -818,23 +593,55 @@ public abstract class FundamentalMatrixRobustEstimator {
     protected abstract double getRefinementStandardDeviation();
 
     /**
+     * Computes the distance of the left point to the epipolar line generated by the right point.
+     *
+     * @param fundamentalMatrix a normalized fundamental matrix.
+     * @param leftPoint         normalized left 2D point.
+     * @param rightPoint        normalized right 2D point.
+     * @return distance of the left point to its epipolar line.
+     * @throws NotReadyException if the fundamental matrix is not ready.
+     */
+    private double leftDistance(
+            final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint)
+            throws NotReadyException {
+        fundamentalMatrix.leftEpipolarLine(rightPoint, testLine);
+        return Math.abs(testLine.signedDistance(leftPoint));
+    }
+
+    /**
+     * Computes the distance of the right point to the epipolar line generated by the left point.
+     *
+     * @param fundamentalMatrix a normalized fundamental matrix.
+     * @param leftPoint         normalized left 2D point.
+     * @param rightPoint        normalized right 2D point.
+     * @return distance of the right point to its epipolar line.
+     * @throws NotReadyException if the fundamental matrix is not ready.
+     */
+    private double rightDistance(
+            final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint)
+            throws NotReadyException {
+        fundamentalMatrix.rightEpipolarLine(leftPoint, testLine);
+        return Math.abs(testLine.signedDistance(rightPoint));
+    }
+
+    /**
      * Sets matched 2D points on left and right views.
      * This method does not check whether instance is locked or not.
      *
-     * @param leftPoints  matched 2D points on left view.
-     * @param rightPoints matched 2D points on right view.
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      */
-    private void internalSetPoints(final List<Point2D> leftPoints, final List<Point2D> rightPoints) {
-        if (leftPoints.size() != rightPoints.size()) {
+    private void internalSetPoints(final List<Point2D> newLeftPoints, final List<Point2D> newRightPoints) {
+        if (newLeftPoints.size() != newRightPoints.size()) {
             throw new IllegalArgumentException();
         }
-        if (leftPoints.size() < getMinRequiredPoints()) {
+        if (newLeftPoints.size() < getMinRequiredPoints()) {
             throw new IllegalArgumentException();
         }
 
-        this.leftPoints = leftPoints;
-        this.rightPoints = rightPoints;
+        this.leftPoints = newLeftPoints;
+        this.rightPoints = newRightPoints;
     }
 }

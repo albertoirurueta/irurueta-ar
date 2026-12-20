@@ -34,7 +34,7 @@ import java.io.Serializable;
  *            data.
  */
 public abstract class AbsoluteOrientationBaseSlamEstimator<D extends BaseCalibrationData> extends
-        BaseSlamEstimator<D> implements Serializable {
+        KalmanSlamEstimator<D> implements Serializable {
 
     /**
      * Timestamp expressed in nanoseconds since the epoch time of the last
@@ -45,7 +45,7 @@ public abstract class AbsoluteOrientationBaseSlamEstimator<D extends BaseCalibra
     /**
      * Number of orientation samples accumulated since last full sample.
      */
-    protected int accumulatedOrientationSamples = 0;
+    protected int accumulatedOrientationSamples;
 
     /**
      * Average orientation accumulated since last full sample.
@@ -53,15 +53,38 @@ public abstract class AbsoluteOrientationBaseSlamEstimator<D extends BaseCalibra
     protected Quaternion accumulatedOrientation = new Quaternion();
 
     /**
-     * Temporary quaternion. For memory reuse.
+     * Last orientation of the device.
      */
-    private Quaternion tempQ;
+    private final Quaternion lastOrientation = new Quaternion();
+
+    /**
+     * Change of orientation since the last full sample.
+     */
+    private final Quaternion deltaOrientation = new Quaternion();
+
+    /**
+     * Current orientation of the device state.
+     */
+    private final Quaternion stateOrientation = new Quaternion();
 
     /**
      * Constructor.
      */
     protected AbsoluteOrientationBaseSlamEstimator() {
         super();
+    }
+
+    /**
+     * Constructor for estimators using a Kalman filter to estimate the state.
+     *
+     * @param stateLength   length of the state.
+     * @param controlLength length of the control signals.
+     * @param accelerated   true if the state contains linear acceleration, false
+     *                      otherwise.
+     */
+    AbsoluteOrientationBaseSlamEstimator(
+            final int stateLength, final int controlLength, final boolean accelerated) {
+        super(stateLength, controlLength, accelerated);
     }
 
     /**
@@ -135,44 +158,12 @@ public abstract class AbsoluteOrientationBaseSlamEstimator<D extends BaseCalibra
      *                    expressed in nanoseconds.
      * @param orientation new orientation.
      */
-    @SuppressWarnings("DuplicatedCode")
     public void updateOrientationSample(final long timestamp, final Rotation3D orientation) {
         if (!isFullSampleAvailable()) {
             orientationTimestampNanos = timestamp;
-            if (isAccumulationEnabled() && isOrientationSampleReceived()) {
-                // accumulation enabled
-                final var nextSamples = accumulatedOrientationSamples + 1;
-
-                var accumA = accumulatedOrientation.getA();
-                var accumB = accumulatedOrientation.getB();
-                var accumC = accumulatedOrientation.getC();
-                var accumD = accumulatedOrientation.getD();
-
-                if (tempQ == null) {
-                    tempQ = new Quaternion();
-                }
-                tempQ.fromRotation(orientation);
-                tempQ.normalize();
-                final var a = tempQ.getA();
-                final var b = tempQ.getB();
-                final var c = tempQ.getC();
-                final var d = tempQ.getD();
-
-                accumA = (accumA * accumulatedOrientationSamples + a) / nextSamples;
-                accumB = (accumB * accumulatedOrientationSamples + b) / nextSamples;
-                accumC = (accumC * accumulatedOrientationSamples + c) / nextSamples;
-                accumD = (accumD * accumulatedOrientationSamples + d) / nextSamples;
-
-                accumulatedOrientation.setA(accumA);
-                accumulatedOrientation.setB(accumB);
-                accumulatedOrientation.setC(accumC);
-                accumulatedOrientation.setD(accumD);
-                accumulatedOrientationSamples = nextSamples;
-            } else {
-                // accumulation disabled
-                accumulatedOrientation.fromRotation(orientation);
-                accumulatedOrientationSamples++;
-            }
+            OrientationAccumulation.accumulate(
+                    accumulatedOrientation, accumulatedOrientationSamples, isAccumulationEnabled(), orientation);
+            accumulatedOrientationSamples++;
             notifyFullSampleAndResetSampleReceive();
         }
     }
@@ -198,6 +189,78 @@ public abstract class AbsoluteOrientationBaseSlamEstimator<D extends BaseCalibra
         if (isFullSampleAvailable()) {
             processFullSample();
             accumulatedAccelerometerSamples = accumulatedGyroscopeSamples = accumulatedOrientationSamples = 0;
+        }
+    }
+
+    /**
+     * Notifies that the state has been reset, so that orientation is reset too.
+     *
+     * @param quaternionA quaternion A value.
+     * @param quaternionB quaternion B value.
+     * @param quaternionC quaternion C value.
+     * @param quaternionD quaternion D value.
+     */
+    @Override
+    void onStateQuaternionReset(
+            final double quaternionA, final double quaternionB, final double quaternionC, final double quaternionD) {
+        if (stateOrientation != null) {
+            stateOrientation.setA(quaternionA);
+            stateOrientation.setB(quaternionB);
+            stateOrientation.setC(quaternionC);
+            stateOrientation.setD(quaternionD);
+        }
+        if (lastOrientation != null) {
+            lastOrientation.setA(1.0);
+            lastOrientation.setB(0.0);
+            lastOrientation.setC(0.0);
+            lastOrientation.setD(0.0);
+        }
+    }
+
+    /**
+     * Fills the part of the control signals corresponding to the change of
+     * orientation since the last full sample.
+     *
+     * @param controlSignals control signals to be filled.
+     * @return number of control components used by the orientation change.
+     */
+    @Override
+    int fillOrientationControl(final double[] controlSignals) {
+        accumulatedOrientation.normalize();
+        lastOrientation.inverse(deltaOrientation);
+        deltaOrientation.combine(accumulatedOrientation);
+        deltaOrientation.normalize();
+
+        controlSignals[StateIndices.ORIENTED_CONTROL_QUATERNION_A_INDEX] = deltaOrientation.getA();
+        controlSignals[StateIndices.ORIENTED_CONTROL_QUATERNION_B_INDEX] = deltaOrientation.getB();
+        controlSignals[StateIndices.ORIENTED_CONTROL_QUATERNION_C_INDEX] = deltaOrientation.getC();
+        controlSignals[StateIndices.ORIENTED_CONTROL_QUATERNION_D_INDEX] = deltaOrientation.getD();
+        return Quaternion.N_PARAMS;
+    }
+
+    /**
+     * Notifies that the state has been predicted, so that the last orientation
+     * is updated.
+     */
+    @Override
+    void onStatePredicted() {
+        lastOrientation.fromRotation(stateOrientation);
+    }
+
+    /**
+     * Notifies that the orientation of the state has been updated.
+     *
+     * @param normalize true if the new orientation must be normalized, false
+     *                  otherwise.
+     */
+    @Override
+    void onStateOrientationUpdated(final boolean normalize) {
+        stateOrientation.setA(stateQuaternionA);
+        stateOrientation.setB(stateQuaternionB);
+        stateOrientation.setC(stateQuaternionC);
+        stateOrientation.setD(stateQuaternionD);
+        if (normalize) {
+            stateOrientation.normalize();
         }
     }
 }

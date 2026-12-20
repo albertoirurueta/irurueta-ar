@@ -29,7 +29,7 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import java.util.List;
 
 /**
- * This class defines the interface for an estimator of radial distortion
+ * This class defines the interface for an estimator of radial distortion.
  */
 public abstract class RadialDistortionEstimator {
 
@@ -58,6 +58,11 @@ public abstract class RadialDistortionEstimator {
      */
     public static final RadialDistortionEstimatorType DEFAULT_ESTIMATOR_TYPE =
             RadialDistortionEstimatorType.LMSE_RADIAL_DISTORTION_ESTIMATOR;
+
+    /**
+     * Number of rows and columns of the matrix of intrinsic parameters.
+     */
+    private static final int INTRINSIC_MATRIX_SIZE = 3;
 
     /**
      * True when estimator is estimating radial distortion.
@@ -122,7 +127,7 @@ public abstract class RadialDistortionEstimator {
         numKParams = DEFAULT_NUM_K_PARAMS;
         try {
             setInternalIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -139,7 +144,7 @@ public abstract class RadialDistortionEstimator {
         numKParams = DEFAULT_NUM_K_PARAMS;
         try {
             setInternalIntrinsic(null, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -188,7 +193,7 @@ public abstract class RadialDistortionEstimator {
         numKParams = DEFAULT_NUM_K_PARAMS;
         try {
             setInternalIntrinsic(distortionCenter, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -207,7 +212,7 @@ public abstract class RadialDistortionEstimator {
         this(listener);
         try {
             setInternalIntrinsic(distortionCenter, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -229,7 +234,7 @@ public abstract class RadialDistortionEstimator {
         this(distortedPoints, undistortedPoints);
         try {
             setInternalIntrinsic(distortionCenter, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -254,7 +259,7 @@ public abstract class RadialDistortionEstimator {
         this(distortedPoints, undistortedPoints, listener);
         try {
             setInternalIntrinsic(distortionCenter, DEFAULT_FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, DEFAULT_SKEW);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -296,20 +301,20 @@ public abstract class RadialDistortionEstimator {
     /**
      * Sets list of corresponding distorted and undistorted points.
      *
-     * @param distortedPoints   list of distorted points. Distorted points are
+     * @param newDistortedPoints   list of distorted points. Distorted points are
      *                          obtained after radial distortion is applied to an undistorted point.
-     * @param undistortedPoints list of undistorted points.
+     * @param newUndistortedPoints list of undistorted points.
      * @throws LockedException          if estimator is locked.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      */
-    public void setPoints(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints)
+    public void setPoints(final List<Point2D> newDistortedPoints, final List<Point2D> newUndistortedPoints)
             throws LockedException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        internalSetPoints(distortedPoints, undistortedPoints);
+        internalSetPoints(newDistortedPoints, newUndistortedPoints);
     }
 
     /**
@@ -358,7 +363,7 @@ public abstract class RadialDistortionEstimator {
 
         try {
             setInternalIntrinsic(distortionCenter, horizontalFocalLength, verticalFocalLength, skew);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -437,7 +442,7 @@ public abstract class RadialDistortionEstimator {
 
         try {
             setInternalIntrinsic(distortionCenter, horizontalFocalLength, verticalFocalLength, skew);
-        } catch (final RadialDistortionException ignore) {
+        } catch (final RadialDistortionException ignored) {
             // never happens
         }
     }
@@ -445,34 +450,23 @@ public abstract class RadialDistortionEstimator {
     /**
      * Sets intrinsic parameters.
      *
-     * @param distortionCenter      radial distortion center.
-     * @param horizontalFocalLength horizontal focal length expressed in pixels.
-     * @param verticalFocalLength   vertical focal length expressed in pixels.
-     * @param skew                  skew expressed in pixels.
+     * @param newDistortionCenter      radial distortion center.
+     * @param newHorizontalFocalLength horizontal focal length expressed in pixels.
+     * @param newVerticalFocalLength   vertical focal length expressed in pixels.
+     * @param newSkew                  newSkew expressed in pixels.
      * @throws LockedException           if estimator is locked.
      * @throws RadialDistortionException if focal length is degenerate (i.e.
      *                                   zero).
      */
     public final void setIntrinsic(
-            final Point2D distortionCenter, final double horizontalFocalLength, final double verticalFocalLength,
-            final double skew) throws LockedException, RadialDistortionException {
+            final Point2D newDistortionCenter, final double newHorizontalFocalLength,
+            final double newVerticalFocalLength,
+            final double newSkew) throws LockedException, RadialDistortionException {
         if (isLocked()) {
             throw new LockedException();
         }
 
-        setInternalIntrinsic(distortionCenter, horizontalFocalLength, verticalFocalLength, skew);
-    }
-
-    /**
-     * Returns pinhole camera intrinsic parameters associated to this estimator.
-     *
-     * @return pinhole camera intrinsic parameters associated to this estimator.
-     */
-    public PinholeCameraIntrinsicParameters getIntrinsic() {
-        return new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
-                distortionCenter != null ? distortionCenter.getInhomX() : 0.0,
-                distortionCenter != null ? distortionCenter.getInhomY() : 0.0,
-                skew);
+        setInternalIntrinsic(newDistortionCenter, newHorizontalFocalLength, newVerticalFocalLength, newSkew);
     }
 
     /**
@@ -491,6 +485,18 @@ public abstract class RadialDistortionEstimator {
                 intrinsic.getHorizontalFocalLength(),
                 intrinsic.getVerticalFocalLength(),
                 intrinsic.getSkewness());
+    }
+
+    /**
+     * Returns pinhole camera intrinsic parameters associated to this estimator.
+     *
+     * @return pinhole camera intrinsic parameters associated to this estimator.
+     */
+    public PinholeCameraIntrinsicParameters getIntrinsic() {
+        return new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
+                distortionCenter != null ? distortionCenter.getInhomX() : 0.0,
+                distortionCenter != null ? distortionCenter.getInhomY() : 0.0,
+                skew);
     }
 
     /**
@@ -540,17 +546,17 @@ public abstract class RadialDistortionEstimator {
      * Lists are considered valid if they have the same number of points and
      * both have more than the required minimum of correspondences (which is 2)
      *
-     * @param distortedPoints   list of distorted points. Distorted points are
+     * @param newDistortedPoints   list of distorted points. Distorted points are
      *                          obtained after radial distortion is applied to an undistorted point.
-     * @param undistortedPoints list of undistorted points.
+     * @param newUndistortedPoints list of undistorted points.
      * @return true if lists of points are valid, false otherwise.
      */
-    public boolean areValidPoints(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints) {
-        if (distortedPoints == null || undistortedPoints == null) {
+    public boolean areValidPoints(final List<Point2D> newDistortedPoints, final List<Point2D> newUndistortedPoints) {
+        if (newDistortedPoints == null || newUndistortedPoints == null) {
             return false;
         }
-        return distortedPoints.size() == undistortedPoints.size()
-                && distortedPoints.size() >= getMinNumberOfMatchedPoints();
+        return newDistortedPoints.size() == newUndistortedPoints.size()
+                && newDistortedPoints.size() >= getMinNumberOfMatchedPoints();
     }
 
     /**
@@ -619,33 +625,34 @@ public abstract class RadialDistortionEstimator {
      * Internally sets intrinsic parameters.
      * This method does not check whether estimator is locked.
      *
-     * @param distortionCenter      radial distortion center.
-     * @param horizontalFocalLength horizontal focal length expressed in pixels.
-     * @param verticalFocalLength   vertical focal length expressed in pixels.
-     * @param skew                  skew expressed in pixels.
+     * @param newDistortionCenter      radial distortion center.
+     * @param newHorizontalFocalLength horizontal focal length expressed in pixels.
+     * @param newVerticalFocalLength   vertical focal length expressed in pixels.
+     * @param newSkew                  newSkew expressed in pixels.
      * @throws RadialDistortionException if focal length is degenerate (i.e.
      *                                   zero).
      */
     @SuppressWarnings("DuplicatedCode")
     private void setInternalIntrinsic(
-            final Point2D distortionCenter, final double horizontalFocalLength, final double verticalFocalLength,
-            final double skew) throws RadialDistortionException {
-        this.distortionCenter = distortionCenter;
-        this.horizontalFocalLength = horizontalFocalLength;
-        this.verticalFocalLength = verticalFocalLength;
-        this.skew = skew;
+            final Point2D newDistortionCenter, final double newHorizontalFocalLength,
+            final double newVerticalFocalLength,
+            final double newSkew) throws RadialDistortionException {
+        this.distortionCenter = newDistortionCenter;
+        this.horizontalFocalLength = newHorizontalFocalLength;
+        this.verticalFocalLength = newVerticalFocalLength;
+        this.skew = newSkew;
 
         try {
             if (kInv == null) {
-                kInv = new Matrix(3, 3);
+                kInv = new Matrix(INTRINSIC_MATRIX_SIZE, INTRINSIC_MATRIX_SIZE);
             }
 
             // initially matrix is zero
             final var k = new Matrix(3, 3);
 
-            k.setElementAt(0, 0, horizontalFocalLength);
-            k.setElementAt(1, 1, verticalFocalLength);
-            k.setElementAt(0, 1, skew);
+            k.setElementAt(0, 0, newHorizontalFocalLength);
+            k.setElementAt(1, 1, newVerticalFocalLength);
+            k.setElementAt(0, 1, newSkew);
             // if center is not provided, values below are zero
             if (this.distortionCenter != null) {
                 k.setElementAt(0, 2, this.distortionCenter.getInhomX());
@@ -663,24 +670,24 @@ public abstract class RadialDistortionEstimator {
      * Sets list of corresponding distorted and undistorted points.
      * This method does not check whether estimator is locked.
      *
-     * @param distortedPoints   list of distorted points. Distorted points are
+     * @param newDistortedPoints   list of distorted points. Distorted points are
      *                          obtained after radial distortion is applied to an undistorted point.
-     * @param undistortedPoints list of undistorted points.
+     * @param newUndistortedPoints list of undistorted points.
      * @throws IllegalArgumentException if provided lists of points don't have
      *                                  the same size.
      */
-    private void internalSetPoints(final List<Point2D> distortedPoints, final List<Point2D> undistortedPoints) {
+    private void internalSetPoints(final List<Point2D> newDistortedPoints, final List<Point2D> newUndistortedPoints) {
 
-        if (distortedPoints == null || undistortedPoints == null) {
+        if (newDistortedPoints == null || newUndistortedPoints == null) {
             throw new IllegalArgumentException();
         }
 
-        if (!areValidPoints(distortedPoints, undistortedPoints)) {
+        if (!areValidPoints(newDistortedPoints, newUndistortedPoints)) {
             throw new IllegalArgumentException();
         }
 
-        this.distortedPoints = distortedPoints;
-        this.undistortedPoints = undistortedPoints;
+        this.distortedPoints = newDistortedPoints;
+        this.undistortedPoints = newUndistortedPoints;
     }
 
 }

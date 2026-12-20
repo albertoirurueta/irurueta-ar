@@ -33,7 +33,7 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * @param reconstructor re-constructor raising this event.
      * @return true if there are more views available, false otherwise.
      */
-    boolean hasMoreViewsAvailable(final R reconstructor);
+    boolean hasMoreViewsAvailable(R reconstructor);
 
     /**
      * Called when samples containing points of interest for current view must be retrieved.
@@ -47,10 +47,10 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * @param currentViewNewlySpawnedSamples new created samples containing points of interest on current
      *                                       view.
      */
-    void onRequestSamples(final R reconstructor, final int previousViewId, final int currentViewId,
-                          final List<Sample2D> previousViewTrackedSamples,
-                          final List<Sample2D> currentViewTrackedSamples,
-                          final List<Sample2D> currentViewNewlySpawnedSamples);
+    void onRequestSamples(R reconstructor, int previousViewId, int currentViewId,
+                          List<Sample2D> previousViewTrackedSamples,
+                          List<Sample2D> currentViewTrackedSamples,
+                          List<Sample2D> currentViewNewlySpawnedSamples);
 
     /**
      * Called when requested samples have been accepted.
@@ -63,9 +63,9 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      *                                   Might be null on first view.
      * @param currentViewTrackedSamples  accepted tracked samples on current view.
      */
-    void onSamplesAccepted(final R reconstructor, final int viewId,
-                           final List<Sample2D> previousViewTrackedSamples,
-                           final List<Sample2D> currentViewTrackedSamples);
+    void onSamplesAccepted(R reconstructor, int viewId,
+                           List<Sample2D> previousViewTrackedSamples,
+                           List<Sample2D> currentViewTrackedSamples);
 
     /**
      * Called when requested samples have been rejected.
@@ -77,9 +77,9 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      *                                   Might be null on first view.
      * @param currentViewTrackedSamples  rejected samples on current view.
      */
-    void onSamplesRejected(final R reconstructor, final int viewId,
-                           final List<Sample2D> previousViewTrackedSamples,
-                           final List<Sample2D> currentViewTrackedSamples);
+    void onSamplesRejected(R reconstructor, int viewId,
+                           List<Sample2D> previousViewTrackedSamples,
+                           List<Sample2D> currentViewTrackedSamples);
 
     /**
      * Finds matches for provided samples.
@@ -97,12 +97,12 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * @param currentViewId              id of current view.
      * @param matches                    instance where matches must be stored.
      */
-    void onRequestMatches(final R reconstructor,
-                          final List<Sample2D> allPreviousViewSamples,
-                          final List<Sample2D> previousViewTrackedSamples,
-                          final List<Sample2D> currentViewTrackedSamples,
-                          final int previousViewId, final int currentViewId,
-                          final List<MatchedSamples> matches);
+    void onRequestMatches(R reconstructor,
+                          List<Sample2D> allPreviousViewSamples,
+                          List<Sample2D> previousViewTrackedSamples,
+                          List<Sample2D> currentViewTrackedSamples,
+                          int previousViewId, int currentViewId,
+                          List<MatchedSamples> matches);
 
     /**
      * Called when a fundamental matrix relating two views has been estimated.
@@ -112,8 +112,8 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * @param reconstructor              re-constructor raising this event.
      * @param estimatedFundamentalMatrix estimated fundamental matrix.
      */
-    void onFundamentalMatrixEstimated(final R reconstructor,
-                                      final EstimatedFundamentalMatrix estimatedFundamentalMatrix);
+    void onFundamentalMatrixEstimated(R reconstructor,
+                                      EstimatedFundamentalMatrix estimatedFundamentalMatrix);
 
     /**
      * Notifies when cameras for provided matched pair of views have been
@@ -126,8 +126,8 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * @param previousCamera estimated camera for previous view.
      * @param currentCamera  estimated camera for current view.
      */
-    void onMetricCameraEstimated(final R reconstructor, final int previousViewId, final int currentViewId,
-                                 final EstimatedCamera previousCamera, final EstimatedCamera currentCamera);
+    void onMetricCameraEstimated(R reconstructor, int previousViewId, int currentViewId,
+                                 EstimatedCamera previousCamera, EstimatedCamera currentCamera);
 
     /**
      * Called when reconstructed points have been estimated from a series of 2D
@@ -139,8 +139,8 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * @param matches       2D matches associated to estimated reconstructed points.
      * @param points        reconstructed 3D points.
      */
-    void onMetricReconstructedPointsEstimated(final R reconstructor, final List<MatchedSamples> matches,
-                                              final List<ReconstructedPoint3D> points);
+    void onMetricReconstructedPointsEstimated(R reconstructor, List<MatchedSamples> matches,
+                                              List<ReconstructedPoint3D> points);
 
     /**
      * Called when cameras for provided matched pair of views have been estimated in an Euclidean stratum
@@ -159,10 +159,10 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * @param previousCamera estimated camera for previous view.
      * @param currentCamera  estimated camera for current view.
      */
-    void onEuclideanCameraEstimated(final R reconstructor, final int previousViewId,
-                                    final int currentViewId, final double scale,
-                                    final EstimatedCamera previousCamera,
-                                    final EstimatedCamera currentCamera);
+    void onEuclideanCameraEstimated(R reconstructor, int previousViewId,
+                                    int currentViewId, double scale,
+                                    EstimatedCamera previousCamera,
+                                    EstimatedCamera currentCamera);
 
     /**
      * Called when reconstructed points have been estimated from a series of 2D matches.
@@ -177,35 +177,35 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      *                      the scale will be.
      * @param points        reconstructed 3D points.
      */
-    void onEuclideanReconstructedPointsEstimated(final R reconstructor, final double scale,
-                                                 final List<ReconstructedPoint3D> points);
+    void onEuclideanReconstructedPointsEstimated(R reconstructor, double scale,
+                                                 List<ReconstructedPoint3D> points);
 
     /**
      * Called when reconstruction starts.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onStart(final R reconstructor);
+    void onStart(R reconstructor);
 
     /**
      * Called when reconstruction stops.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onFinish(final R reconstructor);
+    void onFinish(R reconstructor);
 
     /**
      * Called when reconstruction is cancelled before it has finished.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onCancel(final R reconstructor);
+    void onCancel(R reconstructor);
 
     /**
      * Called when reconstruction fails.
      *
      * @param reconstructor re-constructor raising this event.
      */
-    void onFail(final R reconstructor);
+    void onFail(R reconstructor);
 
 }

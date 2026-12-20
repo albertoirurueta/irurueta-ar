@@ -33,7 +33,7 @@ import java.util.Arrays;
  * @param <D> type of calibration data.
  */
 @SuppressWarnings("DuplicatedCode")
-public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
+public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> extends SampleAccumulator {
 
     /**
      * Minimum allowed sample length.
@@ -54,27 +54,6 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
      * Value to consider that mean and covariance have converged.
      */
     public static final double DEFAULT_CONVERGENCE_THRESHOLD = 1e-5;
-
-    /**
-     * Indicates whether sample accumulation must be enabled or not.
-     */
-    protected static final boolean DEFAULT_ENABLE_SAMPLE_ACCUMULATION = true;
-
-    /**
-     * Number of components in 3D.
-     */
-    protected static final int N_COMPONENTS_3D = 3;
-
-    /**
-     * Conversion of nanoseconds to milliseconds.
-     */
-    protected static final double NANOS_TO_SECONDS = 1e-9;
-
-    /**
-     * Sample length of control values used during prediction stage in SLAM
-     * estimator.
-     */
-    private final int sampleLength;
 
     /**
      * Array containing a control sample used during SLAM prediction stage.
@@ -144,72 +123,15 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
     protected double convergenceThreshold = DEFAULT_CONVERGENCE_THRESHOLD;
 
     /**
-     * Indicates whether accumulation of samples is enabled or not.
-     */
-    protected boolean accumulationEnabled = DEFAULT_ENABLE_SAMPLE_ACCUMULATION;
-
-    /**
-     * Timestamp expressed in nanoseconds since the epoch time of the last
-     * accelerometer sample.
-     */
-    protected long accelerometerTimestampNanos = -1;
-
-    /**
-     * Timestamp expressed in nanoseconds since the epoch time of the last
-     * gyroscope sample.
-     */
-    protected long gyroscopeTimestampNanos = -1;
-
-    /**
-     * Number of accelerometer samples accumulated since last full sample.
-     */
-    protected int accumulatedAccelerometerSamples = 0;
-
-    /**
-     * Number of gyroscope samples accumulated since last full sample.
-     */
-    protected int accumulatedGyroscopeSamples = 0;
-
-    /**
-     * Average of acceleration along x-axis accumulated since last full sample.
-     * Expressed in meters per squared second (m/s^2).
-     */
-    protected double accumulatedAccelerationSampleX;
-
-    /**
-     * Average of acceleration along y-axis accumulated since last full sample.
-     * Expressed in meters per squared second (m/s^2).
-     */
-    protected double accumulatedAccelerationSampleY;
-
-    /**
-     * Average of acceleration along z-axis accumulated since last full sample.
-     * Expressed in meters per squared second (m/s^2).
-     */
-    protected double accumulatedAccelerationSampleZ;
-
-    /**
-     * Average of angular speed along x-axis accumulated since last full sample.
-     * Expressed in meters per squared second (m/s^2).
-     */
-    protected double accumulatedAngularSpeedSampleX;
-
-    /**
-     * Average of angular speed along y-axis accumulated since last full sample.
-     * Expressed in meters per squared second (m/s^2).
-     */
-    protected double accumulatedAngularSpeedSampleY;
-
-    /**
-     * Average of angular speed along z-axis accumulated since last full sample.
-     * Expressed in meters per squared second (m/s^2).
-     */
-    protected double accumulatedAngularSpeedSampleZ;
-
-    /**
      * Listener in charge of handling events raised by instances of this class.
      */
     protected BaseSlamCalibratorListener<D> listener;
+
+    /**
+     * Sample length of control values used during prediction stage in SLAM
+     * estimator.
+     */
+    private final int sampleLength;
 
     /**
      * Constructor.
@@ -231,7 +153,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
             previousCovariance = new Matrix(sampleLength, sampleLength);
             covDiff = new Matrix(sampleLength, sampleLength);
             estimator = new MeasurementNoiseCovarianceEstimator(sampleLength);
-        } catch (final Exception ignore) {
+        } catch (final WrongSizeException | SignalProcessingException | RuntimeException ignored) {
             // never thrown
         }
     }
@@ -366,7 +288,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
         previousCovariance.initialize(0.0);
         try {
             estimator = new MeasurementNoiseCovarianceEstimator(sample.length);
-        } catch (final SignalProcessingException e) {
+        } catch (final SignalProcessingException ignored) {
             // never thrown
         }
         sampleCount = 0;
@@ -376,361 +298,6 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
         accumulatedAccelerometerSamples = accumulatedGyroscopeSamples = 0;
         accumulatedAccelerationSampleX = accumulatedAccelerationSampleY = accumulatedAccelerationSampleZ = 0.0;
         accumulatedAngularSpeedSampleX = accumulatedAngularSpeedSampleY = accumulatedAngularSpeedSampleZ = 0.0;
-    }
-
-    /**
-     * Indicates whether accumulation of samples is enabled or not.
-     *
-     * @return true if accumulation of samples is enabled, false otherwise.
-     */
-    public boolean isAccumulationEnabled() {
-        return accumulationEnabled;
-    }
-
-    /**
-     * Specifies whether accumulation of samples is enabled or not.
-     *
-     * @param accumulationEnabled true if accumulation of samples is enabled,
-     *                            false otherwise.
-     */
-    public void setAccumulationEnabled(final boolean accumulationEnabled) {
-        this.accumulationEnabled = accumulationEnabled;
-    }
-
-    /**
-     * Gets timestamp expressed in nanoseconds since the epoch time of the last
-     * accelerometer sample, or -1 if no sample has been set yet.
-     *
-     * @return timestamp expressed in nanoseconds since the epoch time of the
-     * last accelerometer sample, or -1.
-     */
-    public long getAccelerometerTimestampNanos() {
-        return accelerometerTimestampNanos;
-    }
-
-    /**
-     * Gets timestamp expressed in nanoseconds since the epoch time of the last
-     * gyroscope sample, or -1 if no sample has been set yet.
-     *
-     * @return timestamp expressed in nanoseconds since the epoch time of the
-     * last gyroscope sample, or -1.
-     */
-    public long getGyroscopeTimestampNanos() {
-        return gyroscopeTimestampNanos;
-    }
-
-    /**
-     * Gets number of accelerometer samples accumulated since last full sample.
-     *
-     * @return number of accelerometer samples accumulated since last full
-     * sample.
-     */
-    public int getAccumulatedAccelerometerSamples() {
-        return accumulatedAccelerometerSamples;
-    }
-
-    /**
-     * Gets number of gyroscope samples accumulated since last full sample.
-     *
-     * @return number of gyroscope samples accumulated since last full sample.
-     */
-    public int getAccumulatedGyroscopeSamples() {
-        return accumulatedGyroscopeSamples;
-    }
-
-    /**
-     * Indicates whether the accelerometer sample has been received since the
-     * last full sample (accelerometer + gyroscope).
-     *
-     * @return true if accelerometer sample has been received, false otherwise.
-     */
-    public boolean isAccelerometerSampleReceived() {
-        return accumulatedAccelerometerSamples > 0;
-    }
-
-    /**
-     * Indicates whether the gyroscope sample has been received since the last
-     * full sample (accelerometer + gyroscope).
-     *
-     * @return true if gyroscope sample has been received, false otherwise.
-     */
-    public boolean isGyroscopeSampleReceived() {
-        return accumulatedGyroscopeSamples > 0;
-    }
-
-    /**
-     * Indicates whether a full sample (accelerometer + gyroscope) has been
-     * received or not.
-     *
-     * @return true if full sample has been received, false otherwise.
-     */
-    public boolean isFullSampleAvailable() {
-        return isAccelerometerSampleReceived() && isGyroscopeSampleReceived();
-    }
-
-    /**
-     * Gets average acceleration along x-axis accumulated since last full
-     * sample. Expressed in meters per squared second (m/s^2).
-     *
-     * @return average acceleration along x-axis accumulated since last full
-     * sample.
-     */
-    public double getAccumulatedAccelerationSampleX() {
-        return accumulatedAccelerationSampleX;
-    }
-
-    /**
-     * Gets average acceleration along y-axis accumulated since last full
-     * sample. Expressed in meters per squared second (m/s^2).
-     *
-     * @return average acceleration along y-axis accumulated since last full
-     * sample.
-     */
-    public double getAccumulatedAccelerationSampleY() {
-        return accumulatedAccelerationSampleY;
-    }
-
-    /**
-     * Gets average acceleration along z-axis accumulated since last full
-     * sample. Expressed in meters per squared second (m/s^2).
-     *
-     * @return average acceleration along z-axis accumulated since last full
-     * sample.
-     */
-    public double getAccumulatedAccelerationSampleZ() {
-        return accumulatedAccelerationSampleZ;
-    }
-
-    /**
-     * Gets average acceleration along x,y,z axes accumulated since last full
-     * sample. Expressed in meters per squared second (m/s^2).
-     *
-     * @return average acceleration along x,y,z axes expressed in meters per
-     * squared second (m/s^2).
-     */
-    public double[] getAccumulatedAccelerationSample() {
-        return new double[]{
-                accumulatedAccelerationSampleX,
-                accumulatedAccelerationSampleY,
-                accumulatedAccelerationSampleZ
-        };
-    }
-
-    /**
-     * Gets average acceleration along x,yz axes accumulated since last full
-     * sample. Expressed in meters per squared second (m/s^2).
-     *
-     * @param result array where average acceleration along x,y,z axes will be
-     *               stored.
-     * @throws IllegalArgumentException if provided array does not have length
-     *                                  3.
-     */
-    public void getAccumulatedAccelerationSample(final double[] result) {
-        if (result.length != N_COMPONENTS_3D) {
-            throw new IllegalArgumentException("result must have length 3");
-        }
-        result[0] = accumulatedAccelerationSampleX;
-        result[1] = accumulatedAccelerationSampleY;
-        result[2] = accumulatedAccelerationSampleZ;
-    }
-
-    /**
-     * Gets average angular speed along x-axis accumulated since last full
-     * sample. Expressed in radians per second (rad/s).
-     *
-     * @return average angular speed along x-axis expressed in radians per
-     * second (rad/s).
-     */
-    public double getAccumulatedAngularSpeedSampleX() {
-        return accumulatedAngularSpeedSampleX;
-    }
-
-    /**
-     * Gets average angular speed along y-axis accumulated since last full
-     * sample. Expressed in radians per second (rad/s).
-     *
-     * @return average angular speed along y-axis expressed in radians per
-     * second (rad/s).
-     */
-    public double getAccumulatedAngularSpeedSampleY() {
-        return accumulatedAngularSpeedSampleY;
-    }
-
-    /**
-     * Gets average angular speed along z-axis accumulated since last full
-     * sample. Expressed in radians per second (rad/s).
-     *
-     * @return average angular speed along z-axis expressed in radians per
-     * second (rad/s).
-     */
-    public double getAccumulatedAngularSpeedSampleZ() {
-        return accumulatedAngularSpeedSampleZ;
-    }
-
-    /**
-     * Gets average angular speed along x,y,z axes accumulated since last full
-     * sample. Expressed in radians per second (rad/s).
-     *
-     * @return average angular speed along x,y,z axes expressed in radians per
-     * second.
-     */
-    public double[] getAccumulatedAngularSpeedSample() {
-        return new double[]{
-                accumulatedAngularSpeedSampleX,
-                accumulatedAngularSpeedSampleY,
-                accumulatedAngularSpeedSampleZ
-        };
-    }
-
-    /**
-     * Gets average angular speed along x,y,z axes accumulated since last full
-     * sample. Expressed in radians per second (rad/s).
-     *
-     * @param result array where average angular speed along x,y,z axes will be
-     *               stored.
-     * @throws IllegalArgumentException if provided array does not have length
-     *                                  3.
-     */
-    public void getAccumulatedAngularSpeedSample(final double[] result) {
-        if (result.length != N_COMPONENTS_3D) {
-            throw new IllegalArgumentException("result must have length 3");
-        }
-        result[0] = accumulatedAngularSpeedSampleX;
-        result[1] = accumulatedAngularSpeedSampleY;
-        result[2] = accumulatedAngularSpeedSampleZ;
-    }
-
-    /**
-     * Provides a new accelerometer sample.
-     * If accumulation is enabled, samples are averaged until a full sample is
-     * received.
-     * When a full sample (accelerometer + gyroscope) is received, internal
-     * state gets also updated.
-     *
-     * @param timestamp     timestamp of accelerometer sample since epoch time and
-     * @param accelerationX linear acceleration along x-axis expressed in meters
-     *                      per squared second (m/s^2).
-     * @param accelerationY linear acceleration along y-axis expressed in meters
-     *                      per squared second (m/s^2).
-     * @param accelerationZ linear acceleration along z-axis expressed in meters
-     *                      per squared second (m/s^2).
-     */
-    public void updateAccelerometerSample(
-            final long timestamp, final float accelerationX, final float accelerationY, final float accelerationZ) {
-        if (!isFullSampleAvailable()) {
-            accelerometerTimestampNanos = timestamp;
-            if (isAccumulationEnabled() && isAccelerometerSampleReceived()) {
-                // accumulation enabled
-                final var nextSamples = accumulatedAccelerometerSamples + 1;
-                accumulatedAccelerationSampleX = (accumulatedAccelerationSampleX * accumulatedAccelerometerSamples
-                        + accelerationX) / nextSamples;
-                accumulatedAccelerationSampleY = (accumulatedAccelerationSampleY * accumulatedAccelerometerSamples
-                        + accelerationY) / nextSamples;
-                accumulatedAccelerationSampleZ = (accumulatedAccelerationSampleZ * accumulatedAccelerometerSamples
-                        + accelerationZ) / nextSamples;
-                accumulatedAccelerometerSamples = nextSamples;
-            } else {
-                // accumulation disabled
-                accumulatedAccelerationSampleX = accelerationX;
-                accumulatedAccelerationSampleY = accelerationY;
-                accumulatedAccelerationSampleZ = accelerationZ;
-                accumulatedAccelerometerSamples++;
-            }
-            notifyFullSampleAndResetSampleReceive();
-        }
-    }
-
-    /**
-     * Provides a new accelerometer sample.
-     * If accumulation is enabled, samples are averaged until a full sample is
-     * received.
-     * When a full sample (accelerometer + gyroscope) is received, internal
-     * state gets also updated.
-     *
-     * @param timestamp timestamp of accelerometer sample since epoch time and
-     *                  expressed in nanoseconds.
-     * @param data      array containing x,y,z components of linear acceleration
-     *                  expressed in meters per squared second (m/s^2).
-     * @throws IllegalArgumentException if provided array does not have length
-     *                                  3.
-     */
-    public void updateAccelerometerSample(final long timestamp, final float[] data) {
-        if (data.length != N_COMPONENTS_3D) {
-            throw new IllegalArgumentException("acceleration must have length 3");
-        }
-        updateAccelerometerSample(timestamp, data[0], data[1], data[2]);
-    }
-
-    /**
-     * Provides a new gyroscope sample.
-     * If accumulation is enabled, samples are averaged until a full sample is
-     * received.
-     * When a full sample (accelerometer + gyroscope) is received, internal
-     * state gets also updated.
-     *
-     * @param timestamp     timestamp of accelerometer sample since epoch time and
-     *                      expressed in nanoseconds.
-     * @param angularSpeedX angular speed of rotation along x-axis expressed in
-     *                      radians per second (rad/s).
-     * @param angularSpeedY angular speed of rotation along y-axis expressed in
-     *                      radians per second (rad/s).
-     * @param angularSpeedZ angular speed of rotation along z-axis expressed in
-     *                      radians per second (rad/s).
-     */
-    public void updateGyroscopeSample(
-            final long timestamp, final float angularSpeedX, final float angularSpeedY, final float angularSpeedZ) {
-        if (!isFullSampleAvailable()) {
-            gyroscopeTimestampNanos = timestamp;
-            if (isAccumulationEnabled() && isGyroscopeSampleReceived()) {
-                // accumulation enabled
-                final var nextSamples = accumulatedGyroscopeSamples + 1;
-                accumulatedAngularSpeedSampleX = (accumulatedAngularSpeedSampleX * accumulatedGyroscopeSamples
-                        + angularSpeedX) / nextSamples;
-                accumulatedAngularSpeedSampleY = (accumulatedAngularSpeedSampleY * accumulatedGyroscopeSamples
-                        + angularSpeedY) / nextSamples;
-                accumulatedAngularSpeedSampleZ = (accumulatedAngularSpeedSampleZ * accumulatedGyroscopeSamples
-                        + angularSpeedZ) / nextSamples;
-                accumulatedGyroscopeSamples = nextSamples;
-            } else {
-                // accumulation disabled
-                accumulatedAngularSpeedSampleX = angularSpeedX;
-                accumulatedAngularSpeedSampleY = angularSpeedY;
-                accumulatedAngularSpeedSampleZ = angularSpeedZ;
-                accumulatedGyroscopeSamples++;
-            }
-            notifyFullSampleAndResetSampleReceive();
-        }
-    }
-
-    /**
-     * Provides a new gyroscope sample.
-     * If accumulation is enabled, samples are averaged until a full sample is
-     * received.
-     * When a full sample (accelerometer + gyroscope) is received, internal
-     * state gets also updated.
-     *
-     * @param timestamp timestamp of gyroscope sample since epoch time and
-     *                  expressed in nanoseconds.
-     * @param data      angular speed of rotation along x,y,z axes expressed in
-     *                  radians per second (rad/s).
-     * @throws IllegalArgumentException if provided array does not have length
-     *                                  3.
-     */
-    public void updateGyroscopeSample(final long timestamp, final float[] data) {
-        if (data.length != N_COMPONENTS_3D) {
-            throw new IllegalArgumentException("angular speed must have length 3");
-        }
-        updateGyroscopeSample(timestamp, data[0], data[1], data[2]);
-    }
-
-    /**
-     * Gets most recent timestamp of received partial samples (accelerometer or
-     * gyroscope).
-     *
-     * @return most recent timestamp of received partial sample.
-     */
-    public long getMostRecentTimestampNanos() {
-        return Math.max(accelerometerTimestampNanos, gyroscopeTimestampNanos);
     }
 
     /**
@@ -820,7 +387,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
         final var cov = getControlCovariance();
         try {
             cov.symmetrize();
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
         return new MultivariateNormalDist(getControlMean(), cov, false);
@@ -839,7 +406,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
         final var cov = getControlCovariance();
         try {
             cov.symmetrize();
-        } catch (final WrongSizeException ignore) {
+        } catch (final WrongSizeException ignored) {
             // never thrown
         }
         dist.setMeanAndCovariance(getControlMean(), cov, false);
@@ -957,7 +524,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
             ArrayUtils.subtract(mean, previousMean, meanDiff);
             try {
                 cov.subtract(previousCovariance, covDiff);
-            } catch (final WrongSizeException ignore) {
+            } catch (final WrongSizeException ignored) {
                 // never thrown
             }
             final var meanDiffNorm = com.irurueta.algebra.Utils.normF(meanDiff);
@@ -981,6 +548,8 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
 
     /**
      * Listener for implementations of this class.
+     *
+     * @param <D> type of calibration data.
      */
     public interface BaseSlamCalibratorListener<D extends BaseCalibrationData> {
         /**
@@ -989,7 +558,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
          *
          * @param calibrator SLAM calibrator.
          */
-        void onFullSampleReceived(final BaseSlamCalibrator<D> calibrator);
+        void onFullSampleReceived(BaseSlamCalibrator<D> calibrator);
 
         /**
          * Called when a full sample (accelerometer + gyroscope, etc.) has been
@@ -997,7 +566,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
          *
          * @param calibrator SLAM calibrator.
          */
-        void onFullSampleProcessed(final BaseSlamCalibrator<D> calibrator);
+        void onFullSampleProcessed(BaseSlamCalibrator<D> calibrator);
 
         /**
          * Called when calibration finishes.
@@ -1007,6 +576,6 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> {
          * @param failed     true if calibration failed, false otherwise.
          */
         void onCalibratorFinished(
-                final BaseSlamCalibrator<D> calibrator, final boolean converged, final boolean failed);
+                BaseSlamCalibrator<D> calibrator, boolean converged, boolean failed);
     }
 }

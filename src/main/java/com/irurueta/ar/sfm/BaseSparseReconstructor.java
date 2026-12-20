@@ -18,26 +18,18 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimator;
-import com.irurueta.ar.calibration.estimators.LMSEImageOfAbsoluteConicEstimator;
-import com.irurueta.ar.epipolar.Corrector;
-import com.irurueta.ar.epipolar.EpipolarException;
-import com.irurueta.ar.epipolar.EssentialMatrix;
-import com.irurueta.ar.epipolar.FundamentalMatrix;
-import com.irurueta.ar.epipolar.estimators.EightPointsFundamentalMatrixEstimator;
-import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod;
-import com.irurueta.ar.epipolar.estimators.FundamentalMatrixRobustEstimator;
-import com.irurueta.ar.epipolar.estimators.LMedSFundamentalMatrixRobustEstimator;
-import com.irurueta.ar.epipolar.estimators.MSACFundamentalMatrixRobustEstimator;
-import com.irurueta.ar.epipolar.estimators.PROMedSFundamentalMatrixRobustEstimator;
-import com.irurueta.ar.epipolar.estimators.PROSACFundamentalMatrixRobustEstimator;
-import com.irurueta.ar.epipolar.estimators.RANSACFundamentalMatrixRobustEstimator;
-import com.irurueta.ar.epipolar.estimators.SevenPointsFundamentalMatrixEstimator;
+import com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimatorException;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
-import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.*;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
 import java.util.ArrayList;
@@ -53,8 +45,8 @@ import java.util.List;
  * @param <L> type of listener.
  */
 public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorConfiguration<C>,
-        R extends BaseSparseReconstructor<C, R, L>, L extends BaseSparseReconstructorListener<R>> {
-
+        R extends BaseSparseReconstructor<C, R, L>, L extends BaseSparseReconstructorListener<R>>
+        extends CommonReconstructor<C, L> {
     /**
      * Minimum required number of views.
      */
@@ -105,45 +97,9 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     protected List<ReconstructedPoint3D> activeEuclideanReconstructedPoints;
 
     /**
-     * Configuration for this re-constructor.
-     */
-    protected C configuration;
-
-    /**
-     * Listener in charge of handling events such as when reconstruction starts, ends,
-     * when certain data is needed or when estimation of data has been computed.
-     */
-    protected L listener;
-
-    /**
-     * Indicates whether reconstruction has failed or not.
-     */
-    protected volatile boolean failed;
-
-    /**
-     * Indicates whether reconstruction is running or not.
-     */
-    protected volatile boolean running;
-
-    /**
      * Current estimated fundamental matrix.
      */
     private EstimatedFundamentalMatrix currentEstimatedFundamentalMatrix;
-
-    /**
-     * Indicates whether reconstruction has been cancelled or not.
-     */
-    private volatile boolean cancelled;
-
-    /**
-     * Counter of number of processed views.
-     */
-    private int viewCount;
-
-    /**
-     * Indicates whether reconstruction has finished or not.
-     */
-    private boolean finished = false;
 
     /**
      * All samples (tracked and non-tracked) on previous view.
@@ -188,76 +144,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @throws NullPointerException if listener or configuration is not provided.
      */
     protected BaseSparseReconstructor(final C configuration, final L listener) {
-        if (configuration == null || listener == null) {
-            throw new NullPointerException();
-        }
-        this.configuration = configuration;
-        this.listener = listener;
-    }
-
-    /**
-     * Gets configuration for this re-constructor.
-     *
-     * @return configuration for this re-constructor.
-     */
-    public C getConfiguration() {
-        return configuration;
-    }
-
-    /**
-     * Gets listener in charge of handling events such as when reconstruction starts,
-     * ends, when certain data is needed or when estimation of data has been computed.
-     *
-     * @return listener in charge of handling events.
-     */
-    public L getListener() {
-        return listener;
-    }
-
-    /**
-     * Indicates whether reconstruction is running or not.
-     *
-     * @return true if reconstruction is running, false if reconstruction has stopped
-     * for any reason.
-     */
-    public boolean isRunning() {
-        return running;
-    }
-
-    /**
-     * Indicates whether reconstruction has been cancelled or not.
-     *
-     * @return true if reconstruction has been cancelled, false otherwise.
-     */
-    public boolean isCancelled() {
-        return cancelled;
-    }
-
-    /**
-     * Indicates whether reconstruction has failed or not.
-     *
-     * @return true if reconstruction has failed, false otherwise.
-     */
-    public boolean hasFailed() {
-        return failed;
-    }
-
-    /**
-     * Indicates whether the reconstruction has finished.
-     *
-     * @return true if reconstruction has finished, false otherwise.
-     */
-    public boolean isFinished() {
-        return finished;
-    }
-
-    /**
-     * Gets counter of number of processed views.
-     *
-     * @return counter of number of processed views.
-     */
-    public int getViewCount() {
-        return viewCount;
+        super(configuration, listener);
     }
 
     /**
@@ -373,7 +260,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return true if more views can be processed, false when reconstruction has finished.
      */
     public boolean processOneView() {
-        if (viewCount == 0) {
+        if (getViewCount() == 0) {
             if (running) {
                 // already started
                 return true;
@@ -391,7 +278,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             //noinspection unchecked
             listener.onFinish((R) this);
             running = false;
-            finished = true;
+            setFinished(true);
             return false;
         }
 
@@ -399,7 +286,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         currentViewTrackedSamples = new ArrayList<>();
         currentViewNewlySpawnedSamples = new ArrayList<>();
         //noinspection unchecked
-        listener.onRequestSamples((R) this, previousViewId, viewCount, previousViewTrackedSamples,
+        listener.onRequestSamples((R) this, previousViewId, getViewCount(), previousViewTrackedSamples,
                 currentViewTrackedSamples, currentViewNewlySpawnedSamples);
 
         boolean processed;
@@ -418,15 +305,15 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         }
 
         if (processed) {
-            viewCount++;
+            addProcessedViews(1);
         }
 
-        if (cancelled) {
+        if (isCancelled()) {
             //noinspection unchecked
             listener.onCancel((R) this);
         }
 
-        return !finished;
+        return !isFinished();
     }
 
     /**
@@ -435,7 +322,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return true if current view is the first view, false otherwise.
      */
     public boolean isFirstView() {
-        return viewCount == 0 && (previousViewTrackedSamples == null || previousViewTrackedSamples.isEmpty());
+        return getViewCount() == 0 && (previousViewTrackedSamples == null || previousViewTrackedSamples.isEmpty());
     }
 
     /**
@@ -464,23 +351,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      */
     public void start() {
         while (processOneView()) {
-            if (cancelled) {
+            if (isCancelled()) {
                 break;
             }
         }
-    }
-
-    /**
-     * Cancels reconstruction.
-     * If reconstruction has already been cancelled, calling this method has no effect.
-     */
-    public void cancel() {
-        if (cancelled) {
-            // already cancelled
-            return;
-        }
-
-        cancelled = true;
     }
 
     /**
@@ -499,9 +373,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         }
         matches.clear();
 
-        cancelled = failed = false;
-        viewCount = 0;
-        running = false;
+        resetState();
 
         currentEstimatedFundamentalMatrix = null;
         currentMetricEstimatedCamera = previousMetricEstimatedCamera = null;
@@ -513,7 +385,6 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         previousViewId = 0;
         currentViewId = 0;
 
-        finished = false;
     }
 
     /**
@@ -523,7 +394,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if post-processing succeeded, false otherwise.
      */
-    protected abstract boolean postProcessOne(final boolean isInitialPairOfViews);
+    protected abstract boolean postProcessOne(boolean isInitialPairOfViews);
 
     /**
      * Processes data for first view.
@@ -531,9 +402,9 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return true if view was successfully processed, false otherwise.
      */
     private boolean processFirstView() {
-        if (hasEnoughSamplesForFundamentalMatrixEstimation(currentViewTrackedSamples)) {
+        if (FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
             //noinspection unchecked
-            listener.onSamplesAccepted((R) this, viewCount, previousViewTrackedSamples, currentViewTrackedSamples);
+            listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
             if (allPreviousViewSamples == null) {
                 allPreviousViewSamples = new ArrayList<>();
             } else {
@@ -544,11 +415,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             allPreviousViewSamples.addAll(currentViewNewlySpawnedSamples);
 
             previousViewTrackedSamples = currentViewTrackedSamples;
-            previousViewId = viewCount;
+            previousViewId = getViewCount();
             return true;
         } else {
             //noinspection unchecked
-            listener.onSamplesRejected((R) this, viewCount, previousViewTrackedSamples, currentViewTrackedSamples);
+            listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
             return false;
         }
     }
@@ -559,7 +430,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return true if view was successfully processed, false otherwise.
      */
     private boolean processSecondView() {
-        if (hasEnoughSamplesForFundamentalMatrixEstimation(currentViewTrackedSamples)) {
+        if (FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
 
             // find matches
             matches.clear();
@@ -567,18 +438,18 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             // matching is up to listener implementation
             //noinspection unchecked
             listener.onRequestMatches((R) this, allPreviousViewSamples, previousViewTrackedSamples,
-                    currentViewTrackedSamples, previousViewId, viewCount, matches);
+                    currentViewTrackedSamples, previousViewId, getViewCount(), matches);
 
-            if (hasEnoughMatchesForFundamentalMatrixEstimation(matches)) {
+            if (FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {
                 // if enough matches are retrieved, attempt to compute
                 // fundamental matrix
                 if ((configuration.isGeneralSceneAllowed()
-                        && estimateFundamentalMatrix(matches, previousViewId, viewCount, true))
+                        && estimateFundamentalMatrix(matches, previousViewId, getViewCount(), true))
                         || (configuration.isPlanarSceneAllowed()
-                        && estimatePlanarFundamentalMatrix(matches, previousViewId, viewCount, true))) {
+                        && estimatePlanarFundamentalMatrix(matches, previousViewId, getViewCount(), true))) {
                     // fundamental matrix could be estimated
                     //noinspection unchecked
-                    listener.onSamplesAccepted((R) this, viewCount, previousViewTrackedSamples,
+                    listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples,
                             currentViewTrackedSamples);
 
                     allPreviousViewSamples.clear();
@@ -587,7 +458,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
                     previousViewTrackedSamples = currentViewTrackedSamples;
                     previousViewId = currentViewId;
-                    currentViewId = viewCount;
+                    currentViewId = getViewCount();
 
                     //noinspection unchecked
                     listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
@@ -627,7 +498,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                 } else {
                     // estimation of fundamental matrix failed
                     //noinspection unchecked
-                    listener.onSamplesRejected((R) this, viewCount, previousViewTrackedSamples,
+                    listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples,
                             currentViewTrackedSamples);
                     return false;
                 }
@@ -635,7 +506,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         }
 
         //noinspection unchecked
-        listener.onSamplesRejected((R) this, viewCount, previousViewTrackedSamples, currentViewTrackedSamples);
+        listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
         return false;
     }
 
@@ -650,7 +521,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
         //noinspection unchecked
         listener.onRequestMatches((R) this, allPreviousViewSamples, previousViewTrackedSamples,
-                currentViewTrackedSamples, currentViewId, viewCount, matches);
+                currentViewTrackedSamples, currentViewId, getViewCount(), matches);
 
         final var points3D = new ArrayList<Point3D>();
         final var points2D = new ArrayList<Point2D>();
@@ -668,13 +539,13 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                 PinholeCameraIntrinsicParameters intrinsicParameters = null;
                 if ((configuration.getUseDAQForAdditionalCamerasIntrinsics()
                         || configuration.getUseDIACForAdditionalCamerasIntrinsics())
-                        && hasEnoughMatchesForFundamentalMatrixEstimation(matches)) {
+                        && FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {
 
                     // compute fundamental matrix to estimate intrinsics
                     if ((configuration.isGeneralSceneAllowed()
-                            && estimateFundamentalMatrix(matches, currentViewId, viewCount, false))
+                            && estimateFundamentalMatrix(matches, currentViewId, getViewCount(), false))
                             || (configuration.isPlanarSceneAllowed()
-                            && estimatePlanarFundamentalMatrix(matches, currentViewId, viewCount,
+                            && estimatePlanarFundamentalMatrix(matches, currentViewId, getViewCount(),
                             false))) {
                         // fundamental matrix could be estimated
                         //noinspection unchecked
@@ -691,7 +562,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                         // fundamental matrix estimation failed
 
                         //noinspection unchecked
-                        listener.onSamplesRejected((R) this, viewCount, previousViewTrackedSamples,
+                        listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples,
                                 currentViewTrackedSamples);
                         return false;
                     }
@@ -722,11 +593,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                         cameraEstimator.setNullspaceDimension3Allowed(
                                 configuration.getAdditionalCamerasAllowNullspaceDimension3());
                         cameraEstimator.setPlanarThreshold(configuration.getAdditionalCamerasPlanarThreshold());
-                        cameraEstimator.setResultRefined(configuration.areAdditionalCamerasRefined());
-                        cameraEstimator.setCovarianceKept(configuration.isAdditionalCamerasCovarianceKept());
-                        cameraEstimator.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());
-                        cameraEstimator.setConfidence(configuration.getAdditionalCamerasConfidence());
-                        cameraEstimator.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());
+                        configureCameraEstimator(cameraEstimator);
 
                         switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
                             case LMEDS:
@@ -763,48 +630,15 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                                 break;
                         }
 
-                        cameraEstimator.setSuggestSkewnessValueEnabled(
-                                configuration.isAdditionalCamerasSuggestSkewnessValueEnabled());
-                        cameraEstimator.setSuggestedSkewnessValue(
-                                configuration.getAdditionalCamerasSuggestedSkewnessValue());
-
-                        cameraEstimator.setSuggestHorizontalFocalLengthEnabled(
-                                configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());
-                        cameraEstimator.setSuggestedHorizontalFocalLengthValue(
-                                configuration.getAdditionalCamerasSuggestedHorizontalFocalLengthValue());
-
-                        cameraEstimator.setSuggestVerticalFocalLengthEnabled(
-                                configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());
-                        cameraEstimator.setSuggestedVerticalFocalLengthValue(
-                                configuration.getAdditionalCamerasSuggestedVerticalFocalLengthValue());
-
-                        cameraEstimator.setSuggestAspectRatioEnabled(
-                                configuration.isAdditionalCamerasSuggestAspectRatioEnabled());
-                        cameraEstimator.setSuggestedAspectRatioValue(
-                                configuration.getAdditionalCamerasSuggestedAspectRatioValue());
-
-                        cameraEstimator.setSuggestPrincipalPointEnabled(
-                                configuration.isAdditionalCamerasSuggestPrincipalPointEnabled());
-                        cameraEstimator.setSuggestedPrincipalPointValue(
-                                configuration.getAdditionalCamerasSuggestedPrincipalPointValue());
+                        configureCameraEstimatorSuggestions(cameraEstimator);
 
                         currentCamera = cameraEstimator.estimate();
                         currentCameraCovariance = cameraEstimator.getCovariance();
 
-                        //noinspection unchecked
-                        listener.onSamplesAccepted((R) this, viewCount, previousViewTrackedSamples,
-                                currentViewTrackedSamples);
-
-                        allPreviousViewSamples.clear();
-                        allPreviousViewSamples.addAll(currentViewTrackedSamples);
-                        allPreviousViewSamples.addAll(currentViewNewlySpawnedSamples);
-
-                        previousViewTrackedSamples = currentViewTrackedSamples;
-                        previousViewId = currentViewId;
-                        currentViewId = viewCount;
+                        acceptCurrentViewSamples();
                     }
 
-                } catch (final Exception e) {
+                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
                     // camera estimation failed
                     samplesRejected = true;
                 }
@@ -820,11 +654,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                     cameraEstimator.setNullspaceDimension2Allowed(
                             configuration.getAdditionalCamerasAllowNullspaceDimension2());
                     cameraEstimator.setPlanarThreshold(configuration.getAdditionalCamerasPlanarThreshold());
-                    cameraEstimator.setResultRefined(configuration.areAdditionalCamerasRefined());
-                    cameraEstimator.setCovarianceKept(configuration.isAdditionalCamerasCovarianceKept());
-                    cameraEstimator.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());
-                    cameraEstimator.setConfidence(configuration.getAdditionalCamerasConfidence());
-                    cameraEstimator.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());
+                    configureCameraEstimator(cameraEstimator);
 
                     switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
                         case LMEDS:
@@ -867,47 +697,14 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                     cameraEstimator.setVerticalPrincipalPoint(
                             configuration.getAdditionalCamerasVerticalPrincipalPoint());
 
-                    cameraEstimator.setSuggestSkewnessValueEnabled(
-                            configuration.isAdditionalCamerasSuggestSkewnessValueEnabled());
-                    cameraEstimator.setSuggestedSkewnessValue(
-                            configuration.getAdditionalCamerasSuggestedSkewnessValue());
-
-                    cameraEstimator.setSuggestHorizontalFocalLengthEnabled(
-                            configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());
-                    cameraEstimator.setSuggestedHorizontalFocalLengthValue(
-                            configuration.getAdditionalCamerasSuggestedHorizontalFocalLengthValue());
-
-                    cameraEstimator.setSuggestVerticalFocalLengthEnabled(
-                            configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());
-                    cameraEstimator.setSuggestedVerticalFocalLengthValue(
-                            configuration.getAdditionalCamerasSuggestedVerticalFocalLengthValue());
-
-                    cameraEstimator.setSuggestAspectRatioEnabled(
-                            configuration.isAdditionalCamerasSuggestAspectRatioEnabled());
-                    cameraEstimator.setSuggestedAspectRatioValue(
-                            configuration.getAdditionalCamerasSuggestedAspectRatioValue());
-
-                    cameraEstimator.setSuggestPrincipalPointEnabled(
-                            configuration.isAdditionalCamerasSuggestPrincipalPointEnabled());
-                    cameraEstimator.setSuggestedPrincipalPointValue(
-                            configuration.getAdditionalCamerasSuggestedPrincipalPointValue());
+                    configureCameraEstimatorSuggestions(cameraEstimator);
 
                     currentCamera = cameraEstimator.estimate();
                     currentCameraCovariance = cameraEstimator.getCovariance();
 
-                    //noinspection unchecked
-                    listener.onSamplesAccepted((R) this, viewCount, previousViewTrackedSamples,
-                            currentViewTrackedSamples);
+                    acceptCurrentViewSamples();
 
-                    allPreviousViewSamples.clear();
-                    allPreviousViewSamples.addAll(currentViewTrackedSamples);
-                    allPreviousViewSamples.addAll(currentViewNewlySpawnedSamples);
-
-                    previousViewTrackedSamples = currentViewTrackedSamples;
-                    previousViewId = currentViewId;
-                    currentViewId = viewCount;
-
-                } catch (final Exception e) {
+                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
                     // camera estimation failed
                     samplesRejected = true;
                 }
@@ -918,11 +715,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                     // use DLT for additional cameras estimation
                     final var cameraEstimator = DLTPointCorrespondencePinholeCameraRobustEstimator.create(points3D,
                             points2D, qualityScores, configuration.getAdditionalCamerasRobustEstimationMethod());
-                    cameraEstimator.setResultRefined(configuration.areAdditionalCamerasRefined());
-                    cameraEstimator.setCovarianceKept(configuration.isAdditionalCamerasCovarianceKept());
-                    cameraEstimator.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());
-                    cameraEstimator.setConfidence(configuration.getAdditionalCamerasConfidence());
-                    cameraEstimator.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());
+                    configureCameraEstimator(cameraEstimator);
 
                     switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
                         case LMEDS:
@@ -959,47 +752,14 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                             break;
                     }
 
-                    cameraEstimator.setSuggestSkewnessValueEnabled(
-                            configuration.isAdditionalCamerasSuggestSkewnessValueEnabled());
-                    cameraEstimator.setSuggestedSkewnessValue(
-                            configuration.getAdditionalCamerasSuggestedSkewnessValue());
-
-                    cameraEstimator.setSuggestHorizontalFocalLengthEnabled(
-                            configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());
-                    cameraEstimator.setSuggestedHorizontalFocalLengthValue(
-                            configuration.getAdditionalCamerasSuggestedHorizontalFocalLengthValue());
-
-                    cameraEstimator.setSuggestVerticalFocalLengthEnabled(
-                            configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());
-                    cameraEstimator.setSuggestedVerticalFocalLengthValue(
-                            configuration.getAdditionalCamerasSuggestedVerticalFocalLengthValue());
-
-                    cameraEstimator.setSuggestAspectRatioEnabled(
-                            configuration.isAdditionalCamerasSuggestAspectRatioEnabled());
-                    cameraEstimator.setSuggestedAspectRatioValue(
-                            configuration.getAdditionalCamerasSuggestedAspectRatioValue());
-
-                    cameraEstimator.setSuggestPrincipalPointEnabled(
-                            configuration.isAdditionalCamerasSuggestPrincipalPointEnabled());
-                    cameraEstimator.setSuggestedPrincipalPointValue(
-                            configuration.getAdditionalCamerasSuggestedPrincipalPointValue());
+                    configureCameraEstimatorSuggestions(cameraEstimator);
 
                     currentCamera = cameraEstimator.estimate();
                     currentCameraCovariance = cameraEstimator.getCovariance();
 
-                    //noinspection unchecked
-                    listener.onSamplesAccepted((R) this, viewCount, previousViewTrackedSamples,
-                            currentViewTrackedSamples);
+                    acceptCurrentViewSamples();
 
-                    allPreviousViewSamples.clear();
-                    allPreviousViewSamples.addAll(currentViewTrackedSamples);
-                    allPreviousViewSamples.addAll(currentViewNewlySpawnedSamples);
-
-                    previousViewTrackedSamples = currentViewTrackedSamples;
-                    previousViewId = currentViewId;
-                    currentViewId = viewCount;
-
-                } catch (final Exception e) {
+                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
                     // camera estimation failed
                     samplesRejected = true;
                 }
@@ -1045,12 +805,81 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         }
 
         //noinspection unchecked
-        listener.onSamplesRejected((R) this, viewCount, previousViewTrackedSamples, currentViewTrackedSamples);
+        listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
         return false;
     }
 
     /**
-     * Reconstructs new 3D points or refines existing ones taking into account existing matches and estimated cameras
+     * Configures the settings of a robust camera estimator that are common to all methods used to estimate
+     * additional cameras.
+     *
+     * @param cameraEstimator estimator to be configured.
+     * @throws LockedException if estimator is locked.
+     */
+    private void configureCameraEstimator(final PinholeCameraRobustEstimator cameraEstimator)
+            throws LockedException {
+        cameraEstimator.setResultRefined(configuration.areAdditionalCamerasRefined());
+        cameraEstimator.setCovarianceKept(configuration.isAdditionalCamerasCovarianceKept());
+        cameraEstimator.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());
+        cameraEstimator.setConfidence(configuration.getAdditionalCamerasConfidence());
+        cameraEstimator.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());
+    }
+
+    /**
+     * Configures the suggested values of a robust camera estimator, which are common to all methods used to
+     * estimate additional cameras.
+     *
+     * @param cameraEstimator estimator to be configured.
+     * @throws LockedException if estimator is locked.
+     */
+    private void configureCameraEstimatorSuggestions(final PinholeCameraRobustEstimator cameraEstimator)
+            throws LockedException {
+        cameraEstimator.setSuggestSkewnessValueEnabled(
+                configuration.isAdditionalCamerasSuggestSkewnessValueEnabled());
+        cameraEstimator.setSuggestedSkewnessValue(
+                configuration.getAdditionalCamerasSuggestedSkewnessValue());
+
+        cameraEstimator.setSuggestHorizontalFocalLengthEnabled(
+                configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());
+        cameraEstimator.setSuggestedHorizontalFocalLengthValue(
+                configuration.getAdditionalCamerasSuggestedHorizontalFocalLengthValue());
+
+        cameraEstimator.setSuggestVerticalFocalLengthEnabled(
+                configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());
+        cameraEstimator.setSuggestedVerticalFocalLengthValue(
+                configuration.getAdditionalCamerasSuggestedVerticalFocalLengthValue());
+
+        cameraEstimator.setSuggestAspectRatioEnabled(
+                configuration.isAdditionalCamerasSuggestAspectRatioEnabled());
+        cameraEstimator.setSuggestedAspectRatioValue(
+                configuration.getAdditionalCamerasSuggestedAspectRatioValue());
+
+        cameraEstimator.setSuggestPrincipalPointEnabled(
+                configuration.isAdditionalCamerasSuggestPrincipalPointEnabled());
+        cameraEstimator.setSuggestedPrincipalPointValue(
+                configuration.getAdditionalCamerasSuggestedPrincipalPointValue());
+    }
+
+    /**
+     * Notifies that samples of current view have been accepted and updates the samples and ids of the views to
+     * be used by the next one.
+     */
+    private void acceptCurrentViewSamples() {
+        //noinspection unchecked
+        listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples,
+                currentViewTrackedSamples);
+
+        allPreviousViewSamples.clear();
+        allPreviousViewSamples.addAll(currentViewTrackedSamples);
+        allPreviousViewSamples.addAll(currentViewNewlySpawnedSamples);
+
+        previousViewTrackedSamples = currentViewTrackedSamples;
+        previousViewId = currentViewId;
+        currentViewId = getViewCount();
+    }
+
+    /**
+     * Reconstructs new 3D points or refines existing ones taking into account existing matches and estimated cameras.
      */
     private void reconstructAndRefineMatches() {
         if (matches.isEmpty()) {
@@ -1188,7 +1017,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
                 matchPos++;
             }
-        } catch (final Exception e) {
+        } catch (final LockedException | NotReadyException | RobustEstimatorException | Point3DTriangulationException
+                | RuntimeException e) {
             // something failed
             failed = true;
             //noinspection all
@@ -1215,7 +1045,6 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                 configuration.getAdditionalCamerasRobustEstimationMethod() == RobustEstimatorMethod.PROSAC
                         || configuration.getAdditionalCamerasRobustEstimationMethod() == RobustEstimatorMethod.PROMEDS;
 
-
         int[] positions = null;
         if (qualityScoresRequired) {
             positions = new int[matches.size()];
@@ -1226,7 +1055,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         for (final var match : matches) {
             final var samples = match.getSamples();
             final var viewIds = match.getViewIds();
-            final var pos = getPositionForViewId(viewIds, viewCount);
+            final var pos = FundamentalMatrixEstimation.getPositionForViewId(viewIds, getViewCount());
             if (pos < 0) {
                 continue;
             }
@@ -1287,7 +1116,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             final var diac = diacEstimator.estimate();
             return diac.getIntrinsicParameters();
 
-        } catch (final Exception e) {
+        } catch (final LockedException | InvalidPinholeCameraIntrinsicParametersException | NotReadyException
+                | KruppaDualImageOfAbsoluteConicEstimatorException | RuntimeException e) {
             return null;
         }
     }
@@ -1310,7 +1140,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             camera.decompose();
             return camera.getIntrinsicParameters();
 
-        } catch (final Exception e) {
+        } catch (final NotReadyException | LockedException | CameraException | NotAvailableException
+                | InitialCamerasEstimationFailedException | RuntimeException e) {
             return null;
         }
     }
@@ -1328,13 +1159,13 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
-     * Indicates whether there are enough matches to estimate an additional camera.
+     * Indicates whether there are enough newMatches to estimate an additional camera.
      *
-     * @param matches matches to check.
-     * @return true if there are enough matches, false otherwise.
+     * @param newMatches newMatches to check.
+     * @return true if there are enough newMatches, false otherwise.
      */
-    private boolean hasEnoughMatchesForCameraEstimation(final List<MatchedSamples> matches) {
-        return hasEnoughSamplesOrMatchesForCameraEstimation(matches != null ? matches.size() : 0);
+    private boolean hasEnoughMatchesForCameraEstimation(final List<MatchedSamples> newMatches) {
+        return hasEnoughSamplesOrMatchesForCameraEstimation(newMatches != null ? newMatches.size() : 0);
     }
 
     /**
@@ -1349,7 +1180,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                 || configuration.getUseDIACForAdditionalCamerasIntrinsics()) {
             // when DAQ or DIAC is required for additional cameras, fundamental matrix
             // also needs to be computed, which requires 7 or 8 matches.
-            return hasEnoughSamplesOrMatchesForFundamentalMatrixEstimation(count);
+            return FundamentalMatrixEstimation.hasEnoughSamplesOrMatches(configuration, count);
         } else {
             // EPnP, UPnP or DLT is used for additional cameras estimation without fundamental
             // matrix. Only 6 matches are required
@@ -1358,52 +1189,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
-     * Indicates whether there are enough samples to estimate a fundamental matrix.
-     *
-     * @param samples samples to check.
-     * @return true if there are enough samples, false otherwise.
-     */
-    private boolean hasEnoughSamplesForFundamentalMatrixEstimation(final List<Sample2D> samples) {
-        return hasEnoughSamplesOrMatchesForFundamentalMatrixEstimation(samples != null ? samples.size() : 0);
-    }
-
-    /**
-     * Indicates whether there are enough matches to estimate a fundamental matrix.
-     *
-     * @param matches matches to check.
-     * @return true if there are enough matches, false otherwise.
-     */
-    private boolean hasEnoughMatchesForFundamentalMatrixEstimation(final List<MatchedSamples> matches) {
-        return hasEnoughSamplesOrMatchesForFundamentalMatrixEstimation(matches != null ? matches.size() : 0);
-    }
-
-    /**
-     * Indicates whether there are enough matches or samples to estimate a fundamental
-     * matrix.
-     *
-     * @param count number of matches or samples.
-     * @return true if there are enough matches or samples, false otherwise.
-     */
-    private boolean hasEnoughSamplesOrMatchesForFundamentalMatrixEstimation(final int count) {
-        if (configuration.isGeneralSceneAllowed()) {
-            if (configuration.getNonRobustFundamentalMatrixEstimatorMethod()
-                    == FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM) {
-                return count >= EightPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS;
-            } else if (configuration.getNonRobustFundamentalMatrixEstimatorMethod()
-                    == FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM) {
-                return count >= SevenPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS;
-            }
-        } else if (configuration.isPlanarSceneAllowed()) {
-            return count >= ProjectiveTransformation2DRobustEstimator.MINIMUM_SIZE;
-        }
-        return false;
-    }
-
-    /**
-     * Estimates fundamental matrix for provided matches, when 3D points lay in a general
+     * Estimates fundamental matrix for provided newMatches, when 3D points lay in a general
      * non-degenerate 3D configuration.
      *
-     * @param matches              pairs of matches to find fundamental matrix.
+     * @param newMatches              pairs of newMatches to find fundamental matrix.
      * @param viewId1              id of first view being related by estimated fundamental matrix.
      * @param viewId2              id of second view being related by estimated fundamental matrix.
      * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
@@ -1411,161 +1200,26 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return true if estimation succeeded, false otherwise.
      */
     private boolean estimateFundamentalMatrix(
-            final List<MatchedSamples> matches, final int viewId1, final int viewId2,
+            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
             final boolean isInitialPairOfViews) {
-        if (matches == null) {
+        final var input = collectMatches(newMatches, viewId1, viewId2, isInitialPairOfViews);
+        if (input == null) {
             return false;
         }
 
-        final var count = matches.size();
-        final var leftSamples = new ArrayList<Sample2D>(count);
-        final var rightSamples = new ArrayList<Sample2D>(count);
-        final var leftPoints = new ArrayList<Point2D>(count);
-        final var rightPoints = new ArrayList<Point2D>(count);
-        final var qualityScores = new double[count];
-        final double principalPointX;
-        final double principalPointY;
-        if (isInitialPairOfViews) {
-            if (configuration.getInitialCamerasEstimatorMethod() == InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC
-                    || configuration.getInitialCamerasEstimatorMethod()
-                    == InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC_AND_ESSENTIAL_MATRIX) {
-                principalPointX = configuration.getPrincipalPointX();
-                principalPointY = configuration.getPrincipalPointY();
-            } else {
-                principalPointX = principalPointY = 0.0;
-            }
-        } else {
-            if (configuration.getUseDIACForAdditionalCamerasIntrinsics()
-                    || configuration.getUseDAQForAdditionalCamerasIntrinsics()) {
-                principalPointX = configuration.getAdditionalCamerasHorizontalPrincipalPoint();
-                principalPointY = configuration.getAdditionalCamerasVerticalPrincipalPoint();
-            } else {
-                principalPointX = principalPointY = 0.0;
-            }
-        }
-
-        var i = 0;
-        for (final var match : matches) {
-            final var samples = match.getSamples();
-            if (samples.length < MIN_NUMBER_OF_VIEWS) {
-                return false;
-            }
-
-            final var viewIds = match.getViewIds();
-            final var pos1 = getPositionForViewId(viewIds, viewId1);
-            if (pos1 < 0) {
-                return false;
-            }
-
-            final var pos2 = getPositionForViewId(viewIds, viewId2);
-            if (pos2 < 0) {
-                return false;
-            }
-
-            final var leftSample = samples[pos1];
-            final var rightSample = samples[pos2];
-            final var p1 = leftSample.getPoint();
-            final var p2 = rightSample.getPoint();
-
-            leftSamples.add(leftSample);
-            rightSamples.add(rightSample);
-
-            final var leftPoint = Point2D.create();
-            leftPoint.setInhomogeneousCoordinates(p1.getInhomX() - principalPointX,
-                    p1.getInhomY() - principalPointY);
-            leftPoints.add(leftPoint);
-
-            final var rightPoint = Point2D.create();
-            rightPoint.setInhomogeneousCoordinates(p2.getInhomX() - principalPointX,
-                    p2.getInhomY() - principalPointY);
-            rightPoints.add(rightPoint);
-
-            qualityScores[i] = match.getQualityScore();
-            i++;
-        }
-
-        try {
-            final var estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints, qualityScores,
-                    configuration.getRobustFundamentalMatrixEstimatorMethod());
-            estimator.setNonRobustFundamentalMatrixEstimatorMethod(
-                    configuration.getNonRobustFundamentalMatrixEstimatorMethod());
-            estimator.setResultRefined(configuration.isFundamentalMatrixRefined());
-            estimator.setCovarianceKept(configuration.isFundamentalMatrixCovarianceKept());
-            estimator.setConfidence(configuration.getFundamentalMatrixConfidence());
-            estimator.setMaxIterations(configuration.getFundamentalMatrixMaxIterations());
-
-            switch (configuration.getRobustFundamentalMatrixEstimatorMethod()) {
-                case LMEDS:
-                    ((LMedSFundamentalMatrixRobustEstimator) estimator)
-                            .setStopThreshold(configuration.getFundamentalMatrixThreshold());
-                    break;
-                case MSAC:
-                    ((MSACFundamentalMatrixRobustEstimator) estimator)
-                            .setThreshold(configuration.getFundamentalMatrixThreshold());
-                    break;
-                case PROMEDS:
-                    ((PROMedSFundamentalMatrixRobustEstimator) estimator)
-                            .setStopThreshold(configuration.getFundamentalMatrixThreshold());
-                    break;
-                case PROSAC:
-                    var prosacEstimator = (PROSACFundamentalMatrixRobustEstimator) estimator;
-                    prosacEstimator.setThreshold(configuration.getFundamentalMatrixThreshold());
-                    prosacEstimator.setComputeAndKeepInliersEnabled(
-                            configuration.getFundamentalMatrixComputeAndKeepInliers());
-                    prosacEstimator.setComputeAndKeepResidualsEnabled(
-                            configuration.getFundamentalMatrixComputeAndKeepResiduals());
-                    break;
-                case RANSAC:
-                    var ransacEstimator = (RANSACFundamentalMatrixRobustEstimator) estimator;
-                    ransacEstimator.setThreshold(configuration.getFundamentalMatrixThreshold());
-                    ransacEstimator.setComputeAndKeepInliersEnabled(
-                            configuration.getFundamentalMatrixComputeAndKeepInliers());
-                    ransacEstimator.setComputeAndKeepResidualsEnabled(
-                            configuration.getFundamentalMatrixComputeAndKeepResiduals());
-                    break;
-                default:
-                    break;
-            }
-
-            final var fundamentalMatrix = estimator.estimate();
-
-            currentEstimatedFundamentalMatrix = new EstimatedFundamentalMatrix();
-            currentEstimatedFundamentalMatrix.setFundamentalMatrix(fundamentalMatrix);
-            currentEstimatedFundamentalMatrix.setViewId1(viewId1);
-            currentEstimatedFundamentalMatrix.setViewId2(viewId2);
-            currentEstimatedFundamentalMatrix.setCovariance(estimator.getCovariance());
-
-            // determine quality score and inliers
-            final var inliersData = estimator.getInliersData();
-            if (inliersData != null) {
-                final var numInliers = inliersData.getNumInliers();
-                final var inliers = inliersData.getInliers();
-                final var length = inliers.length();
-                var fundamentalMatrixQualityScore = 0.0;
-                for (i = 0; i < length; i++) {
-                    if (inliers.get(i)) {
-                        // inlier
-                        fundamentalMatrixQualityScore += qualityScores[i] / numInliers;
-                    }
-                }
-                currentEstimatedFundamentalMatrix.setQualityScore(fundamentalMatrixQualityScore);
-                currentEstimatedFundamentalMatrix.setInliers(inliers);
-            }
-
-            // store left/right samples
-            currentEstimatedFundamentalMatrix.setLeftSamples(leftSamples);
-            currentEstimatedFundamentalMatrix.setRightSamples(rightSamples);
-
-            return true;
-        } catch (final Exception e) {
+        final var estimated = FundamentalMatrixEstimation.estimateGeneral(configuration, input, viewId1, viewId2);
+        if (estimated == null) {
             return false;
         }
+
+        currentEstimatedFundamentalMatrix = estimated;
+        return true;
     }
 
     /**
-     * Estimates fundamental matrix for provided matches, when 3D points lay in a planar 3D scene.
+     * Estimates fundamental matrix for provided newMatches, when 3D points lay in a planar 3D scene.
      *
-     * @param matches              pairs of matches to find fundamental matrix.
+     * @param newMatches              pairs of newMatches to find fundamental matrix.
      * @param viewId1              id of first view being related by estimated fundamental matrix.
      * @param viewId2              id of second view being related by estimated fundamental matrix.
      * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
@@ -1573,24 +1227,42 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return true if estimation succeeded, false otherwise.
      */
     private boolean estimatePlanarFundamentalMatrix(
-            final List<MatchedSamples> matches, final int viewId1, final int viewId2,
+            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
             final boolean isInitialPairOfViews) {
-        if (matches == null) {
+        final var input = collectMatches(newMatches, viewId1, viewId2, isInitialPairOfViews);
+        if (input == null) {
             return false;
         }
 
-        final var count = matches.size();
-        final var leftSamples = new ArrayList<Sample2D>(count);
-        final var rightSamples = new ArrayList<Sample2D>(count);
-        final var leftPoints = new ArrayList<Point2D>(count);
-        final var rightPoints = new ArrayList<Point2D>(count);
-        final var qualityScores = new double[count];
-        double principalPointX;
-        double principalPointY;
+        final var estimated = FundamentalMatrixEstimation.estimatePlanar(configuration, input, viewId1, viewId2,
+                () -> new PinholeCameraIntrinsicParameters[]{
+                        configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic1()});
+        if (estimated == null) {
+            return false;
+        }
+
+        currentEstimatedFundamentalMatrix = estimated;
+        return true;
+    }
+
+    /**
+     * Gathers the samples and points of provided newMatches, which are relative to the principal point that
+     * applies to the intrinsic parameters that are going to be used.
+     *
+     * @param newMatches              pairs of newMatches to find fundamental matrix.
+     * @param viewId1              id of first view being related by estimated fundamental matrix.
+     * @param viewId2              id of second view being related by estimated fundamental matrix.
+     * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
+     *                             pair of views, false otherwise.
+     * @return gathered data or null if it cannot be gathered.
+     */
+    private FundamentalMatrixEstimation.Input collectMatches(
+            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
+            final boolean isInitialPairOfViews) {
+        final double principalPointX;
+        final double principalPointY;
         if (isInitialPairOfViews) {
-            if (configuration.getInitialCamerasEstimatorMethod() == InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC
-                    || configuration.getInitialCamerasEstimatorMethod()
-                    == InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC_AND_ESSENTIAL_MATRIX) {
+            if (FundamentalMatrixEstimation.isPrincipalPointUsed(configuration.getInitialCamerasEstimatorMethod())) {
                 principalPointX = configuration.getPrincipalPointX();
                 principalPointY = configuration.getPrincipalPointY();
             } else {
@@ -1606,171 +1278,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             }
         }
 
-        var i = 0;
-        for (final var match : matches) {
-            final var samples = match.getSamples();
-            if (samples.length < MIN_NUMBER_OF_VIEWS) {
-                return false;
-            }
-
-            final var viewIds = match.getViewIds();
-            final var pos1 = getPositionForViewId(viewIds, viewId1);
-            if (pos1 < 0) {
-                return false;
-            }
-
-            final var pos2 = getPositionForViewId(viewIds, viewId2);
-            if (pos2 < 0) {
-                return false;
-            }
-
-            final var leftSample = samples[pos1];
-            final var rightSample = samples[pos2];
-            final var p1 = leftSample.getPoint();
-            final var p2 = rightSample.getPoint();
-
-            leftSamples.add(leftSample);
-            rightSamples.add(rightSample);
-
-            final var leftPoint = Point2D.create();
-            leftPoint.setInhomogeneousCoordinates(p1.getInhomX() - principalPointX,
-                    p1.getInhomY() - principalPointY);
-            leftPoints.add(leftPoint);
-
-            final var rightPoint = Point2D.create();
-            rightPoint.setInhomogeneousCoordinates(p2.getInhomX() - principalPointX,
-                    p2.getInhomY() - principalPointY);
-            rightPoints.add(rightPoint);
-
-            qualityScores[i] = match.getQualityScore();
-            i++;
-        }
-
-        try {
-            final var homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(
-                    configuration.getRobustPlanarHomographyEstimatorMethod());
-            homographyEstimator.setResultRefined(configuration.isPlanarHomographyRefined());
-            homographyEstimator.setCovarianceKept(configuration.isPlanarHomographyCovarianceKept());
-            homographyEstimator.setConfidence(configuration.getPlanarHomographyConfidence());
-            homographyEstimator.setMaxIterations(configuration.getPlanarHomographyMaxIterations());
-
-            switch (configuration.getRobustPlanarHomographyEstimatorMethod()) {
-                case LMEDS:
-                    ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
-                            .setStopThreshold(configuration.getPlanarHomographyThreshold());
-                    break;
-                case MSAC:
-                    ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
-                            .setThreshold(configuration.getPlanarHomographyThreshold());
-                    break;
-                case PROMEDS:
-                    ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
-                            .setStopThreshold(configuration.getPlanarHomographyThreshold());
-                    break;
-                case PROSAC:
-                    final var prosacHomographyEstimator =
-                            (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
-
-                    prosacHomographyEstimator.setThreshold(configuration.getPlanarHomographyThreshold());
-                    prosacHomographyEstimator.setComputeAndKeepInliersEnabled(
-                            configuration.getPlanarHomographyComputeAndKeepInliers());
-                    prosacHomographyEstimator.setComputeAndKeepResidualsEnabled(
-                            configuration.getPlanarHomographyComputeAndKeepResiduals());
-                    break;
-                case RANSAC:
-                    final var ransacHomographyEstimator =
-                            (RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
-
-                    ransacHomographyEstimator.setThreshold(configuration.getPlanarHomographyThreshold());
-                    ransacHomographyEstimator.setComputeAndKeepInliersEnabled(
-                            configuration.getPlanarHomographyComputeAndKeepInliers());
-                    ransacHomographyEstimator.setComputeAndKeepResidualsEnabled(
-                            configuration.getPlanarHomographyComputeAndKeepResiduals());
-                    break;
-                default:
-                    break;
-            }
-
-            final var fundamentalMatrixEstimator = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
-            fundamentalMatrixEstimator.setHomographyEstimator(homographyEstimator);
-            fundamentalMatrixEstimator.setLeftAndRightPoints(leftPoints, rightPoints);
-            fundamentalMatrixEstimator.setQualityScores(qualityScores);
-
-            var intrinsic1 = configuration.getInitialIntrinsic1();
-            var intrinsic2 = configuration.getInitialIntrinsic1();
-            if (intrinsic1 == null && intrinsic2 == null) {
-                // estimate homography
-                final var homography = homographyEstimator.estimate();
-
-                // estimate intrinsic parameters using the Image of Absolute
-                // Conic (IAC)
-                final var homographies = new ArrayList<Transformation2D>();
-                homographies.add(homography);
-
-                final var iacEstimator = new LMSEImageOfAbsoluteConicEstimator(homographies);
-                final var iac = iacEstimator.estimate();
-
-                intrinsic1 = intrinsic2 = iac.getIntrinsicParameters();
-
-            } else if (intrinsic1 == null) { //&& intrinsic2 != null
-                intrinsic1 = intrinsic2;
-            } else if (intrinsic2 == null) { //&& intrinsic1 != null
-                intrinsic2 = intrinsic1;
-            }
-            fundamentalMatrixEstimator.setLeftIntrinsics(intrinsic1);
-            fundamentalMatrixEstimator.setRightIntrinsics(intrinsic2);
-
-            fundamentalMatrixEstimator.estimateAndReconstruct();
-
-            final var fundamentalMatrix = fundamentalMatrixEstimator.getFundamentalMatrix();
-
-            currentEstimatedFundamentalMatrix = new EstimatedFundamentalMatrix();
-            currentEstimatedFundamentalMatrix.setFundamentalMatrix(fundamentalMatrix);
-            currentEstimatedFundamentalMatrix.setViewId1(viewId1);
-            currentEstimatedFundamentalMatrix.setViewId2(viewId2);
-
-            // determine quality score and inliers
-            final var inliersData = homographyEstimator.getInliersData();
-            if (inliersData != null) {
-                final var numInliers = inliersData.getNumInliers();
-                final var inliers = inliersData.getInliers();
-                final var length = inliers.length();
-                var fundamentalMatrixQualityScore = 0.0;
-                for (i = 0; i < length; i++) {
-                    if (inliers.get(i)) {
-                        // inlier
-                        fundamentalMatrixQualityScore += qualityScores[i] / numInliers;
-                    }
-                }
-                currentEstimatedFundamentalMatrix.setQualityScore(fundamentalMatrixQualityScore);
-                currentEstimatedFundamentalMatrix.setInliers(inliers);
-            }
-
-            // store left/right samples
-            currentEstimatedFundamentalMatrix.setLeftSamples(leftSamples);
-            currentEstimatedFundamentalMatrix.setRightSamples(rightSamples);
-
-            return true;
-        } catch (final Exception e) {
-            return false;
-        }
-    }
-
-    /**
-     * Gets position of a view id within provided array of view id's.
-     *
-     * @param viewIds array of view IDs where search is done.
-     * @param viewId  view id to be searched.
-     * @return position where view id is found or -1 if not found.
-     */
-    private int getPositionForViewId(final int[] viewIds, final int viewId) {
-        final var length = viewIds.length;
-        for (var i = 0; i < length; i++) {
-            if (viewIds[i] == viewId) {
-                return i;
-            }
-        }
-        return -1;
+        return FundamentalMatrixEstimation.collect(newMatches, viewId1, viewId2, principalPointX, principalPointY);
     }
 
     /**
@@ -1780,398 +1288,29 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * failed.
      */
     private boolean estimateInitialCamerasAndPoints() {
-        return switch (configuration.getInitialCamerasEstimatorMethod()) {
-            case ESSENTIAL_MATRIX -> estimateInitialCamerasAndPointsEssential();
-            case DUAL_IMAGE_OF_ABSOLUTE_CONIC -> estimateInitialCamerasAndPointsDIAC();
-            case DUAL_ABSOLUTE_QUADRIC -> estimateInitialCamerasAndPointsDAQ();
-            default -> estimateInitialCamerasAndPointsDAQAndEssential();
+        final var settings = new InitialCamerasEstimation.Settings(configuration.getInitialCamerasAspectRatio(),
+                configuration.getPrincipalPointX(), configuration.getPrincipalPointY(),
+                configuration.getInitialCamerasCorrectorType(),
+                configuration.getInitialCamerasMarkValidTriangulatedPoints(),
+                configuration.getDaqUseHomogeneousPointTriangulator());
+        final var wiring = new InitialCamerasEstimation.Wiring(matches, previousViewId, currentViewId);
+        final var result = switch (configuration.getInitialCamerasEstimatorMethod()) {
+            case ESSENTIAL_MATRIX -> InitialCamerasEstimation.estimateEssential(currentEstimatedFundamentalMatrix,
+                    configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic2(), settings, wiring);
+            case DUAL_IMAGE_OF_ABSOLUTE_CONIC ->
+                    InitialCamerasEstimation.estimateDIAC(currentEstimatedFundamentalMatrix, settings, wiring);
+            case DUAL_ABSOLUTE_QUADRIC ->
+                    InitialCamerasEstimation.estimateDAQ(currentEstimatedFundamentalMatrix, settings, wiring);
+            default -> InitialCamerasEstimation.estimateDAQAndEssential(currentEstimatedFundamentalMatrix, settings,
+                    wiring);
         };
-    }
-
-    /**
-     * Estimates initial cameras and reconstructed points using the Dual
-     * Absolute Quadric to estimate intrinsic parameters and then use those
-     * intrinsic parameters with the essential matrix.
-     *
-     * @return true if cameras and points could be estimated, false if something
-     * failed.
-     */
-    private boolean estimateInitialCamerasAndPointsDAQAndEssential() {
-        try {
-            final var fundamentalMatrix = currentEstimatedFundamentalMatrix.getFundamentalMatrix();
-
-            final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix);
-            estimator.setAspectRatio(configuration.getInitialCamerasAspectRatio());
-            estimator.estimate();
-
-            final var camera1 = estimator.getEstimatedLeftCamera();
-            final var camera2 = estimator.getEstimatedRightCamera();
-
-            camera1.decompose();
-            camera2.decompose();
-
-            final var intrinsicZeroPrincipalPoint1 = camera1.getIntrinsicParameters();
-            final var intrinsicZeroPrincipalPoint2 = camera2.getIntrinsicParameters();
-
-            final double principalPointX = configuration.getPrincipalPointX();
-            final double principalPointY = configuration.getPrincipalPointY();
-
-            final var intrinsic1 = new PinholeCameraIntrinsicParameters(intrinsicZeroPrincipalPoint1);
-            intrinsic1.setHorizontalPrincipalPoint(intrinsic1.getHorizontalPrincipalPoint() + principalPointX);
-            intrinsic1.setVerticalPrincipalPoint(intrinsic1.getVerticalPrincipalPoint() + principalPointY);
-
-            final var intrinsic2 = new PinholeCameraIntrinsicParameters(intrinsicZeroPrincipalPoint2);
-            intrinsic2.setHorizontalPrincipalPoint(intrinsic2.getHorizontalPrincipalPoint() + principalPointX);
-            intrinsic2.setVerticalPrincipalPoint(intrinsic2.getVerticalPrincipalPoint() + principalPointY);
-
-            // fix fundamental matrix to account for principal point different
-            // from zero
-            fixFundamentalMatrix(fundamentalMatrix, intrinsicZeroPrincipalPoint1, intrinsicZeroPrincipalPoint2,
-                    intrinsic1, intrinsic2);
-
-            return estimateInitialCamerasAndPointsEssential(intrinsic1, intrinsic2);
-        } catch (final Exception e) {
+        if (result == null) {
             return false;
         }
-    }
 
-    /**
-     * Estimates initial cameras and reconstructed points using the Dual
-     * Absolute Quadric.
-     *
-     * @return true if cameras and points could be estimated, false if something
-     * failed.
-     */
-    private boolean estimateInitialCamerasAndPointsDAQ() {
-        try {
-            final var fundamentalMatrix = currentEstimatedFundamentalMatrix.getFundamentalMatrix();
-            fundamentalMatrix.normalize();
-
-            final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix);
-            estimator.setAspectRatio(configuration.getInitialCamerasAspectRatio());
-            estimator.estimate();
-
-            final var camera1 = estimator.getEstimatedLeftCamera();
-            final var camera2 = estimator.getEstimatedRightCamera();
-
-            camera1.decompose();
-            camera2.decompose();
-
-            final var intrinsicZeroPrincipalPoint1 = camera1.getIntrinsicParameters();
-            final var intrinsicZeroPrincipalPoint2 = camera2.getIntrinsicParameters();
-
-            final var principalPointX = configuration.getPrincipalPointX();
-            final var principalPointY = configuration.getPrincipalPointY();
-
-            final var intrinsic1 = new PinholeCameraIntrinsicParameters(intrinsicZeroPrincipalPoint1);
-            intrinsic1.setHorizontalPrincipalPoint(intrinsic1.getHorizontalPrincipalPoint() + principalPointX);
-            intrinsic1.setVerticalPrincipalPoint(intrinsic1.getVerticalPrincipalPoint() + principalPointY);
-            camera1.setIntrinsicParameters(intrinsic1);
-
-            final var intrinsic2 = new PinholeCameraIntrinsicParameters(intrinsicZeroPrincipalPoint2);
-            intrinsic2.setHorizontalPrincipalPoint(intrinsic2.getHorizontalPrincipalPoint() + principalPointX);
-            intrinsic2.setVerticalPrincipalPoint(intrinsic2.getVerticalPrincipalPoint() + principalPointY);
-            camera2.setIntrinsicParameters(intrinsic2);
-
-            previousMetricEstimatedCamera = new EstimatedCamera();
-            previousMetricEstimatedCamera.setCamera(camera1);
-            previousMetricEstimatedCamera.setViewId(previousViewId);
-
-            currentMetricEstimatedCamera = new EstimatedCamera();
-            currentMetricEstimatedCamera.setCamera(camera2);
-            currentMetricEstimatedCamera.setViewId(currentViewId);
-
-            // fix fundamental matrix to account for principal point different
-            // from zero
-            fixFundamentalMatrix(fundamentalMatrix, intrinsicZeroPrincipalPoint1, intrinsicZeroPrincipalPoint2,
-                    intrinsic1, intrinsic2);
-
-            // triangulate points
-            Corrector corrector = null;
-            if (configuration.getInitialCamerasCorrectorType() != null) {
-                corrector = Corrector.create(fundamentalMatrix, configuration.getInitialCamerasCorrectorType());
-            }
-
-            // use all points used for fundamental matrix estimation
-            final var samples1 = currentEstimatedFundamentalMatrix.getLeftSamples();
-            final var samples2 = currentEstimatedFundamentalMatrix.getRightSamples();
-
-            final var points1 = new ArrayList<Point2D>();
-            final var points2 = new ArrayList<Point2D>();
-            final var length = samples1.size();
-            for (var i = 0; i < length; i++) {
-                final var sample1 = samples1.get(i);
-                final var sample2 = samples2.get(i);
-
-                final var point1 = sample1.getPoint();
-                final var point2 = sample2.getPoint();
-
-                points1.add(point1);
-                points2.add(point2);
-            }
-
-            // correct points if needed
-            final List<Point2D> correctedPoints1;
-            final List<Point2D> correctedPoints2;
-            if (corrector != null) {
-                corrector.setLeftAndRightPoints(points1, points2);
-                corrector.correct();
-
-                correctedPoints1 = corrector.getLeftCorrectedPoints();
-                correctedPoints2 = corrector.getRightCorrectedPoints();
-            } else {
-                correctedPoints1 = points1;
-                correctedPoints2 = points2;
-            }
-
-            // triangulate points
-            final SinglePoint3DTriangulator triangulator;
-            if (configuration.getDaqUseHomogeneousPointTriangulator()) {
-                triangulator = SinglePoint3DTriangulator.create(Point3DTriangulatorType.LMSE_HOMOGENEOUS_TRIANGULATOR);
-            } else {
-                triangulator = SinglePoint3DTriangulator.create(
-                        Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR);
-            }
-
-            final var cameras = new ArrayList<PinholeCamera>();
-            cameras.add(camera1);
-            cameras.add(camera2);
-
-            activeMetricReconstructedPoints = new ArrayList<>();
-            final var points = new ArrayList<Point2D>();
-            final var numPoints = correctedPoints1.size();
-
-            Point3D triangulatedPoint;
-            ReconstructedPoint3D reconstructedPoint;
-            for (var i = 0; i < numPoints; i++) {
-                points.clear();
-                points.add(correctedPoints1.get(i));
-                points.add(correctedPoints2.get(i));
-
-                triangulator.setPointsAndCameras(points, cameras);
-                triangulatedPoint = triangulator.triangulate();
-
-                reconstructedPoint = new ReconstructedPoint3D();
-                reconstructedPoint.setPoint(triangulatedPoint);
-
-                // only points reconstructed in front of both cameras are
-                // considered valid
-                final var front1 = camera1.isPointInFrontOfCamera(triangulatedPoint);
-                final var front2 = camera2.isPointInFrontOfCamera(triangulatedPoint);
-                final var inlier = front1 && front2;
-                reconstructedPoint.setInlier(inlier);
-
-                activeMetricReconstructedPoints.add(reconstructedPoint);
-
-                if (inlier) {
-                    matches.get(i).setReconstructedPoint(reconstructedPoint);
-                }
-            }
-
-            return true;
-        } catch (final Exception e) {
-            return false;
-        }
-    }
-
-    /**
-     * Estimates initial cameras and reconstructed points using Dual Image of
-     * Absolute Conic.
-     *
-     * @return true if cameras and points could be estimated, false if something
-     * failed.
-     */
-    private boolean estimateInitialCamerasAndPointsDIAC() {
-        final var fundamentalMatrix = currentEstimatedFundamentalMatrix.getFundamentalMatrix();
-
-        // use inlier points used for fundamental matrix estimation
-        final var samples1 = currentEstimatedFundamentalMatrix.getLeftSamples();
-        final var samples2 = currentEstimatedFundamentalMatrix.getRightSamples();
-
-        final var points1 = new ArrayList<Point2D>();
-        final var points2 = new ArrayList<Point2D>();
-        final var length = samples1.size();
-        for (var i = 0; i < length; i++) {
-            final var sample1 = samples1.get(i);
-            final var sample2 = samples2.get(i);
-
-            final var point1 = sample1.getPoint();
-            final var point2 = sample2.getPoint();
-
-            points1.add(point1);
-            points2.add(point2);
-        }
-
-        try {
-            final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, points1,
-                    points2);
-            estimator.setPrincipalPoint(configuration.getPrincipalPointX(), configuration.getPrincipalPointY());
-            estimator.setAspectRatio(configuration.getInitialCamerasAspectRatio());
-            estimator.setCorrectorType(configuration.getInitialCamerasCorrectorType());
-            estimator.setPointsTriangulated(true);
-            estimator.setValidTriangulatedPointsMarked(configuration.getInitialCamerasMarkValidTriangulatedPoints());
-
-            estimator.estimate();
-
-            // store cameras
-            final var camera1 = estimator.getEstimatedLeftCamera();
-            final var camera2 = estimator.getEstimatedRightCamera();
-
-            previousMetricEstimatedCamera = new EstimatedCamera();
-            previousMetricEstimatedCamera.setCamera(camera1);
-
-            currentMetricEstimatedCamera = new EstimatedCamera();
-            currentMetricEstimatedCamera.setCamera(camera2);
-
-            // store points
-            final var triangulatedPoints = estimator.getTriangulatedPoints();
-            final var validTriangulatedPoints = estimator.getValidTriangulatedPoints();
-
-            activeMetricReconstructedPoints = new ArrayList<>();
-            final var triangulatedPointsSize = triangulatedPoints.size();
-            for (var i = 0; i < triangulatedPointsSize; i++) {
-                final var reconstructedPoint = new ReconstructedPoint3D();
-                reconstructedPoint.setPoint(triangulatedPoints.get(i));
-                reconstructedPoint.setInlier(validTriangulatedPoints.get(i));
-                activeMetricReconstructedPoints.add(reconstructedPoint);
-
-                if (validTriangulatedPoints.get(i)) {
-                    matches.get(i).setReconstructedPoint(reconstructedPoint);
-                }
-            }
-
-            return true;
-        } catch (final Exception e) {
-            return false;
-        }
-    }
-
-    /**
-     * Estimates initial cameras and reconstructed points using the essential
-     * matrix and provided intrinsic parameters that must have been set during
-     * offline calibration.
-     *
-     * @return true if cameras and points could be estimated, false if something
-     * failed.
-     */
-    private boolean estimateInitialCamerasAndPointsEssential() {
-        final var intrinsic1 = configuration.getInitialIntrinsic1();
-        final var intrinsic2 = configuration.getInitialIntrinsic2();
-        return estimateInitialCamerasAndPointsEssential(intrinsic1, intrinsic2);
-    }
-
-    /**
-     * Estimates initial cameras and reconstructed points using the essential
-     * matrix and provided intrinsic parameters that must have been set during
-     * offline calibration.
-     *
-     * @param intrinsic1 intrinsic parameters of 1st camera.
-     * @param intrinsic2 intrinsic parameters of 2nd camera.
-     * @return true if cameras and points could be estimated, false if something
-     * failed.
-     */
-    private boolean estimateInitialCamerasAndPointsEssential(
-            final PinholeCameraIntrinsicParameters intrinsic1, final PinholeCameraIntrinsicParameters intrinsic2) {
-        final var fundamentalMatrix = currentEstimatedFundamentalMatrix.getFundamentalMatrix();
-
-        // use all points used for fundamental matrix estimation
-        final var samples1 = currentEstimatedFundamentalMatrix.getLeftSamples();
-        final var samples2 = currentEstimatedFundamentalMatrix.getRightSamples();
-
-        final var points1 = new ArrayList<Point2D>();
-        final var points2 = new ArrayList<Point2D>();
-        final var length = samples1.size();
-        for (var i = 0; i < length; i++) {
-            final var sample1 = samples1.get(i);
-            final var sample2 = samples2.get(i);
-
-            final var point1 = sample1.getPoint();
-            final var point2 = sample2.getPoint();
-
-            points1.add(point1);
-            points2.add(point2);
-        }
-
-        try {
-            final var estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, intrinsic1, intrinsic2,
-                    points1, points2);
-
-            estimator.setCorrectorType(configuration.getInitialCamerasCorrectorType());
-            estimator.setPointsTriangulated(true);
-            estimator.setValidTriangulatedPointsMarked(configuration.getInitialCamerasMarkValidTriangulatedPoints());
-
-            estimator.estimate();
-
-            // store cameras
-            final var camera1 = estimator.getEstimatedLeftCamera();
-            final var camera2 = estimator.getEstimatedRightCamera();
-
-            previousMetricEstimatedCamera = new EstimatedCamera();
-            previousMetricEstimatedCamera.setCamera(camera1);
-            previousMetricEstimatedCamera.setViewId(previousViewId);
-
-            currentMetricEstimatedCamera = new EstimatedCamera();
-            currentMetricEstimatedCamera.setCamera(camera2);
-            currentMetricEstimatedCamera.setViewId(currentViewId);
-
-            // store points
-            final var triangulatedPoints = estimator.getTriangulatedPoints();
-            final var validTriangulatedPoints = estimator.getValidTriangulatedPoints();
-
-            activeMetricReconstructedPoints = new ArrayList<>();
-            final var triangulatedPointsSize = triangulatedPoints.size();
-            final var matchesSize = matches.size();
-            var j = 0;
-            for (var i = 0; i < triangulatedPointsSize && j < matchesSize; i++, j++) {
-                if (!validTriangulatedPoints.get(i)) {
-                    continue;
-                }
-
-                final var reconstructedPoint = new ReconstructedPoint3D();
-                reconstructedPoint.setPoint(triangulatedPoints.get(i));
-                reconstructedPoint.setInlier(validTriangulatedPoints.get(i));
-                activeMetricReconstructedPoints.add(reconstructedPoint);
-
-                matches.get(j).setReconstructedPoint(reconstructedPoint);
-            }
-
-            return true;
-        } catch (final Exception e) {
-            return false;
-        }
-    }
-
-    /**
-     * Fixes fundamental matrix to account for principal point different from
-     * zero when using DAQ estimation.
-     *
-     * @param fundamentalMatrix            fundamental matrix to be fixed.
-     * @param intrinsicZeroPrincipalPoint1 intrinsic parameters of camera 1
-     *                                     assuming zero principal point.
-     * @param intrinsicZeroPrincipalPoint2 intrinsic parameters of camera 2
-     *                                     assuming zero principal point.
-     * @param intrinsicPrincipalPoint1     intrinsic parameters of camera 1 using
-     *                                     proper principal point.
-     * @param intrinsicPrincipalPoint2     intrinsic parameters of camera 2 using
-     *                                     proper principal point.
-     * @throws EpipolarException if something fails.
-     * @throws NotReadyException never happens.
-     */
-    private void fixFundamentalMatrix(
-            final FundamentalMatrix fundamentalMatrix,
-            final PinholeCameraIntrinsicParameters intrinsicZeroPrincipalPoint1,
-            final PinholeCameraIntrinsicParameters intrinsicZeroPrincipalPoint2,
-            final PinholeCameraIntrinsicParameters intrinsicPrincipalPoint1,
-            final PinholeCameraIntrinsicParameters intrinsicPrincipalPoint2)
-            throws EpipolarException, NotReadyException {
-
-        // first compute essential matrix as E = K2a'F*K1a
-        final var essential = new EssentialMatrix(fundamentalMatrix, intrinsicZeroPrincipalPoint1,
-                intrinsicZeroPrincipalPoint2);
-        final var fixedFundamentalMatrix = essential.toFundamentalMatrix(intrinsicPrincipalPoint1,
-                intrinsicPrincipalPoint2);
-        fixedFundamentalMatrix.normalize();
-        currentEstimatedFundamentalMatrix.setFundamentalMatrix(fixedFundamentalMatrix);
-        currentEstimatedFundamentalMatrix.setCovariance(null);
+        previousMetricEstimatedCamera = result.previousCamera();
+        currentMetricEstimatedCamera = result.currentCamera();
+        activeMetricReconstructedPoints = result.points();
+        return true;
     }
 }
