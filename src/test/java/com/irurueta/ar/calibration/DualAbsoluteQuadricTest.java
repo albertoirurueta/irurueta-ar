@@ -299,6 +299,73 @@ class DualAbsoluteQuadricTest {
     }
 
     @Test
+    void testGetPlaneAtInfinityWhenPlaneIsCloseToTheOrigin() throws InvalidPlaneAtInfinityException {
+        final var diac = new DualImageOfAbsoluteConic(new PinholeCameraIntrinsicParameters(
+                22.7, 41.0, 75.0, 3.0, 0.5));
+        diac.normalize();
+
+        for (final var d : new double[]{1e-1, 3e-2, 1e-2, 3e-3, 1e-3, -1e-2}) {
+            final var planeAtInfinity = new Plane(0.769, -0.562, -0.302, d);
+            planeAtInfinity.normalize();
+
+            final var daq = new DualAbsoluteQuadric(diac, planeAtInfinity);
+
+            assertTrue(planeAtInfinity.equals(daq.getPlaneAtInfinity(), LARGE_ABSOLUTE_ERROR));
+        }
+    }
+
+    @Test
+    void testGetPlaneAtInfinityWhenQuadricIsNotValid() {
+        final var diac = new DualImageOfAbsoluteConic(new PinholeCameraIntrinsicParameters(
+                22.7, 41.0, 75.0, 3.0, 0.5));
+        diac.normalize();
+
+        for (final var d : new double[]{1.0, 1e-2}) {
+            // a quadric that is not singular has two possible planes
+            final var daq = new DualAbsoluteQuadric(diac, new Plane(0.769, -0.562, -0.302, d));
+            final var invalid = new DualAbsoluteQuadric(daq.getA(), daq.getB(), daq.getC(), daq.getD(), daq.getE(),
+                    daq.getF(), daq.getG(), daq.getH(), daq.getI(), 0.99 * daq.getJ());
+
+            assertThrows(InvalidPlaneAtInfinityException.class, invalid::getPlaneAtInfinity);
+        }
+    }
+
+    @Test
+    void testGetPlaneAtInfinityWhenQuadricWithLargePlaneIsNotValid() {
+        // the plane is not tangent to the quadric for any of these values of j. When the plane coefficients are
+        // large, j becomes negligible compared with the other parameters, but it does not make the quadric valid
+        for (final var j : new double[]{1e-9, 1e-3, 1.0}) {
+            final var invalid = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1e6, 0.0, 0.0, j);
+
+            assertThrows(InvalidPlaneAtInfinityException.class, invalid::getPlaneAtInfinity);
+        }
+    }
+
+    @Test
+    void testGetPlaneAtInfinityWhenPolynomialIsFirstDegree() throws InvalidPlaneAtInfinityException {
+        // j is zero, so the plane is obtained from a first degree polynomial, as before scaling was introduced
+        final var daq = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0);
+
+        final var planeAtInfinity = daq.getPlaneAtInfinity();
+
+        assertEquals(-1.0, planeAtInfinity.getA(), 0.0);
+        assertEquals(0.0, planeAtInfinity.getB(), 0.0);
+        assertEquals(0.0, planeAtInfinity.getC(), 0.0);
+        assertEquals(0.5, planeAtInfinity.getD(), 0.0);
+    }
+
+    @Test
+    void testGetPlaneAtInfinityWhenParametersAreNotFinite() {
+        for (final var value : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            final var withG = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, value, 0.0, 0.0, 1.0);
+            final var withJ = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, value);
+
+            assertThrows(InvalidPlaneAtInfinityException.class, withG::getPlaneAtInfinity);
+            assertThrows(InvalidPlaneAtInfinityException.class, withJ::getPlaneAtInfinity);
+        }
+    }
+
+    @Test
     void testSetDualImageOfAbsoluteConicAndPlaneAtInfinity() throws AlgebraException {
         var succeeded = 0;
 
@@ -347,7 +414,10 @@ class DualAbsoluteQuadricTest {
                     multiplyAndReturnNew(diacMatrix).multiplyAndReturnNew(planeAtInfinityDirectorVector)
                     .getElementAtIndex(0));
 
-            assertTrue(daqMatrix2.equals(daqMatrix, ABSOLUTE_ERROR));
+            // values are very large when plane is close to the origin, so they are scaled to compare relative errors
+            final var scale = 1.0 / Math.max(1.0, Utils.normF(daqMatrix));
+            assertTrue(daqMatrix2.multiplyByScalarAndReturnNew(scale).equals(
+                    daqMatrix.multiplyByScalarAndReturnNew(scale), ABSOLUTE_ERROR));
 
             final var diac2 = daq.getDualImageOfAbsoluteConic();
             assertTrue(diac2.asMatrix().equals(diacMatrix, ABSOLUTE_ERROR));

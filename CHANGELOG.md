@@ -61,6 +61,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed the sample assigned to each point in `ErrorOptimizationCameraCalibrator`. All points were assigned to the first
   sample unless the distortion method was PROSAC or PROMedS, and samples without homography shifted the following ones.
   Calibration results do not change, because the fitting step that uses this assignment is not being executed yet.
+- Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which rejected some valid quadrics with an
+  `InvalidPlaneAtInfinityException` when the plane at infinity was close to the origin.
+- Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which returned a wrong plane instead of throwing
+  `InvalidPlaneAtInfinityException` for some quadrics with large or non-finite parameters.
 
 ### Removed
 
