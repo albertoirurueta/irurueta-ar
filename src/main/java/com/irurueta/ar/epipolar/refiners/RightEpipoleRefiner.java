@@ -16,6 +16,7 @@
 package com.irurueta.ar.epipolar.refiners;
 
 import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
 import com.irurueta.geometry.HomogeneousPoint2D;
@@ -27,6 +28,7 @@ import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.refiners.PairMatchesAndInliersDataRefiner;
 import com.irurueta.geometry.refiners.RefinerException;
+import com.irurueta.numerical.fitting.FittingException;
 import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFitter;
 import com.irurueta.numerical.robust.InliersData;
 
@@ -318,7 +320,8 @@ public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefin
 
             return errorDecreased;
 
-        } catch (final Exception e) {
+        } catch (final InvalidFundamentalMatrixException | WrongSizeException | FittingException
+                | com.irurueta.numerical.NotReadyException | RuntimeException e) {
             throw new RefinerException(e);
         } finally {
             locked = false;

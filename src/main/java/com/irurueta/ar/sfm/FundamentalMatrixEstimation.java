@@ -16,8 +16,10 @@
 
 package com.irurueta.ar.sfm;
 
+import com.irurueta.ar.calibration.estimators.ImageOfAbsoluteConicEstimatorException;
 import com.irurueta.ar.calibration.estimators.LMSEImageOfAbsoluteConicEstimator;
 import com.irurueta.ar.epipolar.estimators.EightPointsFundamentalMatrixEstimator;
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorException;
 import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod;
 import com.irurueta.ar.epipolar.estimators.FundamentalMatrixRobustEstimator;
 import com.irurueta.ar.epipolar.estimators.LMedSFundamentalMatrixRobustEstimator;
@@ -26,17 +28,21 @@ import com.irurueta.ar.epipolar.estimators.PROMedSFundamentalMatrixRobustEstimat
 import com.irurueta.ar.epipolar.estimators.PROSACFundamentalMatrixRobustEstimator;
 import com.irurueta.ar.epipolar.estimators.RANSACFundamentalMatrixRobustEstimator;
 import com.irurueta.ar.epipolar.estimators.SevenPointsFundamentalMatrixEstimator;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.estimators.PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.ProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.numerical.robust.InliersData;
+import com.irurueta.numerical.robust.RobustEstimatorException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -293,7 +299,7 @@ final class FundamentalMatrixEstimation {
             result.setRightSamples(input.rightSamples);
 
             return result;
-        } catch (final Exception ignored) {
+        } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException ignored) {
             return null;
         }
     }
@@ -408,7 +414,9 @@ final class FundamentalMatrixEstimation {
             result.setRightSamples(input.rightSamples);
 
             return result;
-        } catch (final Exception ignored) {
+        } catch (final LockedException | InvalidPinholeCameraIntrinsicParametersException | NotReadyException
+                | RobustEstimatorException | ImageOfAbsoluteConicEstimatorException
+                | FundamentalMatrixEstimatorException | RuntimeException ignored) {
             return null;
         }
     }

@@ -40,6 +40,8 @@ import java.util.logging.Logger;
 /**
  * Calibrates a camera in order to find its intrinsic parameters and other
  * parameters such as radial distortion.
+ * Instances are not thread-safe: they are meant to be confined to a single thread, so their settings and progress
+ * counters are not published to other threads.
  */
 public abstract class CameraCalibrator {
 

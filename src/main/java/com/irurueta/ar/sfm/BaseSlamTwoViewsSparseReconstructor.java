@@ -15,10 +15,13 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.AlgebraException;
 import com.irurueta.ar.slam.BaseCalibrationData;
 import com.irurueta.ar.slam.BaseSlamEstimator;
+import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Rotation3D;
 
@@ -212,7 +215,7 @@ public abstract class BaseSlamTwoViewsSparseReconstructor<
                     scaleTransformation);
 
             return true;
-        } catch (final Exception ignored) {
+        } catch (final CameraException | NotAvailableException | AlgebraException | RuntimeException ignored) {
             failed = true;
             //noinspection unchecked
             listener.onFail((R) this);

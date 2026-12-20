@@ -357,7 +357,7 @@ abstract class KalmanSlamEstimator<D extends BaseCalibrationData> extends BaseSl
             kalmanFilter.getErrorCovPre().copyTo(kalmanFilter.getErrorCovPost());
 
             predictionAvailable = true;
-        } catch (final Exception e) {
+        } catch (final WrongSizeException | SignalProcessingException | RuntimeException e) {
             error = true;
         }
 

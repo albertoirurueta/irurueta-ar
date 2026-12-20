@@ -19,4 +19,79 @@
     <Match>
         <Bug pattern="EI_EXPOSE_REP2"/>
     </Match>
+
+    <!-- Scoped exclusions: each one names the class and method where the finding is, with its rationale. -->
+    <!-- EssentialMatrix#isValidInternalMatrix deliberately hides the static method of FundamentalMatrix with the same signature (essential matrices have stricter validity rules). It is public API and cannot be renamed. -->
+    <Match>
+        <Class name="com.irurueta.ar.epipolar.EssentialMatrix"/>
+        <Method name="isValidInternalMatrix"/>
+        <Bug pattern="HSM_HIDING_METHOD"/>
+    </Match>
+    <!-- Robust estimators and camera calibrators are single-threaded by contract: instances are confined to one thread (documented in their Javadoc), so their settings are not published to other threads and need no volatile or atomic access. -->
+    <Match>
+        <Class name="com.irurueta.ar.calibration.CameraCalibrator"/>
+        <Method name="setEstimateRadialDistortion"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <Match>
+        <Class name="com.irurueta.ar.calibration.CameraCalibrator"/>
+        <Method name="setProgressDelta"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <Match>
+        <Class name="com.irurueta.ar.calibration.CameraCalibrator"/>
+        <Method name="estimateIntrinsicParameters"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <!-- Robust estimators and camera calibrators are single-threaded by contract: instances are confined to one thread (documented in their Javadoc), so their settings are not published to other threads and need no volatile or atomic access. (calibration.estimators: setters moved here from the public robust estimators.) -->
+    <Match>
+        <Class name="com.irurueta.ar.calibration.estimators.RobustEstimatorBase"/>
+        <Method name="setProgressDelta"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <Match>
+        <Class name="com.irurueta.ar.calibration.estimators.RobustEstimatorBase"/>
+        <Method name="setMaxIterations"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <!-- Robust estimators and camera calibrators are single-threaded by contract: instances are confined to one thread (documented in their Javadoc), so their settings are not published to other threads and need no volatile or atomic access. (calibration.estimators: a double is written by one thread only.) -->
+    <Match>
+        <Class name="com.irurueta.ar.calibration.estimators.RobustEstimatorBase"/>
+        <Method name="setConfidence"/>
+        <Bug pattern="AT_NONATOMIC_64BIT_PRIMITIVE"/>
+    </Match>
+    <!-- Robust estimators and camera calibrators are single-threaded by contract: instances are confined to one thread (documented in their Javadoc), so their settings are not published to other threads and need no volatile or atomic access. (epipolar.estimators: setters moved here from the public robust estimators.) -->
+    <Match>
+        <Class name="com.irurueta.ar.epipolar.estimators.RobustEstimatorBase"/>
+        <Method name="setProgressDelta"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <Match>
+        <Class name="com.irurueta.ar.epipolar.estimators.RobustEstimatorBase"/>
+        <Method name="setMaxIterations"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <!-- Robust estimators and camera calibrators are single-threaded by contract: instances are confined to one thread (documented in their Javadoc), so their settings are not published to other threads and need no volatile or atomic access. (epipolar.estimators: a double is written by one thread only.) -->
+    <Match>
+        <Class name="com.irurueta.ar.epipolar.estimators.RobustEstimatorBase"/>
+        <Method name="setConfidence"/>
+        <Bug pattern="AT_NONATOMIC_64BIT_PRIMITIVE"/>
+    </Match>
+    <!-- Robust estimators and camera calibrators are single-threaded by contract: instances are confined to one thread (documented in their Javadoc), so their settings are not published to other threads and need no volatile or atomic access. (sfm: setters moved here from the public robust estimators.) -->
+    <Match>
+        <Class name="com.irurueta.ar.sfm.RobustEstimatorBase"/>
+        <Method name="setProgressDelta"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <Match>
+        <Class name="com.irurueta.ar.sfm.RobustEstimatorBase"/>
+        <Method name="setMaxIterations"/>
+        <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
+    </Match>
+    <!-- Robust estimators and camera calibrators are single-threaded by contract: instances are confined to one thread (documented in their Javadoc), so their settings are not published to other threads and need no volatile or atomic access. (sfm: a double is written by one thread only.) -->
+    <Match>
+        <Class name="com.irurueta.ar.sfm.RobustEstimatorBase"/>
+        <Method name="setConfidence"/>
+        <Bug pattern="AT_NONATOMIC_64BIT_PRIMITIVE"/>
+    </Match>
 </FindBugsFilter>

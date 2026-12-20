@@ -153,7 +153,7 @@ public abstract class BaseSlamCalibrator<D extends BaseCalibrationData> extends 
             previousCovariance = new Matrix(sampleLength, sampleLength);
             covDiff = new Matrix(sampleLength, sampleLength);
             estimator = new MeasurementNoiseCovarianceEstimator(sampleLength);
-        } catch (final Exception ignored) {
+        } catch (final WrongSizeException | SignalProcessingException | RuntimeException ignored) {
             // never thrown
         }
     }

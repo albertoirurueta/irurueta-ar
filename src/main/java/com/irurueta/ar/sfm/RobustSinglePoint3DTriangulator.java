@@ -30,6 +30,7 @@ import java.util.List;
  * 2D points and their corresponding cameras on several views.
  * Robust estimators can be used to estimate a more precise triangulation when
  * there are more than 2 views where points have been matched.
+ * Instances are not thread-safe: they are meant to be confined to a single thread.
  */
 public abstract class RobustSinglePoint3DTriangulator
         extends RobustEstimatorBase<RobustSinglePoint3DTriangulatorListener> {

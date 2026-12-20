@@ -19,6 +19,8 @@ import com.irurueta.geometry.CoordinatesType;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.MSACRobustEstimatorListener;
 import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
 import com.irurueta.numerical.robust.RobustEstimator;
@@ -119,7 +121,7 @@ class RobustSinglePoint3DTriangulatorInnerListener implements PROMedSRobustEstim
             nonRobustTriangulator.setPointsAndCameras(subsetPoints, subsetCameras);
             final var triangulated = nonRobustTriangulator.triangulate();
             solutions.add(triangulated);
-        } catch (final Exception ignored) {
+        } catch (final LockedException | NotReadyException | Point3DTriangulationException | RuntimeException ignored) {
             // if anything fails, no solution is added
         }
     }

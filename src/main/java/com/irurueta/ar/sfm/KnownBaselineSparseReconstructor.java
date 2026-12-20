@@ -16,7 +16,10 @@
 
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.NotAvailableException;
 
 /**
  * Class in charge of estimating cameras and 3D reconstructed points from sparse
@@ -101,7 +104,7 @@ public class KnownBaselineSparseReconstructor extends
                     activeMetricReconstructedPoints, scaleTransformation, sqrScale);
 
             return true;
-        } catch (final Exception ignored) {
+        } catch (final CameraException | NotAvailableException | AlgebraException | RuntimeException ignored) {
             failed = true;
             listener.onFail(this);
 

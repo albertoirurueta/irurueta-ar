@@ -17,9 +17,11 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.ar.slam.BaseCalibrationData;
 import com.irurueta.ar.slam.BaseSlamEstimator;
+import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.GeometryException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Rotation3D;
 
@@ -299,7 +301,7 @@ public abstract class BaseSlamPairedViewsSparseReconstructor<
             slamEstimator.resetPositionAndVelocity();
 
             return euclideanBaseline / metricBaseline;
-        } catch (final Exception e) {
+        } catch (final CameraException | NotAvailableException | RuntimeException e) {
             failed = true;
             //noinspection unchecked
             listener.onFail((R) this);

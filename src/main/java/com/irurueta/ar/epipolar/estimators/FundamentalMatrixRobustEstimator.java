@@ -23,6 +23,7 @@ import com.irurueta.geometry.Line2D;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.refiners.RefinerException;
 import com.irurueta.numerical.robust.InliersData;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
@@ -568,7 +569,7 @@ public abstract class FundamentalMatrixRobustEstimator
                 }
 
                 return improved ? result : fundamentalMatrix;
-            } catch (final Exception e) {
+            } catch (final NotReadyException | LockedException | RefinerException | RuntimeException e) {
                 // refinement failed, so we return input value
                 return fundamentalMatrix;
             }

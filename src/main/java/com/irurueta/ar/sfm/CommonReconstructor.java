@@ -16,6 +16,8 @@
 
 package com.irurueta.ar.sfm;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 /**
  * Base class containing the state shared by all sparse re-constructors: their configuration, their listener and
  * the flags and counters that describe the progress of the reconstruction.
@@ -57,12 +59,12 @@ abstract class CommonReconstructor<C, L> {
     /**
      * Counter of number of processed views.
      */
-    private int viewCount;
+    private final AtomicInteger viewCount = new AtomicInteger();
 
     /**
      * Indicates whether reconstruction has finished or not.
      */
-    private boolean finished;
+    private volatile boolean finished;
 
     /**
      * Constructor.
@@ -141,7 +143,7 @@ abstract class CommonReconstructor<C, L> {
      * @return number of processed views.
      */
     public int getViewCount() {
-        return viewCount;
+        return viewCount.get();
     }
 
     /**
@@ -172,7 +174,7 @@ abstract class CommonReconstructor<C, L> {
      * @param views number of views that have just been processed.
      */
     void addProcessedViews(final int views) {
-        viewCount += views;
+        viewCount.addAndGet(views);
     }
 
     /**
@@ -181,7 +183,7 @@ abstract class CommonReconstructor<C, L> {
      */
     void resetState() {
         cancelled = failed = false;
-        viewCount = 0;
+        viewCount.set(0);
         running = false;
         finished = false;
     }

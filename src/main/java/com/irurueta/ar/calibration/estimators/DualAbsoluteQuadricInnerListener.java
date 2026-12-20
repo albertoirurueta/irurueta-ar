@@ -17,6 +17,8 @@ package com.irurueta.ar.calibration.estimators;
 
 import com.irurueta.ar.calibration.DualAbsoluteQuadric;
 import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.MSACRobustEstimatorListener;
 import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
 import com.irurueta.numerical.robust.RobustEstimator;
@@ -97,7 +99,8 @@ class DualAbsoluteQuadricInnerListener implements PROMedSRobustEstimatorListener
 
             final var daq = estimator.daqEstimator.estimate();
             solutions.add(daq);
-        } catch (final Exception ignored) {
+        } catch (final LockedException | NotReadyException | DualAbsoluteQuadricEstimatorException
+                | RuntimeException ignored) {
             // if anything fails, no solution is added
         }
     }

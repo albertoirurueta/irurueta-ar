@@ -18,11 +18,18 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimator;
+import com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimatorException;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.estimators.*;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
 import java.util.ArrayList;
@@ -631,7 +638,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                         acceptCurrentViewSamples();
                     }
 
-                } catch (final Exception e) {
+                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
                     // camera estimation failed
                     samplesRejected = true;
                 }
@@ -697,7 +704,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
                     acceptCurrentViewSamples();
 
-                } catch (final Exception e) {
+                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
                     // camera estimation failed
                     samplesRejected = true;
                 }
@@ -752,7 +759,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
                     acceptCurrentViewSamples();
 
-                } catch (final Exception e) {
+                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
                     // camera estimation failed
                     samplesRejected = true;
                 }
@@ -1010,7 +1017,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
                 matchPos++;
             }
-        } catch (final Exception e) {
+        } catch (final LockedException | NotReadyException | RobustEstimatorException | Point3DTriangulationException
+                | RuntimeException e) {
             // something failed
             failed = true;
             //noinspection all
@@ -1108,7 +1116,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             final var diac = diacEstimator.estimate();
             return diac.getIntrinsicParameters();
 
-        } catch (final Exception e) {
+        } catch (final LockedException | InvalidPinholeCameraIntrinsicParametersException | NotReadyException
+                | KruppaDualImageOfAbsoluteConicEstimatorException | RuntimeException e) {
             return null;
         }
     }
@@ -1131,7 +1140,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             camera.decompose();
             return camera.getIntrinsicParameters();
 
-        } catch (final Exception e) {
+        } catch (final NotReadyException | LockedException | CameraException | NotAvailableException
+                | InitialCamerasEstimationFailedException | RuntimeException e) {
             return null;
         }
     }

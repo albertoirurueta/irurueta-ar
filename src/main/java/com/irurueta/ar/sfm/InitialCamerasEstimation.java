@@ -73,7 +73,8 @@ final class InitialCamerasEstimation {
                     intrinsicZeroPrincipalPoint2, intrinsic1, intrinsic2);
 
             return estimateEssential(estimatedFundamentalMatrix, intrinsic1, intrinsic2, settings, wiring);
-        } catch (final Exception ignored) {
+        } catch (final LockedException | EpipolarException | NotReadyException | InitialCamerasEstimationFailedException
+                | CameraException | NotAvailableException | RuntimeException ignored) {
             return null;
         }
     }
@@ -181,7 +182,9 @@ final class InitialCamerasEstimation {
             }
 
             return new Result(previousCamera, currentCamera, reconstructedPoints);
-        } catch (final Exception ignored) {
+        } catch (final NotReadyException | LockedException | CameraException | EpipolarException
+                | InitialCamerasEstimationFailedException | Point3DTriangulationException | NotAvailableException
+                | RuntimeException ignored) {
             return null;
         }
     }
@@ -237,7 +240,8 @@ final class InitialCamerasEstimation {
             }
 
             return new Result(previousCamera, currentCamera, reconstructedPoints);
-        } catch (final Exception ignored) {
+        } catch (final LockedException | NotReadyException | InitialCamerasEstimationFailedException
+                | RuntimeException ignored) {
             return null;
         }
     }
@@ -312,7 +316,8 @@ final class InitialCamerasEstimation {
             }
 
             return new Result(previousCamera, currentCamera, reconstructedPoints);
-        } catch (final Exception ignored) {
+        } catch (final LockedException | NotReadyException | InitialCamerasEstimationFailedException
+                | RuntimeException ignored) {
             return null;
         }
     }

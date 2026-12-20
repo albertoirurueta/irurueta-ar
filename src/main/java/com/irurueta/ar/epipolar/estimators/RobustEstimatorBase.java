@@ -24,6 +24,8 @@ import com.irurueta.numerical.robust.RobustEstimatorException;
  * parameters of the robust algorithms (progress delta, confidence and maximum number of iterations).
  * This class is package-private and only exists to avoid duplicating code among the public robust estimators, whose
  * public and protected members are inherited from it.
+ * Instances are not thread-safe: they are meant to be confined to a single thread, so the settings of this
+ * class are not published to other threads and must not be changed while an estimation is running elsewhere.
  *
  * @param <L> type of listener notified of the events of the estimator.
  */

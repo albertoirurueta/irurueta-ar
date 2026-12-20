@@ -17,6 +17,8 @@ package com.irurueta.ar.calibration.estimators;
 
 import com.irurueta.ar.calibration.ImageOfAbsoluteConic;
 import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.MSACRobustEstimatorListener;
 import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
 import com.irurueta.numerical.robust.RobustEstimator;
@@ -98,7 +100,8 @@ class ImageOfAbsoluteConicInnerListener implements PROMedSRobustEstimatorListene
 
             final var iac = estimator.iacEstimator.estimate();
             solutions.add(iac);
-        } catch (final Exception ignored) {
+        } catch (final LockedException | NotReadyException | ImageOfAbsoluteConicEstimatorException
+                | RuntimeException ignored) {
             // if anything fails, no solution is added
         }
     }

@@ -18,6 +18,8 @@ package com.irurueta.ar.calibration.estimators;
 import com.irurueta.ar.calibration.RadialDistortion;
 import com.irurueta.geometry.CoordinatesType;
 import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.MSACRobustEstimatorListener;
 import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
 import com.irurueta.numerical.robust.RobustEstimator;
@@ -118,7 +120,8 @@ class RadialDistortionInnerListener implements PROMedSRobustEstimatorListener<Ra
 
             final var distortion = radialDistortionEstimator.estimate();
             solutions.add(distortion);
-        } catch (final Exception ignored) {
+        } catch (final LockedException | NotReadyException | RadialDistortionEstimatorException
+                | RuntimeException ignored) {
             // if anything fails, no solution is added
         }
     }

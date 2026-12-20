@@ -31,7 +31,8 @@ import java.util.List;
  * RadialDistortion for provided collections of matched distorted and
  * undistorted 2D points.
  * Implementations of this class should be able to detect and discard outliers
- * in order to find the best solution
+ * in order to find the best solution.
+ * Instances are not thread-safe: they are meant to be confined to a single thread.
  */
 public abstract class RadialDistortionRobustEstimator
         extends RobustEstimatorBase<RadialDistortionRobustEstimatorListener> {
