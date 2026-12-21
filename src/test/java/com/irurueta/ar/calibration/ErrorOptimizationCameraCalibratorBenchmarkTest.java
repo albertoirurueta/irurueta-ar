@@ -205,7 +205,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
         final var repeated = new ArrayList<Run>();
         var repeatedNotConverged = 0;
         for (var seed = 0; seed < GRID_SEEDS; seed++) {
-            final var r = run(seed, GRID_VIEWS, NOISE, 0, 0.0);
+            final var r = run(seed, GRID_VIEWS, NOISE, GRID_MAX_ITERS[0], GRID_TOLERANCES[0]);
             if (r.failed || !r.converged) {
                 repeatedNotConverged++;
             }
@@ -213,7 +213,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                 repeated.add(r);
             }
         }
-        final var spreadRow = new String[]{"defaults (repeated)", "", String.valueOf(repeatedNotConverged),
+        final var spreadRow = new String[]{"reference (repeated)", "", String.valueOf(repeatedNotConverged),
                 f(median(repeated, x -> x.totalMs), 0), f(median(repeated, x -> x.passes), 0),
                 f(median(repeated, x -> x.focalError), 4), f(median(repeated, x -> x.principalPointError), 4),
                 f(median(repeated, x -> x.k1Error), 4), "spread only"};
@@ -242,7 +242,8 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
         }
 
         // rule: largest tolerance and smallest number of iterations whose median errors are not more than 1%
-        // (relative) above the ones of the current defaults (first row) and whose non-convergence is not higher
+        // (relative) above the ones of the reference (first row: the tightest tolerance and the most iterations) and
+        // whose non-convergence is not higher
         final var base = stats.get(0);
         double[] winner = null;
         var winnerIndex = -1;

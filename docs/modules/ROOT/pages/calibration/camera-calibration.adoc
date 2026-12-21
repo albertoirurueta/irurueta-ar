@@ -44,7 +44,7 @@ After estimating the intrinsic parameters and an initial radial distortion, `Err
 a Levenberg-Marquardt fit that jointly adjusts the intrinsic parameters, the radial distortion coefficients and the
 pose of every view (a 3-component rotation vector plus the camera center), minimizing the re-projection error.
 The solver is limited by `setLevenbergMarquardtMaxIters` (1000 by default) and
-`setLevenbergMarquardtTolerance` (1e-12 by default). Fitting progress follows the convergence of the
+`setLevenbergMarquardtTolerance` (1e-4 by default). Fitting progress follows the convergence of the
 solver (it advances even when the fit converges well before the maximum number of iterations) and restarts for the
 re-fit without outliers. It is reported through `CameraCalibratorListener.onCalibrateProgressChange`.
 
@@ -72,7 +72,9 @@ parameters plus 6 per view) from stem:[N] marker observations, so each pass cost
 stem:[O(M^3)] solve. The cost therefore grows quickly with the number of views, which is why the unit tests and typical
 use stay at tens of views.
 
-The following measurements use a circles pattern, 0.5 px of noise and the default settings (seed 1). They are one
+The following measurements use a circles pattern, 0.5 px of noise, 1000 iterations and a tolerance of 1e-12 (seed 1).
+They were taken before the default tolerance changed to 1e-4, so with the current default the fits need fewer passes
+(see <<Defaults>>); the time per pass does not depend on the tolerance. They are one
 run of the benchmark, and a single run is not typical: the initial estimate comes from randomized robust estimators, so
 the number of passes changes a lot between runs of the same data. With 20 views, another run of the same case needed
 448 passes instead of 191, and the median over 30 seeds is about 180 passes (about 3.5 to 4 s). With 100 views, another
@@ -97,11 +99,12 @@ step would make 100 to 500 views practical, but it is not implemented
 
 === Defaults
 
-The defaults, 1000 iterations (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS`) and a tolerance of 1e-12
-(`DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE`), are unchanged. A grid of tolerances (1e-12, 1e-9, 1e-6, 1e-4) and maximum
+The defaults are 1000 iterations (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS`, unchanged) and a tolerance of 1e-4
+(`DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE`, 1e-12 before). A grid of tolerances (1e-12, 1e-9, 1e-6, 1e-4) and maximum
 iterations (1000, 200, 100) was run with 20 views and 30 seeds per row. Selection rule: no more non-converged runs than
-the current defaults, and median focal length, principal point and distortion errors no more than 1% above theirs. The
-last row repeats the defaults, to show how much the medians change between two runs of the same settings:
+the reference (the first row, the previous defaults), and median focal length, principal point and distortion errors no
+more than 1% above its values. The last row repeats the reference, to show how much the medians change between two runs
+of the same settings:
 
 [cols="1,1,1,1,1,1,1"]
 |===
@@ -116,7 +119,7 @@ last row repeats the defaults, to show how much the medians change between two r
 |1e-6 |1000 |1 |2.1 s |133 |0.95% |yes
 |1e-6 |200 |4 |1.9 s |116 |0.95% |no
 |1e-6 |100 |12 |2.4 s |151 |2.04% |no
-|1e-4 |1000 |0 |2.6 s |117 |0.68% |yes
+|1e-4 |1000 |0 |2.6 s |117 |0.68% |yes (current defaults)
 |1e-4 |200 |4 |2.6 s |129 |0.95% |no
 |1e-4 |100 |11 |4.7 s |138 |1.99% |no
 |1e-12 (repeated) |1000 |1 |4.0 s |188 |0.79% |spread only
@@ -125,20 +128,25 @@ last row repeats the defaults, to show how much the medians change between two r
 What the grid shows:
 
 * Lowering the maximum iterations to 200 or 100 leaves 4 to 12 of 30 runs not converged, so 1000 iterations stay.
-* The tolerance has no measurable effect on accuracy. The two rows of the defaults differ by more than 20% in the
+* The tolerance has no measurable effect on accuracy. The two rows of the reference differ by more than 20% in the
   median focal error (1.02% and 0.79%), which is as much as the difference between tolerances, and far more than the
   1% margin of the rule. The rule therefore cannot rank the tolerances: 1e-6 and 1e-4 meet it, and 1e-9 fails it only
   by the principal point error (5.2 px against 4.7 px).
 * Looser tolerances needed fewer passes (a median of 117 to 133 against 174 to 188) and less time (2.1 to 2.6 s against
   3.5 to 4.0 s) with 1000 iterations.
 
-The default tolerance was kept at 1e-12 because the accuracy differences are within the noise of the measurement. The
-medians are noisy because the robust estimators used for the initial estimate cannot be seeded
-(https://github.com/albertoirurueta/irurueta-numerical/issues/66[irurueta-numerical issue 66]).
+The default tolerance was therefore changed from 1e-12 to 1e-4: it is the loosest tolerance of the grid that meets the
+rule, with no run left not converged and fewer passes. Call `setLevenbergMarquardtTolerance(1e-12)` to get the previous
+behaviour. The medians are noisy because the robust estimators used for the initial estimate cannot be seeded from the
+calibrator. `irurueta-numerical` 1.8.0 adds a seed to its robust estimators
+(https://github.com/albertoirurueta/irurueta-numerical/issues/66[irurueta-numerical issue 66]), but the homography
+estimators of `irurueta-geometry` and the image of the absolute conic estimators of this library do not pass a seed to
+them yet.
 
 === Non-convergence
 
-With the defaults, 100 calibrations of the same simulation (seeds 0 to 99) did not converge in 4 cases with 12 views
+With 1000 iterations and a tolerance of 1e-12 (the rate was not measured again with the current default tolerance), 100
+calibrations of the same simulation (seeds 0 to 99) did not converge in 4 cases with 12 views
 (3 by reaching the iteration limit and 1 by a singular matrix) and in 6 cases with 20 views (5 by the iteration limit
 and 1 by a singular matrix). The 8 that reached the iteration limit started from a poor initial estimate (an initial
 focal distance error of thousands of pixels, produced by the randomized robust estimators). All 10 converged when the
@@ -147,9 +155,8 @@ calibration was repeated with the same data.
 When `isFitConverged()` returns `false`, the initial parameters or the best-so-far fitted parameters, whichever has the
 lower sum of squared distances, are kept. If the result matters, repeat `calibrate()`, because the initial estimate
 changes between runs. The unit tests do the same: `testFitIsRunAndImprovesReprojectionError`, `testFitIgnoresOutliers`
-and `testFittingProgressAdvancesBeforeConvergence` retry up to 3 times, because a seedable subset selector is not
-available in `irurueta-numerical`
-(https://github.com/albertoirurueta/irurueta-numerical/issues/66[irurueta-numerical issue 66]).
+and `testFittingProgressAdvancesBeforeConvergence` retry up to 3 times, because the calibrator cannot seed its robust
+estimators yet.
 
 === Reproducing the numbers
 

@@ -31,9 +31,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   parameters. The selection is provisional: it is made again from scratch with the fitted parameters, so a marker
   rejected because of a poor initial estimate is used again, and the fit is only repeated when the selection changes
   (#55).
-- The defaults of `ErrorOptimizationCameraCalibrator` (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS` = 1000 and
-  `DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE` = 1e-12) are unchanged: the benchmark shows that fewer iterations leave more fits
-  not converged and that the tolerance has no measurable effect on accuracy (#55).
+- `ErrorOptimizationCameraCalibrator`: the default tolerance (`DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE`) changed from
+  1e-12 to 1e-4, because the benchmark shows the same accuracy with about a third fewer passes. Call
+  `setLevenbergMarquardtTolerance(1e-12)` to get the previous behaviour. The default maximum number of iterations
+  (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS` = 1000) is unchanged, because fewer iterations leave more fits not converged
+  (#55).
 - Updated `irurueta-statistics` and `irurueta-sorting` dependencies to 1.4.2, `irurueta-algebra` to 1.7.0,
   `irurueta-numerical` to 1.8.0-SNAPSHOT and `irurueta-geometry` to 1.7.0-SNAPSHOT. The two snapshot dependencies are
   resolved from the Maven Central snapshots repository (#34).
