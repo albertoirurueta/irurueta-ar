@@ -23,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `CameraCalibrator`, which passes the seed to its homography, image of the absolute conic and radial distortion
   estimators. A seeded calibration repeated on the same data gives the same result. The benchmark and the tests of
   `ErrorOptimizationCameraCalibrator` now use fixed seeds instead of retrying (#59).
+- Added `getSeed()` and `setSeed(Long)` (`null` by default, meaning unseeded sampling) to the configuration of all the
+  sparse re-constructors. The seed is passed to the robust estimators they create: fundamental matrix, planar
+  homography, additional cameras (EPnP, UPnP and DLT) and point triangulation. A seeded reconstruction repeated with the
+  same configuration and data gives the same result.
 
 ### Changed
 

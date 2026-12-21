@@ -249,6 +249,7 @@ final class FundamentalMatrixEstimation {
             estimator.setCovarianceKept(configuration.isFundamentalMatrixCovarianceKept());
             estimator.setConfidence(configuration.getFundamentalMatrixConfidence());
             estimator.setMaxIterations(configuration.getFundamentalMatrixMaxIterations());
+            estimator.setSeed(configuration.getSeed());
 
             switch (configuration.getRobustFundamentalMatrixEstimatorMethod()) {
                 case LMEDS:
@@ -327,6 +328,7 @@ final class FundamentalMatrixEstimation {
             homographyEstimator.setCovarianceKept(configuration.isPlanarHomographyCovarianceKept());
             homographyEstimator.setConfidence(configuration.getPlanarHomographyConfidence());
             homographyEstimator.setMaxIterations(configuration.getPlanarHomographyMaxIterations());
+            homographyEstimator.setSeed(configuration.getSeed());
 
             switch (configuration.getRobustPlanarHomographyEstimatorMethod()) {
                 case LMEDS:
