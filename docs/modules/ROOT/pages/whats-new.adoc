@@ -7,7 +7,7 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 == Unreleased
 
 * ✨ Added the opt-in benchmark `ErrorOptimizationCameraCalibratorBenchmarkTest` (`-Dbenchmark=true`) and a
-  "Performance and convergence" section in the camera calibration page, with measured times, the confirmed defaults and
+  "Performance and convergence" section in the camera calibration page, with measured times, the measurements behind the defaults and
   the non-convergence rate of `ErrorOptimizationCameraCalibrator`.
 * ♻️ `ErrorOptimizationCameraCalibrator` now compares the sum of squared distances when the fit does not converge, its
   fitting progress follows convergence and restarts for the outlier re-fit, and an `ignoreOutliers` pass runs before the

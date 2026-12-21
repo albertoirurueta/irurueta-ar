@@ -72,57 +72,84 @@ parameters plus 6 per view) from stem:[N] marker observations, so each pass cost
 stem:[O(M^3)] solve. The cost therefore grows quickly with the number of views, which is why the unit tests and typical
 use stay at tens of views.
 
-The following measurements use a circles pattern, 0.5 px of noise and the default settings (seed 1). The time of the
-500 views case is extrapolated: only 8 passes were run, and the full fit would take about 439 s per pass for about 70
-passes, that is, several hours.
+The following measurements use a circles pattern, 0.5 px of noise and the default settings (seed 1). They are one
+run of the benchmark, and a single run is not typical: the initial estimate comes from randomized robust estimators, so
+the number of passes changes a lot between runs of the same data. With 20 views, another run of the same case needed
+448 passes instead of 191, and the median over 30 seeds is about 180 passes (about 3.5 to 4 s). With 100 views, another
+run needed 70 passes (about 3 minutes) instead of 863 (about 20 minutes). The time per pass also changes with the load
+of the machine (15 to 29 ms with 20 views, 1.4 to 2.5 s with 100 views).
 
 [cols="1,1,1,1,1,1,2"]
 |===
 |Views |Markers (N) |Parameters (M) |Passes |Time per pass |Total time |Converged
 
-|20 |880 |125 |448 |29 ms |13.1 s |yes
-|100 |4400 |605 |70 |2.49 s |175 s |yes
-|500 |22000 |3005 |70 (estimated) |439 s |about 8.5 h (extrapolated) |not measured to completion
+|20 |880 |125 |191 |15 ms |2.9 s |yes
+|100 |4400 |605 |863 |1.40 s |1210 s (about 20 min) |yes
+|500 |22000 |3005 |not measured |513 s |about 10 h to about 5 days (extrapolated) |not measured to completion
 |===
 
+The 500 views case was not run to completion: only 8 passes were measured, at 513 s per pass. Its total time is given
+as a range, the time per pass multiplied by the 70 and by the 863 passes seen with 100 views.
+
 For large numbers of views, use a subset of views or the other calibrators of this page. A sparse (Schur complement)
-step would make 100 to 500 views practical, but it is not implemented.
+step would make 100 to 500 views practical, but it is not implemented
+(https://github.com/albertoirurueta/irurueta-ar/issues/58[issue 58]).
 
 === Defaults
 
 The defaults, 1000 iterations (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS`) and a tolerance of 1e-12
-(`DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE`), were confirmed by measurement and are unchanged. A grid of tolerances
-(1e-12, 1e-9, 1e-6, 1e-4) and maximum iterations (1000, 200, 100) was run with 20 views and 30 seeds per row. Selection
-rule: no more non-converged runs than the current defaults, and median errors within 1% of them. No other combination
-met it:
+(`DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE`), are unchanged. A grid of tolerances (1e-12, 1e-9, 1e-6, 1e-4) and maximum
+iterations (1000, 200, 100) was run with 20 views and 30 seeds per row. Selection rule: no more non-converged runs than
+the current defaults, and median focal length, principal point and distortion errors no more than 1% above theirs. The
+last row repeats the defaults, to show how much the medians change between two runs of the same settings:
 
-[cols="1,1,1,1,1,1"]
+[cols="1,1,1,1,1,1,1"]
 |===
-|Tolerance |Max. iterations |Not converged (of 30) |Median time |Median focal error |Meets rule
+|Tolerance |Max. iterations |Not converged (of 30) |Median time |Median passes |Median focal error |Meets rule
 
-|1e-12 |1000 |1 |4.3 s |1.01% |yes
-|1e-9 |1000 |2 |3.7 s |0.90% |no
-|1e-6 |1000 |1 |3.4 s |1.50% |no
-|1e-4 |1000 |0 |3.5 s |1.64% |no
-|1e-12 |200 |9 |3.7 s |1.79% |no
-|1e-12 |100 |24 |2.9 s |8.03% |no
+|1e-12 |1000 |1 |3.5 s |174 |1.02% |yes (reference)
+|1e-12 |200 |9 |3.4 s |173 |1.20% |no
+|1e-12 |100 |11 |2.1 s |132 |1.50% |no
+|1e-9 |1000 |1 |2.1 s |120 |0.68% |no
+|1e-9 |200 |4 |2.4 s |160 |1.07% |no
+|1e-9 |100 |8 |1.7 s |120 |0.99% |no
+|1e-6 |1000 |1 |2.1 s |133 |0.95% |yes
+|1e-6 |200 |4 |1.9 s |116 |0.95% |no
+|1e-6 |100 |12 |2.4 s |151 |2.04% |no
+|1e-4 |1000 |0 |2.6 s |117 |0.68% |yes
+|1e-4 |200 |4 |2.6 s |129 |0.95% |no
+|1e-4 |100 |11 |4.7 s |138 |1.99% |no
+|1e-12 (repeated) |1000 |1 |4.0 s |188 |0.79% |spread only
 |===
 
-Lowering the maximum iterations to 200 or 100 leaves 6 to 24 of 30 runs not converged, with focal errors of up to 11%.
-The medians are noisy because the robust estimators used for the initial estimate cannot be seeded.
+What the grid shows:
+
+* Lowering the maximum iterations to 200 or 100 leaves 4 to 12 of 30 runs not converged, so 1000 iterations stay.
+* The tolerance has no measurable effect on accuracy. The two rows of the defaults differ by more than 20% in the
+  median focal error (1.02% and 0.79%), which is as much as the difference between tolerances, and far more than the
+  1% margin of the rule. The rule therefore cannot rank the tolerances: 1e-6 and 1e-4 meet it, and 1e-9 fails it only
+  by the principal point error (5.2 px against 4.7 px).
+* Looser tolerances needed fewer passes (a median of 117 to 133 against 174 to 188) and less time (2.1 to 2.6 s against
+  3.5 to 4.0 s) with 1000 iterations.
+
+The default tolerance was kept at 1e-12 because the accuracy differences are within the noise of the measurement. The
+medians are noisy because the robust estimators used for the initial estimate cannot be seeded
+(https://github.com/albertoirurueta/irurueta-numerical/issues/66[irurueta-numerical issue 66]).
 
 === Non-convergence
 
-With the defaults, 100 calibrations of the same simulation (seeds 0 to 99) did not converge in 5 cases with 12 views
-(all by reaching the iteration limit) and in 4 cases with 20 views (3 by the iteration limit and 1 by a singular
-matrix). All of them started from a poor initial estimate (an initial focal distance error of thousands of pixels,
-produced by the randomized robust estimators), and all converged when the calibration was repeated with the same data.
+With the defaults, 100 calibrations of the same simulation (seeds 0 to 99) did not converge in 4 cases with 12 views
+(3 by reaching the iteration limit and 1 by a singular matrix) and in 6 cases with 20 views (5 by the iteration limit
+and 1 by a singular matrix). The 8 that reached the iteration limit started from a poor initial estimate (an initial
+focal distance error of thousands of pixels, produced by the randomized robust estimators). All 10 converged when the
+calibration was repeated with the same data.
 
 When `isFitConverged()` returns `false`, the initial parameters or the best-so-far fitted parameters, whichever has the
 lower sum of squared distances, are kept. If the result matters, repeat `calibrate()`, because the initial estimate
-changes between runs. The unit tests do the same: `testFitIsRunAndImprovesReprojectionError` and
-`testFitIgnoresOutliers` retry up to 3 times, because a seedable subset selector is not available in
-`irurueta-numerical`.
+changes between runs. The unit tests do the same: `testFitIsRunAndImprovesReprojectionError`, `testFitIgnoresOutliers`
+and `testFittingProgressAdvancesBeforeConvergence` retry up to 3 times, because a seedable subset selector is not
+available in `irurueta-numerical`
+(https://github.com/albertoirurueta/irurueta-numerical/issues/66[irurueta-numerical issue 66]).
 
 === Reproducing the numbers
 
@@ -133,7 +160,7 @@ The benchmark `ErrorOptimizationCameraCalibratorBenchmarkTest` is skipped by def
 mvn test -Dtest=ErrorOptimizationCameraCalibratorBenchmarkTest -Dbenchmark=true
 ----
 
-It takes several minutes and writes the tables above to `target/benchmark/error-optimization-calibrator.md`.
+It takes about two hours, most of them in the 100 and 500 views cases, and writes the tables above to `target/benchmark/error-optimization-calibrator.md`.
 
 == Example
 

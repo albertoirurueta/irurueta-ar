@@ -63,8 +63,9 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
     // The number of views is kept at 20-30 instead of 100-500 on purpose. The Levenberg-Marquardt solver fills a
     // dense normal matrix over all M = intrinsic + distortion + 6 * views parameters and solves it on every
     // pass, so a pass costs O(N * M^2) + O(M^3), N being the number of markers. Measured time per pass (benchmark,
-    // circles pattern, 0.5 px noise): 29 ms with 20 views (M = 125, N = 880), 2.5 s with 100 views (M = 605,
-    // N = 4400) and 439 s with 500 views (M = 3005, N = 22000), i.e. about 8.5 hours for a full fit of 500 views.
+    // circles pattern, 0.5 px noise): 15 ms with 20 views (M = 125, N = 880), 1.4 s with 100 views (M = 605,
+    // N = 4400) and 513 s with 500 views (M = 3005, N = 22000), i.e. from about 10 hours to several days for a
+    // full fit of 500 views, depending on the number of passes.
     // See the "Performance and convergence" section of camera-calibration.adoc. A sparse (Schur complement)
     // solver would be needed to make 100-500 views practical.
     private static final int MIN_NUM_SAMPLES = 20;
@@ -73,7 +74,7 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
     private static final int TIMES = 10;
 
     // limits the iterations of the fit in the tests that calibrate many views, to keep their runtime low: with
-    // the defaults (1000 iterations) a 20-view fit takes a median of 146 passes (about 4 s, 29 ms per pass), and
+    // the defaults (1000 iterations) a 20-view fit takes a median of about 180 passes (about 3.5 to 4 s), and
     // each testCalibrate case repeats it TIMES times
     private static final int FIT_MAX_ITERS = 100;
 

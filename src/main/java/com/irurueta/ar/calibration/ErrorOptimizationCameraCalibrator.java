@@ -363,7 +363,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * in rare cases be slightly higher after the fit.
      * <p>
      * Measured with the default iterations and tolerance and 0.5 px noise, the fit does not converge in about
-     * 5% of the calibrations with 12 views and about 4% with 20 views. The main cause is a poor initial estimate
+     * 5% of the calibrations (4 of 100 with 12 views and 6 of 100 with 20 views). The main cause is a poor initial estimate
      * (an initial focal length error of thousands of pixels) coming from the randomized robust estimators, which
      * makes the fit hit the iteration limit (and, rarely, a singular matrix). Those calibrations converged when
      * repeated on the same data, so the caller may calibrate again when this method returns false.
