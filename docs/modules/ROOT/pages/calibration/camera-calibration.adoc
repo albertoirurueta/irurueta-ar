@@ -44,8 +44,9 @@ After estimating the intrinsic parameters and an initial radial distortion, `Err
 a Levenberg-Marquardt fit that jointly adjusts the intrinsic parameters, the radial distortion coefficients and the
 pose of every view (a 3-component rotation vector plus the camera center), minimizing the re-projection error.
 The solver is limited by `setLevenbergMarquardtMaxIters` (1000 by default) and
-`setLevenbergMarquardtTolerance` (1e-12 by default). Fitting progress is reported through
-`CameraCalibratorListener.onCalibrateProgressChange`.
+`setLevenbergMarquardtTolerance` (1e-12 by default). Fitting progress follows the convergence of the
+solver (it advances even when the fit converges well before the maximum number of iterations) and restarts for the
+re-fit without outliers. It is reported through `CameraCalibratorListener.onCalibrateProgressChange`.
 
 Sampled markers that are not finite (for example, markers that could not be detected) and markers that cannot be
 evaluated for the initial estimate are left out of the fit. Least squares are not robust, so after a first fit the
@@ -54,7 +55,7 @@ repeated without them.
 
 The fit does not always converge (for example, too many iterations or a singular matrix when the initial estimate is
 poor). In that case `calibrate()` does not fail: it keeps whichever of the initial and best-fitted parameters has the
-lower average re-projection error, and `isFitConverged()` returns `false`. `isFitConverged()` is only meaningful after
+lower sum of squared distances (the metric minimized by the solver), and `isFitConverged()` returns `false`. `isFitConverged()` is only meaningful after
 `calibrate()` with radial distortion estimation enabled.
 
 [source,java]
@@ -63,6 +64,76 @@ var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
 calibrator.calibrate();
 boolean converged = calibrator.isFitConverged(); // false: initial or best-so-far parameters were kept
 ----
+
+== Performance and convergence
+
+The Levenberg-Marquardt solver builds a dense normal matrix over all stem:[M] parameters (7 intrinsic and distortion
+parameters plus 6 per view) from stem:[N] marker observations, so each pass costs stem:[O(N M^2)] plus an
+stem:[O(M^3)] solve. The cost therefore grows quickly with the number of views, which is why the unit tests and typical
+use stay at tens of views.
+
+The following measurements use a circles pattern, 0.5 px of noise and the default settings (seed 1). The time of the
+500 views case is extrapolated: only 8 passes were run, and the full fit would take about 439 s per pass for about 70
+passes, that is, several hours.
+
+[cols="1,1,1,1,1,1,2"]
+|===
+|Views |Markers (N) |Parameters (M) |Passes |Time per pass |Total time |Converged
+
+|20 |880 |125 |448 |29 ms |13.1 s |yes
+|100 |4400 |605 |70 |2.49 s |175 s |yes
+|500 |22000 |3005 |70 (estimated) |439 s |about 8.5 h (extrapolated) |not measured to completion
+|===
+
+For large numbers of views, use a subset of views or the other calibrators of this page. A sparse (Schur complement)
+step would make 100 to 500 views practical, but it is not implemented.
+
+=== Defaults
+
+The defaults, 1000 iterations (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS`) and a tolerance of 1e-12
+(`DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE`), were confirmed by measurement and are unchanged. A grid of tolerances
+(1e-12, 1e-9, 1e-6, 1e-4) and maximum iterations (1000, 200, 100) was run with 20 views and 30 seeds per row. Selection
+rule: no more non-converged runs than the current defaults, and median errors within 1% of them. No other combination
+met it:
+
+[cols="1,1,1,1,1,1"]
+|===
+|Tolerance |Max. iterations |Not converged (of 30) |Median time |Median focal error |Meets rule
+
+|1e-12 |1000 |1 |4.3 s |1.01% |yes
+|1e-9 |1000 |2 |3.7 s |0.90% |no
+|1e-6 |1000 |1 |3.4 s |1.50% |no
+|1e-4 |1000 |0 |3.5 s |1.64% |no
+|1e-12 |200 |9 |3.7 s |1.79% |no
+|1e-12 |100 |24 |2.9 s |8.03% |no
+|===
+
+Lowering the maximum iterations to 200 or 100 leaves 6 to 24 of 30 runs not converged, with focal errors of up to 11%.
+The medians are noisy because the robust estimators used for the initial estimate cannot be seeded.
+
+=== Non-convergence
+
+With the defaults, 100 calibrations of the same simulation (seeds 0 to 99) did not converge in 5 cases with 12 views
+(all by reaching the iteration limit) and in 4 cases with 20 views (3 by the iteration limit and 1 by a singular
+matrix). All of them started from a poor initial estimate (an initial focal distance error of thousands of pixels,
+produced by the randomized robust estimators), and all converged when the calibration was repeated with the same data.
+
+When `isFitConverged()` returns `false`, the initial parameters or the best-so-far fitted parameters, whichever has the
+lower sum of squared distances, are kept. If the result matters, repeat `calibrate()`, because the initial estimate
+changes between runs. The unit tests do the same: `testFitIsRunAndImprovesReprojectionError` and
+`testFitIgnoresOutliers` retry up to 3 times, because a seedable subset selector is not available in
+`irurueta-numerical`.
+
+=== Reproducing the numbers
+
+The benchmark `ErrorOptimizationCameraCalibratorBenchmarkTest` is skipped by default. Run it with:
+
+[source,shell]
+----
+mvn test -Dtest=ErrorOptimizationCameraCalibratorBenchmarkTest -Dbenchmark=true
+----
+
+It takes several minutes and writes the tables above to `target/benchmark/error-optimization-calibrator.md`.
 
 == Example
 

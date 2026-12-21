@@ -14,9 +14,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added `ErrorOptimizationCameraCalibrator.isFitConverged()` and a non-convergence fallback: when the fit does not
   converge (too many iterations or a singular matrix) or yields non-finite parameters, the state with the lower error
   is kept and `isFitConverged()` returns false (#47).
+- Added the opt-in benchmark `ErrorOptimizationCameraCalibratorBenchmarkTest`, which measures time, accuracy and
+  non-convergence rate of `ErrorOptimizationCameraCalibrator` for 20, 100 and 500 views and a grid of Levenberg-Marquardt
+  settings. It is skipped unless run with `-Dbenchmark=true` and writes Markdown tables to
+  `target/benchmark/error-optimization-calibrator.md` (#55).
 
 ### Changed
 
+- `ErrorOptimizationCameraCalibrator`: the fallback used when the fit does not converge now compares the sum of squared
+  distances (the metric minimized by the solver) instead of the average re-projection error, to decide between the
+  initial and the best-fitted parameters (#55).
+- `ErrorOptimizationCameraCalibrator`: fitting progress now follows the convergence of the fit instead of the maximum
+  number of iterations, so it advances visibly when the fit converges early, and it is reset for the outlier re-fit
+  (#55).
+- `ErrorOptimizationCameraCalibrator`: `estimateRadialDistortion` now runs an `ignoreOutliers` pass before the fit
+  (#55).
+- The defaults of `ErrorOptimizationCameraCalibrator` (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS` = 1000 and
+  `DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE` = 1e-12) were confirmed by measurement and are unchanged (#55).
 - Updated `irurueta-statistics` and `irurueta-sorting` dependencies to 1.4.2, `irurueta-algebra` to 1.7.0,
   `irurueta-numerical` to 1.8.0-SNAPSHOT and `irurueta-geometry` to 1.7.0-SNAPSHOT. The two snapshot dependencies are
   resolved from the Maven Central snapshots repository (#34).
