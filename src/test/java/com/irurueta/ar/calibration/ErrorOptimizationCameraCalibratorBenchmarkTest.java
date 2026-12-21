@@ -63,6 +63,11 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
 
     private static final double RULE_RELATIVE_MARGIN = 0.01;
 
+    /**
+     * Added to the seed of a simulation to get the estimator seeds of the repeated reference row of the grid.
+     */
+    private static final long REPEATED_SEED_OFFSET = 1000L;
+
     private static final StringBuilder MARKDOWN = new StringBuilder("# ErrorOptimizationCameraCalibrator benchmark\n\n");
 
     /**
@@ -94,12 +99,12 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     @Order(1)
     void timeAndConvergenceVsViews() throws Exception {
         // warm-up, so that JIT compilation does not distort the first measurement
-        run(100, 12, NOISE, 0, 0.0);
+        run(100, 12, NOISE, 100, 0, 0.0);
 
         final var rows = new ArrayList<String[]>();
         var passes100 = 0;
         for (final var views : new int[]{20, 100}) {
-            final var r = run(1, views, NOISE, 0, 0.0);
+            final var r = run(1, views, NOISE, 1, 0, 0.0);
             if (views == 100) {
                 passes100 = r.passes;
             }
@@ -108,7 +113,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
 
         // the dense solver makes 500 views too slow to run to convergence: only a few iterations are run and the
         // time of the whole fit is extrapolated from the time per pass and the passes needed with 100 views
-        final var capped = run(1, 500, NOISE, CAPPED_ITERS, 0.0);
+        final var capped = run(1, 500, NOISE, 1, CAPPED_ITERS, 0.0);
         final var extrapolatedMs = capped.msPerPass() * Math.max(passes100, 1);
         final var row = timeRow(500, capped, String.format(Locale.ROOT,
                 "EXTRAPOLATED: capped at %d iterations, full fit ~ %.0f ms (time per pass x %d passes of 100 views)",
@@ -141,9 +146,14 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
             var singular = 0;
             var other = 0;
             var retryConverges = 0;
+            var totalPasses = 0L;
+            // passes and outcome of every calibration (retries included), to compare two runs of the benchmark
+            final var outcomes = new ArrayList<Integer>();
             for (var seed = 0; seed < NON_CONVERGENCE_RUNS; seed++) {
                 final var sim = new CalibrationSimulation(seed, views, NOISE);
-                final var r = run(sim, 0, 0.0);
+                final var r = run(sim, seed, 0, 0.0);
+                outcomes.add(outcome(r));
+                totalPasses += r.passes;
                 if (r.failed) {
                     failed++;
                     continue;
@@ -168,10 +178,13 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                     other++;
                 }
 
-                // same data (same simulation), calibrated again
+                // same data (same simulation), calibrated again: a seeded calibration gives the same result, so each
+                // attempt uses another estimator seed
                 var converges = false;
                 for (var attempt = 0; attempt < 3 && !converges; attempt++) {
-                    final var retry = run(sim, 0, 0.0);
+                    final var retry = run(sim, seed + NON_CONVERGENCE_RUNS * (attempt + 1L), 0, 0.0);
+                    outcomes.add(outcome(retry));
+                    totalPasses += retry.passes;
                     converges = !retry.failed && retry.converged;
                 }
                 if (converges) {
@@ -183,12 +196,15 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
             }
             summary.add(new String[]{String.valueOf(views), String.valueOf(NON_CONVERGENCE_RUNS),
                     String.valueOf(notConverged), String.valueOf(failed), String.valueOf(iterationLimit),
-                    String.valueOf(singular), String.valueOf(other), String.valueOf(retryConverges)});
+                    String.valueOf(singular), String.valueOf(other), String.valueOf(retryConverges),
+                    String.valueOf(totalPasses),
+                    String.format(Locale.ROOT, "%08x", outcomes.hashCode())});
         }
-        table("Non-convergence rate (" + NOISE + " px noise, default settings, seeds 0-" + (NON_CONVERGENCE_RUNS - 1)
-                        + ")",
+        table("Non-convergence rate (" + NOISE + " px noise, default settings, simulation and estimator seeds 0-"
+                        + (NON_CONVERGENCE_RUNS - 1) + ")",
                 new String[]{"views", "runs", "not converged", "calibration failed", "iteration limit",
-                        "singular matrix", "other", "retry converges (3 attempts)"}, summary);
+                        "singular matrix", "other", "retry converges (3 attempts)", "total passes (retries included)",
+                        "digest of passes"}, summary);
         table("Runs that did not converge",
                 new String[]{"views", "seed", "reason", "initial f err (px)", "initial mean err (px)", "passes",
                         "retry converges"}, details);
@@ -200,12 +216,15 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
         final var rows = new ArrayList<String[]>();
         final var stats = new ArrayList<double[]>();
 
-        // the robust estimators of the initial estimate cannot be seeded, so the defaults are measured twice: the
-        // difference between both rows is the run-to-run spread the other rows must be read against
+        // every row uses the same estimator seeds (the seed of its simulation), so the rows differ only by their
+        // settings. The defaults are measured a second time with other estimator seeds on the same data: the
+        // difference between both rows is the spread caused by the initial estimate, which the other rows must be
+        // read against
         final var repeated = new ArrayList<Run>();
         var repeatedNotConverged = 0;
         for (var seed = 0; seed < GRID_SEEDS; seed++) {
-            final var r = run(seed, GRID_VIEWS, NOISE, GRID_MAX_ITERS[0], GRID_TOLERANCES[0]);
+            final var r = run(seed, GRID_VIEWS, NOISE, seed + REPEATED_SEED_OFFSET, GRID_MAX_ITERS[0],
+                    GRID_TOLERANCES[0]);
             if (r.failed || !r.converged) {
                 repeatedNotConverged++;
             }
@@ -213,17 +232,17 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                 repeated.add(r);
             }
         }
-        final var spreadRow = new String[]{"reference (repeated)", "", String.valueOf(repeatedNotConverged),
+        final var spreadRow = new String[]{"reference (other estimator seeds)", "", String.valueOf(repeatedNotConverged),
                 f(median(repeated, x -> x.totalMs), 0), f(median(repeated, x -> x.passes), 0),
                 f(median(repeated, x -> x.focalError), 4), f(median(repeated, x -> x.principalPointError), 4),
-                f(median(repeated, x -> x.k1Error), 4), "spread only"};
+                f(median(repeated, x -> x.k1Error), 4), "spread of the initial estimate only"};
 
         for (final var tol : GRID_TOLERANCES) {
             for (final var iters : GRID_MAX_ITERS) {
                 final var runs = new ArrayList<Run>();
                 var notConverged = 0;
                 for (var seed = 0; seed < GRID_SEEDS; seed++) {
-                    final var r = run(seed, GRID_VIEWS, NOISE, iters, tol);
+                    final var r = run(seed, GRID_VIEWS, NOISE, seed, iters, tol);
                     if (r.failed || !r.converged) {
                         notConverged++;
                     }
@@ -292,18 +311,24 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
         return n % 2 == 1 ? values.get(n / 2) : 0.5 * (values.get(n / 2 - 1) + values.get(n / 2));
     }
 
-    private static Run run(final long seed, final int views, final double noise, final int maxIters,
-                           final double tolerance) throws Exception {
-        return run(new CalibrationSimulation(seed, views, noise), maxIters, tolerance);
+    /**
+     * Calibrates a simulation created with the given seed, using the given estimator seed for the robust estimators
+     * of the calibrator.
+     */
+    private static Run run(final long seed, final int views, final double noise, final long estimatorSeed,
+                           final int maxIters, final double tolerance) throws Exception {
+        return run(new CalibrationSimulation(seed, views, noise), estimatorSeed, maxIters, tolerance);
     }
 
     /**
-     * Calibrates a simulation. A max iterations or tolerance of zero keeps the defaults.
+     * Calibrates a simulation. A max iterations or tolerance of zero keeps the defaults. The seed of the robust
+     * estimators makes the calibration reproducible.
      */
-    private static Run run(final CalibrationSimulation sim, final int maxIters, final double tolerance)
-            throws Exception {
+    private static Run run(final CalibrationSimulation sim, final long estimatorSeed, final int maxIters,
+                           final double tolerance) throws Exception {
         final var result = new Run();
         final var calibrator = sim.createCalibrator();
+        calibrator.setSeed(estimatorSeed);
         if (maxIters > 0) {
             calibrator.setLevenbergMarquardtMaxIters(maxIters);
         }
@@ -345,6 +370,14 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                     - CalibrationSimulation.FOCAL_LENGTH);
         }
         return result;
+    }
+
+    /**
+     * Summarizes a run in one number (passes, or -1 when failed, doubled and flagged when converged), so that two
+     * executions of the benchmark can be compared.
+     */
+    private static int outcome(final Run r) {
+        return r.failed ? -1 : 2 * r.passes + (r.converged ? 1 : 0);
     }
 
     private static String f(final double value, final int decimals) {

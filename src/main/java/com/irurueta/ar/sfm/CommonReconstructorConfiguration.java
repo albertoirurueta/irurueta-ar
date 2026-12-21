@@ -25,7 +25,7 @@ import java.io.Serializable;
 
 /**
  * Base class containing the configuration shared by all sparse re-constructors: fundamental matrix estimation,
- * scene type selection and planar homography estimation.
+ * scene type selection, planar homography estimation and seed of the robust estimators.
  * This class avoids duplicating those properties among the public configuration classes.
  *
  * @param <T> an actual implementation of a configuration class.
@@ -293,6 +293,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * This is only used when planar scenes are allowed.
      */
     private boolean planarHomographyComputeAndKeepResiduals = DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_RESIDUALS;
+
+    /**
+     * Seed of the random sampling of all the robust estimators used during the reconstruction, or null (default) for
+     * unseeded sampling.
+     */
+    private Long seed;
 
     /**
      * Constructor.
@@ -791,6 +797,34 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      */
     public T setPlanarHomographyComputeAndKeepResiduals(final boolean newPlanarHomographyComputeAndKeepResiduals) {
         this.planarHomographyComputeAndKeepResiduals = newPlanarHomographyComputeAndKeepResiduals;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets seed of the random sampling of all the robust estimators used during the reconstruction (fundamental
+     * matrix, planar homography and, when more than two views are supported, additional cameras and robust point
+     * triangulation).
+     * A null value (default) means unseeded sampling.
+     *
+     * @return seed or null if sampling is not seeded.
+     */
+    public Long getSeed() {
+        return seed;
+    }
+
+    /**
+     * Sets seed of the random sampling of all the robust estimators used during the reconstruction (fundamental
+     * matrix, planar homography and, when more than two views are supported, additional cameras and robust point
+     * triangulation).
+     * The same seed is applied again at the start of every estimation, so a reconstruction repeated with the same
+     * seed, configuration and data gives the same result. A null value (default) means unseeded sampling.
+     *
+     * @param newSeed seed to be set or null to disable seeding.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setSeed(final Long newSeed) {
+        this.seed = newSeed;
         //noinspection unchecked
         return (T) this;
     }

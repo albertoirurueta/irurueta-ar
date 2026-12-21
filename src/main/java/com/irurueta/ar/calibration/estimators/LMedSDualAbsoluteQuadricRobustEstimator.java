@@ -181,6 +181,7 @@ public class LMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadric
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
+            innerEstimator.setSeed(seed);
             innerEstimator.setStopThreshold(stopThreshold);
             return innerEstimator.estimate();
         });

@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.calibration.ImageOfAbsoluteConic;
 import com.irurueta.ar.calibration.Pattern2D;
 import com.irurueta.ar.calibration.Pattern2DType;
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -63,6 +66,16 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
     public static final int PERCENTAGE_OUTLIERS = 20;
 
     public static final double STD_ERROR = 1.0;
+
+    private static final long SIMULATION_SEED = 123456789L;
+
+    private static final long ESTIMATION_SEED = 987654321L;
+
+    private static final int NUM_SEEDED_HOMOGRAPHIES = 100;
+
+    private static final double HOMOGRAPHY_NOISE = 1e-3;
+
+    private static final int SEEDED_PERCENTAGE_OUTLIERS = 30;
 
     private int estimateStart;
     private int estimateEnd;
@@ -466,6 +479,26 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
 
         // force IllegalArgumentException
         assertThrows(IllegalArgumentException.class, () -> estimator.setMaxIterations(0));
+    }
+
+    @Test
+    void testGetSetSeed() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
+        // check default value
+        assertNull(estimator.getSeed());
+
+        // set new value
+        estimator.setSeed(1234L);
+
+        // check correctness
+        assertEquals(1234L, estimator.getSeed());
+
+        // set null value
+        estimator.setSeed(null);
+
+        // check correctness
+        assertNull(estimator.getSeed());
     }
 
     @Test
@@ -1234,6 +1267,91 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         Logger.getLogger(PROSACImageOfAbsoluteConicRobustEstimatorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    @Test
+    void testEstimateWithSeed() throws AlgebraException, InvalidPinholeCameraIntrinsicParametersException,
+            LockedException, NotReadyException, RobustEstimatorException {
+        final var qualityScores = new double[NUM_SEEDED_HOMOGRAPHIES];
+        final var homographies = createSeededHomographies(new Random(SIMULATION_SEED), qualityScores);
+
+        // without a seed estimations might differ, with the same seed they must be exactly the same
+        final var iac1 = estimateWithSeed(homographies, qualityScores);
+        final var iterations1 = estimateNextIteration;
+        reset();
+
+        final var iac2 = estimateWithSeed(homographies, qualityScores);
+        final var iterations2 = estimateNextIteration;
+        reset();
+
+        assertTrue(iterations1 > 0);
+        assertEquals(iterations1, iterations2);
+        assertEquals(iac1.getA(), iac2.getA(), 0.0);
+        assertEquals(iac1.getB(), iac2.getB(), 0.0);
+        assertEquals(iac1.getC(), iac2.getC(), 0.0);
+        assertEquals(iac1.getD(), iac2.getD(), 0.0);
+        assertEquals(iac1.getE(), iac2.getE(), 0.0);
+        assertEquals(iac1.getF(), iac2.getF(), 0.0);
+    }
+
+    private ImageOfAbsoluteConic estimateWithSeed(
+            final List<Transformation2D> homographies, final double[] qualityScores)
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores, this);
+        estimator.setZeroSkewness(true);
+        // principal point is estimated too, so minimal samples have more than one homography
+        estimator.setPrincipalPointAtOrigin(false);
+        estimator.setThreshold(THRESHOLD);
+        estimator.setSeed(ESTIMATION_SEED);
+
+        return estimator.estimate();
+    }
+
+    private static List<Transformation2D> createSeededHomographies(final Random random, final double[] qualityScores)
+            throws AlgebraException, InvalidPinholeCameraIntrinsicParametersException {
+        final var randomizer = new UniformRandomizer(random);
+        final var noiseRandomizer = new GaussianRandomizer(random, 0.0, HOMOGRAPHY_NOISE);
+
+        final var focalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
+        final var intrinsic = new PinholeCameraIntrinsicParameters(focalLength, focalLength, 0.0, 0.0, 0.0);
+
+        final var homographies = new ArrayList<Transformation2D>();
+        for (var i = 0; i < NUM_SEEDED_HOMOGRAPHIES; i++) {
+            final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
+            final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
+            final var gammaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
+            final var rotation = new MatrixRotation3D(alphaEuler, betaEuler, gammaEuler);
+
+            final var cameraCenterArray = new double[INHOM_3D_COORDS];
+            randomizer.fill(cameraCenterArray, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var cameraCenter = new InhomogeneousPoint3D(cameraCenterArray);
+
+            // outliers are generated by a camera having different (non-square) focal distances
+            final var outlier = randomizer.nextInt(0, 100) < SEEDED_PERCENTAGE_OUTLIERS;
+            final PinholeCameraIntrinsicParameters cameraIntrinsic;
+            if (outlier) {
+                cameraIntrinsic = new PinholeCameraIntrinsicParameters(
+                        focalLength * randomizer.nextDouble(1.5, 2.0), focalLength, 0.0, 0.0, 0.0);
+            } else {
+                cameraIntrinsic = intrinsic;
+            }
+                qualityScores[i] = randomizer.nextDouble();
+
+            final var camera = new PinholeCamera(cameraIntrinsic, rotation, cameraCenter);
+            camera.normalize();
+
+            // homography of the plane Z = 0 is made of the 1st, 2nd and 4th columns of the camera matrix
+            final var cameraMatrix = camera.getInternalMatrix();
+            final var homographyMatrix = new Matrix(3, 3);
+            for (var row = 0; row < 3; row++) {
+                homographyMatrix.setElementAt(row, 0, cameraMatrix.getElementAt(row, 0) + noiseRandomizer.nextDouble());
+                homographyMatrix.setElementAt(row, 1, cameraMatrix.getElementAt(row, 1) + noiseRandomizer.nextDouble());
+                homographyMatrix.setElementAt(row, 2, cameraMatrix.getElementAt(row, 3) + noiseRandomizer.nextDouble());
+            }
+            homographies.add(new ProjectiveTransformation2D(homographyMatrix));
+        }
+
+        return homographies;
+    }
+
     @Override
     public void onEstimateStart(final ImageOfAbsoluteConicRobustEstimator estimator) {
         estimateStart++;
@@ -1286,6 +1404,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertThrows(LockedException.class, () -> estimator.setMaxIterations(100));
         assertThrows(LockedException.class, () -> estimator.setPrincipalPointAtOrigin(true));
         assertThrows(LockedException.class, () -> estimator.setProgressDelta(0.5f));
+        assertThrows(LockedException.class, () -> estimator.setSeed(1L));
         assertThrows(LockedException.class, () -> estimator.setThreshold(1e-6));
         assertThrows(LockedException.class, () -> estimator.setZeroSkewness(true));
         assertThrows(LockedException.class, () -> estimator.setQualityScores(null));

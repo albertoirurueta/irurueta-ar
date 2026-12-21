@@ -101,6 +101,19 @@ family:
 NOTE: Images alone give geometry up to scale. A known baseline gives exact scale, with arbitrary position and
 orientation.
 
+== Repeatable reconstructions
+
+The re-constructors create robust estimators that sample at random, so by default two reconstructions of the same data
+can give slightly different results. `setSeed(Long)` in any of their configuration classes fixes the sampling of all of
+them: fundamental matrix, planar homography, additional cameras and robust point triangulation. The same seed,
+configuration and data always give the same reconstruction. `getSeed()` returns `null` by default, which leaves the
+sampling unseeded.
+
+[source,java]
+----
+configuration.setSeed(42L); // null (default) means unseeded sampling
+----
+
 == Example
 
 [source,java]

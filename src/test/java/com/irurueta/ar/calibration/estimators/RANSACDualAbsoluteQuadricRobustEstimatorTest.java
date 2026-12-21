@@ -18,6 +18,7 @@ package com.irurueta.ar.calibration.estimators;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.Utils;
+import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.calibration.DualAbsoluteQuadric;
 import com.irurueta.ar.calibration.DualImageOfAbsoluteConic;
 import com.irurueta.ar.calibration.InvalidTransformationException;
@@ -40,6 +41,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -64,6 +67,12 @@ class RANSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
     private static final int PERCENTAGE_OUTLIERS = 10;
 
     private static final double STD_ERROR = 1.0;
+
+    private static final long SIMULATION_SEED = 123456789L;
+
+    private static final long ESTIMATION_SEED = 987654321L;
+
+    private int estimateNextIteration;
 
     @Test
     void testConstructor() {
@@ -373,6 +382,26 @@ class RANSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class, () -> estimator.setMaxIterations(0));
+    }
+
+    @Test
+    void testGetSetSeed() throws LockedException {
+        final var estimator = new RANSACDualAbsoluteQuadricRobustEstimator();
+
+        // check default value
+        assertNull(estimator.getSeed());
+
+        // set new value
+        estimator.setSeed(1234L);
+
+        // check correctness
+        assertEquals(1234L, estimator.getSeed());
+
+        // set null value
+        estimator.setSeed(null);
+
+        // check correctness
+        assertNull(estimator.getSeed());
     }
 
     @Test
@@ -776,6 +805,106 @@ class RANSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertTrue(numSucceeded > 0);
     }
 
+    @Test
+    void testEstimateWithSeed() throws AlgebraException, InvalidTransformationException, LockedException,
+            NotReadyException, CameraException, RobustEstimatorException {
+        final var cameras = createSeededCameras(new Random(SIMULATION_SEED));
+
+        // without a seed estimations might differ, with the same seed they must be exactly the same
+        final var daq1 = estimateWithSeed(cameras);
+        final var iterations1 = estimateNextIteration;
+        estimateNextIteration = 0;
+
+        final var daq2 = estimateWithSeed(cameras);
+        final var iterations2 = estimateNextIteration;
+        estimateNextIteration = 0;
+
+        assertTrue(iterations1 > 0);
+        assertEquals(iterations1, iterations2);
+
+        final var daqMatrix1 = daq1.asMatrix();
+        final var daqMatrix2 = daq2.asMatrix();
+        for (var row = 0; row < daqMatrix1.getRows(); row++) {
+            for (var col = 0; col < daqMatrix1.getColumns(); col++) {
+                assertEquals(daqMatrix1.getElementAt(row, col), daqMatrix2.getElementAt(row, col), 0.0);
+            }
+        }
+    }
+
+    private DualAbsoluteQuadric estimateWithSeed(final List<PinholeCamera> cameras)
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        final var estimator = new RANSACDualAbsoluteQuadricRobustEstimator();
+        estimator.setListener(this);
+        estimator.setZeroSkewness(true);
+        estimator.setPrincipalPointAtOrigin(true);
+        estimator.setFocalDistanceAspectRatioKnown(true);
+        estimator.setFocalDistanceAspectRatio(1.0);
+        estimator.setSingularityEnforced(false);
+        estimator.setCameras(cameras);
+        estimator.setSeed(ESTIMATION_SEED);
+
+        return estimator.estimate();
+    }
+
+    private static List<PinholeCamera> createSeededCameras(final Random random)
+            throws AlgebraException, InvalidTransformationException, CameraException {
+        final var randomizer = new UniformRandomizer(random);
+        final var errorRandomizer = new GaussianRandomizer(random, 0.0, STD_ERROR);
+
+        final var aspectRatio = 1.0;
+        final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
+        final var verticalFocalLength = aspectRatio * horizontalFocalLength;
+        final var metricIntrinsic = new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
+                0.0, 0.0, 0.0);
+
+        // random projective transformation to transform metric cameras
+        final var t = new Matrix(ProjectiveTransformation3D.HOM_COORDS, ProjectiveTransformation3D.HOM_COORDS);
+        for (var row = 0; row < ProjectiveTransformation3D.HOM_COORDS; row++) {
+            for (var col = 0; col < ProjectiveTransformation3D.HOM_COORDS; col++) {
+                t.setElementAt(row, col, randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE));
+            }
+        }
+        // ensure last element is not zero
+        t.setElementAt(ProjectiveTransformation3D.HOM_COORDS - 1, ProjectiveTransformation3D.HOM_COORDS - 1, 1.0);
+
+        final var transformation = new ProjectiveTransformation3D(t);
+        transformation.normalize();
+
+        final var projectiveCameras = new ArrayList<PinholeCamera>();
+        for (var i = 0; i < NUM_CAMS; i++) {
+            final var roll = Math.toRadians(randomizer.nextDouble(2.0 * MIN_ANGLE_DEGREES, 2.0 * MAX_ANGLE_DEGREES));
+            final var pitch = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
+            final var yaw = Math.toRadians(randomizer.nextDouble(2.0 * MIN_ANGLE_DEGREES, 2.0 * MAX_ANGLE_DEGREES));
+            final var q = new Quaternion(roll, pitch, yaw);
+
+            final var x = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var y = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var z = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var cameraCenter = new InhomogeneousPoint3D(x, y, z);
+
+            final var outlier = randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS;
+            final PinholeCamera metricCamera;
+            if (outlier) {
+                // outlier (add error to metric intrinsics)
+                final var outlierHorizontalFocalLength = horizontalFocalLength + errorRandomizer.nextDouble();
+                final var outlierAspectRatio = aspectRatio + errorRandomizer.nextDouble();
+                final var outlierVerticalFocalLength = outlierAspectRatio * outlierHorizontalFocalLength;
+                final var outlierIntrinsic = new PinholeCameraIntrinsicParameters(outlierHorizontalFocalLength,
+                        outlierVerticalFocalLength, errorRandomizer.nextDouble(), errorRandomizer.nextDouble(),
+                        errorRandomizer.nextDouble());
+                metricCamera = new PinholeCamera(outlierIntrinsic, q, cameraCenter);
+            } else {
+                // inlier
+                metricCamera = new PinholeCamera(metricIntrinsic, q, cameraCenter);
+            }
+            metricCamera.normalize();
+
+            projectiveCameras.add(transformation.transformAndReturnNew(metricCamera));
+        }
+
+        return projectiveCameras;
+    }
+
     @Override
     public void onEstimateStart(final DualAbsoluteQuadricRobustEstimator estimator) {
         checkLocked(estimator);
@@ -788,6 +917,7 @@ class RANSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
 
     @Override
     public void onEstimateNextIteration(final DualAbsoluteQuadricRobustEstimator estimator, final int iteration) {
+        estimateNextIteration++;
         checkLocked(estimator);
     }
 
@@ -810,6 +940,7 @@ class RANSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertThrows(LockedException.class, () -> lmedsEstimator.setDeterminantThreshold(1e-3));
         assertThrows(LockedException.class, () -> lmedsEstimator.setListener(null));
         assertThrows(LockedException.class, () -> lmedsEstimator.setProgressDelta(0.1f));
+        assertThrows(LockedException.class, () -> lmedsEstimator.setSeed(1L));
         assertThrows(LockedException.class, () -> lmedsEstimator.setConfidence(0.8));
         assertThrows(LockedException.class, () -> lmedsEstimator.setMaxIterations(100));
         assertThrows(LockedException.class, () -> lmedsEstimator.setCameras(null));

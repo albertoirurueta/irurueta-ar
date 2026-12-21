@@ -155,6 +155,7 @@ public class RANSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCo
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
+            innerEstimator.setSeed(seed);
             return innerEstimator.estimate();
         });
     }

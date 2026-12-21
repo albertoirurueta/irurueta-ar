@@ -887,6 +887,76 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
     }
 
     @Test
+    void testGetSetSeed() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        // check default value
+        assertNull(calibrator.getSeed());
+        assertNull(calibrator.getHomographyEstimator().getSeed());
+        assertNull(calibrator.getIACEstimator().getSeed());
+        assertNull(calibrator.getDistortionEstimator().getSeed());
+
+        // set new value
+        calibrator.setSeed(123L);
+
+        // check correctness
+        assertEquals(123L, calibrator.getSeed());
+        assertEquals(123L, calibrator.getHomographyEstimator().getSeed());
+        assertEquals(123L, calibrator.getIACEstimator().getSeed());
+        assertEquals(123L, calibrator.getDistortionEstimator().getSeed());
+
+        // clear value
+        calibrator.setSeed(null);
+
+        assertNull(calibrator.getSeed());
+        assertNull(calibrator.getHomographyEstimator().getSeed());
+        assertNull(calibrator.getIACEstimator().getSeed());
+        assertNull(calibrator.getDistortionEstimator().getSeed());
+    }
+
+    @Test
+    void testSeedIsKeptWhenEstimatorMethodsChange() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+        calibrator.setSeed(456L);
+
+        calibrator.setHomographyMethod(RobustEstimatorMethod.RANSAC);
+        assertEquals(456L, calibrator.getHomographyEstimator().getSeed());
+        calibrator.setHomographyMethod(RobustEstimatorMethod.MSAC);
+        assertEquals(456L, calibrator.getHomographyEstimator().getSeed());
+
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.RANSAC);
+        assertEquals(456L, calibrator.getIACEstimator().getSeed());
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.MSAC);
+        assertEquals(456L, calibrator.getIACEstimator().getSeed());
+
+        calibrator.setDistortionMethod(RobustEstimatorMethod.RANSAC);
+        assertEquals(456L, calibrator.getDistortionEstimator().getSeed());
+        calibrator.setDistortionMethod(RobustEstimatorMethod.MSAC);
+        assertEquals(456L, calibrator.getDistortionEstimator().getSeed());
+
+        assertEquals(456L, calibrator.getSeed());
+    }
+
+    @Test
+    void testCalibrateWithSameSeedIsReproducible() throws Exception {
+        final var simulation = new CalibrationSimulation(1, 12, 0.5);
+        final var calibrator1 = createCalibrator(simulation);
+        final var calibrator2 = createCalibrator(simulation);
+        calibrator1.setSeed(789L);
+        calibrator2.setSeed(789L);
+
+        calibrator1.calibrate();
+        calibrator2.calibrate();
+
+        assertSameResult(calibrator1, calibrator2);
+
+        // repeating the calibration on the same instance also gives the same result
+        calibrator1.calibrate();
+
+        assertSameResult(calibrator1, calibrator2);
+    }
+
+    @Test
     void testCalibrateCirclesPatternNoDistortion() throws LockedException, CalibrationException, NotReadyException {
 
         final var startTime = System.currentTimeMillis();
@@ -3182,6 +3252,32 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
                         0;
     }
 
+    private static AlternatingCameraCalibrator createCalibrator(final CalibrationSimulation simulation)
+            throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator(simulation.pattern, simulation.samples);
+        calibrator.setZeroSkewness(true);
+        calibrator.setPrincipalPointAtOrigin(false);
+        calibrator.setFocalDistanceAspectRatioKnown(true);
+        calibrator.setFocalDistanceAspectRatio(1.0);
+        calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
+        calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
+        calibrator.setIACEstimatorThreshold(1e-6);
+        return calibrator;
+    }
+
+    private static void assertSameResult(final AlternatingCameraCalibrator calibrator1, final AlternatingCameraCalibrator calibrator2) {
+        final var intrinsic1 = calibrator1.getEstimatedIntrinsicParameters();
+        final var intrinsic2 = calibrator2.getEstimatedIntrinsicParameters();
+        assertEquals(intrinsic1.getHorizontalFocalLength(), intrinsic2.getHorizontalFocalLength(), 0.0);
+        assertEquals(intrinsic1.getVerticalFocalLength(), intrinsic2.getVerticalFocalLength(), 0.0);
+        assertEquals(intrinsic1.getHorizontalPrincipalPoint(), intrinsic2.getHorizontalPrincipalPoint(), 0.0);
+        assertEquals(intrinsic1.getVerticalPrincipalPoint(), intrinsic2.getVerticalPrincipalPoint(), 0.0);
+        assertEquals(intrinsic1.getSkewness(), intrinsic2.getSkewness(), 0.0);
+        assertEquals(calibrator1.getDistortion().getK1(), calibrator2.getDistortion().getK1(), 0.0);
+        assertEquals(calibrator1.getDistortion().getK2(), calibrator2.getDistortion().getK2(), 0.0);
+    }
+
     private void checkLocked(final AlternatingCameraCalibrator calibrator) {
         assertThrows(LockedException.class, () -> calibrator.setMaxIterations(1));
         assertThrows(LockedException.class, () -> calibrator.setConvergenceThreshold(0.5));
@@ -3201,6 +3297,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertThrows(LockedException.class, () -> calibrator.setFocalDistanceAspectRatioKnown(true));
         assertThrows(LockedException.class, () -> calibrator.setFocalDistanceAspectRatio(0.5));
         assertThrows(LockedException.class, () -> calibrator.setProgressDelta(0.5f));
+        assertThrows(LockedException.class, () -> calibrator.setSeed(1L));
         assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorThreshold(0.5));
         assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorConfidence(0.5));
         assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorMaxIterations(10));

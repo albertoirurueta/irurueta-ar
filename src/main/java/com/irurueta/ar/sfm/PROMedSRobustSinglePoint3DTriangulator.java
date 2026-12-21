@@ -311,6 +311,7 @@ public class PROMedSRobustSinglePoint3DTriangulator extends RobustSinglePoint3DT
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
+            innerEstimator.setSeed(seed);
             return innerEstimator.estimate();
         });
     }

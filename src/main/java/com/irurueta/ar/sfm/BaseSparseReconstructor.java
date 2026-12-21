@@ -823,6 +823,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         cameraEstimator.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());
         cameraEstimator.setConfidence(configuration.getAdditionalCamerasConfidence());
         cameraEstimator.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());
+        cameraEstimator.setSeed(configuration.getSeed());
     }
 
     /**
@@ -895,6 +896,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                         configuration.getAdditionalCamerasRobustEstimationMethod());
                 robustTriangulator.setConfidence(configuration.getPointTriangulatorConfidence());
                 robustTriangulator.setMaxIterations(configuration.getPointTriangulatorMaxIterations());
+                robustTriangulator.setSeed(configuration.getSeed());
 
                 var threshold = configuration.getPointTriangulatorThreshold();
                 switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {

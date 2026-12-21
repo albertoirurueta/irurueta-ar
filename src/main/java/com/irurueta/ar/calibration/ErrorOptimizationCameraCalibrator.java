@@ -363,11 +363,13 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * the solver minimizes). The re-projection error reported by the calibrator is the mean distance, so it can
      * in rare cases be slightly higher after the fit.
      * <p>
-     * Measured with 1000 iterations, a tolerance of 1e-12 and 0.5 px noise, the fit does not converge in about
-     * 5% of the calibrations (4 of 100 with 12 views and 6 of 100 with 20 views). The main cause is a poor initial estimate
+     * Measured with the default settings (1000 iterations and a tolerance of 1e-4) and 0.5 px noise, the fit did not
+     * converge in 2 of 100 calibrations with 12 views and in 2 of 100 with 20 views. The main cause is a poor initial estimate
      * (an initial focal length error of thousands of pixels) coming from the randomized robust estimators, which
      * makes the fit hit the iteration limit (and, rarely, a singular matrix). Those calibrations converged when
-     * repeated on the same data, so the caller may calibrate again when this method returns false.
+     * repeated on the same data, so the caller may calibrate again when this method returns false. A calibrator
+     * with a seed set always gives the same result for the same data, so to try again, set another seed, or
+     * null, with {@link #setSeed(Long)} before calibrating.
      * <p>
      * This value is only meaningful after calling {@link #calibrate()} with radial distortion
      * estimation enabled.

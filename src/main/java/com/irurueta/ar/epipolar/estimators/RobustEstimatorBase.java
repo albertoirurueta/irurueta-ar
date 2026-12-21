@@ -21,7 +21,7 @@ import com.irurueta.numerical.robust.RobustEstimatorException;
 
 /**
  * Base class holding the settings shared by the robust estimators of this package: listener, locking and the
- * parameters of the robust algorithms (progress delta, confidence and maximum number of iterations).
+ * parameters of the robust algorithms (progress delta, confidence, maximum number of iterations and seed).
  * This class is package-private and only exists to avoid duplicating code among the public robust estimators, whose
  * public and protected members are inherited from it.
  * Instances are not thread-safe: they are meant to be confined to a single thread, so the settings of this
@@ -109,6 +109,13 @@ abstract class RobustEstimatorBase<L> {
      * approximate result will be available for retrieval.
      */
     protected int maxIterations;
+
+    /**
+     * Seed of the random sampling of the robust algorithms, or null (default) for unseeded sampling.
+     * A non-null seed is applied again at the start of every estimation, so the same seed and data always give
+     * the same result.
+     */
+    protected Long seed;
 
     /**
      * Constructor.
@@ -269,6 +276,30 @@ abstract class RobustEstimatorBase<L> {
             throw new IllegalArgumentException();
         }
         this.maxIterations = maxIterations;
+    }
+
+    /**
+     * Returns the seed of the random sampling of the robust algorithms.
+     * A null value (default) means unseeded sampling. A non-null seed is applied again at the start of every
+     * estimation, so the same seed and data always give the same result.
+     *
+     * @return seed or null if sampling is not seeded.
+     */
+    public Long getSeed() {
+        return seed;
+    }
+
+    /**
+     * Sets the seed of the random sampling of the robust algorithms.
+     * A null value (default) means unseeded sampling. A non-null seed is applied again at the start of every
+     * estimation, so the same seed and data always give the same result.
+     *
+     * @param seed seed to be set or null to disable seeding.
+     * @throws LockedException if this estimator is locked because an estimation is being computed.
+     */
+    public void setSeed(final Long seed) throws LockedException {
+        checkNotLocked();
+        this.seed = seed;
     }
 
     /**
