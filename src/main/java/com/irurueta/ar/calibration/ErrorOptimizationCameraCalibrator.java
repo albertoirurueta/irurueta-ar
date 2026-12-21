@@ -554,8 +554,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * @param y                           sampled markers, having one marker on each row.
      * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
      * @return true if the fit converged and its parameters were kept, false otherwise.
-     * @throws NotReadyException   if the fitter is not ready.
-     * @throws EvaluationException if the initial parameters cannot be restored.
+     * @throws com.irurueta.numerical.NotReadyException if the fitter is not ready.
+     * @throws EvaluationException                      if the initial parameters cannot be restored.
      */
     private boolean fit(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator, final Matrix x,
                         final Matrix y, final List<Point2D> idealFallbackPatternMarkers)
