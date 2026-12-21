@@ -49,7 +49,9 @@ import java.util.List;
  * The optimization is a Levenberg-Marquardt fit, where the rotation of each view is parametrized
  * as a 3-component rotation vector. If the fit does not converge (e.g. the maximum number of iterations
  * is reached or a matrix is singular), calibration does not fail. Instead, the initial parameters or the
- * best parameters reached by the fit are kept, whichever have the lower average re-projection error.
+ * best parameters reached by the fit are kept, whichever have the lower sum of squared re-projection
+ * distances over the fitted markers (the quantity minimized by the solver). The re-projection error
+ * reported by the calibrator is the mean distance, so in rare cases it can be slightly higher after the fit.
  * Use {@link #isFitConverged()} to know whether the fit converged.
  * <p>
  * This class is based on technique described at:
@@ -74,9 +76,10 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
     /**
      * Default tolerance to assume that Levenberg-Marquardt algorithm has
-     * reached convergence when adjusting parameters.
+     * reached convergence when adjusting parameters. Measured against tighter tolerances (down to 1e-12),
+     * this value gave the same accuracy with about a third fewer passes.
      */
-    public static final double DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE = 1e-12;
+    public static final double DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE = 1e-4;
 
     /**
      * Number of stages (radial distortion, intrinsic parameters and fitting) whose progress is
@@ -89,6 +92,17 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * averaged when initial radial distortion is not estimated.
      */
     private static final float HALF_PROGRESS_WEIGHT = 0.5f;
+
+    /**
+     * Share of the fitting stage given to the first fit, when it is followed by a second fit that ignores
+     * the outliers found by the first one.
+     */
+    private static final float FIRST_FIT_PROGRESS_WEIGHT = 0.7f;
+
+    /**
+     * Maximum progress of a fit while it is running, so that 1.0 is only reached when it ends.
+     */
+    private static final double MAX_RUNNING_FIT_PROGRESS = 0.99;
 
     /**
      * Number of rotation parameters of each homography (rotation vector, which is the rotation axis
@@ -170,6 +184,57 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     private int fitPasses;
 
     /**
+     * Total number of evaluation passes of all the fits of the last calibration.
+     */
+    private int totalFitPasses;
+
+    /**
+     * Time spent by the solver in all the fits of the last calibration, in nanoseconds.
+     */
+    private long fitTimeNanos;
+
+    /**
+     * Number of parameters (unknowns) of the last fit.
+     */
+    private int numFitParameters;
+
+    /**
+     * Message of the exception that stopped the last fit, or null if it did not fail.
+     */
+    private String fitFailureMessage;
+
+    /**
+     * Sum of squared residuals of the evaluation pass being accumulated.
+     */
+    private double fitChiSq;
+
+    /**
+     * Lowest sum of squared residuals reached by the passes of the current fit.
+     */
+    private double fitBestChiSq = Double.POSITIVE_INFINITY;
+
+    /**
+     * Relative decrease of the sum of squared residuals obtained by the first improving pass of the
+     * current fit, or 0.0 if there was none yet.
+     */
+    private double fitFirstDecrease;
+
+    /**
+     * Fraction of the way to convergence reached by the current fit, between 0.0 and 1.0.
+     */
+    private double fitConvergenceProgress;
+
+    /**
+     * Fitting progress at which the current fit starts.
+     */
+    private float fitProgressBase;
+
+    /**
+     * Part of the fitting progress covered by the current fit.
+     */
+    private float fitProgressSpan = 1.0f;
+
+    /**
      * Average re-projection error of the initial estimate used by the last fit.
      */
     private double initialReprojectionError;
@@ -193,10 +258,17 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
     /**
      * Indicates the points that are not used by the fit: sampled markers that are not finite, markers that
-     * cannot be evaluated for the initial parameters and outliers found after the first fit. It is null when
-     * no fit is being run.
+     * cannot be evaluated for the initial parameters and the outliers found for the current parameters. It is
+     * null when no fit is being run.
      */
     private boolean[] ignoredPoints;
+
+    /**
+     * Indicates the points that can never be used by the fit: sampled markers that are not finite and markers
+     * that cannot be evaluated for the initial parameters. Outliers are not included, because they are searched
+     * again every time the parameters change.
+     */
+    private boolean[] unusablePoints;
 
     /**
      * Constructor.
@@ -287,7 +359,16 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     /**
      * Indicates whether the Levenberg-Marquardt fit of the last calibration converged.
      * When it does not converge, the calibrator keeps the initial or the best fitted parameters,
-     * whichever has the lower average re-projection error.
+     * whichever has the lower sum of squared re-projection distances over the fitted markers (the quantity
+     * the solver minimizes). The re-projection error reported by the calibrator is the mean distance, so it can
+     * in rare cases be slightly higher after the fit.
+     * <p>
+     * Measured with 1000 iterations, a tolerance of 1e-12 and 0.5 px noise, the fit does not converge in about
+     * 5% of the calibrations (4 of 100 with 12 views and 6 of 100 with 20 views). The main cause is a poor initial estimate
+     * (an initial focal length error of thousands of pixels) coming from the randomized robust estimators, which
+     * makes the fit hit the iteration limit (and, rarely, a singular matrix). Those calibrations converged when
+     * repeated on the same data, so the caller may calibrate again when this method returns false.
+     * <p>
      * This value is only meaningful after calling {@link #calibrate()} with radial distortion
      * estimation enabled.
      *
@@ -295,6 +376,45 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      */
     public boolean isFitConverged() {
         return fitConverged;
+    }
+
+    /**
+     * Gets the number of evaluation passes of the function being fitted (solver iterations, including the ones
+     * that were rejected) in all the fits of the last calibration.
+     *
+     * @return number of passes.
+     */
+    int getFitPasses() {
+        return totalFitPasses;
+    }
+
+    /**
+     * Gets the number of parameters (unknowns) of the last fit: intrinsic and distortion parameters plus 6 per
+     * view. The dense normal matrix of the solver is this size squared.
+     *
+     * @return number of parameters.
+     */
+    int getNumFitParameters() {
+        return numFitParameters;
+    }
+
+    /**
+     * Gets the time spent by the solver in the fits of the last calibration.
+     *
+     * @return fit time in nanoseconds.
+     */
+    long getFitTimeNanos() {
+        return fitTimeNanos;
+    }
+
+    /**
+     * Gets the message of the exception that stopped the last fit, which tells whether the iteration limit was
+     * reached or the solver found a singular matrix.
+     *
+     * @return failure message, or null if the last fit did not fail.
+     */
+    String getFitFailureMessage() {
+        return fitFailureMessage;
     }
 
     /**
@@ -371,6 +491,9 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         reset();
         radialDistortionProgress = fittingProgress = previousNotifiedProgress = 0.0f;
         fitConverged = false;
+        totalFitPasses = 0;
+        fitTimeNanos = 0L;
+        fitFailureMessage = null;
 
         final var idealFallbackPatternMarkers = pattern.getIdealPoints();
 
@@ -514,17 +637,28 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             var evaluator = createEvaluator(totalHomographies, y);
 
             // sampled markers that are not finite and markers that cannot be evaluated are not fitted
-            ignoredPoints = findIgnoredPoints(evaluator, x, y);
+            unusablePoints = findIgnoredPoints(evaluator, x, y);
+            ignoredPoints = unusablePoints.clone();
             initialReprojectionError = computeReprojectionError(idealFallbackPatternMarkers);
 
+            // outliers are also looked for before the first fit: the solver minimizes the sum of squared distances,
+            // so with outliers it can move away from the initial parameters, and the residuals of the fitted
+            // parameters would then not be a reliable reference to detect them. The initial parameters can be
+            // poor, so this selection is provisional: it is made again from scratch after the fit
+            ignoreOutliers(idealFallbackPatternMarkers);
+
             // fits function
-            fitPasses = 0;
+            fitProgressBase = 0.0f;
+            fitProgressSpan = FIRST_FIT_PROGRESS_WEIGHT;
             fitConverged = fit(evaluator, x, y, idealFallbackPatternMarkers);
 
             if (ignoreOutliers(idealFallbackPatternMarkers)) {
-                // least squares are not robust, so the fit is repeated without the outliers, starting from the
+                // least squares are not robust, so the fit is repeated without the outliers found for the fitted
+                // parameters (which can differ from the ones found for the initial parameters), starting from the
                 // parameters that have just been fitted
                 evaluator = createEvaluator(totalHomographies, y);
+                fitProgressBase = FIRST_FIT_PROGRESS_WEIGHT;
+                fitProgressSpan = 1.0f - FIRST_FIT_PROGRESS_WEIGHT;
                 fitConverged = fit(evaluator, x, y, idealFallbackPatternMarkers);
             }
 
@@ -547,7 +681,9 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
     /**
      * Fits the function of provided evaluator and keeps the fitted parameters, unless the initial ones have a
-     * lower average re-projection error.
+     * lower sum of squared re-projection distances over the fitted markers (the quantity the solver minimizes).
+     * Reported re-projection errors remain mean distances, so they can in rare cases be slightly higher after
+     * the fit.
      *
      * @param evaluator                   evaluator of the function to be fitted.
      * @param x                           ideal markers, having one marker on each row.
@@ -557,13 +693,21 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * @throws com.irurueta.numerical.NotReadyException if the fitter is not ready.
      * @throws EvaluationException                      if the initial parameters cannot be restored.
      */
-    private boolean fit(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator, final Matrix x,
+    boolean fit(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator, final Matrix x,
                         final Matrix y, final List<Point2D> idealFallbackPatternMarkers)
             throws com.irurueta.numerical.NotReadyException, EvaluationException {
+        fitPasses = 0;
+        fitChiSq = 0.0;
+        fitBestChiSq = Double.POSITIVE_INFINITY;
+        fitFirstDecrease = 0.0;
+        fitConvergenceProgress = 0.0;
+        fitFailureMessage = null;
+
         final LevenbergMarquardtMultiVariateFitter fitter;
         try {
             fitter = new LevenbergMarquardtMultiVariateFitter(evaluator, x, y, 1.0);
         } catch (final FittingException e) {
+            fitFailureMessage = e.getMessage();
             return false;
         }
         fitter.setItmax(levenbergMarquardtMaxIters);
@@ -571,34 +715,70 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
         // the fitter modifies the initial parameters while fitting, so they are copied first
         final var startParams = fitter.getA().clone();
-        final var startError = computeReprojectionError(idealFallbackPatternMarkers);
+        final var startCost = computeSquaredReprojectionError(idealFallbackPatternMarkers);
 
         var converged = true;
+        final var fitStart = System.nanoTime();
         try {
             fitter.fit();
+            fitTimeNanos += System.nanoTime() - fitStart;
         } catch (final FittingException e) {
+            fitTimeNanos += System.nanoTime() - fitStart;
+            fitFailureMessage = e.getMessage();
             // fit did not converge (too many iterations or numerical instability). Solver only accepts
             // steps lowering the error, so its parameters are the best ones reached
             converged = false;
         }
 
         // updates camera poses from the parameters reached by the fit
-        var error = Double.NaN;
+        var cost = Double.NaN;
         try {
             dataFromParams(fitter.getA());
-            error = computeReprojectionError(idealFallbackPatternMarkers);
+            cost = computeSquaredReprojectionError(idealFallbackPatternMarkers);
         } catch (final EvaluationException e) {
             // parameters reached by the fit are not valid (e.g. non-finite intrinsic parameters)
             converged = false;
         }
 
-        if (!(error <= startError)) {
+        if (!(cost <= startCost)) {
             // fit made things worse (or produced invalid values), so initial parameters are restored
             converged = false;
             dataFromParams(startParams);
         }
 
         return converged;
+    }
+
+    /**
+     * Closes the evaluation pass of the solver that has just finished (if any) and starts a new one, updating
+     * the fitting progress. Progress is the largest of the fraction of iterations used and the fraction of the
+     * way to convergence (logarithmic in the relative decrease of the sum of squared residuals, which is the
+     * quantity the solver compares with its tolerance), so a fit that converges well before the maximum number
+     * of iterations still shows a steady advance. Progress never decreases and stays below 1.0 until the fit ends.
+     */
+    private void closeFitPass() {
+        if (fitPasses > 0 && fitChiSq < fitBestChiSq) {
+            if (Double.isFinite(fitBestChiSq)) {
+                final var decrease = (fitBestChiSq - fitChiSq) / Math.max(1.0, fitChiSq);
+                if (fitFirstDecrease <= 0.0) {
+                    fitFirstDecrease = decrease;
+                }
+                final var range = Math.log(fitFirstDecrease / levenbergMarquardtTolerance);
+                if (decrease > 0.0 && range > 0.0) {
+                    final var reached = Math.log(fitFirstDecrease / decrease) / range;
+                    fitConvergenceProgress = Math.max(fitConvergenceProgress, Math.min(1.0, Math.max(0.0, reached)));
+                }
+            }
+            fitBestChiSq = fitChiSq;
+        }
+        fitChiSq = 0.0;
+        fitPasses++;
+        totalFitPasses++;
+
+        final var iterations = fitPasses / (double) (levenbergMarquardtMaxIters + 1);
+        final var local = Math.min(MAX_RUNNING_FIT_PROGRESS, Math.max(iterations, fitConvergenceProgress));
+        fittingProgress = Math.max(fittingProgress, fitProgressBase + fitProgressSpan * (float) local);
+        notifyProgress();
     }
 
     /**
@@ -639,34 +819,33 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
-     * Marks as ignored the points whose re-projection error for current parameters is much larger than the
-     * typical one, using the median of the errors as a robust estimation of their deviation.
+     * Selects again, from scratch, the points whose re-projection error for current parameters is much larger than
+     * the typical one, using the median of the errors as a robust estimation of their deviation. All usable
+     * markers are evaluated, so a marker taken as an outlier for previous parameters is used again if its error
+     * is no longer large.
      *
      * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
-     * @return true if any outlier was found, false otherwise.
+     * @return true if the points being ignored have changed, false otherwise.
      */
     private boolean ignoreOutliers(final List<Point2D> idealFallbackPatternMarkers) {
+        final var previous = ignoredPoints;
+        ignoredPoints = unusablePoints.clone();
+
         final var errors = computePointErrors(idealFallbackPatternMarkers);
         final var sorted = Arrays.stream(errors).filter(Double::isFinite).sorted().toArray();
-        if (sorted.length == 0) {
-            return false;
-        }
-
-        final var median = sorted[sorted.length / 2];
-        if (median < MIN_MEDIAN_ERROR) {
-            return false;
-        }
-
-        final var threshold = OUTLIER_FACTOR * MEDIAN_TO_STD * median;
-        var found = false;
-        final var numPoints = Math.min(errors.length, ignoredPoints.length);
-        for (var i = 0; i < numPoints; i++) {
-            if (errors[i] > threshold) {
-                ignoredPoints[i] = true;
-                found = true;
+        if (sorted.length > 0) {
+            final var median = sorted[sorted.length / 2];
+            if (median >= MIN_MEDIAN_ERROR) {
+                final var threshold = OUTLIER_FACTOR * MEDIAN_TO_STD * median;
+                final var numPoints = Math.min(errors.length, ignoredPoints.length);
+                for (var i = 0; i < numPoints; i++) {
+                    if (errors[i] > threshold) {
+                        ignoredPoints[i] = true;
+                    }
+                }
             }
         }
-        return found;
+        return !Arrays.equals(previous, ignoredPoints);
     }
 
     /**
@@ -795,6 +974,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         // Levenberg-Marquardt
         final var initParams = new double[numParameters(totalHomographies)];
         paramsFromData(initParams);
+        numFitParameters = initParams.length;
 
         // position of the first parameter of each view
         final var commonParams = numIntrinsicParameters() + distortion.getKParams().length;
@@ -892,9 +1072,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                 this.point = point;
                 if (i == 0) {
                     // each pass of the solver over all points evaluates the first one once
-                    fitPasses++;
-                    fittingProgress = Math.min(1.0f, fitPasses / (float) (levenbergMarquardtMaxIters + 1));
-                    notifyProgress();
+                    closeFitPass();
                 }
                 if (ignoredPoints != null && ignoredPoints[i]) {
                     // point is not fitted, so it provides no error and no dependency on the parameters
@@ -915,6 +1093,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                     System.arraycopy(params, 0, compactParams, 0, commonParams);
                     System.arraycopy(params, viewPos, compactParams, commonParams, PARAMETERS_PER_HOMOGRAPHY);
                     jacobianEstimator.jacobian(compactParams, compactJacobian);
+                    accumulateChiSq(result, i);
 
                     jacobian.initialize(0.0);
                     for (var row = 0; row < Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH; row++) {
@@ -933,8 +1112,15 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                     final var residual = ignoredPoints != null ? UNEVALUABLE_RESIDUAL : 0.0;
                     result[0] = y.getElementAt(i, 0) + residual;
                     result[1] = y.getElementAt(i, 1) + residual;
+                    accumulateChiSq(result, i);
                     jacobian.initialize(0.0);
                 }
+            }
+
+            private void accumulateChiSq(final double[] result, final int index) {
+                final var dx = y.getElementAt(index, 0) - result[0];
+                final var dy = y.getElementAt(index, 1) - result[1];
+                fitChiSq += dx * dx + dy * dy;
             }
 
             private Matrix createCompactJacobian() {
@@ -1217,7 +1403,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * @return average re-projection error. Markers whose projection cannot be distorted, such as the ones projected at
      * infinity, are ignored.
      */
-    private double computeReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
+    double computeReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
         var totalPoints = 0;
         var avgError = 0.0;
         for (final var error : computePointErrors(idealFallbackPatternMarkers)) {
@@ -1234,6 +1420,28 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         }
 
         return avgError;
+    }
+
+    /**
+     * Computes the sum of squared re-projection distances of the fitted markers, which is the quantity minimized
+     * by the solver (apart from its constant factor). Ignored markers, sampled markers that are not finite and
+     * markers whose projection cannot be distorted are skipped.
+     *
+     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
+     *                                    as fallback in case that a given sample does not have an
+     *                                    associated pattern.
+     * @return sum of squared re-projection distances, or {@link Double#MAX_VALUE} if no marker can be used.
+     */
+    double computeSquaredReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
+        var used = 0;
+        var sum = 0.0;
+        for (final var error : computePointErrors(idealFallbackPatternMarkers)) {
+            if (Double.isFinite(error)) {
+                sum += error * error;
+                used++;
+            }
+        }
+        return used == 0 ? Double.MAX_VALUE : sum;
     }
 
     /**

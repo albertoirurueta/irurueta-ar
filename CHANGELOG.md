@@ -14,9 +14,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added `ErrorOptimizationCameraCalibrator.isFitConverged()` and a non-convergence fallback: when the fit does not
   converge (too many iterations or a singular matrix) or yields non-finite parameters, the state with the lower error
   is kept and `isFitConverged()` returns false (#47).
+- Added the opt-in benchmark `ErrorOptimizationCameraCalibratorBenchmarkTest`, which measures time, accuracy and
+  non-convergence rate of `ErrorOptimizationCameraCalibrator` for 20, 100 and 500 views and a grid of Levenberg-Marquardt
+  settings. It is skipped unless run with `-Dbenchmark=true` and writes Markdown tables to
+  `target/benchmark/error-optimization-calibrator.md` (#55).
 
 ### Changed
 
+- `ErrorOptimizationCameraCalibrator`: the fallback used when the fit does not converge now compares the sum of squared
+  distances (the metric minimized by the solver) instead of the average re-projection error, to decide between the
+  initial and the best-fitted parameters (#55).
+- `ErrorOptimizationCameraCalibrator`: fitting progress now follows the convergence of the fit instead of the maximum
+  number of iterations, so it advances visibly when the fit converges early, and it is reset for the outlier re-fit
+  (#55).
+- `ErrorOptimizationCameraCalibrator`: outliers are now also searched before the first fit, using the initial
+  parameters. The selection is provisional: it is made again from scratch with the fitted parameters, so a marker
+  rejected because of a poor initial estimate is used again, and the fit is only repeated when the selection changes
+  (#55).
+- `ErrorOptimizationCameraCalibrator`: the default tolerance (`DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE`) changed from
+  1e-12 to 1e-4, because the benchmark shows the same accuracy with about a third fewer passes. Call
+  `setLevenbergMarquardtTolerance(1e-12)` to get the previous behaviour. The default maximum number of iterations
+  (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS` = 1000) is unchanged, because fewer iterations leave more fits not converged
+  (#55).
 - Updated `irurueta-statistics` and `irurueta-sorting` dependencies to 1.4.2, `irurueta-algebra` to 1.7.0,
   `irurueta-numerical` to 1.8.0-SNAPSHOT and `irurueta-geometry` to 1.7.0-SNAPSHOT. The two snapshot dependencies are
   resolved from the Maven Central snapshots repository (#34).
