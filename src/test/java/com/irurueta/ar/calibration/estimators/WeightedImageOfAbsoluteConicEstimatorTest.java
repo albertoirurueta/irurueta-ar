@@ -21,9 +21,8 @@ import com.irurueta.ar.calibration.Pattern2DType;
 import com.irurueta.geometry.*;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
-import com.irurueta.geometry.estimators.ProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
-import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 
@@ -58,6 +57,13 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
     private static final double ULTRA_LARGE_ABSOLUTE_ERROR = 3.0;
 
     private static final int TIMES = 50;
+
+    /**
+     * Threshold used to estimate homographies from noiseless points. The default one (1.0) is larger than the pattern
+     * itself, so any sample of 4 points is accepted, even an ill-conditioned one, and the error of its homography
+     * sometimes made the estimated IAC too inaccurate for these tests.
+     */
+    private static final double HOMOGRAPHY_THRESHOLD = 1e-9;
 
     private int estimateStart;
     private int estimateEnd;
@@ -416,8 +422,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                     // project 3D pattern points in a plane
                     final var projectedPatternPoints = camera.project(points3D);
 
-                    final var homographyEstimator = ProjectiveTransformation2DRobustEstimator.createFromPoints(
-                            patternPoints, projectedPatternPoints, RobustEstimatorMethod.RANSAC);
+                    final var homographyEstimator = new RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator(
+                            patternPoints, projectedPatternPoints);
+                    homographyEstimator.setThreshold(HOMOGRAPHY_THRESHOLD);
 
                     final var homography = homographyEstimator.estimate();
                     homographies.add(homography);
@@ -663,8 +670,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 // project 3D pattern points in a plane
                 final var projectedPatternPoints = camera.project(points3D);
 
-                final var homographyEstimator = ProjectiveTransformation2DRobustEstimator.createFromPoints(
-                        patternPoints, projectedPatternPoints, RobustEstimatorMethod.RANSAC);
+                final var homographyEstimator = new RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator(
+                        patternPoints, projectedPatternPoints);
+                homographyEstimator.setThreshold(HOMOGRAPHY_THRESHOLD);
 
                 final var homography = homographyEstimator.estimate();
                 homographies.add(homography);
@@ -898,8 +906,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 // project 3D pattern points in a plane
                 final var projectedPatternPoints = camera.project(points3D);
 
-                final var homographyEstimator = ProjectiveTransformation2DRobustEstimator.createFromPoints(
-                        patternPoints, projectedPatternPoints, RobustEstimatorMethod.RANSAC);
+                final var homographyEstimator = new RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator(
+                        patternPoints, projectedPatternPoints);
+                homographyEstimator.setThreshold(HOMOGRAPHY_THRESHOLD);
 
                 final var homography = homographyEstimator.estimate();
                 homographies.add(homography);
@@ -1144,8 +1153,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 // project 3D pattern points in a plane
                 final var projectedPatternPoints = camera.project(points3D);
 
-                final var homographyEstimator = ProjectiveTransformation2DRobustEstimator.createFromPoints(
-                        patternPoints, projectedPatternPoints, RobustEstimatorMethod.RANSAC);
+                final var homographyEstimator = new RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator(
+                        patternPoints, projectedPatternPoints);
+                homographyEstimator.setThreshold(HOMOGRAPHY_THRESHOLD);
 
                 final var homography = homographyEstimator.estimate();
                 homographies.add(homography);
@@ -1380,8 +1390,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 // project 3D pattern points in a plane
                 final var projectedPatternPoints = camera.project(points3D);
 
-                final var homographyEstimator = ProjectiveTransformation2DRobustEstimator.createFromPoints(
-                        patternPoints, projectedPatternPoints, RobustEstimatorMethod.RANSAC);
+                final var homographyEstimator = new RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator(
+                        patternPoints, projectedPatternPoints);
+                homographyEstimator.setThreshold(HOMOGRAPHY_THRESHOLD);
 
                 final var homography = homographyEstimator.estimate();
                 homographies.add(homography);
@@ -1616,8 +1627,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 // project 3D pattern points in a plane
                 final var projectedPatternPoints = camera.project(points3D);
 
-                final var homographyEstimator = ProjectiveTransformation2DRobustEstimator.createFromPoints(
-                        patternPoints, projectedPatternPoints, RobustEstimatorMethod.RANSAC);
+                final var homographyEstimator = new RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator(
+                        patternPoints, projectedPatternPoints);
+                homographyEstimator.setThreshold(HOMOGRAPHY_THRESHOLD);
 
                 final var homography = homographyEstimator.estimate();
                 homographies.add(homography);
