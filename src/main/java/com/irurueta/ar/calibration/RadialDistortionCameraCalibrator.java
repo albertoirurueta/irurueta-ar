@@ -132,6 +132,21 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
     }
 
     /**
+     * Sets the seed of the random sampling of the robust estimators used by this calibrator.
+     * The same seed is set on the homography estimator, on the image of absolute conic estimator and on the radial
+     * distortion estimator. A null value (default) means unseeded sampling. A seeded calibration repeated on the
+     * same data gives the same result.
+     *
+     * @param seed seed to be set or null to disable seeding.
+     * @throws LockedException if this instance is locked.
+     */
+    @Override
+    public void setSeed(final Long seed) throws LockedException {
+        super.setSeed(seed);
+        distortionEstimator.setSeed(seed);
+    }
+
+    /**
      * Returns radial distortion estimator, which can be retrieved in case
      * that some additional parameter needed to be adjusted.
      * It is discouraged to directly access the distortion estimator during
@@ -338,7 +353,9 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
             var threshold = 0.0;
             var confidence = 0.0;
             var maxIters = 0;
+            Long previousSeed = null;
             if (previousAvailable) {
+                previousSeed = distortionEstimator.getSeed();
                 threshold = getDistortionEstimatorThreshold();
                 confidence = getDistortionEstimatorConfidence();
                 maxIters = getDistortionEstimatorMaxIterations();
@@ -353,6 +370,7 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
                     setDistortionEstimatorThreshold(threshold);
                     setDistortionEstimatorConfidence(confidence);
                     setDistortionEstimatorMaxIterations(maxIters);
+                    distortionEstimator.setSeed(previousSeed);
                 } catch (final LockedException e) {
                     Logger.getLogger(getClass().getName()).log(Level.WARNING,
                             "Could not reconfigure distortion estimator", e);

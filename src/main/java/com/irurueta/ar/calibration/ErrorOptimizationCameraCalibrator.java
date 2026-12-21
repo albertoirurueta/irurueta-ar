@@ -367,7 +367,9 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * 5% of the calibrations (4 of 100 with 12 views and 6 of 100 with 20 views). The main cause is a poor initial estimate
      * (an initial focal length error of thousands of pixels) coming from the randomized robust estimators, which
      * makes the fit hit the iteration limit (and, rarely, a singular matrix). Those calibrations converged when
-     * repeated on the same data, so the caller may calibrate again when this method returns false.
+     * repeated on the same data, so the caller may calibrate again when this method returns false. A calibrator
+     * with a seed set always gives the same result for the same data, so to try again, set another seed, or
+     * null, with {@link #setSeed(Long)} before calibrating.
      * <p>
      * This value is only meaningful after calling {@link #calibrate()} with radial distortion
      * estimation enabled.

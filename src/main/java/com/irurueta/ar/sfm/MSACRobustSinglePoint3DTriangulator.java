@@ -161,6 +161,7 @@ public class MSACRobustSinglePoint3DTriangulator extends RobustSinglePoint3DTria
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
+            innerEstimator.setSeed(seed);
             return innerEstimator.estimate();
         });
     }

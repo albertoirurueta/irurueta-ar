@@ -18,6 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   non-convergence rate of `ErrorOptimizationCameraCalibrator` for 20, 100 and 500 views and a grid of Levenberg-Marquardt
   settings. It is skipped unless run with `-Dbenchmark=true` and writes Markdown tables to
   `target/benchmark/error-optimization-calibrator.md` (#55).
+- Added `getSeed()` and `setSeed(Long)` (`null` by default, meaning unseeded sampling) to the robust estimators of
+  image of the absolute conic, dual absolute quadric, fundamental matrix and single point triangulation, and to
+  `CameraCalibrator`, which passes the seed to its homography, image of the absolute conic and radial distortion
+  estimators. A seeded calibration repeated on the same data gives the same result. The benchmark and the tests of
+  `ErrorOptimizationCameraCalibrator` now use fixed seeds instead of retrying (#59).
 
 ### Changed
 

@@ -199,6 +199,7 @@ public class LMedSRobustSinglePoint3DTriangulator extends RobustSinglePoint3DTri
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
+            innerEstimator.setSeed(seed);
             innerEstimator.setStopThreshold(stopThreshold);
             return innerEstimator.estimate();
         });

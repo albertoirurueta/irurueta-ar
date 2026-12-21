@@ -29,6 +29,7 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -64,6 +65,10 @@ class RANSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTr
     private static final double THRESHOLD = 1e-8;
 
     private static final int TIMES = 100;
+
+    private static final long[] SEEDS = {1234L, 5L, 987654321L, 42L, 777L};
+
+    private static final long SEED_DATA = 5678L;
 
     private int triangulateStart;
     private int triangulateEnd;
@@ -332,6 +337,107 @@ class RANSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTr
     }
 
     @Test
+    void testGetSetSeed() throws LockedException {
+        final var triangulator = new RANSACRobustSinglePoint3DTriangulator();
+
+        // check default value
+        assertNull(triangulator.getSeed());
+
+        // set new value
+        triangulator.setSeed(1234L);
+
+        // check correctness
+        assertEquals(1234L, triangulator.getSeed());
+
+        // set null again
+        triangulator.setSeed(null);
+
+        // check correctness
+        assertNull(triangulator.getSeed());
+    }
+
+    @Test
+    void testTriangulateWithSeed() throws LockedException, NotReadyException, RobustEstimatorException {
+        // data is generated using a fixed random generator so that the only source of
+        // non-determinism in the triangulator is the seed of its inner robust estimator
+        final var random = new Random(SEED_DATA);
+        final var randomizer = new UniformRandomizer(random);
+        final var errorRandomizer = new GaussianRandomizer(random, 0.0, STD_ERROR);
+
+        final var numViews = MAX_VIEWS;
+        final var point3D = new InhomogeneousPoint3D(
+                randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
+                randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
+                randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE));
+
+        final var points2D = new ArrayList<Point2D>();
+        final var cameras = new ArrayList<PinholeCamera>();
+        final var previousCameraCenter = new InhomogeneousPoint3D();
+        for (var i = 0; i < numViews; i++) {
+            final var intrinsic = new PinholeCameraIntrinsicParameters(
+                    randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH),
+                    randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH),
+                    randomizer.nextDouble(MIN_PRINCIPAL_POINT, MAX_PRINCIPAL_POINT),
+                    randomizer.nextDouble(MIN_PRINCIPAL_POINT, MAX_PRINCIPAL_POINT),
+                    randomizer.nextDouble(MIN_SKEWNESS, MAX_SKEWNESS));
+
+            final var rotation = new MatrixRotation3D(
+                    Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES)),
+                    Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES)),
+                    Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES)));
+
+            final var cameraCenter = new InhomogeneousPoint3D(
+                    previousCameraCenter.getInhomX() + randomizer.nextDouble(MIN_CAMERA_SEPARATION,
+                            MAX_CAMERA_SEPARATION),
+                    previousCameraCenter.getInhomY() + randomizer.nextDouble(MIN_CAMERA_SEPARATION,
+                            MAX_CAMERA_SEPARATION),
+                    previousCameraCenter.getInhomZ() + randomizer.nextDouble(MIN_CAMERA_SEPARATION,
+                            MAX_CAMERA_SEPARATION));
+
+            final var camera = new PinholeCamera(intrinsic, rotation, cameraCenter);
+            final var point2D = camera.project(point3D);
+
+            if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                // outlier
+                final var errorX = errorRandomizer.nextDouble();
+                final var errorY = errorRandomizer.nextDouble();
+                point2D.setInhomogeneousCoordinates(point2D.getInhomX() + errorX, point2D.getInhomY() + errorY);
+            } else {
+                // inlier
+            }
+
+            cameras.add(camera);
+            points2D.add(point2D);
+        }
+
+        // triangulate twice using the same seed, for several different seeds
+        for (final var seed : SEEDS) {
+            final var triangulator1 = new RANSACRobustSinglePoint3DTriangulator(points2D, cameras, this);
+            triangulator1.setThreshold(THRESHOLD);
+            triangulator1.setSeed(seed);
+            final var triangulated1 = triangulator1.triangulate();
+            final var iterations1 = triangulateNextIteration;
+            reset();
+
+            final var triangulator2 = new RANSACRobustSinglePoint3DTriangulator(points2D, cameras, this);
+            triangulator2.setThreshold(THRESHOLD);
+            triangulator2.setSeed(seed);
+            final var triangulated2 = triangulator2.triangulate();
+            final var iterations2 = triangulateNextIteration;
+            reset();
+
+            // results must be exactly equal
+            assertEquals(seed, triangulator1.getSeed());
+            assertEquals(seed, triangulator2.getSeed());
+            assertTrue(iterations1 > 0);
+            assertEquals(iterations1, iterations2);
+            assertEquals(triangulated1.getInhomX(), triangulated2.getInhomX(), 0.0);
+            assertEquals(triangulated1.getInhomY(), triangulated2.getInhomY(), 0.0);
+            assertEquals(triangulated1.getInhomZ(), triangulated2.getInhomZ(), 0.0);
+        }
+    }
+
+    @Test
     void testTriangulate() throws LockedException, NotReadyException, RobustEstimatorException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -463,6 +569,7 @@ class RANSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTr
         assertThrows(LockedException.class, () -> triangulator.setProgressDelta(0.5f));
         assertThrows(LockedException.class, () -> triangulator.setConfidence(0.5));
         assertThrows(LockedException.class, () -> triangulator.setMaxIterations(1));
+        assertThrows(LockedException.class, () -> triangulator.setSeed(1L));
         assertThrows(LockedException.class, () -> triangulator.setPointsAndCameras(null, null));
         assertThrows(LockedException.class, triangulator::triangulate);
         assertTrue(triangulator.isLocked());

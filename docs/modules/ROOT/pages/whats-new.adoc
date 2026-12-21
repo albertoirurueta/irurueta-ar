@@ -6,6 +6,9 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Added `getSeed()` / `setSeed(Long)` to the robust estimators and to `CameraCalibrator` (which seeds its homography,
+  image of the absolute conic and radial distortion estimators), `null` by default. A seeded calibration on the same
+  data is reproducible; to retry a non-converged fit, change the seed or set it to `null`.
 * ✨ Added the opt-in benchmark `ErrorOptimizationCameraCalibratorBenchmarkTest` (`-Dbenchmark=true`) and a
   "Performance and convergence" section in the camera calibration page, with measured times, the measurements behind the defaults and
   the non-convergence rate of `ErrorOptimizationCameraCalibrator`.

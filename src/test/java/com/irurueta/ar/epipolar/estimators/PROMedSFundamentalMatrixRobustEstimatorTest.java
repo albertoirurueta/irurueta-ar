@@ -474,6 +474,101 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
     }
 
     @Test
+    void testGetSetSeed() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
+        // check default value
+        assertNull(estimator.getSeed());
+
+        // set new value
+        estimator.setSeed(1234L);
+
+        // check correctness
+        assertEquals(1234L, estimator.getSeed());
+
+        // set null value
+        estimator.setSeed(null);
+
+        // check correctness
+        assertNull(estimator.getSeed());
+    }
+
+    @Test
+    void testEstimateWithSeed() throws LockedException, NotReadyException, RobustEstimatorException,
+            InvalidFundamentalMatrixException, NotAvailableException {
+        final var randomizer = new UniformRandomizer();
+        final var errorRandomizer = new GaussianRandomizer(0.0, STD_ERROR);
+
+        // two cameras
+        final var rotation = new MatrixRotation3D(Math.toRadians(12.0), Math.toRadians(11.0),
+                Math.toRadians(13.0));
+        final var intrinsic1 = new PinholeCameraIntrinsicParameters(120.0, 118.0, 95.0, 96.0, 0.0);
+        final var intrinsic2 = new PinholeCameraIntrinsicParameters(122.0, 119.0, 94.0, 97.0, 0.0);
+        final var center1 = new InhomogeneousPoint3D(-75.0, -70.0, -80.0);
+        final var center2 = new InhomogeneousPoint3D(center1.getInhomX() + 140.0, center1.getInhomY() + 140.0,
+                center1.getInhomZ() + 140.0);
+        final var camera1 = new PinholeCamera(intrinsic1, new MatrixRotation3D(0.0, 0.0, 0.0), center1);
+        final var camera2 = new PinholeCamera(intrinsic2, rotation, center2);
+
+        final var nPoints = 300;
+        final var points3D = new ArrayList<Point3D>();
+        for (var i = 0; i < nPoints; i++) {
+            points3D.add(new InhomogeneousPoint3D(randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
+                    randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
+                    randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE)));
+        }
+
+        final var leftPoints = camera1.project(points3D);
+        final var rightPoints = camera2.project(points3D);
+
+        // add outliers
+        final var outlier = new boolean[nPoints];
+        final var leftPointsWithError = new ArrayList<Point2D>();
+        final var rightPointsWithError = new ArrayList<Point2D>();
+        for (var i = 0; i < nPoints; i++) {
+            final var leftPoint = leftPoints.get(i);
+            final var rightPoint = rightPoints.get(i);
+            if (randomizer.nextInt(0, 100) < 30) {
+                outlier[i] = true;
+                leftPointsWithError.add(new HomogeneousPoint2D(leftPoint.getInhomX() + errorRandomizer.nextDouble(),
+                        leftPoint.getInhomY() + errorRandomizer.nextDouble(), 1.0));
+                rightPointsWithError.add(new HomogeneousPoint2D(
+                        rightPoint.getInhomX() + errorRandomizer.nextDouble(),
+                        rightPoint.getInhomY() + errorRandomizer.nextDouble(), 1.0));
+            } else {
+                leftPointsWithError.add(leftPoint);
+                rightPointsWithError.add(rightPoint);
+            }
+        }
+
+        final var qualityScores = new double[nPoints];
+        for (var i = 0; i < nPoints; i++) {
+            // distinct scores, with lower scores for corrupted points
+            qualityScores[i] = (outlier[i] ? 0.1 : 1.0) + 1e-6 * i;
+        }
+
+        // estimate twice with the same seed
+        final var seed = 1234L;
+        final var estimator1 = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPointsWithError, rightPointsWithError);
+        estimator1.setStopThreshold(STOP_THRESHOLD);
+        estimator1.setResultRefined(false);
+        estimator1.setSeed(seed);
+        assertEquals(seed, estimator1.getSeed());
+
+        final var estimator2 = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPointsWithError, rightPointsWithError);
+        estimator2.setStopThreshold(STOP_THRESHOLD);
+        estimator2.setResultRefined(false);
+        estimator2.setSeed(seed);
+
+        final var fundMatrix1 = estimator1.estimate();
+        final var fundMatrix2 = estimator2.estimate();
+
+        // both results must be exactly equal
+        assertArrayEquals(fundMatrix1.getInternalMatrix().getBuffer(), fundMatrix2.getInternalMatrix().getBuffer(),
+                0.0);
+    }
+
+    @Test
     void testIsSetResultRefined() throws LockedException {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
@@ -1904,6 +1999,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertThrows(LockedException.class, () -> estimator.setConfidence(0.5));
         assertThrows(LockedException.class, () -> estimator.setListener(null));
         assertThrows(LockedException.class, () -> estimator.setMaxIterations(10));
+        assertThrows(LockedException.class, () -> estimator.setSeed(1L));
         assertThrows(LockedException.class, () -> estimator.setPoints(null, null));
         assertThrows(LockedException.class, () -> estimator.setProgressDelta(0.5f));
         assertThrows(LockedException.class, () -> estimator.setStopThreshold(0.5));

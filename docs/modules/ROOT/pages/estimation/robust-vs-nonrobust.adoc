@@ -64,6 +64,9 @@ Every domain in `irurueta-ar` exposes one concrete class per row above, named
 plus an abstract `<Thing>RobustEstimator` base class with a `create(...)` factory that switches on
 `RobustEstimatorMethod`.
 
+The random sampling of these estimators can be made reproducible: `setSeed(Long)` fixes it, so the same seed and data
+always give the same result, and `getSeed()` returns `null` (unseeded sampling) by default.
+
 === Inlier threshold and iteration count
 
 For threshold-based methods (RANSAC, MSAC, PROSAC), a point is accepted as an inlier when its residual is

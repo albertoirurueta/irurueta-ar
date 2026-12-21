@@ -57,6 +57,12 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
     private static final double MIN_RANDOM_VALUE = -50.0;
     private static final double MAX_RANDOM_VALUE = -10.0;
 
+    /**
+     * Seed of the robust estimators of the calibrations that must converge. With it, the simulations of these tests
+     * converge in far fewer passes than the iteration limit.
+     */
+    private static final long ESTIMATOR_SEED = 4L;
+
     private static final double ABSOLUTE_ERROR = 5e-6;
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 5e-1;
 
@@ -978,6 +984,76 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
                 assertNull(qualityScores);
             }
         }
+    }
+
+    @Test
+    void testGetSetSeed() throws LockedException {
+        final var calibrator = new ErrorOptimizationCameraCalibrator();
+
+        // check default value
+        assertNull(calibrator.getSeed());
+        assertNull(calibrator.getHomographyEstimator().getSeed());
+        assertNull(calibrator.getIACEstimator().getSeed());
+        assertNull(calibrator.getDistortionEstimator().getSeed());
+
+        // set new value
+        calibrator.setSeed(123L);
+
+        // check correctness
+        assertEquals(123L, calibrator.getSeed());
+        assertEquals(123L, calibrator.getHomographyEstimator().getSeed());
+        assertEquals(123L, calibrator.getIACEstimator().getSeed());
+        assertEquals(123L, calibrator.getDistortionEstimator().getSeed());
+
+        // clear value
+        calibrator.setSeed(null);
+
+        assertNull(calibrator.getSeed());
+        assertNull(calibrator.getHomographyEstimator().getSeed());
+        assertNull(calibrator.getIACEstimator().getSeed());
+        assertNull(calibrator.getDistortionEstimator().getSeed());
+    }
+
+    @Test
+    void testSeedIsKeptWhenEstimatorMethodsChange() throws LockedException {
+        final var calibrator = new ErrorOptimizationCameraCalibrator();
+        calibrator.setSeed(456L);
+
+        calibrator.setHomographyMethod(RobustEstimatorMethod.RANSAC);
+        assertEquals(456L, calibrator.getHomographyEstimator().getSeed());
+        calibrator.setHomographyMethod(RobustEstimatorMethod.MSAC);
+        assertEquals(456L, calibrator.getHomographyEstimator().getSeed());
+
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.RANSAC);
+        assertEquals(456L, calibrator.getIACEstimator().getSeed());
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.MSAC);
+        assertEquals(456L, calibrator.getIACEstimator().getSeed());
+
+        calibrator.setDistortionMethod(RobustEstimatorMethod.RANSAC);
+        assertEquals(456L, calibrator.getDistortionEstimator().getSeed());
+        calibrator.setDistortionMethod(RobustEstimatorMethod.MSAC);
+        assertEquals(456L, calibrator.getDistortionEstimator().getSeed());
+
+        assertEquals(456L, calibrator.getSeed());
+    }
+
+    @Test
+    void testCalibrateWithSameSeedIsReproducible() throws Exception {
+        final var simulation = new CalibrationSimulation(1, 12, 0.5);
+        final var calibrator1 = simulation.createCalibrator();
+        final var calibrator2 = simulation.createCalibrator();
+        calibrator1.setSeed(789L);
+        calibrator2.setSeed(789L);
+
+        calibrator1.calibrate();
+        calibrator2.calibrate();
+
+        assertSameResult(calibrator1, calibrator2);
+
+        // repeating the calibration on the same instance also gives the same result
+        calibrator1.calibrate();
+
+        assertSameResult(calibrator1, calibrator2);
     }
 
     @Test
@@ -3194,26 +3270,21 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
 
     @Test
     void testFitIsRunAndImprovesReprojectionError() throws Exception {
-        // the initial estimate comes from robust estimators that cannot be seeded; with the defaults, about 5% of
-        // calibrations of this simulation do not converge (benchmark, docs), and all of them converge when
-        // retried, so up to 3 attempts make a spurious failure about (5%)^3 = 0.0125% likely
-        CalibrationSimulation simulation = null;
-        ErrorOptimizationCameraCalibrator calibrator = null;
-        for (var attempt = 0; attempt < 3; attempt++) {
-            simulation = new CalibrationSimulation(1, 12, 0.5);
-            calibrator = simulation.createCalibrator();
-            calibrator.calibrate();
-            assertTrue(calibrator.getFittedReprojectionError() <= calibrator.getInitialReprojectionError());
-            if (calibrator.isFitConverged()) {
-                break;
-            }
-        }
+        // the seed of the robust estimators is fixed so that the initial estimate, and thus the whole calibration, is
+        // reproducible; it is one for which the fit converges well before the iteration limit
+        // (about 100 to 150 passes of the 1000 allowed in the first two tests), so that small floating-point
+        // differences between platforms do not change the outcome
+        final var simulation = new CalibrationSimulation(1, 12, 0.5);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setSeed(ESTIMATOR_SEED);
+        calibrator.calibrate();
+        assertTrue(calibrator.getFittedReprojectionError() <= calibrator.getInitialReprojectionError());
 
         final var initialError = calibrator.getInitialReprojectionError();
         final var fittedError = calibrator.getFittedReprojectionError();
         Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
-                "Fit: initial error {0} fitted error {1} converged {2}",
-                new Object[]{initialError, fittedError, calibrator.isFitConverged()});
+                "Fit: initial error {0} fitted error {1} converged {2} passes {3}",
+                new Object[]{initialError, fittedError, calibrator.isFitConverged(), calibrator.getFitPasses()});
 
         assertTrue(calibrator.isFitConverged());
         assertTrue(fittedError < initialError);
@@ -3370,33 +3441,30 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
 
     @Test
     void testFitIgnoresOutliers() throws Exception {
-        // the initial estimate comes from robust estimators that cannot be seeded; with the defaults, about 5% of
-        // calibrations of this simulation do not converge (benchmark, docs), so up to 3 attempts make a spurious
-        // failure about (5%)^3 = 0.0125% likely
-        ErrorOptimizationCameraCalibrator calibrator = null;
-        for (var attempt = 0; attempt < 3; attempt++) {
-            final var simulation = new CalibrationSimulation(5, 12, 0.5);
-            // displaces a couple of markers of each view by 100 pixels
-            for (final var sample : simulation.samples) {
-                final var markers = sample.getSampledMarkers();
-                for (final var pos : new int[]{1, 7}) {
-                    final var marker = markers.get(pos);
-                    markers.set(pos, new InhomogeneousPoint2D(marker.getInhomX() + 100.0,
-                            marker.getInhomY() - 100.0));
-                }
-            }
-            calibrator = simulation.createCalibrator();
-            calibrator.calibrate();
-            if (calibrator.isFitConverged()) {
-                break;
+        // the seed of the robust estimators is fixed so that the initial estimate, and thus the whole calibration, is
+        // reproducible; it is one for which the fit converges well before the iteration limit
+        // (about 100 to 150 passes of the 1000 allowed in the first two tests), so that small floating-point
+        // differences between platforms do not change the outcome
+        final var simulation = new CalibrationSimulation(5, 12, 0.5);
+        // displaces a couple of markers of each view by 100 pixels
+        for (final var sample : simulation.samples) {
+            final var markers = sample.getSampledMarkers();
+            for (final var pos : new int[]{1, 7}) {
+                final var marker = markers.get(pos);
+                markers.set(pos, new InhomogeneousPoint2D(marker.getInhomX() + 100.0,
+                        marker.getInhomY() - 100.0));
             }
         }
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setSeed(ESTIMATOR_SEED);
+        calibrator.calibrate();
 
         Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
-                "Outliers: initial error {0} fitted error {1} converged {2} focal length {3}",
+                "Outliers: initial error {0} fitted error {1} converged {2} focal length {3} passes {4}",
                 new Object[]{calibrator.getInitialReprojectionError(), calibrator.getFittedReprojectionError(),
                         calibrator.isFitConverged(),
-                        calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength()});
+                        calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength(),
+                        calibrator.getFitPasses()});
         assertTrue(calibrator.isFitConverged());
         // outliers are left out of the final fit, so its error is the one of the noise (0.5 pixels)
         assertTrue(calibrator.getFittedReprojectionError() < 1.0);
@@ -3507,68 +3575,62 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
 
     @Test
     void testFittingProgressAdvancesBeforeConvergence() throws Exception {
-        // the initial estimate comes from robust estimators that cannot be seeded; with the defaults, about 5% of
-        // calibrations of this simulation do not converge (benchmark, docs), so up to 3 attempts make a spurious
-        // failure about (5%)^3 = 0.0125% likely
-        List<Float> fitProgresses = null;
-        var converged = false;
-        for (var attempt = 0; attempt < 3; attempt++) {
-            final var simulation = new CalibrationSimulation(5 + attempt, 12, 0.5);
-            final var calibrator = simulation.createCalibrator();
-            calibrator.setProgressDelta(0.001f);
+        // the seed of the robust estimators is fixed so that the initial estimate, and thus the whole calibration, is
+        // reproducible; it is one for which the fit converges well before the iteration limit
+        // (about 100 to 150 passes of the 1000 allowed in the first two tests), so that small floating-point
+        // differences between platforms do not change the outcome
+        final var simulation = new CalibrationSimulation(5, 12, 0.5);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setSeed(ESTIMATOR_SEED);
+        calibrator.setProgressDelta(0.001f);
 
-            final var progresses = new ArrayList<Float>();
-            final var intrinsicStageEnded = new boolean[1];
-            calibrator.setListener(new CameraCalibratorListener() {
-                @Override
-                public void onCalibrateStart(final CameraCalibrator calibrator) {
-                    // no action needed
-                }
-
-                @Override
-                public void onCalibrateEnd(final CameraCalibrator calibrator) {
-                    // no action needed
-                }
-
-                @Override
-                public void onCalibrateProgressChange(final CameraCalibrator calibrator, final float progress) {
-                    if (intrinsicStageEnded[0]) {
-                        progresses.add(progress);
-                    }
-                }
-
-                @Override
-                public void onIntrinsicParametersEstimationStarts(final CameraCalibrator calibrator) {
-                    // no action needed
-                }
-
-                @Override
-                public void onIntrinsicParametersEstimationEnds(final CameraCalibrator calibrator,
-                                                                final PinholeCameraIntrinsicParameters intrinsic) {
-                    intrinsicStageEnded[0] = true;
-                }
-
-                @Override
-                public void onRadialDistortionEstimationStarts(final CameraCalibrator calibrator) {
-                    // no action needed
-                }
-
-                @Override
-                public void onRadialDistortionEstimationEnds(final CameraCalibrator calibrator,
-                                                             final RadialDistortion distortion) {
-                    // no action needed
-                }
-            });
-
-            calibrator.calibrate();
-            fitProgresses = progresses;
-            converged = calibrator.isFitConverged();
-            if (converged) {
-                break;
+        final var progresses = new ArrayList<Float>();
+        final var intrinsicStageEnded = new boolean[1];
+        calibrator.setListener(new CameraCalibratorListener() {
+            @Override
+            public void onCalibrateStart(final CameraCalibrator calibrator) {
+                // no action needed
             }
-        }
+
+            @Override
+            public void onCalibrateEnd(final CameraCalibrator calibrator) {
+                // no action needed
+            }
+
+            @Override
+            public void onCalibrateProgressChange(final CameraCalibrator calibrator, final float progress) {
+                if (intrinsicStageEnded[0]) {
+                    progresses.add(progress);
+                }
+            }
+
+            @Override
+            public void onIntrinsicParametersEstimationStarts(final CameraCalibrator calibrator) {
+                // no action needed
+            }
+
+            @Override
+            public void onIntrinsicParametersEstimationEnds(final CameraCalibrator calibrator,
+                                                            final PinholeCameraIntrinsicParameters intrinsic) {
+                intrinsicStageEnded[0] = true;
+            }
+
+            @Override
+            public void onRadialDistortionEstimationStarts(final CameraCalibrator calibrator) {
+                // no action needed
+            }
+
+            @Override
+            public void onRadialDistortionEstimationEnds(final CameraCalibrator calibrator,
+                                                         final RadialDistortion distortion) {
+                // no action needed
+            }
+        });
+
+        calibrator.calibrate();
+        final var fitProgresses = progresses;
         // a fit that stops early (not converged) cannot show steady progress
-        assertTrue(converged);
+        assertTrue(calibrator.isFitConverged());
 
         final var lower = 2.0f / 3.0f;
         final var distinct = new java.util.TreeSet<Float>();
@@ -3780,6 +3842,7 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
         assertThrows(LockedException.class, () -> calibrator.setFocalDistanceAspectRatioKnown(true));
         assertThrows(LockedException.class, () -> calibrator.setFocalDistanceAspectRatio(0.5));
         assertThrows(LockedException.class, () -> calibrator.setProgressDelta(0.5f));
+        assertThrows(LockedException.class, () -> calibrator.setSeed(1L));
         assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorThreshold(0.5));
         assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorConfidence(0.5));
         assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorMaxIterations(10));
@@ -3789,5 +3852,18 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
         assertThrows(LockedException.class, () -> calibrator.setListener(this));
         assertThrows(LockedException.class, calibrator::calibrate);
         assertTrue(calibrator.isLocked());
+    }
+
+    private static void assertSameResult(final ErrorOptimizationCameraCalibrator calibrator1, final ErrorOptimizationCameraCalibrator calibrator2) {
+        final var intrinsic1 = calibrator1.getEstimatedIntrinsicParameters();
+        final var intrinsic2 = calibrator2.getEstimatedIntrinsicParameters();
+        assertEquals(intrinsic1.getHorizontalFocalLength(), intrinsic2.getHorizontalFocalLength(), 0.0);
+        assertEquals(intrinsic1.getVerticalFocalLength(), intrinsic2.getVerticalFocalLength(), 0.0);
+        assertEquals(intrinsic1.getHorizontalPrincipalPoint(), intrinsic2.getHorizontalPrincipalPoint(), 0.0);
+        assertEquals(intrinsic1.getVerticalPrincipalPoint(), intrinsic2.getVerticalPrincipalPoint(), 0.0);
+        assertEquals(intrinsic1.getSkewness(), intrinsic2.getSkewness(), 0.0);
+        assertEquals(calibrator1.getDistortion().getK1(), calibrator2.getDistortion().getK1(), 0.0);
+        assertEquals(calibrator1.getDistortion().getK2(), calibrator2.getDistortion().getK2(), 0.0);
+        assertEquals(calibrator1.getFitPasses(), calibrator2.getFitPasses());
     }
 }

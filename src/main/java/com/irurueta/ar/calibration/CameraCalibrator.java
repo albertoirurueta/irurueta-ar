@@ -210,6 +210,12 @@ public abstract class CameraCalibrator {
     protected ImageOfAbsoluteConicRobustEstimatorListener iacEstimatorListener;
 
     /**
+     * Seed of the random sampling of the robust estimators used by this calibrator, or null (default) for
+     * unseeded sampling.
+     */
+    protected Long seed;
+
+    /**
      * Indicates whether this instance is locked because calibration is in
      * progress.
      */
@@ -729,6 +735,35 @@ public abstract class CameraCalibrator {
         }
 
         iacEstimator.setFocalDistanceAspectRatio(focalDistanceAspectRatio);
+    }
+
+    /**
+     * Returns the seed of the random sampling of the robust estimators used by this calibrator.
+     * A null value (default) means unseeded sampling.
+     *
+     * @return seed or null if sampling is not seeded.
+     */
+    public Long getSeed() {
+        return seed;
+    }
+
+    /**
+     * Sets the seed of the random sampling of the robust estimators used by this calibrator.
+     * The same seed is set on the homography estimator and on the image of absolute conic estimator (and, in
+     * subclasses that estimate radial distortion, on the radial distortion estimator). A null value (default)
+     * means unseeded sampling. A seeded calibration repeated on the same data gives the same result.
+     *
+     * @param seed seed to be set or null to disable seeding.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setSeed(final Long seed) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+
+        this.seed = seed;
+        homographyEstimator.setSeed(seed);
+        iacEstimator.setSeed(seed);
     }
 
     /**
@@ -1516,7 +1551,9 @@ public abstract class CameraCalibrator {
             var threshold = 0.0;
             var confidence = 0.0;
             var maxIterations = 0;
+            Long previousSeed = null;
             if (previousAvailable) {
+                previousSeed = homographyEstimator.getSeed();
                 threshold = getHomographyEstimatorThreshold();
                 confidence = getHomographyEstimatorConfidence();
                 maxIterations = getHomographyEstimatorMaxIterations();
@@ -1532,6 +1569,7 @@ public abstract class CameraCalibrator {
                     setHomographyEstimatorThreshold(threshold);
                     setHomographyEstimatorConfidence(confidence);
                     setHomographyEstimatorMaxIterations(maxIterations);
+                    homographyEstimator.setSeed(previousSeed);
                 } catch (final LockedException e) {
                     Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,
                             "Could not reconfigure homography estimator", e);
@@ -1559,7 +1597,9 @@ public abstract class CameraCalibrator {
             var principalPointAtOrigin = false;
             var focalDistanceAspectRatioKnown = false;
             var focalDistanceAspectRatio = 0.0;
+            Long previousSeed = null;
             if (previousAvailable) {
+                previousSeed = iacEstimator.getSeed();
                 threshold = getIACEstimatorThreshold();
                 confidence = getIACEstimatorConfidence();
                 maxIterations = getIACEstimatorMaxIterations();
@@ -1582,6 +1622,7 @@ public abstract class CameraCalibrator {
                     setPrincipalPointAtOrigin(principalPointAtOrigin);
                     setFocalDistanceAspectRatioKnown(focalDistanceAspectRatioKnown);
                     setFocalDistanceAspectRatio(focalDistanceAspectRatio);
+                    iacEstimator.setSeed(previousSeed);
                 } catch (final LockedException e) {
                     Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,
                             "Could not reconfigure IAC estimator", e);
