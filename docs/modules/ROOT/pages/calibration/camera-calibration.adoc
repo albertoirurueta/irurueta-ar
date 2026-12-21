@@ -149,8 +149,8 @@ simulation (simulation and estimator seeds 0 to 99) did not converge in 2 cases 
 iteration limit) and in 2 cases with 20 views (1 by the iteration limit and 1 by a singular matrix). The 3 that reached
 the iteration limit started from a poor initial estimate (an initial focal distance error of thousands of pixels,
 produced by the randomized robust estimators). All 4 converged when the calibration was repeated on the same data with
-another estimator seed. The benchmark was run twice and both runs gave identical tables, with 57072 passes in total for
-12 views and 46910 for 20 views (digests of the passes dd8bb181 and 49c2345f), so the pass counts are reproducible for a
+another estimator seed. The benchmark was run twice and both runs gave identical tables, with 28486 passes in total for
+12 views and 23405 for 20 views (digests of the passes dd8bb181 and 49c2345f), so the pass counts are reproducible for a
 given seed. These rates are not comparable with the ones of the previous version of this page (4 and 6 of 100, measured
 with a tolerance of 1e-12 and unseeded estimators), because the runs and the settings are different.
 

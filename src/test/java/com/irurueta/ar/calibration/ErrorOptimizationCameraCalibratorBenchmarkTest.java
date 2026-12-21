@@ -146,12 +146,14 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
             var singular = 0;
             var other = 0;
             var retryConverges = 0;
+            var totalPasses = 0L;
             // passes and outcome of every calibration (retries included), to compare two runs of the benchmark
             final var outcomes = new ArrayList<Integer>();
             for (var seed = 0; seed < NON_CONVERGENCE_RUNS; seed++) {
                 final var sim = new CalibrationSimulation(seed, views, NOISE);
                 final var r = run(sim, seed, 0, 0.0);
                 outcomes.add(outcome(r));
+                totalPasses += r.passes;
                 if (r.failed) {
                     failed++;
                     continue;
@@ -182,6 +184,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                 for (var attempt = 0; attempt < 3 && !converges; attempt++) {
                     final var retry = run(sim, seed + NON_CONVERGENCE_RUNS * (attempt + 1L), 0, 0.0);
                     outcomes.add(outcome(retry));
+                    totalPasses += retry.passes;
                     converges = !retry.failed && retry.converged;
                 }
                 if (converges) {
@@ -194,7 +197,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
             summary.add(new String[]{String.valueOf(views), String.valueOf(NON_CONVERGENCE_RUNS),
                     String.valueOf(notConverged), String.valueOf(failed), String.valueOf(iterationLimit),
                     String.valueOf(singular), String.valueOf(other), String.valueOf(retryConverges),
-                    String.valueOf(outcomes.stream().mapToLong(Integer::longValue).sum()),
+                    String.valueOf(totalPasses),
                     String.format(Locale.ROOT, "%08x", outcomes.hashCode())});
         }
         table("Non-convergence rate (" + NOISE + " px noise, default settings, simulation and estimator seeds 0-"
@@ -309,8 +312,8 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     }
 
     /**
-     * Calibrates a simulation created with the given seed, using the same seed for the robust estimators of the
-     * calibrator unless another one is given.
+     * Calibrates a simulation created with the given seed, using the given estimator seed for the robust estimators
+     * of the calibrator.
      */
     private static Run run(final long seed, final int views, final double noise, final long estimatorSeed,
                            final int maxIters, final double tolerance) throws Exception {
