@@ -50,21 +50,15 @@ class CalibrationSimulation {
     PinholeCameraIntrinsicParameters initialIntrinsic;
     double initialK1;
 
-    CalibrationSimulation(final long seed, final int numViews, final double noiseStd) throws Exception {
-        this(seed, numViews, noiseStd, 0.0);
-    }
-
     /**
      * Creates a simulation.
      *
-     * @param seed            seed of the random generator, so that the simulation is reproducible.
-     * @param numViews        number of views of the pattern.
-     * @param noiseStd        standard deviation of the gaussian noise added to each marker, in pixels.
-     * @param outlierFraction fraction (0 to 1) of markers replaced by outliers displaced 50 to 100 pixels.
+     * @param seed     seed of the random generator, so that the simulation is reproducible.
+     * @param numViews number of views of the pattern.
+     * @param noiseStd standard deviation of the gaussian noise added to each marker, in pixels.
      * @throws Exception if the simulation cannot be built.
      */
-    CalibrationSimulation(final long seed, final int numViews, final double noiseStd,
-                          final double outlierFraction) throws Exception {
+    CalibrationSimulation(final long seed, final int numViews, final double noiseStd) throws Exception {
         final var random = new Random(seed);
         final var intrinsic = new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, FOCAL_LENGTH,
                 PRINCIPAL_POINT_X, PRINCIPAL_POINT_Y, 0.0);
@@ -88,13 +82,8 @@ class CalibrationSimulation {
             final var distorted = distortion.distort(camera.project(points3D));
             final var noisy = new ArrayList<Point2D>();
             for (final var point : distorted) {
-                var dx = random.nextGaussian() * noiseStd;
-                var dy = random.nextGaussian() * noiseStd;
-                if (outlierFraction > 0.0 && random.nextDouble() < outlierFraction) {
-                    dx += (random.nextBoolean() ? 1.0 : -1.0) * (50.0 + random.nextDouble() * 50.0);
-                    dy += (random.nextBoolean() ? 1.0 : -1.0) * (50.0 + random.nextDouble() * 50.0);
-                }
-                noisy.add(new InhomogeneousPoint2D(point.getInhomX() + dx, point.getInhomY() + dy));
+                noisy.add(new InhomogeneousPoint2D(point.getInhomX() + random.nextGaussian() * noiseStd,
+                        point.getInhomY() + random.nextGaussian() * noiseStd));
             }
             samples.add(new CameraCalibratorSample(noisy));
         }

@@ -257,10 +257,17 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
     /**
      * Indicates the points that are not used by the fit: sampled markers that are not finite, markers that
-     * cannot be evaluated for the initial parameters and outliers found after the first fit. It is null when
-     * no fit is being run.
+     * cannot be evaluated for the initial parameters and the outliers found for the current parameters. It is
+     * null when no fit is being run.
      */
     private boolean[] ignoredPoints;
+
+    /**
+     * Indicates the points that can never be used by the fit: sampled markers that are not finite and markers
+     * that cannot be evaluated for the initial parameters. Outliers are not included, because they are searched
+     * again every time the parameters change.
+     */
+    private boolean[] unusablePoints;
 
     /**
      * Constructor.
@@ -629,12 +636,14 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             var evaluator = createEvaluator(totalHomographies, y);
 
             // sampled markers that are not finite and markers that cannot be evaluated are not fitted
-            ignoredPoints = findIgnoredPoints(evaluator, x, y);
+            unusablePoints = findIgnoredPoints(evaluator, x, y);
+            ignoredPoints = unusablePoints.clone();
             initialReprojectionError = computeReprojectionError(idealFallbackPatternMarkers);
 
             // outliers are also looked for before the first fit: the solver minimizes the sum of squared distances,
             // so with outliers it can move away from the initial parameters, and the residuals of the fitted
-            // parameters would then not be a reliable reference to detect them
+            // parameters would then not be a reliable reference to detect them. The initial parameters can be
+            // poor, so this selection is provisional: it is made again from scratch after the fit
             ignoreOutliers(idealFallbackPatternMarkers);
 
             // fits function
@@ -643,7 +652,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             fitConverged = fit(evaluator, x, y, idealFallbackPatternMarkers);
 
             if (ignoreOutliers(idealFallbackPatternMarkers)) {
-                // least squares are not robust, so the fit is repeated without the outliers, starting from the
+                // least squares are not robust, so the fit is repeated without the outliers found for the fitted
+                // parameters (which can differ from the ones found for the initial parameters), starting from the
                 // parameters that have just been fitted
                 evaluator = createEvaluator(totalHomographies, y);
                 fitProgressBase = FIRST_FIT_PROGRESS_WEIGHT;
@@ -808,34 +818,33 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
-     * Marks as ignored the points whose re-projection error for current parameters is much larger than the
-     * typical one, using the median of the errors as a robust estimation of their deviation.
+     * Selects again, from scratch, the points whose re-projection error for current parameters is much larger than
+     * the typical one, using the median of the errors as a robust estimation of their deviation. All usable
+     * markers are evaluated, so a marker taken as an outlier for previous parameters is used again if its error
+     * is no longer large.
      *
      * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
-     * @return true if any outlier was found, false otherwise.
+     * @return true if the points being ignored have changed, false otherwise.
      */
     private boolean ignoreOutliers(final List<Point2D> idealFallbackPatternMarkers) {
+        final var previous = ignoredPoints;
+        ignoredPoints = unusablePoints.clone();
+
         final var errors = computePointErrors(idealFallbackPatternMarkers);
         final var sorted = Arrays.stream(errors).filter(Double::isFinite).sorted().toArray();
-        if (sorted.length == 0) {
-            return false;
-        }
-
-        final var median = sorted[sorted.length / 2];
-        if (median < MIN_MEDIAN_ERROR) {
-            return false;
-        }
-
-        final var threshold = OUTLIER_FACTOR * MEDIAN_TO_STD * median;
-        var found = false;
-        final var numPoints = Math.min(errors.length, ignoredPoints.length);
-        for (var i = 0; i < numPoints; i++) {
-            if (errors[i] > threshold) {
-                ignoredPoints[i] = true;
-                found = true;
+        if (sorted.length > 0) {
+            final var median = sorted[sorted.length / 2];
+            if (median >= MIN_MEDIAN_ERROR) {
+                final var threshold = OUTLIER_FACTOR * MEDIAN_TO_STD * median;
+                final var numPoints = Math.min(errors.length, ignoredPoints.length);
+                for (var i = 0; i < numPoints; i++) {
+                    if (errors[i] > threshold) {
+                        ignoredPoints[i] = true;
+                    }
+                }
             }
         }
-        return found;
+        return !Arrays.equals(previous, ignoredPoints);
     }
 
     /**
@@ -1393,7 +1402,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * @return average re-projection error. Markers whose projection cannot be distorted, such as the ones projected at
      * infinity, are ignored.
      */
-    private double computeReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
+    double computeReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
         var totalPoints = 0;
         var avgError = 0.0;
         for (final var error : computePointErrors(idealFallbackPatternMarkers)) {

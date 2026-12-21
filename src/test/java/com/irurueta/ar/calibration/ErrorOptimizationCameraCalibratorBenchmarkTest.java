@@ -199,6 +199,25 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     void defaultsGrid() throws Exception {
         final var rows = new ArrayList<String[]>();
         final var stats = new ArrayList<double[]>();
+
+        // the robust estimators of the initial estimate cannot be seeded, so the defaults are measured twice: the
+        // difference between both rows is the run-to-run spread the other rows must be read against
+        final var repeated = new ArrayList<Run>();
+        var repeatedNotConverged = 0;
+        for (var seed = 0; seed < GRID_SEEDS; seed++) {
+            final var r = run(seed, GRID_VIEWS, NOISE, 0, 0.0);
+            if (r.failed || !r.converged) {
+                repeatedNotConverged++;
+            }
+            if (!r.failed) {
+                repeated.add(r);
+            }
+        }
+        final var spreadRow = new String[]{"defaults (repeated)", "", String.valueOf(repeatedNotConverged),
+                f(median(repeated, x -> x.totalMs), 0), f(median(repeated, x -> x.passes), 0),
+                f(median(repeated, x -> x.focalError), 4), f(median(repeated, x -> x.principalPointError), 4),
+                f(median(repeated, x -> x.k1Error), 4), "spread only"};
+
         for (final var tol : GRID_TOLERANCES) {
             for (final var iters : GRID_MAX_ITERS) {
                 final var runs = new ArrayList<Run>();
@@ -222,8 +241,8 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
             }
         }
 
-        // rule: largest tolerance and smallest number of iterations whose median errors stay within 1% (relative)
-        // of the ones of the current defaults (first row) and whose non-convergence is not higher
+        // rule: largest tolerance and smallest number of iterations whose median errors are not more than 1%
+        // (relative) above the ones of the current defaults (first row) and whose non-convergence is not higher
         final var base = stats.get(0);
         double[] winner = null;
         var winnerIndex = -1;
@@ -236,6 +255,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                 winnerIndex = i;
             }
         }
+        rows.add(spreadRow);
         table("Defaults grid (" + GRID_VIEWS + " views, " + NOISE + " px noise, " + GRID_SEEDS + " seeds per row, medians)",
                 new String[]{"tolerance", "max iters", "not converged", "median total ms", "median passes",
                         "median f err (%)", "median pp err (px)", "median k1 err (%)", "meets rule"}, rows);
@@ -254,7 +274,8 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     }
 
     private static boolean within(final double value, final double reference) {
-        return Math.abs(value - reference) <= RULE_RELATIVE_MARGIN * Math.abs(reference);
+        // one-sided: an error lower than the reference always meets the rule
+        return value <= reference * (1.0 + RULE_RELATIVE_MARGIN);
     }
 
     private static double median(final List<Run> runs, final ToDoubleFunction<Run> getter) {

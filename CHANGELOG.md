@@ -27,7 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ErrorOptimizationCameraCalibrator`: fitting progress now follows the convergence of the fit instead of the maximum
   number of iterations, so it advances visibly when the fit converges early, and it is reset for the outlier re-fit
   (#55).
-- `ErrorOptimizationCameraCalibrator`: `estimateRadialDistortion` now runs an `ignoreOutliers` pass before the fit
+- `ErrorOptimizationCameraCalibrator`: outliers are now also searched before the first fit, using the initial
+  parameters. The selection is provisional: it is made again from scratch with the fitted parameters, so a marker
+  rejected because of a poor initial estimate is used again, and the fit is only repeated when the selection changes
   (#55).
 - The defaults of `ErrorOptimizationCameraCalibrator` (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS` = 1000 and
   `DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE` = 1e-12) were confirmed by measurement and are unchanged (#55).

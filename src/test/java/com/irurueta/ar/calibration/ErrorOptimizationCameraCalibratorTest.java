@@ -3203,17 +3203,7 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
             calibrator = simulation.createCalibrator();
             calibrator.calibrate();
             assertTrue(calibrator.getFittedReprojectionError() <= calibrator.getInitialReprojectionError());
-            // a fit that converges from a poor random initial estimate can still end in a poorly conditioned
-            // minimum (measured in about 4% of runs), so accuracy is part of the retry condition too
-            final var estimated = calibrator.getEstimatedIntrinsicParameters();
-            if (calibrator.isFitConverged()
-                    && Math.abs(estimated.getHorizontalFocalLength() - CalibrationSimulation.FOCAL_LENGTH)
-                    <= 0.05 * CalibrationSimulation.FOCAL_LENGTH
-                    && Math.abs(estimated.getHorizontalPrincipalPoint()
-                    - CalibrationSimulation.PRINCIPAL_POINT_X) <= 20.0
-                    && Math.abs(estimated.getVerticalPrincipalPoint()
-                    - CalibrationSimulation.PRINCIPAL_POINT_Y) <= 20.0
-                    && Math.abs(calibrator.getDistortion().getK1() - CalibrationSimulation.K1) <= 0.05) {
+            if (calibrator.isFitConverged()) {
                 break;
             }
         }
@@ -3468,6 +3458,53 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
     }
 
     @Test
+    void testFallbackKeepsFitWithHigherMeanDistanceAndLowerSumOfSquares() throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        final var numViews = calibrator.samples.size();
+        final var idealMarkers = createIdealMarkers();
+        final var markersPerView = idealMarkers.size();
+        final var numPoints = numViews * markersPerView;
+
+        // a single marker far from its true position: the initial (true) parameters have a zero error for every
+        // other marker, which is the lowest possible mean distance, but not the lowest sum of squares
+        final var displaced = calibrator.samples.get(0).getSampledMarkers().get(0);
+        displaced.setInhomogeneousCoordinates(displaced.getInhomX() + 30.0, displaced.getInhomY() + 30.0);
+
+        final var indexToView = new int[numPoints];
+        final var x = new Matrix(numPoints, 2);
+        final var y = new Matrix(numPoints, 2);
+        for (var i = 0; i < numPoints; i++) {
+            indexToView[i] = i / markersPerView;
+            final var marker = idealMarkers.get(i % markersPerView);
+            x.setElementAt(i, 0, marker.getInhomX());
+            x.setElementAt(i, 1, marker.getInhomY());
+            final var sampled = calibrator.samples.get(indexToView[i]).getSampledMarkers().get(i % markersPerView);
+            y.setElementAt(i, 0, sampled.getInhomX());
+            y.setElementAt(i, 1, sampled.getInhomY());
+        }
+        calibrator.setIndexToView(indexToView);
+
+        final var evaluator = calibrator.createEvaluator(numViews, y);
+        final var startParams = evaluator.createInitialParametersArray().clone();
+        final var startMean = calibrator.computeReprojectionError(idealMarkers);
+        final var startCost = calibrator.computeSquaredReprojectionError(idealMarkers);
+
+        assertTrue(calibrator.fit(evaluator, x, y, idealMarkers));
+
+        // least squares spread the error of the displaced marker over the other ones: the sum of squares (what
+        // the solver minimizes) is lower, but the mean distance is higher. The fit must be kept anyway; comparing
+        // mean distances would have discarded it and restored the initial parameters
+        final var fittedMean = calibrator.computeReprojectionError(idealMarkers);
+        final var fittedCost = calibrator.computeSquaredReprojectionError(idealMarkers);
+        assertTrue(fittedCost < startCost);
+        assertTrue(fittedMean > startMean);
+
+        final var fittedParams = new double[startParams.length];
+        calibrator.paramsFromData(fittedParams);
+        assertFalse(Arrays.equals(startParams, fittedParams));
+    }
+
+    @Test
     void testFittingProgressAdvancesBeforeConvergence() throws Exception {
         // the initial estimate comes from robust estimators that cannot be seeded; with the defaults, about 5% of
         // calibrations of this simulation do not converge (benchmark, docs), so up to 3 attempts make a spurious
@@ -3544,7 +3581,9 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
         assertTrue(distinct.size() >= 5);
         // the closing jump to 1.0 is at most half of the fitting stage
         assertTrue(lastBeforeEnd >= lower + 0.5f * (1.0f / 3.0f));
-        assertEquals(1.0f, Collections.max(fitProgresses), 0.0f);
+        // progress is only notified when it grows more than the progress delta (0.001 here), so the closing 1.0 is
+        // not notified when the last notification of the fit is already that close to it
+        assertTrue(Collections.max(fitProgresses) >= 1.0f - 2.0f * 0.001f);
     }
 
     @Test
