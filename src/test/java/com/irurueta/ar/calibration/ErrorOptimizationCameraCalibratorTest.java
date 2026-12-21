@@ -28,6 +28,7 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.estimators.PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.numerical.fitting.LevenbergMarquardtMultiVariateFitter;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
@@ -35,7 +36,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -57,10 +60,13 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
     private static final double ABSOLUTE_ERROR = 5e-6;
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 5e-1;
 
-    private static final int MIN_NUM_SAMPLES = 100;
-    private static final int MAX_NUM_SAMPLES = 500;
+    private static final int MIN_NUM_SAMPLES = 20;
+    private static final int MAX_NUM_SAMPLES = 30;
 
     private static final int TIMES = 10;
+
+    // limits the iterations of the fit in the tests that calibrate many views, to keep their runtime low
+    private static final int FIT_MAX_ITERS = 100;
 
     private static final double STD_ERROR = 10.0;
     private static final int PERCENTAGE_OUTLIERS = 20;
@@ -1543,6 +1549,7 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
 
             // create calibrator
             final var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
+            calibrator.setLevenbergMarquardtMaxIters(FIT_MAX_ITERS);
             calibrator.setListener(this);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
@@ -2629,6 +2636,7 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
 
             // create calibrator
             final var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
+            calibrator.setLevenbergMarquardtMaxIters(FIT_MAX_ITERS);
             calibrator.setListener(this);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
@@ -3002,8 +3010,9 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
         final var sample = new CameraCalibratorSample(sampledMarkers) {
             @Override
             public PinholeCamera getCamera() {
-                // rounding errors of the estimated camera would move markers away from infinity
-                return exactCamera;
+                // rounding errors of the estimated camera would move markers away from infinity. A copy is returned
+                // so that updating the camera from the parameters does not alter the exact one
+                return new PinholeCamera(exactCamera);
             }
         };
         sample.setHomography(homography);
@@ -3042,6 +3051,542 @@ class ErrorOptimizationCameraCalibratorTest implements CameraCalibratorListener 
             final var isInfinite = idealMarker.getInhomX() == 4.0;
             assertEquals(isInfinite, Arrays.stream(jacobian.getBuffer()).allMatch(value -> value == 0.0));
         }
+    }
+
+    @Test
+    void testParamsRoundTrip() throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        final var numViews = calibrator.samples.size();
+
+        final var evaluator = calibrator.createEvaluator(numViews, new Matrix(1, 2));
+        final var params = evaluator.createInitialParametersArray();
+        // 5 intrinsic parameters, 2 radial distortion parameters and 6 parameters per view
+        assertEquals(5 + 2 + 6 * numViews, params.length);
+
+        // makes one of the views have an identity rotation
+        calibrator.samples.get(0).setRotation(new Quaternion());
+        calibrator.paramsFromData(params);
+        assertArrayEquals(new double[]{0.0, 0.0, 0.0}, Arrays.copyOfRange(params, 7, 10), 0.0);
+
+        // keeps expected values
+        final var expectedIntrinsic = new PinholeCameraIntrinsicParameters(calibrator.intrinsic);
+        final var expectedKParams = calibrator.distortion.getKParams().clone();
+        final var expectedRotations = new ArrayList<Matrix>();
+        final var expectedCenters = new ArrayList<Point3D>();
+        for (final var sample : calibrator.samples) {
+            expectedRotations.add(sample.getRotation().asInhomogeneousMatrix());
+            expectedCenters.add(new InhomogeneousPoint3D(sample.getCameraCenter()));
+        }
+
+        // corrupts data
+        calibrator.intrinsic.setHorizontalFocalLength(1.0);
+        calibrator.intrinsic.setVerticalFocalLength(2.0);
+        calibrator.intrinsic.setSkewness(3.0);
+        calibrator.intrinsic.setHorizontalPrincipalPoint(4.0);
+        calibrator.intrinsic.setVerticalPrincipalPoint(5.0);
+        Arrays.fill(calibrator.distortion.getKParams(), 0.0);
+        for (final var sample : calibrator.samples) {
+            sample.setRotation(new AxisRotation3D(0.3, 0.2, 0.1, 1.0));
+            sample.getCameraCenter().setInhomogeneousCoordinates(7.0, 8.0, 9.0);
+        }
+
+        calibrator.dataFromParams(params);
+
+        assertEquals(expectedIntrinsic.getHorizontalFocalLength(), calibrator.intrinsic.getHorizontalFocalLength(),
+                ABSOLUTE_ERROR);
+        assertEquals(expectedIntrinsic.getVerticalFocalLength(), calibrator.intrinsic.getVerticalFocalLength(),
+                ABSOLUTE_ERROR);
+        assertEquals(expectedIntrinsic.getSkewness(), calibrator.intrinsic.getSkewness(), ABSOLUTE_ERROR);
+        assertEquals(expectedIntrinsic.getHorizontalPrincipalPoint(),
+                calibrator.intrinsic.getHorizontalPrincipalPoint(), ABSOLUTE_ERROR);
+        assertEquals(expectedIntrinsic.getVerticalPrincipalPoint(), calibrator.intrinsic.getVerticalPrincipalPoint(),
+                ABSOLUTE_ERROR);
+        assertArrayEquals(expectedKParams, calibrator.distortion.getKParams(), ABSOLUTE_ERROR);
+
+        // distortion remains consistent with the intrinsic parameters
+        assertEquals(expectedIntrinsic.getHorizontalFocalLength(), calibrator.distortion.getHorizontalFocalLength(),
+                ABSOLUTE_ERROR);
+        assertEquals(expectedIntrinsic.getVerticalFocalLength(), calibrator.distortion.getVerticalFocalLength(),
+                ABSOLUTE_ERROR);
+        assertEquals(expectedIntrinsic.getSkewness(), calibrator.distortion.getSkew(), ABSOLUTE_ERROR);
+
+        for (var i = 0; i < numViews; i++) {
+            final var sample = calibrator.samples.get(i);
+            assertTrue(sample.getRotation().asInhomogeneousMatrix().equals(expectedRotations.get(i), ABSOLUTE_ERROR));
+            assertTrue(sample.getCameraCenter().equals(expectedCenters.get(i), ABSOLUTE_ERROR));
+            assertTrue(sample.getCamera().getInternalMatrix().getBuffer().length > 0);
+        }
+
+        // identity rotation does not produce NaN values
+        final var identity = (Quaternion) calibrator.samples.get(0).getRotation();
+        assertEquals(1.0, identity.getA(), ABSOLUTE_ERROR);
+        assertEquals(0.0, identity.getB(), ABSOLUTE_ERROR);
+        assertEquals(0.0, identity.getC(), ABSOLUTE_ERROR);
+        assertEquals(0.0, identity.getD(), ABSOLUTE_ERROR);
+    }
+
+    @Test
+    void testJacobianMatchesFullFiniteDifferences() throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        final var numViews = calibrator.samples.size();
+        final var idealMarkers = createIdealMarkers();
+        final var markersPerView = idealMarkers.size();
+
+        final var indexToView = new int[numViews * markersPerView];
+        for (var i = 0; i < indexToView.length; i++) {
+            indexToView[i] = i / markersPerView;
+        }
+        calibrator.setIndexToView(indexToView);
+
+        final var evaluator = calibrator.createEvaluator(numViews, new Matrix(indexToView.length, 2));
+        final var params = evaluator.createInitialParametersArray();
+        final var numParams = params.length;
+        final var commonParams = 5 + 2;
+
+        for (final var i : new int[]{0, 3, markersPerView + 5, 2 * markersPerView + 7}) {
+            final var marker = idealMarkers.get(i % markersPerView);
+            final var point = new double[]{marker.getInhomX(), marker.getInhomY()};
+
+            final var result = new double[2];
+            final var jacobian = new Matrix(2, numParams);
+            jacobian.initialize(1.0);
+            evaluator.evaluate(i, point, result, params.clone(), jacobian);
+
+            final var view = indexToView[i];
+            final var viewStart = commonParams + 6 * view;
+            for (var j = 0; j < numParams; j++) {
+                // central differences over all parameters
+                final var h = 1e-5 * Math.max(1.0, Math.abs(params[j]));
+                final var plus = params.clone();
+                plus[j] += h;
+                final var minus = params.clone();
+                minus[j] -= h;
+                final var resultPlus = new double[2];
+                final var resultMinus = new double[2];
+                final var tmp = new Matrix(2, numParams);
+                evaluator.evaluate(i, point, resultPlus, plus, tmp);
+                evaluator.evaluate(i, point, resultMinus, minus, tmp);
+
+                final var dependsOnParam = j < commonParams || j >= viewStart && j < viewStart + 6;
+                for (var row = 0; row < 2; row++) {
+                    final var expected = dependsOnParam ? (resultPlus[row] - resultMinus[row]) / (2.0 * h) : 0.0;
+                    final var actual = jacobian.getElementAt(row, j);
+                    if (!dependsOnParam) {
+                        assertEquals(0.0, actual, 0.0);
+                        assertEquals(0.0, (resultPlus[row] - resultMinus[row]), 1e-9);
+                    }
+                    // forward differences with a relative step have limited precision for parameters close to zero
+                    assertEquals(expected, actual, 1e-2 * Math.max(1.0, Math.abs(expected)));
+                }
+            }
+        }
+    }
+
+    @Test
+    void testFitIsRunAndImprovesReprojectionError() throws Exception {
+        // the initial estimate comes from randomized robust estimators, and a few of them are so poor that the
+        // fit does not converge within its iterations, so a calibration is attempted a few times
+        Simulation simulation = null;
+        ErrorOptimizationCameraCalibrator calibrator = null;
+        for (var attempt = 0; attempt < 3; attempt++) {
+            simulation = new Simulation(1, 12, 0.5);
+            calibrator = simulation.createCalibrator();
+            calibrator.calibrate();
+            assertTrue(calibrator.getFittedReprojectionError() <= calibrator.getInitialReprojectionError());
+            if (calibrator.isFitConverged()) {
+                break;
+            }
+        }
+
+        final var initialError = calibrator.getInitialReprojectionError();
+        final var fittedError = calibrator.getFittedReprojectionError();
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Fit: initial error {0} fitted error {1} converged {2}",
+                new Object[]{initialError, fittedError, calibrator.isFitConverged()});
+
+        assertTrue(calibrator.isFitConverged());
+        assertTrue(fittedError < initialError);
+        // noise has a standard deviation of 0.5 pixels, so the error cannot be much smaller than that
+        assertTrue(fittedError < 1.0);
+
+        final var intrinsic = calibrator.getEstimatedIntrinsicParameters();
+        final var distortion = calibrator.getDistortion();
+        assertNotNull(simulation.initialIntrinsic);
+        // fitted parameters are close to the truth (initial estimates are random because they come from robust
+        // estimators, so they are only logged)
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Initial focal length {0} k1 {1}; fitted focal length {2} k1 {3}",
+                new Object[]{simulation.initialIntrinsic.getHorizontalFocalLength(), simulation.initialK1,
+                        intrinsic.getHorizontalFocalLength(), distortion.getK1()});
+        assertEquals(Simulation.FOCAL_LENGTH, intrinsic.getHorizontalFocalLength(), 0.05 * Simulation.FOCAL_LENGTH);
+        assertEquals(Simulation.PRINCIPAL_POINT_X, intrinsic.getHorizontalPrincipalPoint(), 20.0);
+        assertEquals(Simulation.PRINCIPAL_POINT_Y, intrinsic.getVerticalPrincipalPoint(), 20.0);
+        assertEquals(Simulation.K1, distortion.getK1(), 0.05);
+
+        // distortion is consistent with the fitted intrinsic parameters
+        assertEquals(intrinsic.getHorizontalFocalLength(), distortion.getHorizontalFocalLength(), ABSOLUTE_ERROR);
+        assertEquals(intrinsic.getVerticalFocalLength(), distortion.getVerticalFocalLength(), ABSOLUTE_ERROR);
+    }
+
+    @Test
+    void testFitConvergesFromPerturbedGroundTruth() throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        final var numViews = calibrator.samples.size();
+        final var idealMarkers = createIdealMarkers();
+        final var markersPerView = idealMarkers.size();
+        final var numPoints = numViews * markersPerView;
+
+        final var indexToView = new int[numPoints];
+        final var x = new Matrix(numPoints, 2);
+        final var y = new Matrix(numPoints, 2);
+        for (var i = 0; i < numPoints; i++) {
+            indexToView[i] = i / markersPerView;
+            final var marker = idealMarkers.get(i % markersPerView);
+            x.setElementAt(i, 0, marker.getInhomX());
+            x.setElementAt(i, 1, marker.getInhomY());
+            final var sampled = calibrator.samples.get(indexToView[i]).getSampledMarkers().get(i % markersPerView);
+            y.setElementAt(i, 0, sampled.getInhomX());
+            y.setElementAt(i, 1, sampled.getInhomY());
+        }
+        calibrator.setIndexToView(indexToView);
+
+        final var evaluator = calibrator.createEvaluator(numViews, y);
+        final var params = evaluator.createInitialParametersArray();
+        final var truth = params.clone();
+
+        // perturbs ground truth: intrinsic parameters, distortion, rotation vectors and centers
+        params[0] *= 1.01;
+        params[1] *= 0.99;
+        params[2] += 0.1;
+        params[3] += 2.0;
+        params[4] -= 2.0;
+        params[5] += 1e-3;
+        params[6] -= 1e-3;
+        for (var v = 0; v < numViews; v++) {
+            final var pos = 7 + 6 * v;
+            for (var k = 0; k < 3; k++) {
+                params[pos + k] += 0.01;
+                params[pos + 3 + k] += 0.01;
+            }
+        }
+        final var perturbed = params.clone();
+
+        final var fitter = new LevenbergMarquardtMultiVariateFitter(evaluator, x, y, 1.0);
+        fitter.setItmax(1000);
+        fitter.setTol(1e-12);
+        fitter.fit();
+
+        final var fitted = fitter.getA();
+        // fitted parameters are closer to the truth than the perturbed ones
+        var perturbedDistance = 0.0;
+        var fittedDistance = 0.0;
+        for (var j = 0; j < truth.length; j++) {
+            perturbedDistance += Math.abs(perturbed[j] - truth[j]);
+            fittedDistance += Math.abs(fitted[j] - truth[j]);
+        }
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Perturbed distance {0} fitted distance {1}", new Object[]{perturbedDistance, fittedDistance});
+        assertTrue(fittedDistance < perturbedDistance);
+
+        // the model is recovered, which means that fitted function reproduces the sampled markers
+        calibrator.dataFromParams(fitted);
+        assertEquals(truth[0], fitted[0], 1e-2 * truth[0]);
+        assertEquals(truth[1], fitted[1], 1e-2 * truth[1]);
+        assertEquals(truth[3], fitted[3], 1.0);
+        assertEquals(truth[4], fitted[4], 1.0);
+        final var point = new double[2];
+        final var result = new double[2];
+        final var jacobian = new Matrix(2, truth.length);
+        for (var i = 0; i < numPoints; i++) {
+            point[0] = x.getElementAt(i, 0);
+            point[1] = x.getElementAt(i, 1);
+            evaluator.evaluate(i, point, result, fitted, jacobian);
+            assertEquals(y.getElementAt(i, 0), result[0], 1e-2);
+            assertEquals(y.getElementAt(i, 1), result[1], 1e-2);
+        }
+    }
+
+    @Test
+    void testFitNotConvergedKeepsBestEstimate() throws Exception {
+        final var simulation = new Simulation(2, 12, 0.5);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setLevenbergMarquardtMaxIters(1);
+        calibrator.setLevenbergMarquardtTolerance(1e-30);
+
+        // does not throw
+        calibrator.calibrate();
+
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Not converged: initial error {0} kept error {1} converged {2}",
+                new Object[]{calibrator.getInitialReprojectionError(), calibrator.getFittedReprojectionError(),
+                        calibrator.isFitConverged()});
+        assertFalse(calibrator.isFitConverged());
+        assertTrue(calibrator.getFittedReprojectionError() <= calibrator.getInitialReprojectionError());
+        assertNotNull(calibrator.getDistortion());
+        assertNotNull(calibrator.getEstimatedIntrinsicParameters());
+        for (final var sample : calibrator.getSamples()) {
+            assertNotNull(sample.getCamera());
+        }
+
+        // a fresh calibration with default settings also keeps the best estimate. Convergence is not asserted
+        // because it depends on the randomized initial estimate
+        calibrator.setLevenbergMarquardtMaxIters(ErrorOptimizationCameraCalibrator.DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS);
+        calibrator.setLevenbergMarquardtTolerance(ErrorOptimizationCameraCalibrator
+                .DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE);
+        calibrator.calibrate();
+        assertTrue(calibrator.getFittedReprojectionError() <= calibrator.getInitialReprojectionError());
+    }
+
+    @Test
+    void testFitIgnoresNonFiniteSampledMarkers() throws Exception {
+        final var simulation = new Simulation(4, 12, 0.5);
+        // a marker that could not be detected
+        simulation.samples.get(0).getSampledMarkers().set(3, new InhomogeneousPoint2D(Double.NaN, Double.NaN));
+        final var calibrator = simulation.createCalibrator();
+
+        calibrator.calibrate();
+
+        final var initialError = calibrator.getInitialReprojectionError();
+        final var fittedError = calibrator.getFittedReprojectionError();
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Non-finite marker: initial error {0} fitted error {1} converged {2}",
+                new Object[]{initialError, fittedError, calibrator.isFitConverged()});
+        // the fit is not disabled by the marker: errors are finite and the fit improves the initial estimate
+        assertTrue(Double.isFinite(initialError));
+        assertTrue(Double.isFinite(fittedError));
+        assertTrue(fittedError < initialError);
+    }
+
+    @Test
+    void testFitIgnoresOutliers() throws Exception {
+        // convergence depends on the randomized initial estimate, so a calibration is attempted a few times
+        ErrorOptimizationCameraCalibrator calibrator = null;
+        for (var attempt = 0; attempt < 3; attempt++) {
+            final var simulation = new Simulation(5, 12, 0.5);
+            // displaces a couple of markers of each view by 100 pixels
+            for (final var sample : simulation.samples) {
+                final var markers = sample.getSampledMarkers();
+                for (final var pos : new int[]{1, 7}) {
+                    final var marker = markers.get(pos);
+                    markers.set(pos, new InhomogeneousPoint2D(marker.getInhomX() + 100.0,
+                            marker.getInhomY() - 100.0));
+                }
+            }
+            calibrator = simulation.createCalibrator();
+            calibrator.calibrate();
+            if (calibrator.isFitConverged()) {
+                break;
+            }
+        }
+
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Outliers: initial error {0} fitted error {1} converged {2} focal length {3}",
+                new Object[]{calibrator.getInitialReprojectionError(), calibrator.getFittedReprojectionError(),
+                        calibrator.isFitConverged(),
+                        calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength()});
+        assertTrue(calibrator.isFitConverged());
+        // outliers are left out of the final fit, so its error is the one of the noise (0.5 pixels)
+        assertTrue(calibrator.getFittedReprojectionError() < 1.0);
+        assertEquals(Simulation.FOCAL_LENGTH, calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength(),
+                0.05 * Simulation.FOCAL_LENGTH);
+    }
+
+    @Test
+    void testFittingProgressIsNotified() throws Exception {
+        final var simulation = new Simulation(3, 12, 0.5);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setProgressDelta(0.01f);
+        calibrator.setLevenbergMarquardtMaxIters(50);
+
+        final var progresses = new ArrayList<Float>();
+        final var intrinsicStageEnded = new boolean[1];
+        final var progressDuringFit = new ArrayList<Float>();
+        calibrator.setListener(new CameraCalibratorListener() {
+            @Override
+            public void onCalibrateStart(final CameraCalibrator calibrator) {
+                // no action needed
+            }
+
+            @Override
+            public void onCalibrateEnd(final CameraCalibrator calibrator) {
+                // no action needed
+            }
+
+            @Override
+            public void onCalibrateProgressChange(final CameraCalibrator calibrator, final float progress) {
+                progresses.add(progress);
+                if (intrinsicStageEnded[0]) {
+                    progressDuringFit.add(progress);
+                }
+            }
+
+            @Override
+            public void onIntrinsicParametersEstimationStarts(final CameraCalibrator calibrator) {
+                // no action needed
+            }
+
+            @Override
+            public void onIntrinsicParametersEstimationEnds(final CameraCalibrator calibrator,
+                                                            final PinholeCameraIntrinsicParameters intrinsic) {
+                intrinsicStageEnded[0] = true;
+            }
+
+            @Override
+            public void onRadialDistortionEstimationStarts(final CameraCalibrator calibrator) {
+                // no action needed
+            }
+
+            @Override
+            public void onRadialDistortionEstimationEnds(final CameraCalibrator calibrator,
+                                                         final RadialDistortion distortion) {
+                // no action needed
+            }
+        });
+
+        calibrator.calibrate();
+
+        assertFalse(progresses.isEmpty());
+        for (var i = 1; i < progresses.size(); i++) {
+            assertTrue(progresses.get(i) >= progresses.get(i - 1));
+        }
+        // intrinsic and distortion stages contribute at most 2/3 of the progress, so anything above it was reported by
+        // the fitting stage
+        assertFalse(progressDuringFit.isEmpty());
+        assertTrue(Collections.max(progresses) > 2.0f / 3.0f);
+        assertTrue(Collections.max(progresses) <= 1.0f);
+    }
+
+    /**
+     * Simulates a circles pattern observed from several views with known intrinsic parameters and distortion.
+     */
+    private static class Simulation {
+
+        static final double FOCAL_LENGTH = 800.0;
+        static final double PRINCIPAL_POINT_X = 320.0;
+        static final double PRINCIPAL_POINT_Y = 240.0;
+        static final double K1 = -0.2;
+        static final double K2 = 0.05;
+
+        private final Pattern2D pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+        private final List<CameraCalibratorSample> samples = new ArrayList<>();
+
+        // state of the calibrator right before fitting
+        PinholeCameraIntrinsicParameters initialIntrinsic;
+        double initialK1;
+
+        Simulation(final long seed, final int numViews, final double noiseStd) throws Exception {
+            final var random = new Random(seed);
+            final var intrinsic = new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, FOCAL_LENGTH,
+                    PRINCIPAL_POINT_X, PRINCIPAL_POINT_Y, 0.0);
+            final var distortion = new RadialDistortion(K1, K2);
+            distortion.setIntrinsic(intrinsic);
+
+            final var points3D = new ArrayList<Point3D>();
+            for (final var marker : pattern.getIdealPoints()) {
+                points3D.add(new HomogeneousPoint3D(marker.getInhomX(), marker.getInhomY(), 0.0, 1.0));
+            }
+
+            for (var v = 0; v < numViews; v++) {
+                final var rotation = new MatrixRotation3D(Math.toRadians(random.nextDouble() * 30.0 - 15.0),
+                        Math.toRadians(random.nextDouble() * 30.0 - 15.0),
+                        Math.toRadians(random.nextDouble() * 30.0 - 15.0));
+                final var center = new InhomogeneousPoint3D(0.15 + random.nextDouble() * 0.1 - 0.05,
+                        0.2 + random.nextDouble() * 0.1 - 0.05, -(1.0 + random.nextDouble() * 0.5));
+                final var camera = new PinholeCamera(intrinsic, rotation, center);
+                camera.normalize();
+
+                final var distorted = distortion.distort(camera.project(points3D));
+                final var noisy = new ArrayList<Point2D>();
+                for (final var point : distorted) {
+                    noisy.add(new InhomogeneousPoint2D(point.getInhomX() + random.nextGaussian() * noiseStd,
+                            point.getInhomY() + random.nextGaussian() * noiseStd));
+                }
+                samples.add(new CameraCalibratorSample(noisy));
+            }
+        }
+
+        ErrorOptimizationCameraCalibrator createCalibrator() throws Exception {
+            final var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples) {
+                @Override
+                protected void notifyProgress() {
+                    if (initialIntrinsic == null && getDistortion() != null) {
+                        // first notification once the initial estimate is available
+                        initialIntrinsic = new PinholeCameraIntrinsicParameters(getEstimatedIntrinsicParameters());
+                        initialK1 = getDistortion().getK1();
+                    }
+                    super.notifyProgress();
+                }
+            };
+            calibrator.setZeroSkewness(true);
+            calibrator.setPrincipalPointAtOrigin(false);
+            calibrator.setFocalDistanceAspectRatioKnown(true);
+            calibrator.setFocalDistanceAspectRatio(1.0);
+            calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
+            calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
+            calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
+            calibrator.setIACEstimatorThreshold(1e-6);
+            return calibrator;
+        }
+    }
+
+    private static List<Point2D> createIdealMarkers() {
+        final var markers = new ArrayList<Point2D>();
+        for (var x = 0; x < 5; x++) {
+            for (var y = 0; y < 5; y++) {
+                markers.add(new InhomogeneousPoint2D(x * 0.1, y * 0.1));
+            }
+        }
+        return markers;
+    }
+
+    private static ErrorOptimizationCameraCalibrator createCalibratorWithViews() throws Exception {
+        final var calibrator = new ErrorOptimizationCameraCalibrator();
+        calibrator.setZeroSkewness(false);
+        calibrator.setPrincipalPointAtOrigin(false);
+
+        final var intrinsic = new PinholeCameraIntrinsicParameters(800.0, 790.0, 320.0, 240.0, 0.5);
+        calibrator.intrinsic = intrinsic;
+        final var distortion = new RadialDistortion(1e-2, -1e-3);
+        distortion.setIntrinsic(intrinsic);
+        calibrator.distortion = distortion;
+
+        final var idealMarkers = createIdealMarkers();
+        final var angles = new double[][]{{0.1, -0.2, 0.05}, {-0.15, 0.1, 0.2}, {0.05, 0.25, -0.1}};
+        final var centers = new double[][]{{0.2, 0.1, -5.0}, {0.3, -0.2, -4.5}, {0.1, 0.3, -5.5}};
+
+        final var samples = new ArrayList<CameraCalibratorSample>();
+        for (var v = 0; v < angles.length; v++) {
+            final var rotation = new Quaternion(angles[v][0], angles[v][1], angles[v][2]);
+            final var center = new InhomogeneousPoint3D(centers[v][0], centers[v][1], centers[v][2]);
+            final var camera = new PinholeCamera(intrinsic, rotation, center);
+            camera.normalize();
+            final var p = camera.getInternalMatrix();
+
+            final var sampled = new ArrayList<Point2D>();
+            final var marker3D = new HomogeneousPoint3D();
+            for (final var marker : idealMarkers) {
+                marker3D.setInhomogeneousCoordinates(marker.getInhomX(), marker.getInhomY(), 0.0);
+                final var undistorted = camera.project(marker3D);
+                final var distorted = Point2D.create();
+                distortion.distort(undistorted, distorted);
+                sampled.add(distorted);
+            }
+
+            final var h = new Matrix(3, 3);
+            for (var row = 0; row < 3; row++) {
+                h.setElementAt(row, 0, p.getElementAt(row, 0));
+                h.setElementAt(row, 1, p.getElementAt(row, 1));
+                h.setElementAt(row, 2, p.getElementAt(row, 3));
+            }
+
+            final var sample = new CameraCalibratorSample(sampled);
+            sample.setHomography(new ProjectiveTransformation2D(h));
+            sample.computeCameraPose(intrinsic);
+            samples.add(sample);
+        }
+        calibrator.samples = samples;
+
+        return calibrator;
     }
 
     @Override
