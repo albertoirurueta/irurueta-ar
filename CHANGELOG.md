@@ -84,6 +84,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The least mean squared error radial distortion estimator of `irurueta-geometry` no longer normalizes the rows of its
   system of equations, so results with noisy data differ, and are closer to the true distortion. Its weighted variant
   fixes the weights it applies, and points aligned with the distortion center no longer produce `NaN` (#41).
+- Applied the code conventions to `src/main/java` and `src/test/java` (member order, `final var`, `switch` form, test
+  names, Javadoc on test sources and one test class per public non-interface type), replaced the hand-written callback
+  listeners of the tests with Mockito mocks (a new test-scoped dependency, loaded as a Java agent) and added a
+  report-only Checkstyle configuration for the test sources, `mvn checkstyle:checkstyle@checkstyle-test`. The public
+  API and numerical results are unchanged (#36).
 
 ### Fixed
 
