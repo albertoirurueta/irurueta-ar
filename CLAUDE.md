@@ -103,3 +103,64 @@ Changes should not make these worse:
 ```bash
 mvn clean compile checkstyle:checkstyle pmd:pmd pmd:cpd spotbugs:spotbugs
 ```
+
+## irurueta dependencies
+
+This library belongs to the `com.irurueta` family, so the source code of its irurueta dependencies must be taken into
+account: reuse what already exists there instead of reimplementing it.
+
+- Before implementing an algorithm, data structure or utility, search the sources of the declared irurueta
+  dependencies for an existing implementation.
+- When one covers the need, reuse it (call it, extend it) instead of reimplementing it here.
+- When something is missing but belongs in one of those libraries (for example a general geometry entity or a
+  numerical solver), raise it with the user instead of adding it here by default.
+- Adding a new irurueta dependency (or any other) is a decision to raise with the user, consistent with "no new
+  runtime dependency" in `.claude/skills/iru-java-code-one-task/reference/code-style.md`.
+
+The sources are published as `<artifactId>-<version>-sources.jar`, next to each binary, under group `com.irurueta`:
+releases on Maven Central and snapshots in the snapshots repository. Download them for the exact versions declared in
+`pom.xml`; they land in `~/.m2/repository/com/irurueta/<artifactId>/<version>/` and can be read without extracting them:
+
+```bash
+mvn dependency:resolve-sources -DincludeGroupIds=com.irurueta
+unzip -l ~/.m2/repository/com/irurueta/<artifactId>/<version>/<artifactId>-<version>-sources.jar
+unzip -p ~/.m2/repository/com/irurueta/<artifactId>/<version>/<artifactId>-<version>-sources.jar <path>
+```
+
+### Snapshot versions
+
+`irurueta-geometry` and `irurueta-numerical` are snapshots, so:
+
+- They come from the Maven Central snapshots repository configured in `pom.xml` (`central-portal-snapshots`), not from
+  the release repository.
+- Their content can change without a version change.
+- A snapshot installed locally from another branch can contain classes that have not been published, and the command
+  above resolves that local copy when it is newer than the published one. Check that a class exists in the published
+  snapshot before depending on it, because otherwise CI does not compile. An empty local repository only gets
+  published artifacts; run the `unzip` commands on the jars in that directory instead of `~/.m2/repository`:
+
+  ```bash
+  mvn -Dmaven.repo.local=<empty directory> dependency:resolve-sources -DincludeGroupIds=com.irurueta
+  ```
+
+### Current irurueta dependencies
+
+Keep this list in sync with `pom.xml` when a dependency is added, removed, upgraded or rescoped.
+
+- `irurueta-geometry` 1.7.0-SNAPSHOT, compile: points, lines, planes, conics and quadrics (`Point2D`, `Point3D`,
+  `Line2D`, `Plane`, `Conic`, `Quadric`), transformations and rotations (`ProjectiveTransformation2D`,
+  `EuclideanTransformation3D`, `Rotation3D`, `Quaternion`), cameras (`PinholeCamera`,
+  `PinholeCameraIntrinsicParameters`), estimators and robust estimators (`estimators` package), refiners
+  (`refiners` package) and lens distortion (`distortion` package: `BrownConradyDistortion`,
+  `KannalaBrandtDistortion`)
+- `irurueta-numerical` 1.8.0-SNAPSHOT, compile: robust estimation framework (`RANSACRobustEstimator`,
+  `LMedSRobustEstimator`, `MSACRobustEstimator`, `PROSACRobustEstimator`, `PROMedSRobustEstimator`), fitters
+  (`LevenbergMarquardtMultiDimensionFitter`, `SvdMultiDimensionLinearFitter`), optimizers
+  (`QuasiNewtonMultiOptimizer`, `SimplexMultiOptimizer`), polynomials and root finding (`Polynomial`,
+  `LaguerrePolynomialRootsEstimator`), interpolation, integration, and derivative, gradient and Jacobian estimators
+  (`DerivativeEstimator`, `GradientEstimator`, `JacobianEstimator`)
+- `irurueta-algebra` 1.7.0, compile: `Matrix`, `Complex`, `Utils`/`ArrayUtils`, decompositions (`LUDecomposer`,
+  `SingularValueDecomposer`, ...), linear solvers (`GaussJordanElimination`), and `MultivariateNormalDist`
+- `irurueta-statistics` 1.4.2, compile: distributions (`NormalDist`, `ChiSqDist`), `Gamma`, randomizers
+  (`UniformRandomizer`, `GaussianRandomizer`)
+- `irurueta-sorting` 1.4.2, compile: `Sorter` (sorting, median and selection)
