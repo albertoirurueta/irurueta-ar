@@ -344,19 +344,6 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
     }
 
     /**
-     * Generates the initial pair of cameras using the essential matrix.
-     *
-     * @throws InitialCamerasEstimationFailedException if estimation of cameras fails for some reason, typically
-     *                                                 due to numerical instabilities.
-     */
-    @Override
-    void generateInitialCameras() throws InitialCamerasEstimationFailedException {
-        generateInitialMetricCamerasFromEssentialMatrix(fundamentalMatrix, leftIntrinsic, rightIntrinsic,
-                getLeftPoints(), getRightPoints(), getCorrectorType(), estimatedLeftCamera, estimatedRightCamera,
-                getTriangulatedPoints(), getValidTriangulatedPoints());
-    }
-
-    /**
      * Gets intrinsic parameters to be used for estimated left camera.
      *
      * @return intrinsic parameters to be used for estimated left camera.
@@ -786,6 +773,19 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
         }
 
         return numValidTriangulatedPoints;
+    }
+
+    /**
+     * Generates the initial pair of cameras using the essential matrix.
+     *
+     * @throws InitialCamerasEstimationFailedException if estimation of cameras fails for some reason, typically
+     *                                                 due to numerical instabilities.
+     */
+    @Override
+    void generateInitialCameras() throws InitialCamerasEstimationFailedException {
+        generateInitialMetricCamerasFromEssentialMatrix(fundamentalMatrix, leftIntrinsic, rightIntrinsic,
+                getLeftPoints(), getRightPoints(), getCorrectorType(), estimatedLeftCamera, estimatedRightCamera,
+                getTriangulatedPoints(), getValidTriangulatedPoints());
     }
 
     /**

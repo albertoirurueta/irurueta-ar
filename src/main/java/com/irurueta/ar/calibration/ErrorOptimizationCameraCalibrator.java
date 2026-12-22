@@ -381,63 +381,6 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
-     * Gets the number of evaluation passes of the function being fitted (solver iterations, including the ones
-     * that were rejected) in all the fits of the last calibration.
-     *
-     * @return number of passes.
-     */
-    int getFitPasses() {
-        return totalFitPasses;
-    }
-
-    /**
-     * Gets the number of parameters (unknowns) of the last fit: intrinsic and distortion parameters plus 6 per
-     * view. The dense normal matrix of the solver is this size squared.
-     *
-     * @return number of parameters.
-     */
-    int getNumFitParameters() {
-        return numFitParameters;
-    }
-
-    /**
-     * Gets the time spent by the solver in the fits of the last calibration.
-     *
-     * @return fit time in nanoseconds.
-     */
-    long getFitTimeNanos() {
-        return fitTimeNanos;
-    }
-
-    /**
-     * Gets the message of the exception that stopped the last fit, which tells whether the iteration limit was
-     * reached or the solver found a singular matrix.
-     *
-     * @return failure message, or null if the last fit did not fail.
-     */
-    String getFitFailureMessage() {
-        return fitFailureMessage;
-    }
-
-    /**
-     * Gets the average re-projection error of the initial estimate, before the fit.
-     *
-     * @return average re-projection error before fitting.
-     */
-    double getInitialReprojectionError() {
-        return initialReprojectionError;
-    }
-
-    /**
-     * Gets the average re-projection error of the parameters kept after the fit.
-     *
-     * @return average re-projection error after fitting.
-     */
-    double getFittedReprojectionError() {
-        return fittedReprojectionError;
-    }
-
-    /**
      * Sets tolerance to assume that Levenberg-Marquardt algorithm has reached
      * convergence when adjusting parameters.
      *
@@ -682,6 +625,63 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
+     * Gets the number of evaluation passes of the function being fitted (solver iterations, including the ones
+     * that were rejected) in all the fits of the last calibration.
+     *
+     * @return number of passes.
+     */
+    int getFitPasses() {
+        return totalFitPasses;
+    }
+
+    /**
+     * Gets the number of parameters (unknowns) of the last fit: intrinsic and distortion parameters plus 6 per
+     * view. The dense normal matrix of the solver is this size squared.
+     *
+     * @return number of parameters.
+     */
+    int getNumFitParameters() {
+        return numFitParameters;
+    }
+
+    /**
+     * Gets the time spent by the solver in the fits of the last calibration.
+     *
+     * @return fit time in nanoseconds.
+     */
+    long getFitTimeNanos() {
+        return fitTimeNanos;
+    }
+
+    /**
+     * Gets the message of the exception that stopped the last fit, which tells whether the iteration limit was
+     * reached or the solver found a singular matrix.
+     *
+     * @return failure message, or null if the last fit did not fail.
+     */
+    String getFitFailureMessage() {
+        return fitFailureMessage;
+    }
+
+    /**
+     * Gets the average re-projection error of the initial estimate, before the fit.
+     *
+     * @return average re-projection error before fitting.
+     */
+    double getInitialReprojectionError() {
+        return initialReprojectionError;
+    }
+
+    /**
+     * Gets the average re-projection error of the parameters kept after the fit.
+     *
+     * @return average re-projection error after fitting.
+     */
+    double getFittedReprojectionError() {
+        return fittedReprojectionError;
+    }
+
+    /**
      * Fits the function of provided evaluator and keeps the fitted parameters, unless the initial ones have a
      * lower sum of squared re-projection distances over the fitted markers (the quantity the solver minimizes).
      * Reported re-projection errors remain mean distances, so they can in rare cases be slightly higher after
@@ -749,105 +749,6 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         }
 
         return converged;
-    }
-
-    /**
-     * Closes the evaluation pass of the solver that has just finished (if any) and starts a new one, updating
-     * the fitting progress. Progress is the largest of the fraction of iterations used and the fraction of the
-     * way to convergence (logarithmic in the relative decrease of the sum of squared residuals, which is the
-     * quantity the solver compares with its tolerance), so a fit that converges well before the maximum number
-     * of iterations still shows a steady advance. Progress never decreases and stays below 1.0 until the fit ends.
-     */
-    private void closeFitPass() {
-        if (fitPasses > 0 && fitChiSq < fitBestChiSq) {
-            if (Double.isFinite(fitBestChiSq)) {
-                final var decrease = (fitBestChiSq - fitChiSq) / Math.max(1.0, fitChiSq);
-                if (fitFirstDecrease <= 0.0) {
-                    fitFirstDecrease = decrease;
-                }
-                final var range = Math.log(fitFirstDecrease / levenbergMarquardtTolerance);
-                if (decrease > 0.0 && range > 0.0) {
-                    final var reached = Math.log(fitFirstDecrease / decrease) / range;
-                    fitConvergenceProgress = Math.max(fitConvergenceProgress, Math.min(1.0, Math.max(0.0, reached)));
-                }
-            }
-            fitBestChiSq = fitChiSq;
-        }
-        fitChiSq = 0.0;
-        fitPasses++;
-        totalFitPasses++;
-
-        final var iterations = fitPasses / (double) (levenbergMarquardtMaxIters + 1);
-        final var local = Math.min(MAX_RUNNING_FIT_PROGRESS, Math.max(iterations, fitConvergenceProgress));
-        fittingProgress = Math.max(fittingProgress, fitProgressBase + fitProgressSpan * (float) local);
-        notifyProgress();
-    }
-
-    /**
-     * Finds the points that the fit must not use: sampled markers that are not finite (their coordinates are
-     * replaced by zero in provided matrix, so that they produce no error) and markers that cannot be evaluated
-     * for the initial parameters, such as the ones projected at infinity.
-     *
-     * @param evaluator evaluator of the function to be fitted.
-     * @param x         ideal markers, having one marker on each row.
-     * @param y         sampled markers, having one marker on each row.
-     * @return array indicating the points to be ignored.
-     */
-    private boolean[] findIgnoredPoints(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator,
-                                        final Matrix x, final Matrix y) {
-        final var numPoints = y.getRows();
-        final var ignored = new boolean[numPoints];
-        final var params = evaluator.createInitialParametersArray();
-        final var point = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];
-        final var result = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];
-        for (var i = 0; i < numPoints; i++) {
-            if (!Double.isFinite(y.getElementAt(i, 0)) || !Double.isFinite(y.getElementAt(i, 1))) {
-                y.setElementAt(i, 0, 0.0);
-                y.setElementAt(i, 1, 0.0);
-                ignored[i] = true;
-                continue;
-            }
-
-            point[0] = x.getElementAt(i, 0);
-            point[1] = x.getElementAt(i, 1);
-            try {
-                evaluateFunction(i, point, params, result);
-                ignored[i] = !Double.isFinite(result[0]) || !Double.isFinite(result[1]);
-            } catch (final EvaluationException e) {
-                ignored[i] = true;
-            }
-        }
-        return ignored;
-    }
-
-    /**
-     * Selects again, from scratch, the points whose re-projection error for current parameters is much larger than
-     * the typical one, using the median of the errors as a robust estimation of their deviation. All usable
-     * markers are evaluated, so a marker taken as an outlier for previous parameters is used again if its error
-     * is no longer large.
-     *
-     * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
-     * @return true if the points being ignored have changed, false otherwise.
-     */
-    private boolean ignoreOutliers(final List<Point2D> idealFallbackPatternMarkers) {
-        final var previous = ignoredPoints;
-        ignoredPoints = unusablePoints.clone();
-
-        final var errors = computePointErrors(idealFallbackPatternMarkers);
-        final var sorted = Arrays.stream(errors).filter(Double::isFinite).sorted().toArray();
-        if (sorted.length > 0) {
-            final var median = sorted[sorted.length / 2];
-            if (median >= MIN_MEDIAN_ERROR) {
-                final var threshold = OUTLIER_FACTOR * MEDIAN_TO_STD * median;
-                final var numPoints = Math.min(errors.length, ignoredPoints.length);
-                for (var i = 0; i < numPoints; i++) {
-                    if (errors[i] > threshold) {
-                        ignoredPoints[i] = true;
-                    }
-                }
-            }
-        }
-        return !Arrays.equals(previous, ignoredPoints);
     }
 
     /**
@@ -1137,6 +1038,157 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
+     * Computes re-projection error taking into account ideal pattern marker
+     * points, transforming them using estimated homography, adding to them
+     * distortion and comparing them with sampled points.
+     *
+     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
+     *                                    as fallback in case that a given sample does not have an
+     *                                    associated pattern.
+     * @return average re-projection error. Markers whose projection cannot be distorted, such as the ones projected at
+     * infinity, are ignored.
+     */
+    double computeReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
+        var totalPoints = 0;
+        var avgError = 0.0;
+        for (final var error : computePointErrors(idealFallbackPatternMarkers)) {
+            if (Double.isFinite(error)) {
+                avgError += error;
+                totalPoints++;
+            }
+        }
+
+        if (totalPoints == 0) {
+            avgError = Double.MAX_VALUE;
+        } else {
+            avgError /= totalPoints;
+        }
+
+        return avgError;
+    }
+
+    /**
+     * Computes the sum of squared re-projection distances of the fitted markers, which is the quantity minimized
+     * by the solver (apart from its constant factor). Ignored markers, sampled markers that are not finite and
+     * markers whose projection cannot be distorted are skipped.
+     *
+     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
+     *                                    as fallback in case that a given sample does not have an
+     *                                    associated pattern.
+     * @return sum of squared re-projection distances, or {@link Double#MAX_VALUE} if no marker can be used.
+     */
+    double computeSquaredReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
+        var used = 0;
+        var sum = 0.0;
+        for (final var error : computePointErrors(idealFallbackPatternMarkers)) {
+            if (Double.isFinite(error)) {
+                sum += error * error;
+                used++;
+            }
+        }
+        return used == 0 ? Double.MAX_VALUE : sum;
+    }
+
+    /**
+     * Closes the evaluation pass of the solver that has just finished (if any) and starts a new one, updating
+     * the fitting progress. Progress is the largest of the fraction of iterations used and the fraction of the
+     * way to convergence (logarithmic in the relative decrease of the sum of squared residuals, which is the
+     * quantity the solver compares with its tolerance), so a fit that converges well before the maximum number
+     * of iterations still shows a steady advance. Progress never decreases and stays below 1.0 until the fit ends.
+     */
+    private void closeFitPass() {
+        if (fitPasses > 0 && fitChiSq < fitBestChiSq) {
+            if (Double.isFinite(fitBestChiSq)) {
+                final var decrease = (fitBestChiSq - fitChiSq) / Math.max(1.0, fitChiSq);
+                if (fitFirstDecrease <= 0.0) {
+                    fitFirstDecrease = decrease;
+                }
+                final var range = Math.log(fitFirstDecrease / levenbergMarquardtTolerance);
+                if (decrease > 0.0 && range > 0.0) {
+                    final var reached = Math.log(fitFirstDecrease / decrease) / range;
+                    fitConvergenceProgress = Math.max(fitConvergenceProgress, Math.min(1.0, Math.max(0.0, reached)));
+                }
+            }
+            fitBestChiSq = fitChiSq;
+        }
+        fitChiSq = 0.0;
+        fitPasses++;
+        totalFitPasses++;
+
+        final var iterations = fitPasses / (double) (levenbergMarquardtMaxIters + 1);
+        final var local = Math.min(MAX_RUNNING_FIT_PROGRESS, Math.max(iterations, fitConvergenceProgress));
+        fittingProgress = Math.max(fittingProgress, fitProgressBase + fitProgressSpan * (float) local);
+        notifyProgress();
+    }
+
+    /**
+     * Finds the points that the fit must not use: sampled markers that are not finite (their coordinates are
+     * replaced by zero in provided matrix, so that they produce no error) and markers that cannot be evaluated
+     * for the initial parameters, such as the ones projected at infinity.
+     *
+     * @param evaluator evaluator of the function to be fitted.
+     * @param x         ideal markers, having one marker on each row.
+     * @param y         sampled markers, having one marker on each row.
+     * @return array indicating the points to be ignored.
+     */
+    private boolean[] findIgnoredPoints(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator,
+                                        final Matrix x, final Matrix y) {
+        final var numPoints = y.getRows();
+        final var ignored = new boolean[numPoints];
+        final var params = evaluator.createInitialParametersArray();
+        final var point = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];
+        final var result = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];
+        for (var i = 0; i < numPoints; i++) {
+            if (!Double.isFinite(y.getElementAt(i, 0)) || !Double.isFinite(y.getElementAt(i, 1))) {
+                y.setElementAt(i, 0, 0.0);
+                y.setElementAt(i, 1, 0.0);
+                ignored[i] = true;
+                continue;
+            }
+
+            point[0] = x.getElementAt(i, 0);
+            point[1] = x.getElementAt(i, 1);
+            try {
+                evaluateFunction(i, point, params, result);
+                ignored[i] = !Double.isFinite(result[0]) || !Double.isFinite(result[1]);
+            } catch (final EvaluationException e) {
+                ignored[i] = true;
+            }
+        }
+        return ignored;
+    }
+
+    /**
+     * Selects again, from scratch, the points whose re-projection error for current parameters is much larger than
+     * the typical one, using the median of the errors as a robust estimation of their deviation. All usable
+     * markers are evaluated, so a marker taken as an outlier for previous parameters is used again if its error
+     * is no longer large.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
+     * @return true if the points being ignored have changed, false otherwise.
+     */
+    private boolean ignoreOutliers(final List<Point2D> idealFallbackPatternMarkers) {
+        final var previous = ignoredPoints;
+        ignoredPoints = unusablePoints.clone();
+
+        final var errors = computePointErrors(idealFallbackPatternMarkers);
+        final var sorted = Arrays.stream(errors).filter(Double::isFinite).sorted().toArray();
+        if (sorted.length > 0) {
+            final var median = sorted[sorted.length / 2];
+            if (median >= MIN_MEDIAN_ERROR) {
+                final var threshold = OUTLIER_FACTOR * MEDIAN_TO_STD * median;
+                final var numPoints = Math.min(errors.length, ignoredPoints.length);
+                for (var i = 0; i < numPoints; i++) {
+                    if (errors[i] > threshold) {
+                        ignoredPoints[i] = true;
+                    }
+                }
+            }
+        }
+        return !Arrays.equals(previous, ignoredPoints);
+    }
+
+    /**
      * Evaluates provided point and parameters to obtain the distorted points
      * that would be obtained. Levenberg-Marquardt algorithm will iteratively
      * change parameters until the obtained result approximates sampled Y data
@@ -1392,58 +1444,6 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         // update camera
         final var camera = sample.getCamera();
         camera.setIntrinsicAndExtrinsicParameters(intrinsic, rot, center);
-    }
-
-    /**
-     * Computes re-projection error taking into account ideal pattern marker
-     * points, transforming them using estimated homography, adding to them
-     * distortion and comparing them with sampled points.
-     *
-     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
-     *                                    as fallback in case that a given sample does not have an
-     *                                    associated pattern.
-     * @return average re-projection error. Markers whose projection cannot be distorted, such as the ones projected at
-     * infinity, are ignored.
-     */
-    double computeReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
-        var totalPoints = 0;
-        var avgError = 0.0;
-        for (final var error : computePointErrors(idealFallbackPatternMarkers)) {
-            if (Double.isFinite(error)) {
-                avgError += error;
-                totalPoints++;
-            }
-        }
-
-        if (totalPoints == 0) {
-            avgError = Double.MAX_VALUE;
-        } else {
-            avgError /= totalPoints;
-        }
-
-        return avgError;
-    }
-
-    /**
-     * Computes the sum of squared re-projection distances of the fitted markers, which is the quantity minimized
-     * by the solver (apart from its constant factor). Ignored markers, sampled markers that are not finite and
-     * markers whose projection cannot be distorted are skipped.
-     *
-     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
-     *                                    as fallback in case that a given sample does not have an
-     *                                    associated pattern.
-     * @return sum of squared re-projection distances, or {@link Double#MAX_VALUE} if no marker can be used.
-     */
-    double computeSquaredReprojectionError(final List<Point2D> idealFallbackPatternMarkers) {
-        var used = 0;
-        var sum = 0.0;
-        for (final var error : computePointErrors(idealFallbackPatternMarkers)) {
-            if (Double.isFinite(error)) {
-                sum += error * error;
-                used++;
-            }
-        }
-        return used == 0 ? Double.MAX_VALUE : sum;
     }
 
     /**
