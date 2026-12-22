@@ -860,27 +860,16 @@ public abstract class CameraCalibrator {
         }
 
         switch (homographyEstimator.getMethod()) {
-            case LMEDS:
-                ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
-                        setStopThreshold(homographyEstimatorThreshold);
-                break;
-            case MSAC:
-                ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
-                        setThreshold(homographyEstimatorThreshold);
-                break;
-            case PROSAC:
-                ((PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
-                        setThreshold(homographyEstimatorThreshold);
-                break;
-            case PROMEDS:
-                ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
-                        setStopThreshold(homographyEstimatorThreshold);
-                break;
-            case RANSAC:
-            default:
-                ((RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
-                        setThreshold(homographyEstimatorThreshold);
-                break;
+            case LMEDS -> ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
+                    setStopThreshold(homographyEstimatorThreshold);
+            case MSAC -> ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
+                    setThreshold(homographyEstimatorThreshold);
+            case PROSAC -> ((PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
+                    setThreshold(homographyEstimatorThreshold);
+            case PROMEDS -> ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
+                    setStopThreshold(homographyEstimatorThreshold);
+            default -> ((RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).
+                    setThreshold(homographyEstimatorThreshold);
         }
     }
 
@@ -1003,22 +992,14 @@ public abstract class CameraCalibrator {
         }
 
         switch (iacEstimator.getMethod()) {
-            case LMEDS:
-                ((LMedSImageOfAbsoluteConicRobustEstimator) iacEstimator).setStopThreshold(iacEstimatorThreshold);
-                break;
-            case MSAC:
-                ((MSACImageOfAbsoluteConicRobustEstimator) iacEstimator).setThreshold(iacEstimatorThreshold);
-                break;
-            case PROSAC:
-                ((PROSACImageOfAbsoluteConicRobustEstimator) iacEstimator).setThreshold(iacEstimatorThreshold);
-                break;
-            case PROMEDS:
-                ((PROMedSImageOfAbsoluteConicRobustEstimator) iacEstimator).setStopThreshold(iacEstimatorThreshold);
-                break;
-            case RANSAC:
-            default:
-                ((RANSACImageOfAbsoluteConicRobustEstimator) iacEstimator).setThreshold(iacEstimatorThreshold);
-                break;
+            case LMEDS -> ((LMedSImageOfAbsoluteConicRobustEstimator) iacEstimator)
+                    .setStopThreshold(iacEstimatorThreshold);
+            case MSAC -> ((MSACImageOfAbsoluteConicRobustEstimator) iacEstimator).setThreshold(iacEstimatorThreshold);
+            case PROSAC -> ((PROSACImageOfAbsoluteConicRobustEstimator) iacEstimator)
+                    .setThreshold(iacEstimatorThreshold);
+            case PROMEDS -> ((PROMedSImageOfAbsoluteConicRobustEstimator) iacEstimator)
+                    .setStopThreshold(iacEstimatorThreshold);
+            default -> ((RANSACImageOfAbsoluteConicRobustEstimator) iacEstimator).setThreshold(iacEstimatorThreshold);
         }
     }
 

@@ -15,7 +15,6 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
-import com.irurueta.ar.calibration.ImageOfAbsoluteConic;
 import com.irurueta.geometry.HomogeneousPoint3D;
 import com.irurueta.geometry.MatrixRotation3D;
 import com.irurueta.geometry.PinholeCamera;
@@ -238,7 +237,7 @@ public class SingleHomographyPinholeCameraEstimator {
             intrinsicEstimator.setPrincipalPointAtOrigin(true);
             intrinsicEstimator.setFocalDistanceAspectRatioKnown(true);
             intrinsicEstimator.setFocalDistanceAspectRatio(focalDistanceAspectRatio);
-            ImageOfAbsoluteConic iac = intrinsicEstimator.estimate();
+            final var iac = intrinsicEstimator.estimate();
             iac.normalize();
 
             final var intrinsic = iac.getIntrinsicParameters();

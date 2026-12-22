@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * This class takes matched pairs of 2D points corresponding to a planar scene,
@@ -723,21 +724,30 @@ public class PlanarBestFundamentalMatrixEstimatorAndReconstructor {
         try {
             homographyEstimator.setPoints(newLeftPoints, newRightPoints);
 
-            if (homographyEstimator.getMethod() == RobustEstimatorMethod.PROMEDS) {
-                final var promedsEstimator =
-                        (PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
-                if (promedsEstimator.getQualityScores() == null) {
-                    final var qualityScores = new double[newLeftPoints.size()];
-                    Arrays.fill(qualityScores, 1.0);
-                    promedsEstimator.setQualityScores(qualityScores);
+            // a null method needs no additional settings, the same as LMedS
+            switch (Objects.requireNonNullElse(homographyEstimator.getMethod(), RobustEstimatorMethod.LMEDS)) {
+                case PROMEDS -> {
+                    final var promedsEstimator =
+                            (PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                                    homographyEstimator;
+                    if (promedsEstimator.getQualityScores() == null) {
+                        final var qualityScores = new double[newLeftPoints.size()];
+                        Arrays.fill(qualityScores, 1.0);
+                        promedsEstimator.setQualityScores(qualityScores);
+                    }
                 }
-            } else if (homographyEstimator.getMethod() == RobustEstimatorMethod.PROSAC) {
-                final var prosacEstimator =
-                        (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
-                if (prosacEstimator.getQualityScores() == null) {
-                    final var qualityScores = new double[newLeftPoints.size()];
-                    Arrays.fill(qualityScores, 1.0);
-                    prosacEstimator.setQualityScores(qualityScores);
+                case PROSAC -> {
+                    final var prosacEstimator =
+                            (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                                    homographyEstimator;
+                    if (prosacEstimator.getQualityScores() == null) {
+                        final var qualityScores = new double[newLeftPoints.size()];
+                        Arrays.fill(qualityScores, 1.0);
+                        prosacEstimator.setQualityScores(qualityScores);
+                    }
+                }
+                default -> {
+                    // no additional settings are required
                 }
             }
         } catch (final LockedException ignored) {
@@ -750,16 +760,25 @@ public class PlanarBestFundamentalMatrixEstimatorAndReconstructor {
      */
     private void enableHomographyInliersEstimation() {
         try {
-            if (homographyEstimator.getMethod() == RobustEstimatorMethod.RANSAC) {
-                final var ransacHomographyEstimator =
-                        (RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
-                ransacHomographyEstimator.setComputeAndKeepInliersEnabled(true);
-                ransacHomographyEstimator.setComputeAndKeepResidualsEnabled(true);
-            } else if (homographyEstimator.getMethod() == RobustEstimatorMethod.PROSAC) {
-                final var prosacHomographyEstimator =
-                        (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
-                prosacHomographyEstimator.setComputeAndKeepInliersEnabled(true);
-                prosacHomographyEstimator.setComputeAndKeepResidualsEnabled(true);
+            // a null method needs no additional settings, the same as LMedS
+            switch (Objects.requireNonNullElse(homographyEstimator.getMethod(), RobustEstimatorMethod.LMEDS)) {
+                case RANSAC -> {
+                    final var ransacHomographyEstimator =
+                            (RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                                    homographyEstimator;
+                    ransacHomographyEstimator.setComputeAndKeepInliersEnabled(true);
+                    ransacHomographyEstimator.setComputeAndKeepResidualsEnabled(true);
+                }
+                case PROSAC -> {
+                    final var prosacHomographyEstimator =
+                            (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                                    homographyEstimator;
+                    prosacHomographyEstimator.setComputeAndKeepInliersEnabled(true);
+                    prosacHomographyEstimator.setComputeAndKeepResidualsEnabled(true);
+                }
+                default -> {
+                    // no additional settings are required
+                }
             }
         } catch (final LockedException ignored) {
             // never happens

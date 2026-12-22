@@ -181,19 +181,6 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
     }
 
     /**
-     * Generates the initial pair of cameras using the Dual Image of Absolute Conic.
-     *
-     * @throws InitialCamerasEstimationFailedException if estimation of cameras fails for some reason, typically
-     *                                                 due to numerical instabilities.
-     */
-    @Override
-    void generateInitialCameras() throws InitialCamerasEstimationFailedException {
-        generateInitialMetricCamerasUsingDIAC(fundamentalMatrix, principalPointX, principalPointY, aspectRatio,
-                getLeftPoints(), getRightPoints(), getCorrectorType(), estimatedLeftCamera, estimatedRightCamera,
-                getTriangulatedPoints(), getValidTriangulatedPoints());
-    }
-
-    /**
      * Gets aspect ratio of intrinsic parameters of cameras.
      * Typically, this value is 1.0 if vertical coordinates increase upwards,
      * or -1.0 if it is the opposite.
@@ -750,8 +737,7 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
             final BitSet validTriangulatedPoints) throws InitialCamerasEstimationFailedException {
 
         try {
-            final KruppaDualImageOfAbsoluteConicEstimator diacEstimator = new KruppaDualImageOfAbsoluteConicEstimator(
-                    fundamentalMatrix);
+            final var diacEstimator = new KruppaDualImageOfAbsoluteConicEstimator(fundamentalMatrix);
             diacEstimator.setPrincipalPointX(principalPointX);
             diacEstimator.setPrincipalPointY(principalPointY);
             diacEstimator.setFocalDistanceAspectRatioKnown(true);
@@ -770,5 +756,18 @@ public class DualImageOfAbsoluteConicInitialCamerasEstimator extends PointsIniti
         } catch (final Exception e) {
             throw new InitialCamerasEstimationFailedException(e);
         }
+    }
+
+    /**
+     * Generates the initial pair of cameras using the Dual Image of Absolute Conic.
+     *
+     * @throws InitialCamerasEstimationFailedException if estimation of cameras fails for some reason, typically
+     *                                                 due to numerical instabilities.
+     */
+    @Override
+    void generateInitialCameras() throws InitialCamerasEstimationFailedException {
+        generateInitialMetricCamerasUsingDIAC(fundamentalMatrix, principalPointX, principalPointY, aspectRatio,
+                getLeftPoints(), getRightPoints(), getCorrectorType(), estimatedLeftCamera, estimatedRightCamera,
+                getTriangulatedPoints(), getValidTriangulatedPoints());
     }
 }

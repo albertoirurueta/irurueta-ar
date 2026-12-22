@@ -191,26 +191,16 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
         }
 
         switch (distortionEstimator.getMethod()) {
-            case LMEDS:
-                ((LMedSRadialDistortionRobustEstimator) distortionEstimator)
-                        .setStopThreshold(distortionEstimatorThreshold);
-                break;
-            case MSAC:
-                ((MSACRadialDistortionRobustEstimator) distortionEstimator).setThreshold(distortionEstimatorThreshold);
-                break;
-            case PROSAC:
-                ((PROSACRadialDistortionRobustEstimator) distortionEstimator)
-                        .setThreshold(distortionEstimatorThreshold);
-                break;
-            case PROMEDS:
-                ((PROMedSRadialDistortionRobustEstimator) distortionEstimator)
-                        .setStopThreshold(distortionEstimatorThreshold);
-                break;
-            case RANSAC:
-            default:
-                ((RANSACRadialDistortionRobustEstimator) distortionEstimator)
-                        .setThreshold(distortionEstimatorThreshold);
-                break;
+            case LMEDS -> ((LMedSRadialDistortionRobustEstimator) distortionEstimator)
+                    .setStopThreshold(distortionEstimatorThreshold);
+            case MSAC -> ((MSACRadialDistortionRobustEstimator) distortionEstimator)
+                    .setThreshold(distortionEstimatorThreshold);
+            case PROSAC -> ((PROSACRadialDistortionRobustEstimator) distortionEstimator)
+                    .setThreshold(distortionEstimatorThreshold);
+            case PROMEDS -> ((PROMedSRadialDistortionRobustEstimator) distortionEstimator)
+                    .setStopThreshold(distortionEstimatorThreshold);
+            default -> ((RANSACRadialDistortionRobustEstimator) distortionEstimator)
+                    .setThreshold(distortionEstimatorThreshold);
         }
     }
 
@@ -349,7 +339,7 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
     void internalSetDistortionMethod(final RobustEstimatorMethod newDistortionMethod) {
         // if method changes, recreate estimator
         if (newDistortionMethod != this.distortionMethod) {
-            var previousAvailable = this.distortionMethod != null;
+            final var previousAvailable = this.distortionMethod != null;
             var threshold = 0.0;
             var confidence = 0.0;
             var maxIters = 0;

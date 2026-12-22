@@ -188,7 +188,7 @@ public abstract class BaseTwoViewsSparseReconstructor<
                         // fundamental matrix could be estimated
                         //noinspection unchecked
                         listener.onSamplesAccepted((R) this, getViewCount(), currentViewSamples);
-                        var secondViewId = getViewCount();
+                        final var secondViewId = getViewCount();
 
                         //noinspection unchecked
                         listener.onFundamentalMatrixEstimated((R) this, estimatedFundamentalMatrix);

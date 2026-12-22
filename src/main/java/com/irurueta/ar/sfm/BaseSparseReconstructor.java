@@ -596,38 +596,34 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                         configureCameraEstimator(cameraEstimator);
 
                         switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
-                            case LMEDS:
-                                ((LMedSEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                        .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                                break;
-                            case MSAC:
-                                ((MSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                        .setThreshold(configuration.getAdditionalCamerasThreshold());
-                                break;
-                            case PROMEDS:
+                            case LMEDS -> ((LMedSEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
+                                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());
+                            case MSAC -> ((MSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
+                                    .setThreshold(configuration.getAdditionalCamerasThreshold());
+                            case PROMEDS ->
                                 ((PROMedSEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
                                         .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                                break;
-                            case PROSAC:
-                                var prosacCameraEstimator =
+                            case PROSAC -> {
+                                final var prosacCameraEstimator =
                                         (PROSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
                                 prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
                                 prosacCameraEstimator.setComputeAndKeepInliersEnabled(
                                         configuration.getAdditionalCamerasComputeAndKeepInliers());
                                 prosacCameraEstimator.setComputeAndKeepResidualsEnabled(
                                         configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                                break;
-                            case RANSAC:
-                                var ransacCameraEstimator =
+                            }
+                            case RANSAC -> {
+                                final var ransacCameraEstimator =
                                         (RANSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
                                 ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
                                 ransacCameraEstimator.setComputeAndKeepInliersEnabled(
                                         configuration.getAdditionalCamerasComputeAndKeepInliers());
                                 ransacCameraEstimator.setComputeAndKeepResidualsEnabled(
                                         configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                                break;
-                            default:
-                                break;
+                            }
+                            default -> {
+                                // no additional settings are required
+                            }
                         }
 
                         configureCameraEstimatorSuggestions(cameraEstimator);
@@ -657,38 +653,33 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                     configureCameraEstimator(cameraEstimator);
 
                     switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
-                        case LMEDS:
-                            ((LMedSUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                            break;
-                        case MSAC:
-                            ((MSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                    .setThreshold(configuration.getAdditionalCamerasThreshold());
-                            break;
-                        case PROMEDS:
-                            ((PROMedSUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                            break;
-                        case PROSAC:
-                            var prosacCameraEstimator =
+                        case LMEDS -> ((LMedSUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
+                                .setStopThreshold(configuration.getAdditionalCamerasThreshold());
+                        case MSAC -> ((MSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
+                                .setThreshold(configuration.getAdditionalCamerasThreshold());
+                        case PROMEDS -> ((PROMedSUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
+                                .setStopThreshold(configuration.getAdditionalCamerasThreshold());
+                        case PROSAC -> {
+                            final var prosacCameraEstimator =
                                     (PROSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
                             prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
                             prosacCameraEstimator.setComputeAndKeepInliersEnabled(
                                     configuration.getAdditionalCamerasComputeAndKeepInliers());
                             prosacCameraEstimator.setComputeAndKeepResidualsEnabled(
                                     configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                            break;
-                        case RANSAC:
-                            var ransacCameraEstimator =
+                        }
+                        case RANSAC -> {
+                            final var ransacCameraEstimator =
                                     (RANSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
                             ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
                             ransacCameraEstimator.setComputeAndKeepInliersEnabled(
                                     configuration.getAdditionalCamerasComputeAndKeepInliers());
                             ransacCameraEstimator.setComputeAndKeepResidualsEnabled(
                                     configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                            break;
-                        default:
-                            break;
+                        }
+                        default -> {
+                            // no additional settings are required
+                        }
                     }
 
                     cameraEstimator.setSkewness(configuration.getAdditionalCamerasSkewness());
@@ -718,38 +709,33 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                     configureCameraEstimator(cameraEstimator);
 
                     switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
-                        case LMEDS:
-                            ((LMedSDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                            break;
-                        case MSAC:
-                            ((MSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                    .setThreshold(configuration.getAdditionalCamerasThreshold());
-                            break;
-                        case PROMEDS:
-                            ((PROMedSDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                            break;
-                        case PROSAC:
-                            var prosacCameraEstimator =
+                        case LMEDS -> ((LMedSDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
+                                .setStopThreshold(configuration.getAdditionalCamerasThreshold());
+                        case MSAC -> ((MSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
+                                .setThreshold(configuration.getAdditionalCamerasThreshold());
+                        case PROMEDS -> ((PROMedSDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
+                                .setStopThreshold(configuration.getAdditionalCamerasThreshold());
+                        case PROSAC -> {
+                            final var prosacCameraEstimator =
                                     (PROSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
                             prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
                             prosacCameraEstimator.setComputeAndKeepInliersEnabled(
                                     configuration.getAdditionalCamerasComputeAndKeepInliers());
                             prosacCameraEstimator.setComputeAndKeepResidualsEnabled(
                                     configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                            break;
-                        case RANSAC:
-                            var ransacCameraEstimator =
+                        }
+                        case RANSAC -> {
+                            final var ransacCameraEstimator =
                                     (RANSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
                             ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
                             ransacCameraEstimator.setComputeAndKeepInliersEnabled(
                                     configuration.getAdditionalCamerasComputeAndKeepInliers());
                             ransacCameraEstimator.setComputeAndKeepResidualsEnabled(
                                     configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                            break;
-                        default:
-                            break;
+                        }
+                        default -> {
+                            // no additional settings are required
+                        }
                     }
 
                     configureCameraEstimatorSuggestions(cameraEstimator);
@@ -898,27 +884,23 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                 robustTriangulator.setMaxIterations(configuration.getPointTriangulatorMaxIterations());
                 robustTriangulator.setSeed(configuration.getSeed());
 
-                var threshold = configuration.getPointTriangulatorThreshold();
+                final var threshold = configuration.getPointTriangulatorThreshold();
                 switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
-                    case LMEDS:
+                    case LMEDS ->
                         ((LMedSRobustSinglePoint3DTriangulator) robustTriangulator).setStopThreshold(threshold);
-                        break;
-                    case MSAC:
-                        ((MSACRobustSinglePoint3DTriangulator) robustTriangulator).setThreshold(threshold);
-                        break;
-                    case PROMEDS:
+                    case MSAC -> ((MSACRobustSinglePoint3DTriangulator) robustTriangulator).setThreshold(threshold);
+                    case PROMEDS -> {
                         ((PROMedSRobustSinglePoint3DTriangulator) robustTriangulator).setStopThreshold(threshold);
                         qualityScoresRequired = true;
-                        break;
-                    case PROSAC:
+                    }
+                    case PROSAC -> {
                         ((PROSACRobustSinglePoint3DTriangulator) robustTriangulator).setThreshold(threshold);
                         qualityScoresRequired = true;
-                        break;
-                    case RANSAC:
-                        ((RANSACRobustSinglePoint3DTriangulator) robustTriangulator).setThreshold(threshold);
-                        break;
-                    default:
-                        break;
+                    }
+                    case RANSAC -> ((RANSACRobustSinglePoint3DTriangulator) robustTriangulator).setThreshold(threshold);
+                    default -> {
+                        // no additional settings are required
+                    }
                 }
 
             } else {

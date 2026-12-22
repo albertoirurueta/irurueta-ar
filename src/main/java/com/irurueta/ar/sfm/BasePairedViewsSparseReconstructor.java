@@ -503,8 +503,8 @@ public abstract class BasePairedViewsSparseReconstructor<
 
             // find matches
             matches.clear();
-            var viewId1 = getViewCount();
-            var viewId2 = getViewCount() + 1;
+            final var viewId1 = getViewCount();
+            final var viewId2 = getViewCount() + 1;
             //noinspection unchecked
             listener.onRequestMatches((R) this, viewId1, viewId2, previousViewSamples, currentViewSamples, matches);
 

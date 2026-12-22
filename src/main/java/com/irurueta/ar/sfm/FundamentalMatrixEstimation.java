@@ -252,36 +252,31 @@ final class FundamentalMatrixEstimation {
             estimator.setSeed(configuration.getSeed());
 
             switch (configuration.getRobustFundamentalMatrixEstimatorMethod()) {
-                case LMEDS:
-                    ((LMedSFundamentalMatrixRobustEstimator) estimator)
-                            .setStopThreshold(configuration.getFundamentalMatrixThreshold());
-                    break;
-                case MSAC:
-                    ((MSACFundamentalMatrixRobustEstimator) estimator)
-                            .setThreshold(configuration.getFundamentalMatrixThreshold());
-                    break;
-                case PROMEDS:
-                    ((PROMedSFundamentalMatrixRobustEstimator) estimator)
-                            .setStopThreshold(configuration.getFundamentalMatrixThreshold());
-                    break;
-                case PROSAC:
+                case LMEDS -> ((LMedSFundamentalMatrixRobustEstimator) estimator)
+                        .setStopThreshold(configuration.getFundamentalMatrixThreshold());
+                case MSAC -> ((MSACFundamentalMatrixRobustEstimator) estimator)
+                        .setThreshold(configuration.getFundamentalMatrixThreshold());
+                case PROMEDS -> ((PROMedSFundamentalMatrixRobustEstimator) estimator)
+                        .setStopThreshold(configuration.getFundamentalMatrixThreshold());
+                case PROSAC -> {
                     final var prosacEstimator = (PROSACFundamentalMatrixRobustEstimator) estimator;
                     prosacEstimator.setThreshold(configuration.getFundamentalMatrixThreshold());
                     prosacEstimator.setComputeAndKeepInliersEnabled(
                             configuration.getFundamentalMatrixComputeAndKeepInliers());
                     prosacEstimator.setComputeAndKeepResidualsEnabled(
                             configuration.getFundamentalMatrixComputeAndKeepResiduals());
-                    break;
-                case RANSAC:
+                }
+                case RANSAC -> {
                     final var ransacEstimator = (RANSACFundamentalMatrixRobustEstimator) estimator;
                     ransacEstimator.setThreshold(configuration.getFundamentalMatrixThreshold());
                     ransacEstimator.setComputeAndKeepInliersEnabled(
                             configuration.getFundamentalMatrixComputeAndKeepInliers());
                     ransacEstimator.setComputeAndKeepResidualsEnabled(
                             configuration.getFundamentalMatrixComputeAndKeepResiduals());
-                    break;
-                default:
-                    break;
+                }
+                default -> {
+                    // no additional settings are required
+                }
             }
 
             final var fundamentalMatrix = estimator.estimate();
@@ -331,19 +326,14 @@ final class FundamentalMatrixEstimation {
             homographyEstimator.setSeed(configuration.getSeed());
 
             switch (configuration.getRobustPlanarHomographyEstimatorMethod()) {
-                case LMEDS:
-                    ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
-                            .setStopThreshold(configuration.getPlanarHomographyThreshold());
-                    break;
-                case MSAC:
-                    ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
-                            .setThreshold(configuration.getPlanarHomographyThreshold());
-                    break;
-                case PROMEDS:
+                case LMEDS -> ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
+                        .setStopThreshold(configuration.getPlanarHomographyThreshold());
+                case MSAC -> ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
+                        .setThreshold(configuration.getPlanarHomographyThreshold());
+                case PROMEDS ->
                     ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
                             .setStopThreshold(configuration.getPlanarHomographyThreshold());
-                    break;
-                case PROSAC:
+                case PROSAC -> {
                     final var prosacHomographyEstimator =
                             (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
 
@@ -352,8 +342,8 @@ final class FundamentalMatrixEstimation {
                             configuration.getPlanarHomographyComputeAndKeepInliers());
                     prosacHomographyEstimator.setComputeAndKeepResidualsEnabled(
                             configuration.getPlanarHomographyComputeAndKeepResiduals());
-                    break;
-                case RANSAC:
+                }
+                case RANSAC -> {
                     final var ransacHomographyEstimator =
                             (RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
 
@@ -362,9 +352,10 @@ final class FundamentalMatrixEstimation {
                             configuration.getPlanarHomographyComputeAndKeepInliers());
                     ransacHomographyEstimator.setComputeAndKeepResidualsEnabled(
                             configuration.getPlanarHomographyComputeAndKeepResiduals());
-                    break;
-                default:
-                    break;
+                }
+                default -> {
+                    // no additional settings are required
+                }
             }
 
             final var fundamentalMatrixEstimator = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
@@ -424,6 +415,23 @@ final class FundamentalMatrixEstimation {
     }
 
     /**
+     * Gets position of a view id within provided array of view id's.
+     *
+     * @param viewIds array of view IDs where search is done.
+     * @param viewId  view id to be searched.
+     * @return position where view id is found or -1 if not found.
+     */
+    static int getPositionForViewId(final int[] viewIds, final int viewId) {
+        final var length = viewIds.length;
+        for (var i = 0; i < length; i++) {
+            if (viewIds[i] == viewId) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
      * Sets quality score and inliers of an estimated fundamental matrix.
      *
      * @param result        estimated fundamental matrix to be updated.
@@ -447,23 +455,6 @@ final class FundamentalMatrixEstimation {
             result.setQualityScore(fundamentalMatrixQualityScore);
             result.setInliers(inliers);
         }
-    }
-
-    /**
-     * Gets position of a view id within provided array of view id's.
-     *
-     * @param viewIds array of view IDs where search is done.
-     * @param viewId  view id to be searched.
-     * @return position where view id is found or -1 if not found.
-     */
-    static int getPositionForViewId(final int[] viewIds, final int viewId) {
-        final var length = viewIds.length;
-        for (var i = 0; i < length; i++) {
-            if (viewIds[i] == viewId) {
-                return i;
-            }
-        }
-        return -1;
     }
 
     /**
