@@ -27,35 +27,87 @@ import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
-class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAbsoluteConicEstimatorListener {
+/**
+ * Unit tests for {@link KruppaDualImageOfAbsoluteConicEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class KruppaDualImageOfAbsoluteConicEstimatorTest {
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /**
+     * Minimum random value for principal points and camera centers.
+     */
     private static final double MIN_RANDOM_VALUE = -10.0;
+
+    /**
+     * Maximum random value for principal points and camera centers.
+     */
     private static final double MAX_RANDOM_VALUE = 10.0;
 
+    /**
+     * Minimum random rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = 0.0;
+
+    /**
+     * Maximum random rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 90.0;
 
+    /**
+     * Minimum random focal distance aspect ratio.
+     */
     private static final double MIN_ASPECT_RATIO = 0.5;
+
+    /**
+     * Maximum random focal distance aspect ratio.
+     */
     private static final double MAX_ASPECT_RATIO = 2.0;
 
+    /**
+     * Tolerance for accurate comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance for focal lengths when the aspect ratio is unknown.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 5.0;
 
+    /**
+     * Maximum number of attempts of the estimation tests.
+     */
     private static final int TIMES = 1000;
 
-    private int estimateStart;
-    private int estimateEnd;
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private KruppaDualImageOfAbsoluteConicEstimatorListener listener;
 
+    /**
+     * Checks the default values of the empty constructor.
+     */
     @Test
-    void testConstructor() {
-        // test empty constructor
-        var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
 
         // check default values
         assertEquals(0.0, estimator.getPrincipalPointX(), 0.0);
@@ -66,9 +118,14 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
         assertNull(estimator.getListener());
         assertNull(estimator.getFundamentalMatrix());
         assertFalse(estimator.isReady());
+    }
 
-        // test constructor with listener
-        estimator = new KruppaDualImageOfAbsoluteConicEstimator(this);
+    /**
+     * Checks the constructor receiving a listener.
+     */
+    @Test
+    void constructor_whenListener_setsListener() {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator(listener);
 
         // check default values
         assertEquals(0.0, estimator.getPrincipalPointX(), 0.0);
@@ -76,13 +133,18 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
         assertTrue(estimator.isFocalDistanceAspectRatioKnown());
         assertEquals(1.0, estimator.getFocalDistanceAspectRatio(), 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertNull(estimator.getFundamentalMatrix());
         assertFalse(estimator.isReady());
+    }
 
-        // test constructor with fundamental matrix
-        final FundamentalMatrix f = new FundamentalMatrix();
-        estimator = new KruppaDualImageOfAbsoluteConicEstimator(f);
+    /**
+     * Checks the constructor receiving a fundamental matrix.
+     */
+    @Test
+    void constructor_whenFundamentalMatrix_setsFundamentalMatrix() {
+        final var f = new FundamentalMatrix();
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator(f);
 
         // check default values
         assertEquals(0.0, estimator.getPrincipalPointX(), 0.0);
@@ -91,120 +153,187 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
         assertEquals(1.0, estimator.getFocalDistanceAspectRatio(), 0.0);
         assertFalse(estimator.isLocked());
         assertNull(estimator.getListener());
-        assertSame(f, estimator.getFundamentalMatrix());
-        assertTrue(estimator.isReady());
-
-        // test constructor with fundamental matrix and listener
-        estimator = new KruppaDualImageOfAbsoluteConicEstimator(f, this);
-
-        // check default values
-        assertEquals(0.0, estimator.getPrincipalPointX(), 0.0);
-        assertEquals(0.0, estimator.getPrincipalPointY(), 0.0);
-        assertTrue(estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(1.0, estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
         assertSame(f, estimator.getFundamentalMatrix());
         assertTrue(estimator.isReady());
     }
 
+    /**
+     * Checks the constructor receiving a fundamental matrix and a listener.
+     */
     @Test
-    void testGetSetPrincipalPointX() throws LockedException {
+    void constructor_whenFundamentalMatrixAndListener_setsBoth() {
+        final var f = new FundamentalMatrix();
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator(f, listener);
+
+        // check default values
+        assertEquals(0.0, estimator.getPrincipalPointX(), 0.0);
+        assertEquals(0.0, estimator.getPrincipalPointY(), 0.0);
+        assertTrue(estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(1.0, estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertSame(listener, estimator.getListener());
+        assertSame(f, estimator.getFundamentalMatrix());
+        assertTrue(estimator.isReady());
+    }
+
+    /**
+     * Checks the default X coordinate of the principal point.
+     */
+    @Test
+    void getPrincipalPointX_whenDefault_returnsZero() {
         final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertEquals(0.0, estimator.getPrincipalPointX(), 0.0);
+    }
 
-        // set new value
+    /**
+     * Checks that the X coordinate of the principal point can be set.
+     */
+    @Test
+    void setPrincipalPointX_whenValid_updatesValue() throws LockedException {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+
         final var randomizer = new UniformRandomizer();
         final var principalPointX = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         estimator.setPrincipalPointX(principalPointX);
 
-        // check correctness
         assertEquals(principalPointX, estimator.getPrincipalPointX(), 0.0);
     }
 
+    /**
+     * Checks the default Y coordinate of the principal point.
+     */
     @Test
-    void testGetSetPrincipalPointY() throws LockedException {
+    void getPrincipalPointY_whenDefault_returnsZero() {
         final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertEquals(0.0, estimator.getPrincipalPointY(), 0.0);
+    }
 
-        // set new value
+    /**
+     * Checks that the Y coordinate of the principal point can be set.
+     */
+    @Test
+    void setPrincipalPointY_whenValid_updatesValue() throws LockedException {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+
         final var randomizer = new UniformRandomizer();
         final var principalPointY = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         estimator.setPrincipalPointY(principalPointY);
 
-        // check correctness
         assertEquals(principalPointY, estimator.getPrincipalPointY(), 0.0);
     }
 
+    /**
+     * Checks that the aspect ratio is known by default.
+     */
     @Test
-    void testIsSetFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_returnsTrue() {
         final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertTrue(estimator.isFocalDistanceAspectRatioKnown());
+    }
 
-        // set new value
+    /**
+     * Checks that the aspect ratio can be set as unknown.
+     */
+    @Test
+    void setFocalDistanceAspectRatioKnown_whenFalse_updatesValue() throws LockedException {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+
         estimator.setFocalDistanceAspectRatioKnown(false);
 
-        // check correctness
         assertFalse(estimator.isFocalDistanceAspectRatioKnown());
     }
 
+    /**
+     * Checks the default focal distance aspect ratio.
+     */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void getFocalDistanceAspectRatio_whenDefault_returnsOne() {
         final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertEquals(1.0, estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
 
-        // set new value
+    /**
+     * Checks that the focal distance aspect ratio can be set.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+
         final var randomizer = new UniformRandomizer();
         final var aspectRatio = randomizer.nextDouble(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO);
 
         estimator.setFocalDistanceAspectRatio(aspectRatio);
 
-        // check correctness
         assertEquals(aspectRatio, estimator.getFocalDistanceAspectRatio(), 0.0);
     }
 
+    /**
+     * Checks that there is no listener by default.
+     */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Checks that the listener can be set.
+     */
     @Test
-    void testGetSetFundamentalMatrixAndIsReady() throws LockedException {
+    void setListener_whenValid_updatesValue() throws LockedException {
         final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
 
-        // check default value
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Checks that there is no fundamental matrix by default.
+     */
+    @Test
+    void getFundamentalMatrix_whenDefault_returnsNullAndIsNotReady() {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+
         assertNull(estimator.getFundamentalMatrix());
         assertFalse(estimator.isReady());
+    }
 
-        // set new value
+    /**
+     * Checks that setting a fundamental matrix makes the estimator ready.
+     */
+    @Test
+    void setFundamentalMatrix_whenValid_updatesValueAndBecomesReady() throws LockedException {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+
         final var f = new FundamentalMatrix();
         estimator.setFundamentalMatrix(f);
 
-        // check correctness
         assertSame(f, estimator.getFundamentalMatrix());
         assertTrue(estimator.isReady());
     }
 
+    /**
+     * Checks the estimation of the DIAC when the focal distance aspect ratio is known.
+     */
     @Test
-    void testEstimateWithKnownAspectRatio() throws LockedException, NotReadyException,
+    void estimate_whenAspectRatioIsKnown_estimatesDualImageOfAbsoluteConic()
+            throws LockedException, NotReadyException,
             InvalidPinholeCameraIntrinsicParametersException {
+
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -221,7 +350,8 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
             final var intrinsic = new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
                     horizontalPrincipalPoint, verticalPrincipalPoint, skewness);
 
-            final var rollLeft = Math.toRadians(randomizer.nextDouble(2.0 * MIN_ANGLE_DEGREES, 2.0 * MAX_ANGLE_DEGREES));
+            final var rollLeft = Math.toRadians(randomizer.nextDouble(2.0 * MIN_ANGLE_DEGREES,
+                    2.0 * MAX_ANGLE_DEGREES));
             final var pitchLeft = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES,
                     MAX_ANGLE_DEGREES));
             final var yawLeft = Math.toRadians(randomizer.nextDouble(2.0 * MIN_ANGLE_DEGREES, 2.0 * MAX_ANGLE_DEGREES));
@@ -250,16 +380,16 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
                 continue;
             }
 
-            final var estimator = new KruppaDualImageOfAbsoluteConicEstimator(fundamentalMatrix, this);
+            final var estimator = new KruppaDualImageOfAbsoluteConicEstimator(fundamentalMatrix, listener);
             estimator.setPrincipalPointX(horizontalPrincipalPoint);
             estimator.setPrincipalPointY(verticalPrincipalPoint);
             estimator.setFocalDistanceAspectRatioKnown(true);
             estimator.setFocalDistanceAspectRatio(aspectRatio);
 
             // check
-            reset();
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
+            clearInvocations(listener);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
             assertTrue(estimator.isReady());
 
             final DualImageOfAbsoluteConic diac;
@@ -272,8 +402,8 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
             }
 
             // check correctness
-            assertEquals(2, estimateStart);
-            assertEquals(2, estimateEnd);
+            verify(listener, times(2)).onEstimateStart(estimator);
+            verify(listener, times(2)).onEstimateEnd(estimator);
             diac.normalize();
             diac2.normalize();
 
@@ -304,9 +434,22 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the estimation of the DIAC when the focal distance aspect ratio is unknown.
+     */
     @Test
-    void testEstimateWithUnknownAspectRatio() throws LockedException, NotReadyException,
+    void estimate_whenAspectRatioIsUnknown_estimatesDualImageOfAbsoluteConic()
+            throws LockedException, NotReadyException,
             InvalidPinholeCameraIntrinsicParametersException {
+
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -353,15 +496,15 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
                 continue;
             }
 
-            final var estimator = new KruppaDualImageOfAbsoluteConicEstimator(fundamentalMatrix, this);
+            final var estimator = new KruppaDualImageOfAbsoluteConicEstimator(fundamentalMatrix, listener);
             estimator.setPrincipalPointX(horizontalPrincipalPoint);
             estimator.setPrincipalPointY(verticalPrincipalPoint);
             estimator.setFocalDistanceAspectRatioKnown(false);
 
             // check
-            reset();
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
+            clearInvocations(listener);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
             assertTrue(estimator.isReady());
 
             final DualImageOfAbsoluteConic diac;
@@ -374,8 +517,8 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
             }
 
             // check correctness
-            assertEquals(2, estimateStart);
-            assertEquals(2, estimateEnd);
+            verify(listener, times(2)).onEstimateStart(estimator);
+            verify(listener, times(2)).onEstimateEnd(estimator);
             diac.normalize();
             diac2.normalize();
 
@@ -412,23 +555,12 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest implements KruppaDualImageOfAb
         assertTrue(numValid > 0);
     }
 
-    private void reset() {
-        estimateStart = estimateEnd = 0;
-    }
-
-    @Override
-    public void onEstimateStart(final KruppaDualImageOfAbsoluteConicEstimator estimator) {
-        estimateStart++;
-        checkLocked(estimator);
-    }
-
-    @Override
-    public void onEstimateEnd(final KruppaDualImageOfAbsoluteConicEstimator estimator) {
-        estimateEnd++;
-        checkLocked(estimator);
-    }
-
-    private static void checkLocked(final KruppaDualImageOfAbsoluteConicEstimator estimator) {
+    /**
+     * Asserts that the estimator is locked while it is notifying its listener.
+     * 
+     * @param estimator estimator being checked.
+     */
+    private static void assertLocked(final KruppaDualImageOfAbsoluteConicEstimator estimator) {
         assertTrue(estimator.isLocked());
 
         assertThrows(LockedException.class, () -> estimator.setPrincipalPointX(0.0));

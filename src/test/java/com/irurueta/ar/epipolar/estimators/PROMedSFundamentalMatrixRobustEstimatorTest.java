@@ -27,57 +27,123 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
-class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRobustEstimatorListener {
+/**
+ * Tests for {@link PROMedSFundamentalMatrixRobustEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class PROMedSFundamentalMatrixRobustEstimatorTest {
 
+    /** Points required by the affine algorithm. */
     private static final int MIN_REQUIRED_POINTS_AFFINE = 4;
+
+    /** Points required by the seven points algorithm. */
     private static final int MIN_REQUIRED_POINTS_7 = 7;
+
+    /** Points required by the eight points algorithm. */
     private static final int MIN_REQUIRED_POINTS_8 = 8;
 
+    /** Minimum number of random points of a scene. */
     private static final int MIN_POINTS = 100;
+
+    /** Maximum number of random points of a scene. */
     private static final int MAX_POINTS = 500;
 
+    /** Tolerance of the estimated geometry. */
     private static final double ABSOLUTE_ERROR = 5e-6;
 
+    /** Minimum value of random coordinates. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /** Maximum value of random coordinates. */
     private static final double MAX_RANDOM_VALUE = -50.0;
 
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 110.0;
+
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 130.0;
 
+    /** Minimum random skewness. */
     private static final double MIN_SKEWNESS = -0.001;
+
+    /** Maximum random skewness. */
     private static final double MAX_SKEWNESS = 0.001;
 
+    /** Minimum random principal point coordinate. */
     private static final double MIN_PRINCIPAL_POINT = 90.0;
+
+    /** Maximum random principal point coordinate. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /** Minimum random rotation angle in degrees. */
     private static final double MIN_ANGLE_DEGREES = 10.0;
+
+    /** Maximum random rotation angle in degrees. */
     private static final double MAX_ANGLE_DEGREES = 15.0;
 
+    /** Minimum random separation between cameras. */
     private static final double MIN_CAMERA_SEPARATION = 130.0;
+
+    /** Maximum random separation between cameras. */
     private static final double MAX_CAMERA_SEPARATION = 150.0;
 
+    /** Maximum number of attempts of randomized tests. */
     private static final int TIMES = 100;
 
+    /** Percentage of outliers. */
     private static final int PERCENTAGE_OUTLIERS = 10;
 
+    /** Standard deviation of the error of outliers. */
     private static final double STD_ERROR = 10.0;
 
+    /** Threshold used to stop the estimation. */
     private static final double STOP_THRESHOLD = 1e-9;
 
-    private int estimateStart;
-    private int estimateEnd;
-    private int estimateNextIteration;
-    private int estimateProgressChange;
+    /** Upper bound, exclusive, of random percentages. */
+    private static final int MAX_PERCENTAGE = 100;
 
+    /** Percentage of outliers of the seeded test. */
+    private static final int SEED_PERCENTAGE_OUTLIERS = 30;
+
+    /** Quality score of the corrupted points of the seeded test. */
+    private static final double OUTLIER_QUALITY_SCORE = 0.1;
+
+    /** Seed of the random generator of the estimator. */
+    private static final long SEED = 1234L;
+
+    /** Valid value set as stop threshold. */
+    private static final double NEW_STOP_THRESHOLD = 0.5;
+
+    /** Valid value set as confidence. */
+    private static final double NEW_CONFIDENCE = 0.5;
+
+    /** Valid value set as progress delta. */
+    private static final float NEW_PROGRESS_DELTA = 0.5f;
+
+    /** Valid value set as maximum number of iterations. */
+    private static final int NEW_MAX_ITERATIONS = 10;
+
+    /** Listener notified by the estimators under test. */
+    @Mock
+    private FundamentalMatrixRobustEstimatorListener listener;
+
+    /**
+     * Checks that the constructor without arguments sets default values.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_returnsDefaultValues() {
         // test constructor without arguments
-        var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
         // check correctness
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
@@ -100,9 +166,15 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
+    }
 
+    /**
+     * Checks that the constructor with a listener sets it and keeps defaults.
+     */
+    @Test
+    void constructor_whenListener_setsListener() {
         // test constructor with listener
-        estimator = new PROMedSFundamentalMatrixRobustEstimator(this);
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator(listener);
 
         // check correctness
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
@@ -112,7 +184,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertNull(estimator.getLeftPoints());
         assertNull(estimator.getRightPoints());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
@@ -125,16 +197,18 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
+    }
+
+    /**
+     * Checks that the constructor with points sets them and keeps defaults.
+     */
+    @Test
+    void constructor_whenPoints_setsPoints() {
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
 
         // test constructor with left and right points
-        final var leftPoints = new ArrayList<Point2D>();
-        final var rightPoints = new ArrayList<Point2D>();
-        for (var i = 0; i < MIN_REQUIRED_POINTS_8; i++) {
-            leftPoints.add(Point2D.create());
-            rightPoints.add(Point2D.create());
-        }
-
-        estimator = new PROMedSFundamentalMatrixRobustEstimator(leftPoints, rightPoints);
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator(leftPoints, rightPoints);
 
         // check correctness
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
@@ -157,18 +231,36 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
+    }
+
+    /**
+     * Checks that the constructor rejects empty points.
+     */
+    @Test
+    void constructor_whenEmptyPoints_throwsIllegalArgumentException() {
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var emptyPoints = new ArrayList<Point2D>();
 
         // Force IllegalArgumentException
-        final var emptyPoints = new ArrayList<Point2D>();
         assertThrows(IllegalArgumentException.class,
                 () -> new PROMedSFundamentalMatrixRobustEstimator(emptyPoints, rightPoints));
         assertThrows(IllegalArgumentException.class,
                 () -> new PROMedSFundamentalMatrixRobustEstimator(leftPoints, emptyPoints));
         assertThrows(IllegalArgumentException.class,
                 () -> new PROMedSFundamentalMatrixRobustEstimator(emptyPoints, emptyPoints));
+    }
+
+    /**
+     * Checks that the constructor with points and listener sets them.
+     */
+    @Test
+    void constructor_whenPointsAndListener_setsPointsAndListener() {
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
 
         // test constructor with left and right points and listener
-        estimator = new PROMedSFundamentalMatrixRobustEstimator(leftPoints, rightPoints, this);
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator(leftPoints, rightPoints, listener);
 
         // check correctness
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
@@ -178,7 +270,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
@@ -191,18 +283,35 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
+    }
+
+    /**
+     * Checks that the constructor with a listener rejects empty points.
+     */
+    @Test
+    void constructor_whenEmptyPointsAndListener_throwsIllegalArgumentException() {
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var emptyPoints = new ArrayList<Point2D>();
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class, () -> new PROMedSFundamentalMatrixRobustEstimator(emptyPoints,
-                rightPoints, this));
+                rightPoints, listener));
         assertThrows(IllegalArgumentException.class, () -> new PROMedSFundamentalMatrixRobustEstimator(leftPoints,
-                emptyPoints, this));
+                emptyPoints, listener));
         assertThrows(IllegalArgumentException.class, () -> new PROMedSFundamentalMatrixRobustEstimator(emptyPoints,
-                emptyPoints, this));
+                emptyPoints, listener));
+    }
+
+    /**
+     * Checks that the constructor with quality scores sets them.
+     */
+    @Test
+    void constructor_whenQualityScores_setsQualityScores() {
+        final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
 
         // test constructor with quality scores
-        final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
-        estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores);
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores);
 
         // check correctness
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
@@ -225,13 +334,28 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
         assertFalse(estimator.isReady());
         assertSame(qualityScores, estimator.getQualityScores());
+    }
+
+    /**
+     * Checks that the constructor rejects empty quality scores.
+     */
+    @Test
+    void constructor_whenEmptyQualityScores_throwsIllegalArgumentException() {
+        final var emptyScores = new double[0];
 
         // Force IllegalArgumentException
-        final var emptyScores = new double[0];
         assertThrows(IllegalArgumentException.class, () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores));
+    }
+
+    /**
+     * Checks that the constructor with quality scores and listener sets them.
+     */
+    @Test
+    void constructor_whenQualityScoresAndListener_setsQualityScoresAndListener() {
+        final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
 
         // test constructor with listener
-        estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, this);
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, listener);
 
         // check correctness
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
@@ -241,7 +365,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertNull(estimator.getLeftPoints());
         assertNull(estimator.getRightPoints());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
@@ -254,13 +378,31 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
         assertFalse(estimator.isReady());
         assertSame(qualityScores, estimator.getQualityScores());
+    }
+
+    /**
+     * Checks that the constructor with a listener rejects empty quality scores.
+     */
+    @Test
+    void constructor_whenEmptyQualityScoresAndListener_throwsIllegalArgumentException() {
+        final var emptyScores = new double[0];
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class,
-                () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores, this));
+                () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores, listener));
+    }
+
+    /**
+     * Checks that the constructor with quality scores and points sets them.
+     */
+    @Test
+    void constructor_whenQualityScoresAndPoints_setsQualityScoresAndPoints() {
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
 
         // test constructor with left and right points and quality scores
-        estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPoints, rightPoints);
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPoints, rightPoints);
 
         // check correctness
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
@@ -283,6 +425,17 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
         assertTrue(estimator.isReady());
         assertSame(qualityScores, estimator.getQualityScores());
+    }
+
+    /**
+     * Checks that the constructor rejects empty quality scores or points.
+     */
+    @Test
+    void constructor_whenEmptyQualityScoresOrPoints_throwsIllegalArgumentException() {
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var emptyPoints = new ArrayList<Point2D>();
+        final var emptyScores = new double[0];
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class,
@@ -293,10 +446,21 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
                 () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores, leftPoints, emptyPoints));
         assertThrows(IllegalArgumentException.class,
                 () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores, emptyPoints, emptyPoints));
+    }
+
+    /**
+     * Checks that the constructor with quality scores, points and listener sets them.
+     */
+    @Test
+    void constructor_whenQualityScoresPointsAndListener_setsAllValues() {
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
 
         // test constructor with left and right points, listener and quality
         // scores
-        estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPoints, rightPoints, this);
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPoints, rightPoints,
+                listener);
 
         // check correctness
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
@@ -306,7 +470,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
@@ -319,182 +483,311 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
         assertTrue(estimator.isReady());
         assertSame(qualityScores, estimator.getQualityScores());
+    }
+
+    /**
+     * Checks that the constructor with a listener rejects empty quality scores or points.
+     */
+    @Test
+    void constructor_whenEmptyQualityScoresOrPointsAndListener_throwsIllegalArgumentException() {
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var emptyPoints = new ArrayList<Point2D>();
+        final var emptyScores = new double[0];
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class, () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores,
                 leftPoints, rightPoints));
         assertThrows(IllegalArgumentException.class, () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores,
-                emptyPoints, rightPoints, this));
+                emptyPoints, rightPoints, listener));
         assertThrows(IllegalArgumentException.class, () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores,
-                leftPoints, emptyPoints, this));
+                leftPoints, emptyPoints, listener));
         assertThrows(IllegalArgumentException.class, () -> new PROMedSFundamentalMatrixRobustEstimator(emptyScores,
-                emptyPoints, emptyPoints, this));
+                emptyPoints, emptyPoints, listener));
     }
 
+    /**
+     * Checks the default non-robust method.
+     */
     @Test
-    void testGetSetNonRobustFundamentalMatrixEstimatorMethod() throws LockedException {
+    void getNonRobustFundamentalMatrixEstimatorMethod_whenDefault_returnsSevenPoints() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM,
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
+    }
 
-        // set new value
+    /**
+     * Checks that the non-robust method is set.
+     */
+    @Test
+    void setNonRobustFundamentalMatrixEstimatorMethod_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         estimator.setNonRobustFundamentalMatrixEstimatorMethod(FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
 
-        // check correctness
         assertEquals(FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM,
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertEquals(MIN_REQUIRED_POINTS_8, estimator.getMinRequiredPoints());
     }
 
+    /**
+     * Checks the default stop threshold.
+     */
     @Test
-    void testGetSetStopThreshold() throws LockedException {
+    void getStopThreshold_whenDefault_returnsDefaultValue() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertEquals(PROMedSFundamentalMatrixRobustEstimator.DEFAULT_STOP_THRESHOLD, estimator.getStopThreshold(),
                 0.0);
+    }
 
-        // set new value
-        estimator.setStopThreshold(0.5);
+    /**
+     * Checks that a valid stop threshold is set.
+     */
+    @Test
+    void setStopThreshold_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check correctness
-        assertEquals(0.5, estimator.getStopThreshold(), 0.0);
+        estimator.setStopThreshold(NEW_STOP_THRESHOLD);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_STOP_THRESHOLD, estimator.getStopThreshold(), 0.0);
+    }
+
+    /**
+     * Checks that a zero stop threshold is rejected.
+     */
+    @Test
+    void setStopThreshold_whenZero_throwsIllegalArgumentException() {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setStopThreshold(0.0));
     }
 
+    /**
+     * Checks that there are no points by default and the estimator is not ready.
+     */
     @Test
-    void testGetSetPointsAndIsReady() throws LockedException {
+    void getPoints_whenDefault_returnsNull() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default values
         assertNull(estimator.getLeftPoints());
         assertNull(estimator.getRightPoints());
         assertFalse(estimator.isReady());
+    }
 
-        // sets new values
-        final var leftPoints = new ArrayList<Point2D>();
-        final var rightPoints = new ArrayList<Point2D>();
-        for (var i = 0; i < MIN_REQUIRED_POINTS_8; i++) {
-            leftPoints.add(Point2D.create());
-            rightPoints.add(Point2D.create());
-        }
+    /**
+     * Checks that points are set, without making the estimator ready.
+     */
+    @Test
+    void setPoints_whenValid_updatesPoints() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
         estimator.setPoints(leftPoints, rightPoints);
 
-        // check correctness
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
         assertFalse(estimator.isReady());
+    }
 
-        // if we provide quality scores, then estimator becomes ready
+    /**
+     * Checks that the estimator is ready with points and quality scores.
+     */
+    @Test
+    void isReady_whenPointsAndQualityScoresAreSet_returnsTrue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        estimator.setPoints(leftPoints, rightPoints);
         final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
         estimator.setQualityScores(qualityScores);
 
         assertTrue(estimator.isReady());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that empty points are rejected.
+     */
+    @Test
+    void setPoints_whenEmpty_throwsIllegalArgumentException() {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
+        final var leftPoints = createPoints(MIN_REQUIRED_POINTS_8);
+        final var rightPoints = createPoints(MIN_REQUIRED_POINTS_8);
         final var emptyPoints = new ArrayList<Point2D>();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setPoints(emptyPoints, rightPoints));
         assertThrows(IllegalArgumentException.class, () -> estimator.setPoints(leftPoints, emptyPoints));
         assertThrows(IllegalArgumentException.class, () -> estimator.setPoints(emptyPoints, emptyPoints));
     }
 
+    /**
+     * Checks that there is no listener by default.
+     */
     @Test
-    void testGetSetListenerAndIsListenerAvailable() throws LockedException {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
         assertFalse(estimator.isListenerAvailable());
+    }
 
-        // set new value
-        estimator.setListener(this);
+    /**
+     * Checks that the listener is set.
+     */
+    @Test
+    void setListener_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check correctness
-        assertSame(this, estimator.getListener());
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
     }
 
+    /**
+     * Checks the default progress delta.
+     */
     @Test
-    void testGetSetProgressDelta() throws LockedException {
+    void getProgressDelta_whenDefault_returnsDefaultValue() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
+    }
 
-        // set new value
-        estimator.setProgressDelta(0.5f);
+    /**
+     * Checks that a valid progress delta is set.
+     */
+    @Test
+    void setProgressDelta_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check correctness
-        assertEquals(0.5f, estimator.getProgressDelta(), 0.0);
+        estimator.setProgressDelta(NEW_PROGRESS_DELTA);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
+    }
+
+    /**
+     * Checks that an invalid progress delta is rejected.
+     */
+    @Test
+    void setProgressDelta_whenOutOfRange_throwsIllegalArgumentException() {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(-1.0f));
         assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(2.0f));
     }
 
+    /**
+     * Checks the default confidence.
+     */
     @Test
-    void testGetSetConfidence() throws LockedException {
+    void getConfidence_whenDefault_returnsDefaultValue() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+    }
 
-        // set new value
-        estimator.setConfidence(0.5);
+    /**
+     * Checks that a valid confidence is set.
+     */
+    @Test
+    void setConfidence_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check correctness
-        assertEquals(0.5, estimator.getConfidence(), 0.0);
+        estimator.setConfidence(NEW_CONFIDENCE);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_CONFIDENCE, estimator.getConfidence(), 0.0);
+    }
+
+    /**
+     * Checks that an invalid confidence is rejected.
+     */
+    @Test
+    void setConfidence_whenOutOfRange_throwsIllegalArgumentException() {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(-1.0));
         assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(2.0));
     }
 
+    /**
+     * Checks the default maximum number of iterations.
+     */
     @Test
-    void testGetSetMaxIterations() throws LockedException {
+    void getMaxIterations_whenDefault_returnsDefaultValue() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+    }
 
-        // set new value
-        estimator.setMaxIterations(10);
+    /**
+     * Checks that a valid maximum number of iterations is set.
+     */
+    @Test
+    void setMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check correctness
-        assertEquals(10, estimator.getMaxIterations());
+        estimator.setMaxIterations(NEW_MAX_ITERATIONS);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_MAX_ITERATIONS, estimator.getMaxIterations());
+    }
+
+    /**
+     * Checks that an invalid maximum number of iterations is rejected.
+     */
+    @Test
+    void setMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setMaxIterations(0));
     }
 
+    /**
+     * Checks that there is no seed by default.
+     */
     @Test
-    void testGetSetSeed() throws LockedException {
+    void getSeed_whenDefault_returnsNull() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
-        assertNull(estimator.getSeed());
-
-        // set new value
-        estimator.setSeed(1234L);
-
-        // check correctness
-        assertEquals(1234L, estimator.getSeed());
-
-        // set null value
-        estimator.setSeed(null);
-
-        // check correctness
         assertNull(estimator.getSeed());
     }
 
+    /**
+     * Checks that the seed is set.
+     */
     @Test
-    void testEstimateWithSeed() throws LockedException, NotReadyException, RobustEstimatorException,
+    void setSeed_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
+        estimator.setSeed(SEED);
+
+        assertEquals(SEED, estimator.getSeed());
+    }
+
+    /**
+     * Checks that the seed can be removed.
+     */
+    @Test
+    void setSeed_whenNull_clearsValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
+        estimator.setSeed(SEED);
+        estimator.setSeed(null);
+
+        assertNull(estimator.getSeed());
+    }
+
+    /**
+     * Checks that two estimations with the same seed give the same matrix.
+     */
+    @Test
+    void estimate_whenSameSeed_returnsSameResult()
+            throws LockedException, NotReadyException, RobustEstimatorException,
             InvalidFundamentalMatrixException, NotAvailableException {
         final var randomizer = new UniformRandomizer();
         final var errorRandomizer = new GaussianRandomizer(0.0, STD_ERROR);
@@ -528,7 +821,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         for (var i = 0; i < nPoints; i++) {
             final var leftPoint = leftPoints.get(i);
             final var rightPoint = rightPoints.get(i);
-            if (randomizer.nextInt(0, 100) < 30) {
+            if (randomizer.nextInt(0, MAX_PERCENTAGE) < SEED_PERCENTAGE_OUTLIERS) {
                 outlier[i] = true;
                 leftPointsWithError.add(new HomogeneousPoint2D(leftPoint.getInhomX() + errorRandomizer.nextDouble(),
                         leftPoint.getInhomY() + errorRandomizer.nextDouble(), 1.0));
@@ -544,21 +837,22 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         final var qualityScores = new double[nPoints];
         for (var i = 0; i < nPoints; i++) {
             // distinct scores, with lower scores for corrupted points
-            qualityScores[i] = (outlier[i] ? 0.1 : 1.0) + 1e-6 * i;
+            qualityScores[i] = (outlier[i] ? OUTLIER_QUALITY_SCORE : 1.0) + 1e-6 * i;
         }
 
         // estimate twice with the same seed
-        final var seed = 1234L;
-        final var estimator1 = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPointsWithError, rightPointsWithError);
+        final var estimator1 = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPointsWithError,
+                rightPointsWithError);
         estimator1.setStopThreshold(STOP_THRESHOLD);
         estimator1.setResultRefined(false);
-        estimator1.setSeed(seed);
-        assertEquals(seed, estimator1.getSeed());
+        estimator1.setSeed(SEED);
+        assertEquals(SEED, estimator1.getSeed());
 
-        final var estimator2 = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPointsWithError, rightPointsWithError);
+        final var estimator2 = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPointsWithError,
+                rightPointsWithError);
         estimator2.setStopThreshold(STOP_THRESHOLD);
         estimator2.setResultRefined(false);
-        estimator2.setSeed(seed);
+        estimator2.setSeed(SEED);
 
         final var fundMatrix1 = estimator1.estimate();
         final var fundMatrix2 = estimator2.estimate();
@@ -568,56 +862,94 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
                 0.0);
     }
 
+    /**
+     * Checks the default result refinement flag.
+     */
     @Test
-    void testIsSetResultRefined() throws LockedException {
+    void isResultRefined_whenDefault_returnsDefaultValue() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_REFINE_RESULT, estimator.isResultRefined());
+    }
 
-        // set new value
+    /**
+     * Checks that the result refinement flag is set.
+     */
+    @Test
+    void setResultRefined_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         estimator.setResultRefined(!FundamentalMatrixRobustEstimator.DEFAULT_REFINE_RESULT);
 
-        // check correctness
         assertEquals(!FundamentalMatrixRobustEstimator.DEFAULT_REFINE_RESULT, estimator.isResultRefined());
     }
 
+    /**
+     * Checks the default covariance keeping flag.
+     */
     @Test
-    void testIsSetCovarianceKept() throws LockedException {
+    void isCovarianceKept_whenDefault_returnsDefaultValue() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertEquals(FundamentalMatrixRobustEstimator.DEFAULT_KEEP_COVARIANCE, estimator.isCovarianceKept());
+    }
 
-        // set new value
+    /**
+     * Checks that the covariance keeping flag is set.
+     */
+    @Test
+    void setCovarianceKept_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         estimator.setCovarianceKept(!FundamentalMatrixRobustEstimator.DEFAULT_KEEP_COVARIANCE);
 
-        // check correctness
         assertEquals(!FundamentalMatrixRobustEstimator.DEFAULT_KEEP_COVARIANCE, estimator.isCovarianceKept());
     }
 
+    /**
+     * Checks that there are no quality scores by default.
+     */
     @Test
-    void testGetSetQualityScores() throws LockedException {
+    void getQualityScores_whenDefault_returnsNull() {
         final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
 
-        // check default value
         assertNull(estimator.getQualityScores());
+    }
 
-        // set new value
+    /**
+     * Checks that the quality scores are set.
+     */
+    @Test
+    void setQualityScores_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
         estimator.setQualityScores(qualityScores);
 
-        // check correctness
         assertSame(qualityScores, estimator.getQualityScores());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that empty quality scores are rejected.
+     */
+    @Test
+    void setQualityScores_whenEmpty_throwsIllegalArgumentException() {
+        final var estimator = new PROMedSFundamentalMatrixRobustEstimator();
+
         final var emptyScores = new double[0];
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setQualityScores(emptyScores));
     }
 
+    /**
+     * Estimates the fundamental matrix with the seven points algorithm with refinement, checking the listener
+     * notifications.
+     */
     @Test
-    void testEstimateSevenPointsWithRefinement() throws LockedException, NotReadyException, RobustEstimatorException,
+    void estimate_whenSevenPointsWithRefinement_returnsFundamentalMatrix()
+            throws LockedException, NotReadyException, RobustEstimatorException,
             InvalidFundamentalMatrixException, NotAvailableException {
+        stubListenerToCheckLocked();
         double leftEpipoleError;
         double rightEpipoleError;
         var avgLeftEpipoleError = 0.0;
@@ -686,7 +1018,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var leftPointsWithError = new ArrayList<Point2D>();
             var pos = 0;
             for (final var leftPoint : leftPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -706,7 +1038,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var rightPointsWithError = new ArrayList<Point2D>();
             pos = 0;
             for (final var rightPoint : rightPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -724,7 +1056,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
 
             // estimate fundamental matrix
             final var estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPointsWithError,
-                    rightPointsWithError, this);
+                    rightPointsWithError, listener);
             estimator.setStopThreshold(STOP_THRESHOLD);
             estimator.setResultRefined(true);
             estimator.setCovarianceKept(true);
@@ -733,10 +1065,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertFalse(estimator.isLocked());
             assertNull(estimator.getCovariance());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimateNextIteration);
-            assertEquals(0, estimateProgressChange);
+            verifyNoInteractions(listener);
 
             final var fundMatrix = estimator.estimate();
             assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
@@ -749,11 +1078,11 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             }
 
             // check correctness
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimateNextIteration > 0);
-            assertTrue(estimateProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
+            verify(listener, atLeast(0)).onEstimateProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // compute epipoles
             final var epipole1a = camera1.project(center2);
@@ -831,9 +1160,15 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
+    /**
+     * Estimates the fundamental matrix with the eight points algorithm with refinement, checking the listener
+     * notifications.
+     */
     @Test
-    void testEstimateEightPointsWithRefinement() throws LockedException, NotReadyException, RobustEstimatorException,
+    void estimate_whenEightPointsWithRefinement_returnsFundamentalMatrix()
+            throws LockedException, NotReadyException, RobustEstimatorException,
             InvalidFundamentalMatrixException, NotAvailableException {
+        stubListenerToCheckLocked();
         double leftEpipoleError;
         double rightEpipoleError;
         var avgLeftEpipoleError = 0.0;
@@ -901,7 +1236,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var leftPointsWithError = new ArrayList<Point2D>();
             var pos = 0;
             for (final var leftPoint : leftPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -921,7 +1256,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var rightPointsWithError = new ArrayList<Point2D>();
             pos = 0;
             for (final var rightPoint : rightPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -940,7 +1275,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             // estimate fundamental matrix
             final var estimator = new PROMedSFundamentalMatrixRobustEstimator(
                     FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM, qualityScores, leftPointsWithError,
-                    rightPointsWithError, this);
+                    rightPointsWithError, listener);
             estimator.setStopThreshold(STOP_THRESHOLD);
             estimator.setResultRefined(true);
             estimator.setCovarianceKept(true);
@@ -949,10 +1284,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertFalse(estimator.isLocked());
             assertNull(estimator.getCovariance());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimateNextIteration);
-            assertEquals(0, estimateProgressChange);
+            verifyNoInteractions(listener);
 
             final var fundMatrix = estimator.estimate();
             assertEquals(MIN_REQUIRED_POINTS_8, estimator.getMinRequiredPoints());
@@ -963,11 +1295,11 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertNotNull(estimator.getCovariance());
 
             // check correctness
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimateNextIteration > 0);
-            assertTrue(estimateProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
+            verify(listener, atLeast(0)).onEstimateProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // compute epipoles
             final var epipole1a = camera1.project(center2);
@@ -1044,10 +1376,16 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
+    /**
+     * Estimates the fundamental matrix with the affine algorithm with refinement, checking the listener
+     * notifications.
+     */
     @Test
-    void testEstimateAffineWithRefinement() throws LockedException, NotReadyException, RobustEstimatorException,
+    void estimate_whenAffineWithRefinement_returnsFundamentalMatrix()
+            throws LockedException, NotReadyException, RobustEstimatorException,
             InvalidFundamentalMatrixException, NotAvailableException, WrongSizeException,
             InvalidPairOfCamerasException {
+        stubListenerToCheckLocked();
 
         var numValid = 0;
         for (var j = 0; j < TIMES; j++) {
@@ -1129,7 +1467,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var leftPointsWithError = new ArrayList<Point2D>();
             var pos = 0;
             for (final var leftPoint : leftPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -1149,7 +1487,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var rightPointsWithError = new ArrayList<Point2D>();
             pos = 0;
             for (final var rightPoint : rightPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -1168,7 +1506,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             // estimate fundamental matrix
             final var estimator = new PROMedSFundamentalMatrixRobustEstimator(
                     FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM, qualityScores, leftPointsWithError,
-                    rightPointsWithError, this);
+                    rightPointsWithError, listener);
             estimator.setStopThreshold(STOP_THRESHOLD);
             estimator.setResultRefined(true);
             estimator.setCovarianceKept(true);
@@ -1177,10 +1515,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertFalse(estimator.isLocked());
             assertNull(estimator.getCovariance());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimateNextIteration);
-            assertEquals(0, estimateProgressChange);
+            verifyNoInteractions(listener);
 
             final var fundMatrix = estimator.estimate();
             assertEquals(MIN_REQUIRED_POINTS_AFFINE, estimator.getMinRequiredPoints());
@@ -1190,11 +1525,11 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertTrue(estimator.getInliersData().getNumInliers() > 0);
 
             // check correctness
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimateNextIteration > 0);
-            assertTrue(estimateProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
+            verify(listener, atLeast(0)).onEstimateProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // compute epipoles
             final var fundMatrix2 = new FundamentalMatrix(camera1, camera2);
@@ -1295,9 +1630,15 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
+    /**
+     * Estimates the fundamental matrix with the seven points algorithm without refinement, checking the
+     * listener notifications.
+     */
     @Test
-    void testEstimateSevenPointsWithoutRefinement() throws LockedException, NotReadyException, RobustEstimatorException,
+    void estimate_whenSevenPointsWithoutRefinement_returnsFundamentalMatrix()
+            throws LockedException, NotReadyException, RobustEstimatorException,
             InvalidFundamentalMatrixException, NotAvailableException {
+        stubListenerToCheckLocked();
         double leftEpipoleError;
         double rightEpipoleError;
         var avgLeftEpipoleError = 0.0;
@@ -1365,7 +1706,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var leftPointsWithError = new ArrayList<Point2D>();
             var pos = 0;
             for (final var leftPoint : leftPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -1385,7 +1726,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var rightPointsWithError = new ArrayList<Point2D>();
             pos = 0;
             for (final var rightPoint : rightPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -1402,7 +1743,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
 
             // estimate fundamental matrix
             final var estimator = new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPointsWithError,
-                    rightPointsWithError, this);
+                    rightPointsWithError, listener);
             estimator.setStopThreshold(STOP_THRESHOLD);
             estimator.setResultRefined(false);
             estimator.setCovarianceKept(false);
@@ -1411,10 +1752,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertFalse(estimator.isLocked());
             assertNull(estimator.getCovariance());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimateNextIteration);
-            assertEquals(0, estimateProgressChange);
+            verifyNoInteractions(listener);
 
             final var fundMatrix = estimator.estimate();
             assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
@@ -1425,11 +1763,11 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertNull(estimator.getCovariance());
 
             // check correctness
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimateNextIteration > 0);
-            assertTrue(estimateProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
+            verify(listener, atLeast(0)).onEstimateProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // compute epipoles
             final var epipole1a = camera1.project(center2);
@@ -1505,9 +1843,15 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
+    /**
+     * Estimates the fundamental matrix with the eight points algorithm without refinement, checking the
+     * listener notifications.
+     */
     @Test
-    void testEstimateEightPointsWithoutRefinement() throws LockedException, NotReadyException, RobustEstimatorException,
+    void estimate_whenEightPointsWithoutRefinement_returnsFundamentalMatrix()
+            throws LockedException, NotReadyException, RobustEstimatorException,
             InvalidFundamentalMatrixException, NotAvailableException {
+        stubListenerToCheckLocked();
         double leftEpipoleError;
         double rightEpipoleError;
         var avgLeftEpipoleError = 0.0;
@@ -1575,7 +1919,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var leftPointsWithError = new ArrayList<Point2D>();
             var pos = 0;
             for (final var leftPoint : leftPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -1595,7 +1939,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var rightPointsWithError = new ArrayList<Point2D>();
             pos = 0;
             for (final var rightPoint : rightPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -1613,7 +1957,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             // estimate fundamental matrix
             final var estimator = new PROMedSFundamentalMatrixRobustEstimator(
                     FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM, qualityScores, leftPointsWithError,
-                    rightPointsWithError, this);
+                    rightPointsWithError, listener);
             estimator.setStopThreshold(STOP_THRESHOLD);
             estimator.setResultRefined(false);
             estimator.setCovarianceKept(false);
@@ -1622,10 +1966,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertFalse(estimator.isLocked());
             assertNull(estimator.getCovariance());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimateNextIteration);
-            assertEquals(0, estimateProgressChange);
+            verifyNoInteractions(listener);
 
             final var fundMatrix = estimator.estimate();
             assertEquals(MIN_REQUIRED_POINTS_8, estimator.getMinRequiredPoints());
@@ -1636,11 +1977,11 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertNull(estimator.getCovariance());
 
             // check correctness
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimateNextIteration > 0);
-            assertTrue(estimateProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
+            verify(listener, atLeast(0)).onEstimateProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // compute epipoles
             final var epipole1a = camera1.project(center2);
@@ -1717,10 +2058,16 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
+    /**
+     * Estimates the fundamental matrix with the affine algorithm without refinement, checking the listener
+     * notifications.
+     */
     @Test
-    void testEstimateAffineWithoutRefinement() throws LockedException, NotReadyException, RobustEstimatorException,
+    void estimate_whenAffineWithoutRefinement_returnsFundamentalMatrix()
+            throws LockedException, NotReadyException, RobustEstimatorException,
             InvalidFundamentalMatrixException, NotAvailableException, WrongSizeException,
             InvalidPairOfCamerasException {
+        stubListenerToCheckLocked();
 
         var numValid = 0;
         for (var j = 0; j < TIMES; j++) {
@@ -1800,7 +2147,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var leftPointsWithError = new ArrayList<Point2D>();
             var pos = 0;
             for (final var leftPoint : leftPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -1820,7 +2167,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             final var rightPointsWithError = new ArrayList<Point2D>();
             pos = 0;
             for (final var rightPoint : rightPoints) {
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, MAX_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
@@ -1839,7 +2186,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             // estimate fundamental matrix
             final var estimator = new PROMedSFundamentalMatrixRobustEstimator(
                     FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM, qualityScores, leftPointsWithError,
-                    rightPointsWithError, this);
+                    rightPointsWithError, listener);
             estimator.setStopThreshold(STOP_THRESHOLD);
             estimator.setResultRefined(false);
             estimator.setCovarianceKept(false);
@@ -1848,10 +2195,7 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertFalse(estimator.isLocked());
             assertNull(estimator.getCovariance());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimateNextIteration);
-            assertEquals(0, estimateProgressChange);
+            verifyNoInteractions(listener);
 
             final var fundMatrix = estimator.estimate();
             assertEquals(MIN_REQUIRED_POINTS_AFFINE, estimator.getMinRequiredPoints());
@@ -1862,11 +2206,11 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
             assertNull(estimator.getCovariance());
 
             // check correctness
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimateNextIteration > 0);
-            assertTrue(estimateProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
+            verify(listener, atLeast(0)).onEstimateProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // compute epipoles
             final var fundMatrix2 = new FundamentalMatrix(camera1, camera2);
@@ -1967,46 +2311,60 @@ class PROMedSFundamentalMatrixRobustEstimatorTest implements FundamentalMatrixRo
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
-    @Override
-    public void onEstimateStart(final FundamentalMatrixRobustEstimator estimator) {
-        estimateStart++;
-        checkLocked((PROMedSFundamentalMatrixRobustEstimator) estimator);
+    /**
+     * Creates a list of default points.
+     *
+     * @param size number of points.
+     * @return the list of points.
+     */
+    private static ArrayList<Point2D> createPoints(final int size) {
+        final var points = new ArrayList<Point2D>();
+        for (var i = 0; i < size; i++) {
+            points.add(Point2D.create());
+        }
+        return points;
     }
 
-    @Override
-    public void onEstimateEnd(final FundamentalMatrixRobustEstimator estimator) {
-        estimateEnd++;
-        checkLocked((PROMedSFundamentalMatrixRobustEstimator) estimator);
-    }
-
-    @Override
-    public void onEstimateNextIteration(final FundamentalMatrixRobustEstimator estimator, final int iteration) {
-        estimateNextIteration++;
-        checkLocked((PROMedSFundamentalMatrixRobustEstimator) estimator);
-    }
-
-    @Override
-    public void onEstimateProgressChange(final FundamentalMatrixRobustEstimator estimator, final float progress) {
-        estimateProgressChange++;
-        checkLocked((PROMedSFundamentalMatrixRobustEstimator) estimator);
-    }
-
-    private void reset() {
-        estimateStart = estimateEnd = estimateNextIteration = estimateProgressChange = 0;
-    }
-
-    private static void checkLocked(final PROMedSFundamentalMatrixRobustEstimator estimator) {
-        assertThrows(LockedException.class, () -> estimator.setConfidence(0.5));
+    /**
+     * Checks that a running estimator cannot be modified.
+     *
+     * @param estimator estimator being run.
+     */
+    private static void assertLocked(final PROMedSFundamentalMatrixRobustEstimator estimator) {
+        assertThrows(LockedException.class, () -> estimator.setConfidence(NEW_CONFIDENCE));
         assertThrows(LockedException.class, () -> estimator.setListener(null));
-        assertThrows(LockedException.class, () -> estimator.setMaxIterations(10));
+        assertThrows(LockedException.class, () -> estimator.setMaxIterations(NEW_MAX_ITERATIONS));
         assertThrows(LockedException.class, () -> estimator.setSeed(1L));
         assertThrows(LockedException.class, () -> estimator.setPoints(null, null));
-        assertThrows(LockedException.class, () -> estimator.setProgressDelta(0.5f));
-        assertThrows(LockedException.class, () -> estimator.setStopThreshold(0.5));
+        assertThrows(LockedException.class, () -> estimator.setProgressDelta(NEW_PROGRESS_DELTA));
+        assertThrows(LockedException.class, () -> estimator.setStopThreshold(NEW_STOP_THRESHOLD));
         assertThrows(LockedException.class, () -> estimator.setQualityScores(null));
         assertThrows(LockedException.class, () -> estimator.setNonRobustFundamentalMatrixEstimatorMethod(
                 FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM));
         assertThrows(LockedException.class, estimator::estimate);
         assertTrue(estimator.isLocked());
+    }
+
+    /**
+     * Makes every notification of the listener check that the estimator is locked.
+     */
+    private void stubListenerToCheckLocked() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateNextIteration(any(), anyInt());
+        // progress might not be notified at all, depending on the number of iterations
+        lenient().doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateProgressChange(any(), anyFloat());
     }
 }

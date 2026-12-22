@@ -23,10 +23,19 @@ import java.util.BitSet;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@link MatchedSamples}.
+ */
 class MatchedSamplesTest {
 
+    /** Quality score set on the instances under test. */
+    private static final double NEW_QUALITY_SCORE = 20.0;
+
+    /**
+     * Checks the values of a newly created instance.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var samples = new MatchedSamples();
 
         // check default values
@@ -38,110 +47,168 @@ class MatchedSamplesTest {
         assertNull(samples.getInliers());
     }
 
+    /**
+     * Checks the default samples.
+     */
     @Test
-    void testGetSetSamples() {
+    void getSamples_whenDefault_returnsNull() {
         final var samples = new MatchedSamples();
 
-        // check default value
         assertNull(samples.getSamples());
+    }
 
-        // set new value
+    /**
+     * Checks that the samples can be modified.
+     */
+    @Test
+    void setSamples_whenValid_updatesValue() {
+        final var samples = new MatchedSamples();
+
         final var s = new Sample2D[1];
         samples.setSamples(s);
 
-        // check correctness
         assertSame(s, samples.getSamples());
     }
 
+    /**
+     * Checks the default cameras.
+     */
     @Test
-    void testGetSetCameras() {
+    void getCameras_whenDefault_returnsNull() {
         final var samples = new MatchedSamples();
 
-        // check default value
         assertNull(samples.getCameras());
+    }
 
-        // set new value
+    /**
+     * Checks that the cameras can be modified.
+     */
+    @Test
+    void setCameras_whenValid_updatesValue() {
+        final var samples = new MatchedSamples();
+
         final var cams = new EstimatedCamera[1];
         samples.setCameras(cams);
 
-        // check correctness
         assertSame(cams, samples.getCameras());
     }
 
+    /**
+     * Checks the default view identifiers.
+     */
     @Test
-    void testGetSetViewIds() {
+    void getViewIds_whenDefault_returnsNull() {
         final var samples = new MatchedSamples();
 
-        // check default value
         assertNull(samples.getViewIds());
+    }
 
-        // set new value
+    /**
+     * Checks that the view identifiers can be modified.
+     */
+    @Test
+    void setViewIds_whenValid_updatesValue() {
+        final var samples = new MatchedSamples();
+
         final var ids = new int[1];
         samples.setViewIds(ids);
 
-        // check correctness
         assertSame(ids, samples.getViewIds());
     }
 
+    /**
+     * Checks the default reconstructed point.
+     */
     @Test
-    void testGetSetReconstructedPoint() {
+    void getReconstructedPoint_whenDefault_returnsNull() {
         final var samples = new MatchedSamples();
 
-        // check default value
         assertNull(samples.getReconstructedPoint());
+    }
 
-        // set new value
-        var rp = new ReconstructedPoint3D();
+    /**
+     * Checks that the reconstructed point can be modified when there are no samples.
+     */
+    @Test
+    void setReconstructedPoint_whenNoSamples_updatesValue() {
+        final var samples = new MatchedSamples();
+
+        final var rp = new ReconstructedPoint3D();
         samples.setReconstructedPoint(rp);
 
-        // check correctness
         assertSame(rp, samples.getReconstructedPoint());
+    }
 
-        // set samples
+    /**
+     * Checks that a new reconstructed point is also set on the existing samples.
+     */
+    @Test
+    void setReconstructedPoint_whenSamplesSet_propagatesToSamples() {
+        final var samples = new MatchedSamples();
+
+        samples.setReconstructedPoint(new ReconstructedPoint3D());
+
         final var s = new Sample2D[1];
         s[0] = new Sample2D();
         samples.setSamples(s);
 
-        // set new value again
-        rp = new ReconstructedPoint3D();
+        final var rp = new ReconstructedPoint3D();
         samples.setReconstructedPoint(rp);
 
-        // check correctness
         assertSame(rp, samples.getReconstructedPoint());
         assertSame(rp, s[0].getReconstructedPoint());
     }
 
+    /**
+     * Checks the default quality score.
+     */
     @Test
-    void testGetSetQualityScore() {
+    void getQualityScore_whenDefault_returnsDefaultValue() {
         final var samples = new MatchedSamples();
 
-        // check default value
         assertEquals(MatchedSamples.DEFAULT_QUALITY_SCORE, samples.getQualityScore(), 0.0);
-
-        // set new value
-        samples.setQualityScore(20.0);
-
-        // check correctness
-        assertEquals(20.0, samples.getQualityScore(), 0.0);
     }
 
+    /**
+     * Checks that the quality score can be modified.
+     */
     @Test
-    void testGetSetInliers() {
+    void setQualityScore_whenValid_updatesValue() {
         final var samples = new MatchedSamples();
 
-        // check default value
-        assertNull(samples.getInliers());
+        samples.setQualityScore(NEW_QUALITY_SCORE);
 
-        // set new value
+        assertEquals(NEW_QUALITY_SCORE, samples.getQualityScore(), 0.0);
+    }
+
+    /**
+     * Checks the default inliers.
+     */
+    @Test
+    void getInliers_whenDefault_returnsNull() {
+        final var samples = new MatchedSamples();
+
+        assertNull(samples.getInliers());
+    }
+
+    /**
+     * Checks that the inliers can be modified.
+     */
+    @Test
+    void setInliers_whenValid_updatesValue() {
+        final var samples = new MatchedSamples();
+
         final var inliers = new BitSet();
         samples.setInliers(inliers);
 
-        // check correctness
         assertSame(inliers, samples.getInliers());
     }
 
+    /**
+     * Checks that all values survive serialization and deserialization.
+     */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void serialize_whenAllValuesSet_preservesValues() throws IOException, ClassNotFoundException {
         final var samples1 = new MatchedSamples();
 
         // set new values
@@ -154,7 +221,7 @@ class MatchedSamplesTest {
         samples1.setViewIds(ids);
         final var rp = new ReconstructedPoint3D();
         samples1.setReconstructedPoint(rp);
-        samples1.setQualityScore(20.0);
+        samples1.setQualityScore(NEW_QUALITY_SCORE);
         final var inliers = new BitSet();
         samples1.setInliers(inliers);
 
@@ -163,7 +230,7 @@ class MatchedSamplesTest {
         assertSame(cams, samples1.getCameras());
         assertSame(samples1.getViewIds(), ids);
         assertSame(samples1.getReconstructedPoint(), rp);
-        assertEquals(20.0, samples1.getQualityScore(), 0.0);
+        assertEquals(NEW_QUALITY_SCORE, samples1.getQualityScore(), 0.0);
         assertSame(samples1.getInliers(), inliers);
 
         // serialize and deserialize

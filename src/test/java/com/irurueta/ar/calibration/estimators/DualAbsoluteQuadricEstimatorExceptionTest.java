@@ -19,20 +19,49 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Unit tests for {@link DualAbsoluteQuadricEstimatorException}.
+ */
 class DualAbsoluteQuadricEstimatorExceptionTest {
 
+    /**
+     * Message of the exceptions under test.
+     */
+    private static final String MESSAGE = "message";
+
+    /**
+     * Checks that an exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new DualAbsoluteQuadricEstimatorException();
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new DualAbsoluteQuadricEstimatorException();
         assertNotNull(ex);
+    }
 
-        ex = new DualAbsoluteQuadricEstimatorException("message");
+    /**
+     * Checks that an exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new DualAbsoluteQuadricEstimatorException(MESSAGE);
         assertNotNull(ex);
+    }
 
-        ex = new DualAbsoluteQuadricEstimatorException(new Exception());
+    /**
+     * Checks that an exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new DualAbsoluteQuadricEstimatorException(new Exception());
         assertNotNull(ex);
+    }
 
-        ex = new DualAbsoluteQuadricEstimatorException("message", new Exception());
+    /**
+     * Checks that an exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new DualAbsoluteQuadricEstimatorException(MESSAGE, new Exception());
         assertNotNull(ex);
     }
 }

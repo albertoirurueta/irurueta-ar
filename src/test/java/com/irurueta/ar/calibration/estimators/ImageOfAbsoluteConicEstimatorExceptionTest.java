@@ -19,20 +19,49 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Unit tests for {@link ImageOfAbsoluteConicEstimatorException}.
+ */
 class ImageOfAbsoluteConicEstimatorExceptionTest {
 
+    /**
+     * Message of the exceptions under test.
+     */
+    private static final String MESSAGE = "message";
+
+    /**
+     * Checks that an exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new ImageOfAbsoluteConicEstimatorException();
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new ImageOfAbsoluteConicEstimatorException();
         assertNotNull(ex);
+    }
 
-        ex = new ImageOfAbsoluteConicEstimatorException("message");
+    /**
+     * Checks that an exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new ImageOfAbsoluteConicEstimatorException(MESSAGE);
         assertNotNull(ex);
+    }
 
-        ex = new ImageOfAbsoluteConicEstimatorException(new Exception());
+    /**
+     * Checks that an exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new ImageOfAbsoluteConicEstimatorException(new Exception());
         assertNotNull(ex);
+    }
 
-        ex = new ImageOfAbsoluteConicEstimatorException("message", new Exception());
+    /**
+     * Checks that an exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new ImageOfAbsoluteConicEstimatorException(MESSAGE, new Exception());
         assertNotNull(ex);
     }
 }

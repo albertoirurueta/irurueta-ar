@@ -31,142 +31,267 @@ import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verifyNoInteractions;
 
-class HomographyDecomposerTest implements HomographyDecomposerListener {
+    /**
+     * Unit tests for {@link HomographyDecomposer}.
+     */
+@ExtendWith(MockitoExtension.class)
+class HomographyDecomposerTest {
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 750.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 1500.0;
 
+    /**
+     * Minimum random rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /**
+     * Maximum random rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum random separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 500.0;
+
+    /**
+     * Maximum random separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 1000.0;
 
+    /**
+     * Minimum number of points to generate.
+     */
     private static final int MIN_NUM_POINTS = 25;
+
+    /**
+     * Maximum number of points to generate.
+     */
     private static final int MAX_NUM_POINTS = 50;
 
+    /**
+     * Minimum random value of generated point coordinates.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /**
+     * Maximum random value of generated point coordinates.
+     */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /**
+     * Minimum random coordinate of points lying on a plane.
+     */
     private static final double MIN_RANDOM_VALUE_PLANAR = -1500.0;
+
+    /**
+     * Maximum random coordinate of points lying on a plane.
+     */
     private static final double MAX_RANDOM_VALUE_PLANAR = 1500.0;
 
+    /**
+     * Number of attempts of the randomized tests.
+     */
     private static final int TIMES = 500;
+
+    /**
+     * Maximum attempts to find a point in front of both cameras.
+     */
     private static final int MAX_TRIES = 5000;
 
+    /**
+     * Threshold of the robust homography estimator.
+     */
     private static final double HOMOGRAPHY_ESTIMATOR_THRESHOLD = 1e-8;
 
+    /**
+     * Tolerance of accurate comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance of slightly coarse comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
 
-    private int decomposeStart;
-    private int decomposeEnd;
+    /**
+     * Larger number of solutions a planar scene can have.
+     */
+    private static final int FOUR_SOLUTIONS = 4;
 
+    /**
+     * Listener notified by the decomposer under test.
+     */
+    @Mock
+    private HomographyDecomposerListener listener;
+
+    /**
+     * Checks the default values of a decomposer built without arguments.
+     */
     @Test
-    void testConstructor() {
-        // empty constructor
-        var decomposer = new HomographyDecomposer();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var decomposer = new HomographyDecomposer();
 
-        // check default values
         assertNull(decomposer.getHomography());
         assertNull(decomposer.getLeftIntrinsics());
         assertNull(decomposer.getRightIntrinsics());
         assertNull(decomposer.getListener());
         assertFalse(decomposer.isLocked());
         assertFalse(decomposer.isReady());
+    }
 
-        // test constructor with homography and intrinsics
+    /**
+     * Checks that the constructor keeps the homography and intrinsics.
+     */
+    @Test
+    void constructor_whenHomographyAndIntrinsics_setsValues() {
         final var homography = new ProjectiveTransformation2D();
         final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
         final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
-        decomposer = new HomographyDecomposer(homography, leftIntrinsics, rightIntrinsics);
+        final var decomposer = new HomographyDecomposer(homography, leftIntrinsics, rightIntrinsics);
 
-        // check default values
         assertSame(homography, decomposer.getHomography());
         assertSame(leftIntrinsics, decomposer.getLeftIntrinsics());
         assertSame(rightIntrinsics, decomposer.getRightIntrinsics());
         assertNull(decomposer.getListener());
         assertFalse(decomposer.isLocked());
         assertTrue(decomposer.isReady());
+    }
 
-        // test constructor with homography, intrinsics and listener
-        decomposer = new HomographyDecomposer(homography, leftIntrinsics, rightIntrinsics, this);
+    /**
+     * Checks that the constructor keeps the input data and the listener.
+     */
+    @Test
+    void constructor_whenListener_setsValuesAndListener() {
+        final var homography = new ProjectiveTransformation2D();
+        final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var decomposer = new HomographyDecomposer(homography, leftIntrinsics, rightIntrinsics, listener);
 
-        // check default values
         assertSame(homography, decomposer.getHomography());
         assertSame(leftIntrinsics, decomposer.getLeftIntrinsics());
         assertSame(rightIntrinsics, decomposer.getRightIntrinsics());
-        assertSame(this, decomposer.getListener());
+        assertSame(listener, decomposer.getListener());
         assertFalse(decomposer.isLocked());
         assertTrue(decomposer.isReady());
     }
 
+    /**
+     * Checks that there is no homography by default.
+     */
     @Test
-    void testGetSetHomography() throws LockedException {
+    void getHomography_whenDefault_returnsNull() {
         final var decomposer = new HomographyDecomposer();
 
-        // check default value
         assertNull(decomposer.getHomography());
+    }
 
-        // set new value
+    /**
+     * Checks that the homography can be set.
+     */
+    @Test
+    void setHomography_whenValid_updatesValue() throws LockedException {
+        final var decomposer = new HomographyDecomposer();
+
         final var homography = new ProjectiveTransformation2D();
         decomposer.setHomography(homography);
 
-        // check correctness
         assertSame(homography, decomposer.getHomography());
     }
 
+    /**
+     * Checks that there is no left intrinsic parameters by default.
+     */
     @Test
-    void testGetSetLeftIntrinsics() throws LockedException {
+    void getLeftIntrinsics_whenDefault_returnsNull() {
         final var decomposer = new HomographyDecomposer();
 
-        // check default value
         assertNull(decomposer.getLeftIntrinsics());
+    }
+
+    /**
+     * Checks that the left intrinsic parameters can be set.
+     */
+    @Test
+    void setLeftIntrinsics_whenValid_updatesValue() throws LockedException {
+        final var decomposer = new HomographyDecomposer();
 
         final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
         decomposer.setLeftIntrinsics(leftIntrinsics);
 
-        // check correctness
         assertSame(leftIntrinsics, decomposer.getLeftIntrinsics());
     }
 
+    /**
+     * Checks that there is no right intrinsic parameters by default.
+     */
     @Test
-    void testGetSetRightIntrinsics() throws LockedException {
+    void getRightIntrinsics_whenDefault_returnsNull() {
         final var decomposer = new HomographyDecomposer();
 
-        // check default value
         assertNull(decomposer.getRightIntrinsics());
+    }
+
+    /**
+     * Checks that the right intrinsic parameters can be set.
+     */
+    @Test
+    void setRightIntrinsics_whenValid_updatesValue() throws LockedException {
+        final var decomposer = new HomographyDecomposer();
 
         final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
         decomposer.setRightIntrinsics(rightIntrinsics);
 
-        // check correctness
         assertSame(rightIntrinsics, decomposer.getRightIntrinsics());
     }
 
+    /**
+     * Checks that there is no listener by default.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsNull() {
         final var decomposer = new HomographyDecomposer();
 
-        // check default value
         assertNull(decomposer.getListener());
-
-        // set new value
-        decomposer.setListener(this);
-
-        // check correctness
-        assertSame(this, decomposer.getListener());
     }
 
+    /**
+     * Checks that the listener can be set.
+     */
     @Test
-    void testDecompose() throws AlgebraException, GeometryException {
+    void setListener_whenValid_updatesValue() {
+        final var decomposer = new HomographyDecomposer();
+
+        decomposer.setListener(listener);
+
+        assertSame(listener, decomposer.getListener());
+    }
+
+    /**
+     * Decomposes the homography of a planar scene into rotation, translation and plane.
+     */
+    @Test
+    void decompose_whenPlanarScene_returnsValidDecompositions() throws AlgebraException, GeometryException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer(new Random());
@@ -347,13 +472,12 @@ class HomographyDecomposerTest implements HomographyDecomposerListener {
                 continue;
             }
 
-            final var homographyDecomposer = new HomographyDecomposer(homography, intrinsic1, intrinsic2, this);
+            final var homographyDecomposer = new HomographyDecomposer(homography, intrinsic1, intrinsic2, listener);
 
-            reset();
+            clearInvocations(listener);
             assertFalse(decomposer.isLocked());
             assertTrue(decomposer.isReady());
-            assertEquals(0, decomposeStart);
-            assertEquals(0, decomposeEnd);
+            verifyNoInteractions(listener);
 
             final var result1 = homographyDecomposer.decompose();
             final var result2 = new ArrayList<HomographyDecomposition>();
@@ -364,7 +488,7 @@ class HomographyDecomposerTest implements HomographyDecomposerListener {
 
             // check that both results are equal
             assertEquals(result1.size(), result2.size());
-            assertTrue(result1.size() == 2 || result1.size() == 4);
+            assertTrue(result1.size() == 2 || result1.size() == FOUR_SOLUTIONS);
 
             var numValidDecompositions = 0;
             var atLeastOneValidFundamentalMatrix = false;
@@ -411,6 +535,16 @@ class HomographyDecomposerTest implements HomographyDecomposerListener {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that a decomposition generates the original homography.
+     * 
+     * @param homography original homography, which gets normalized.
+     * @param decomposition decomposition to be checked.
+     * @param intrinsic1 intrinsic parameters of the left camera.
+     * @param intrinsic2 intrinsic parameters of the right camera.
+     * @return true if the decomposition is valid up to sign.
+     * @throws WrongSizeException if a matrix operation fails.
+     */
     private static boolean validDecomposition(
             final ProjectiveTransformation2D homography, final HomographyDecomposition decomposition,
             final PinholeCameraIntrinsicParameters intrinsic1, final PinholeCameraIntrinsicParameters intrinsic2)
@@ -443,6 +577,15 @@ class HomographyDecomposerTest implements HomographyDecomposerListener {
                 || g1.equals(g2.multiplyByScalarAndReturnNew(-1.0), HomographyDecomposerTest.ABSOLUTE_ERROR);
     }
 
+    /**
+     * Checks whether two fundamental matrices are equal up to sign.
+     * 
+     * @param fundamentalMatrix1 first matrix, which gets normalized.
+     * @param fundamentalMatrix2 second matrix, which gets normalized.
+     * @return true if both matrices are equal up to scale.
+     * @throws NotAvailableException if a matrix is not available.
+     * @throws NotReadyException if a matrix cannot be normalized.
+     */
     private static boolean areEqualUpToScale(
             final FundamentalMatrix fundamentalMatrix1, final FundamentalMatrix fundamentalMatrix2)
             throws NotAvailableException, NotReadyException {
@@ -457,19 +600,5 @@ class HomographyDecomposerTest implements HomographyDecomposerListener {
 
         return f1.equals(f2a, HomographyDecomposerTest.ABSOLUTE_ERROR) ||
                 f1.equals(f2b, HomographyDecomposerTest.ABSOLUTE_ERROR);
-    }
-
-    private void reset() {
-        decomposeStart = decomposeEnd = 0;
-    }
-
-    @Override
-    public void onDecomposeStart(final HomographyDecomposer decomposer) {
-        decomposeStart++;
-    }
-
-    @Override
-    public void onDecomposeEnd(final HomographyDecomposer decomposer, final List<HomographyDecomposition> result) {
-        decomposeEnd++;
     }
 }

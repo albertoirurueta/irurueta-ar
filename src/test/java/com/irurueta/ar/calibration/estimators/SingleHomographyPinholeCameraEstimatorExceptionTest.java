@@ -19,20 +19,49 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Unit tests for {@link SingleHomographyPinholeCameraEstimatorException}.
+ */
 class SingleHomographyPinholeCameraEstimatorExceptionTest {
 
+    /**
+     * Message of the exceptions under test.
+     */
+    private static final String MESSAGE = "message";
+
+    /**
+     * Checks that an exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new SingleHomographyPinholeCameraEstimatorException();
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new SingleHomographyPinholeCameraEstimatorException();
         assertNotNull(ex);
+    }
 
-        ex = new SingleHomographyPinholeCameraEstimatorException("message");
+    /**
+     * Checks that an exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new SingleHomographyPinholeCameraEstimatorException(MESSAGE);
         assertNotNull(ex);
+    }
 
-        ex = new SingleHomographyPinholeCameraEstimatorException(new Exception());
+    /**
+     * Checks that an exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new SingleHomographyPinholeCameraEstimatorException(new Exception());
         assertNotNull(ex);
+    }
 
-        ex = new SingleHomographyPinholeCameraEstimatorException("message", new Exception());
+    /**
+     * Checks that an exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new SingleHomographyPinholeCameraEstimatorException(MESSAGE, new Exception());
         assertNotNull(ex);
     }
 }

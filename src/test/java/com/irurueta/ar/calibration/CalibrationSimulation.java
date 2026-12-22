@@ -28,26 +28,54 @@ import java.util.Random;
  */
 class CalibrationSimulation {
 
+    /**
+     * Focal length of the simulated camera, in pixels.
+     */
     static final double FOCAL_LENGTH = 800.0;
+
+    /**
+     * Horizontal principal point of the simulated camera, in pixels.
+     */
     static final double PRINCIPAL_POINT_X = 320.0;
+
+    /**
+     * Vertical principal point of the simulated camera, in pixels.
+     */
     static final double PRINCIPAL_POINT_Y = 240.0;
+
+    /**
+     * First radial distortion coefficient.
+     */
     static final double K1 = -0.2;
+
+    /**
+     * Second radial distortion coefficient.
+     */
     static final double K2 = 0.05;
 
+    /**
+     * Threshold of the image of absolute conic estimator.
+     */
+    private static final double IAC_ESTIMATOR_THRESHOLD = 1e-6;
+
+    /**
+     * Pattern observed by all the views.
+     */
     final Pattern2D pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+
+    /**
+     * Noisy samples, one per view.
+     */
     final List<CameraCalibratorSample> samples = new ArrayList<>();
 
     /**
-     * Gets the number of markers (points) of all the views.
-     *
-     * @return number of markers.
+     * Intrinsic parameters of the calibrator right before fitting.
      */
-    int numMarkers() {
-        return pattern.getIdealPoints().size() * samples.size();
-    }
-
-    // state of the calibrator right before fitting
     PinholeCameraIntrinsicParameters initialIntrinsic;
+
+    /**
+     * First distortion coefficient of the calibrator right before fitting.
+     */
     double initialK1;
 
     /**
@@ -89,8 +117,26 @@ class CalibrationSimulation {
         }
     }
 
+    /**
+     * Gets the number of markers (points) of all the views.
+     *
+     * @return number of markers.
+     */
+    int numMarkers() {
+        return pattern.getIdealPoints().size() * samples.size();
+    }
+
+    /**
+     * Creates a calibrator for the simulated samples, which records its initial estimate.
+     *
+     * @return configured calibrator.
+     * @throws Exception if the calibrator cannot be configured.
+     */
     ErrorOptimizationCameraCalibrator createCalibrator() throws Exception {
         final var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples) {
+            /**
+             * Records the initial estimate before notifying progress.
+             */
             @Override
             protected void notifyProgress() {
                 if (initialIntrinsic == null && getDistortion() != null) {
@@ -108,7 +154,7 @@ class CalibrationSimulation {
         calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
         calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
-        calibrator.setIACEstimatorThreshold(1e-6);
+        calibrator.setIACEstimatorThreshold(IAC_ESTIMATOR_THRESHOLD);
         return calibrator;
     }
 }

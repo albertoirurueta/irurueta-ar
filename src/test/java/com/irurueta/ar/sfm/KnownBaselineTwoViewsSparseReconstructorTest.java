@@ -39,61 +39,178 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for {@link KnownBaselineTwoViewsSparseReconstructor}.
+ */
 class KnownBaselineTwoViewsSparseReconstructorTest {
 
+    /**
+     * Minimum random depth coordinate of points lying on a plane.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+    /**
+     * Maximum random depth coordinate of points lying on a plane.
+     */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /**
+     * Minimum random horizontal or vertical coordinate of points lying on a plane.
+     */
     private static final double MIN_RANDOM_VALUE_PLANAR = -1500.0;
+    /**
+     * Maximum random horizontal or vertical coordinate of points lying on a plane.
+     */
     private static final double MAX_RANDOM_VALUE_PLANAR = 1500.0;
 
+    /**
+     * Minimum focal length for essential matrix tests.
+     */
     private static final double MIN_FOCAL_LENGTH_ESSENTIAL = 750.0;
+    /**
+     * Maximum focal length for essential matrix tests.
+     */
     private static final double MAX_FOCAL_LENGTH_ESSENTIAL = 1500.0;
 
+    /**
+     * Minimum focal length for DIAC and DAQ tests.
+     */
     private static final double MIN_FOCAL_LENGTH_DIAC = 1.0;
+    /**
+     * Maximum focal length for DIAC and DAQ tests.
+     */
     private static final double MAX_FOCAL_LENGTH_DIAC = 100.0;
 
+    /**
+     * Minimum principal point coordinate for essential matrix tests.
+     */
     private static final double MIN_PRINCIPAL_POINT_ESSENTIAL = 100.0;
+    /**
+     * Maximum principal point coordinate for essential matrix tests.
+     */
     private static final double MAX_PRINCIPAL_POINT_ESSENTIAL = 400.0;
 
+    /**
+     * Minimum principal point coordinate for DIAC tests.
+     */
     private static final double MIN_PRINCIPAL_POINT_DIAC = 10.0;
+    /**
+     * Maximum principal point coordinate for DIAC tests.
+     */
     private static final double MAX_PRINCIPAL_POINT_DIAC = 20.0;
 
+    /**
+     * Minimum rotation angle of the second camera, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+    /**
+     * Maximum rotation angle of the second camera, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum camera separation for DIAC and DAQ tests.
+     */
     private static final double MIN_CAMERA_SEPARATION_DIAC = 5.0;
+    /**
+     * Maximum camera separation for DIAC and DAQ tests.
+     */
     private static final double MAX_CAMERA_SEPARATION_DIAC = 10.0;
 
+    /**
+     * Minimum camera separation for essential matrix tests.
+     */
     private static final double MIN_CAMERA_SEPARATION_ESSENTIAL = 500.0;
+    /**
+     * Maximum camera separation for essential matrix tests.
+     */
     private static final double MAX_CAMERA_SEPARATION_ESSENTIAL = 1000.0;
 
+    /**
+     * Minimum number of generated points.
+     */
     private static final int MIN_NUM_POINTS = 25;
+    /**
+     * Maximum number of generated points.
+     */
     private static final int MAX_NUM_POINTS = 50;
 
+    /**
+     * Minimum offset of a point from the central point in essential matrix tests.
+     */
     private static final double MIN_LAMBDA_ESSENTIAL = -1000.0;
+    /**
+     * Maximum offset of a point from the central point in essential matrix tests.
+     */
     private static final double MAX_LAMBDA_ESSENTIAL = 1000.0;
 
+    /**
+     * Minimum offset of a point from the central point in DIAC and DAQ tests.
+     */
     private static final double MIN_LAMBDA_DIAC = 100.0;
+    /**
+     * Maximum offset of a point from the central point in DIAC and DAQ tests.
+     */
     private static final double MAX_LAMBDA_DIAC = 500.0;
 
+    /**
+     * Maximum number of attempts to obtain a valid reconstruction.
+     */
     private static final int TIMES = 500;
+    /**
+     * Maximum number of tries to generate a point in front of both cameras.
+     */
     private static final int MAX_TRIES = 5000;
 
+    /**
+     * Tolerance of exact comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+    /**
+     * Tolerance of less accurate comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
+    /**
+     * Number of views whose samples have been counted.
+     */
     private int viewCount = 0;
+    /**
+     * Fundamental matrix notified by the listener.
+     */
     private EstimatedFundamentalMatrix estimatedFundamentalMatrix;
+    /**
+     * Camera of the first view notified by the listener.
+     */
     private EstimatedCamera estimatedCamera1;
+    /**
+     * Camera of the second view notified by the listener.
+     */
     private EstimatedCamera estimatedCamera2;
+    /**
+     * Points notified by the listener.
+     */
     private List<ReconstructedPoint3D> reconstructedPoints;
 
+    /**
+     * Whether the listener was notified of the start.
+     */
     private boolean started;
+    /**
+     * Whether the listener was notified of the finish.
+     */
     private boolean finished;
+    /**
+     * Whether the listener was notified of a failure.
+     */
     private boolean failed;
+    /**
+     * Whether the listener was notified of a cancellation.
+     */
     private boolean cancelled;
 
+    /**
+     * Clears the values recorded by the listeners.
+     */
     @BeforeEach
     void setUp() {
         viewCount = 0;
@@ -103,90 +220,14 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         started = finished = failed = cancelled = false;
     }
 
+    /**
+     * Checks the default values of a reconstructor built with a listener.
+     */
     @Test
-    void testConstructor() {
-        final var configuration = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
-        final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
+    void constructor_whenListener_setsDefaultValues() {
+        final var listener = createIdleListener();
 
-            @Override
-            public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
-                return false;
-            }
-
-            @Override
-            public void onRequestSamplesForCurrentView(
-                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                    final int viewId, final List<Sample2D> samples) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesAccepted(
-                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                    final int viewId, final List<Sample2D> samples) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesRejected(
-                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                    final int viewId, final List<Sample2D> samples) {
-                // no action needed
-            }
-
-            @Override
-            public void onRequestMatches(
-                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                    final List<Sample2D> samples1, final List<Sample2D> samples2,
-                    final int viewId1, final int viewId2, final List<MatchedSamples> matches) {
-                // no action needed
-            }
-
-            @Override
-            public void onFundamentalMatrixEstimated(
-                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                    final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
-                // no action needed
-            }
-
-            @Override
-            public void onCamerasEstimated(
-                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                    final int viewId1, final int viewId2, final EstimatedCamera camera1,
-                    final EstimatedCamera camera2) {
-                // no action needed
-            }
-
-            @Override
-            public void onReconstructedPointsEstimated(
-                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                    final List<MatchedSamples> matches, final List<ReconstructedPoint3D> points) {
-                // no action needed
-            }
-
-            @Override
-            public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-        };
-
-        // constructor with listener
-        var reconstructor = new KnownBaselineTwoViewsSparseReconstructor(listener);
+        final var reconstructor = new KnownBaselineTwoViewsSparseReconstructor(listener);
 
         // check default values
         assertNotNull(reconstructor.getConfiguration());
@@ -200,9 +241,17 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertNull(reconstructor.getEstimatedCamera1());
         assertNull(reconstructor.getEstimatedCamera2());
         assertNull(reconstructor.getReconstructedPoints());
+    }
 
-        // constructor with configuration and listener
-        reconstructor = new KnownBaselineTwoViewsSparseReconstructor(configuration, listener);
+    /**
+     * Checks the default values of a reconstructor built with a configuration and a listener.
+     */
+    @Test
+    void constructor_whenConfigurationAndListener_setsDefaultValues() {
+        final var configuration = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
+        final var listener = createIdleListener();
+
+        final var reconstructor = new KnownBaselineTwoViewsSparseReconstructor(configuration, listener);
 
         // check default values
         assertSame(configuration, reconstructor.getConfiguration());
@@ -217,9 +266,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertNull(reconstructor.getReconstructedPoints());
     }
 
+    /**
+     * Checks the reconstruction of general points when the essential matrix is used to estimate the initial cameras.
+     */
     @Test
-    void testGeneralPointsEssential() throws InvalidPairOfCamerasException, WrongSizeException, NotReadyException,
-            LockedException, DecomposerException, NotAvailableException, CameraException,
+    void start_whenGeneralPointsAndEssentialMatrix_reconstructsScene()
+            throws InvalidPairOfCamerasException, WrongSizeException, NotReadyException, LockedException,
+            DecomposerException, NotAvailableException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -355,11 +408,24 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
 
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -387,6 +453,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -394,6 +467,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Ignores the rejected samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -401,6 +481,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -418,6 +508,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -426,6 +522,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                             estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -435,6 +540,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -443,21 +555,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -596,10 +728,14 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of general points when the dual image of absolute conic is used to estimate the
+     * initial cameras.
+     */
     @Test
-    void testGeneralPointsDIAC() throws InvalidPairOfCamerasException, CameraException,
-            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException,
-            AlgebraException {
+    void start_whenGeneralPointsAndDualImageOfAbsoluteConic_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
+            com.irurueta.geometry.NotAvailableException, AlgebraException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var configuration = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
@@ -678,7 +814,7 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
             final var decomposer = new SingularValueDecomposer(planesIntersectionMatrix);
             decomposer.decompose();
             final var v = decomposer.getV();
-            HomogeneousPoint3D centralCommonPoint = new HomogeneousPoint3D(
+            final var centralCommonPoint = new HomogeneousPoint3D(
                     v.getElementAt(0, 3),
                     v.getElementAt(1, 3),
                     v.getElementAt(2, 3),
@@ -745,11 +881,24 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
 
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -777,6 +926,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -784,6 +940,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Ignores the rejected samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -791,6 +954,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -809,6 +982,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -817,6 +996,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                             estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -826,6 +1014,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -833,21 +1028,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1036,10 +1251,14 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of general points when the dual absolute quadric and essential matrix, with zero
+     * principal point, is used to estimate the initial cameras.
+     */
     @Test
-    void testGeneralPointsDAQAndEssentialZeroPrincipalPoint() throws InvalidPairOfCamerasException, CameraException,
-            AlgebraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsAndDaqAndEssentialZeroPrincipalPoint_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, AlgebraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var configuration = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
@@ -1185,11 +1404,24 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1217,6 +1449,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1224,6 +1463,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Ignores the rejected samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1231,6 +1477,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1250,6 +1506,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1258,6 +1520,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                             estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1267,6 +1538,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1274,21 +1552,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1425,8 +1723,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of general points when the dual absolute quadric and essential matrix is used to
+     * estimate the initial cameras.
+     */
     @Test
-    void testGeneralPointsDAQAndEssential() throws InvalidPairOfCamerasException, CameraException, AlgebraException,
+    void start_whenGeneralPointsAndDaqAndEssential_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, AlgebraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1575,11 +1878,24 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1607,6 +1923,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1614,6 +1937,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Ignores the rejected samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1621,6 +1951,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1639,6 +1979,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1647,6 +1993,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                             estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1656,6 +2011,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1664,21 +2026,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1815,10 +2197,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of general points when the dual absolute quadric is used to estimate the initial
+     * cameras.
+     */
     @Test
-    void testGeneralPointsDAQ() throws InvalidPairOfCamerasException, CameraException, RobustEstimatorException,
-            AlgebraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException, com.irurueta.geometry.estimators.LockedException {
+    void start_whenGeneralPointsAndDualAbsoluteQuadric_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, RobustEstimatorException, AlgebraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException,
+            com.irurueta.geometry.estimators.LockedException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1962,11 +2349,24 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -1994,6 +2394,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2001,6 +2408,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Ignores the rejected samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2008,6 +2422,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2026,13 +2450,29 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
                         final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
-                    KnownBaselineTwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
+                    KnownBaselineTwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix =
+                            estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2042,6 +2482,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2050,21 +2497,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -2169,8 +2636,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of planar points when the essential matrix is used to estimate the initial cameras.
+     */
     @Test
-    void testPlanarPointsEssential() throws InvalidPairOfCamerasException, CameraException, AlgebraException,
+    void start_whenPlanarPointsAndEssentialMatrix_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, AlgebraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -2327,11 +2798,24 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
 
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -2359,6 +2843,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2366,6 +2857,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts the view whose samples have been rejected.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2373,6 +2871,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2391,13 +2899,29 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
                         final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
-                    KnownBaselineTwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
+                    KnownBaselineTwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix =
+                            estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2407,6 +2931,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2415,21 +2946,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -2573,8 +3124,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of planar points when the dual image of absolute conic is used to estimate the
+     * initial cameras.
+     */
     @Test
-    void testPlanarPointsDIAC() throws InvalidPairOfCamerasException, CameraException, AlgebraException,
+    void start_whenPlanarPointsAndDualImageOfAbsoluteConic_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, AlgebraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -2727,15 +3283,28 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
 
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                        int viewId, List<Sample2D> samples) {
+                        final int viewId, final List<Sample2D> samples) {
 
                     samples.clear();
 
@@ -2759,6 +3328,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2766,6 +3342,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts the view whose samples have been rejected.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2773,6 +3356,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2791,6 +3384,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2799,6 +3398,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                             estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2808,6 +3416,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -2815,21 +3430,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -2935,10 +3570,14 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of planar points when the dual absolute quadric and essential matrix, with zero
+     * principal point, is used to estimate the initial cameras.
+     */
     @Test
-    void testPlanarPointsDAQAndEssentialZeroPrincipalPoint() throws InvalidPairOfCamerasException, CameraException,
-            AlgebraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenPlanarPointsAndDaqAndEssentialZeroPrincipalPoint_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, AlgebraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -3095,15 +3734,28 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
 
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
-                        int viewId, final List<Sample2D> samples) {
+                        final int viewId, final List<Sample2D> samples) {
 
                     samples.clear();
 
@@ -3127,6 +3779,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3134,6 +3793,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts the view whose samples have been rejected.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3141,6 +3807,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3159,6 +3835,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3167,6 +3849,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                             estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3176,6 +3867,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3183,21 +3881,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -3317,8 +4035,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of planar points when the dual absolute quadric and essential matrix is used to
+     * estimate the initial cameras.
+     */
     @Test
-    void testPlanarPointsDAQAndEssential() throws InvalidPairOfCamerasException, CameraException, AlgebraException,
+    void start_whenPlanarPointsAndDaqAndEssential_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, AlgebraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -3487,11 +4210,24 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
 
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3519,6 +4255,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3526,6 +4269,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts the view whose samples have been rejected.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3533,6 +4283,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3551,6 +4311,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3559,6 +4325,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                             estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3568,6 +4343,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3575,21 +4357,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     KnownBaselineTwoViewsSparseReconstructorTest.this.failed = true;
@@ -3649,7 +4451,7 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
             }
 
             // check that all points are in front of both cameras
-            boolean valid = true;
+            var valid = true;
             for (var i = 0; i < numPoints; i++) {
                 final var p = reconstructedPoints3D.get(i);
                 front1 = estCam1.isPointInFrontOfCamera(p);
@@ -3710,8 +4512,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of planar points when the dual absolute quadric is used to estimate the initial
+     * cameras.
+     */
     @Test
-    void testPlanarPointsDAQ() throws InvalidPairOfCamerasException, CameraException, AlgebraException,
+    void start_whenPlanarPointsAndDualAbsoluteQuadric_reconstructsScene()
+            throws InvalidPairOfCamerasException, CameraException, AlgebraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -3877,11 +4684,24 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
 
             final var listener = new KnownBaselineTwoViewsSparseReconstructorListener() {
 
+                /**
+                 * Indicates whether another view must be processed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @return true until two views have been counted.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the current view as samples.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples list to be filled with the samples of the view.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3909,6 +4729,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the view whose samples have been accepted.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples accepted samples.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3916,6 +4743,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts the view whose samples have been rejected.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId identifier of the current view.
+                 * @param samples rejected samples.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3923,6 +4757,16 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Matches the samples of both views by their position.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param samples1 samples of the first view.
+                 * @param samples2 samples of the second view.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param matches list to be filled with the matched samples.
+                 */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3941,6 +4785,12 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3949,6 +4799,15 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                             estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated cameras.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param viewId1 identifier of the first view.
+                 * @param viewId2 identifier of the second view.
+                 * @param camera1 estimated camera of the first view.
+                 * @param camera2 estimated camera of the second view.
+                 */
                 @Override
                 public void onCamerasEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3958,6 +4817,13 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /**
+                 * Keeps the reconstructed points.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 * @param matches matched samples.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final KnownBaselineTwoViewsSparseReconstructor reconstructor,
@@ -3965,21 +4831,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor raising the event.
+                 */
                 @Override
                 public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
                     KnownBaselineTwoViewsSparseReconstructorTest.this.failed = true;
@@ -4046,6 +4932,174 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Creates a listener that offers no views and ignores every event.
+     *
+     * @return the listener.
+     */
+    private KnownBaselineTwoViewsSparseReconstructorListener createIdleListener() {
+        return new KnownBaselineTwoViewsSparseReconstructorListener() {
+
+            /**
+             * Reports that there are no views to process.
+             *
+             * @param reconstructor reconstructor raising the event.
+             * @return always false.
+             */
+            @Override
+            public boolean hasMoreViewsAvailable(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
+                return false;
+            }
+
+            /**
+             * Ignores the request.
+             *
+             * @param reconstructor reconstructor raising the event.
+             * @param viewId identifier of the current view.
+             * @param samples list to be filled with the samples of the view.
+             */
+            @Override
+            public void onRequestSamplesForCurrentView(
+                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
+                    final int viewId, final List<Sample2D> samples) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the accepted samples.
+             *
+             * @param reconstructor reconstructor raising the event.
+             * @param viewId identifier of the current view.
+             * @param samples accepted samples.
+             */
+            @Override
+            public void onSamplesAccepted(
+                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
+                    final int viewId, final List<Sample2D> samples) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the rejected samples.
+             *
+             * @param reconstructor reconstructor raising the event.
+             * @param viewId identifier of the current view.
+             * @param samples rejected samples.
+             */
+            @Override
+            public void onSamplesRejected(
+                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
+                    final int viewId, final List<Sample2D> samples) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the request.
+             *
+             * @param reconstructor reconstructor raising the event.
+             * @param samples1 samples of the first view.
+             * @param samples2 samples of the second view.
+             * @param viewId1 identifier of the first view.
+             * @param viewId2 identifier of the second view.
+             * @param matches list to be filled with the matched samples.
+             */
+            @Override
+            public void onRequestMatches(
+                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
+                    final List<Sample2D> samples1, final List<Sample2D> samples2,
+                    final int viewId1, final int viewId2, final List<MatchedSamples> matches) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the event.
+             *
+             * @param reconstructor reconstructor raising the event.
+             * @param estimatedFundamentalMatrix estimated fundamental matrix.
+             */
+            @Override
+            public void onFundamentalMatrixEstimated(
+                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
+                    final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the event.
+             *
+             * @param reconstructor reconstructor raising the event.
+             * @param viewId1 identifier of the first view.
+             * @param viewId2 identifier of the second view.
+             * @param camera1 estimated camera of the first view.
+             * @param camera2 estimated camera of the second view.
+             */
+            @Override
+            public void onCamerasEstimated(
+                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
+                    final int viewId1, final int viewId2, final EstimatedCamera camera1,
+                    final EstimatedCamera camera2) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the event.
+             *
+             * @param reconstructor reconstructor raising the event.
+             * @param matches matched samples.
+             * @param points reconstructed points.
+             */
+            @Override
+            public void onReconstructedPointsEstimated(
+                    final KnownBaselineTwoViewsSparseReconstructor reconstructor,
+                    final List<MatchedSamples> matches, final List<ReconstructedPoint3D> points) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the event.
+             *
+             * @param reconstructor reconstructor raising the event.
+             */
+            @Override
+            public void onStart(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the event.
+             *
+             * @param reconstructor reconstructor raising the event.
+             */
+            @Override
+            public void onFinish(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the event.
+             *
+             * @param reconstructor reconstructor raising the event.
+             */
+            @Override
+            public void onCancel(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
+                // no action needed
+            }
+
+            /**
+             * Ignores the event.
+             *
+             * @param reconstructor reconstructor raising the event.
+             */
+            @Override
+            public void onFail(final KnownBaselineTwoViewsSparseReconstructor reconstructor) {
+                // no action needed
+            }
+        };
+    }
+
+    /**
+     * Clears the values recorded by the listeners before a new attempt.
+     */
     private void reset() {
         viewCount = 0;
         estimatedFundamentalMatrix = null;

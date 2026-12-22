@@ -22,61 +22,77 @@ import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+    /**
+     * Unit tests for the factory methods of {@link FundamentalMatrixEstimator}.
+     */
 class FundamentalMatrixEstimatorTest {
 
+    /**
+     * Number of points provided to the factory methods.
+     */
+    private static final int NUM_POINTS = 8;
+
+    /**
+     * Checks the estimator created for the seven points method.
+     */
     @Test
-    void testCreate() {
-        // test create with method
-
-        // 7 points
-        var estimator = FundamentalMatrixEstimator.create(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM);
-
-        // check correctness
-        assertInstanceOf(SevenPointsFundamentalMatrixEstimator.class, estimator);
-        assertNull(estimator.getLeftPoints());
-        assertNull(estimator.getRightPoints());
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isLocked());
-        assertFalse(estimator.isReady());
-        assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM, estimator.getMethod());
-
-        // 8 points
-        estimator = FundamentalMatrixEstimator.create(FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
-
-        // check correctness
-        assertInstanceOf(EightPointsFundamentalMatrixEstimator.class, estimator);
-        assertNull(estimator.getLeftPoints());
-        assertNull(estimator.getRightPoints());
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isLocked());
-        assertFalse(estimator.isReady());
-        assertEquals(FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM, estimator.getMethod());
-
-        // affine
-        estimator = FundamentalMatrixEstimator.create(FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM);
-
-        // check correctness
-        assertInstanceOf(AffineFundamentalMatrixEstimator.class, estimator);
-        assertNull(estimator.getLeftPoints());
-        assertNull(estimator.getRightPoints());
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isLocked());
-        assertFalse(estimator.isReady());
-        assertEquals(FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM, estimator.getMethod());
-
-        // test create with points and method
-        final var leftPoints = new ArrayList<Point2D>();
-        final var rightPoints = new ArrayList<Point2D>();
-        for (var i = 0; i < 8; i++) {
-            leftPoints.add(Point2D.create());
-            rightPoints.add(Point2D.create());
-        }
-
-        // 7 points
-        estimator = FundamentalMatrixEstimator.create(leftPoints, rightPoints,
+    void create_whenSevenPointsMethod_returnsSevenPointsEstimator() {
+        final var estimator = FundamentalMatrixEstimator.create(
                 FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM);
 
-        // check correctness
+        assertInstanceOf(SevenPointsFundamentalMatrixEstimator.class, estimator);
+        assertNull(estimator.getLeftPoints());
+        assertNull(estimator.getRightPoints());
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isLocked());
+        assertFalse(estimator.isReady());
+        assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM, estimator.getMethod());
+    }
+
+    /**
+     * Checks the estimator created for the eight points method.
+     */
+    @Test
+    void create_whenEightPointsMethod_returnsEightPointsEstimator() {
+        final var estimator = FundamentalMatrixEstimator.create(
+                FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
+
+        assertInstanceOf(EightPointsFundamentalMatrixEstimator.class, estimator);
+        assertNull(estimator.getLeftPoints());
+        assertNull(estimator.getRightPoints());
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isLocked());
+        assertFalse(estimator.isReady());
+        assertEquals(FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM, estimator.getMethod());
+    }
+
+    /**
+     * Checks the estimator created for the affine method.
+     */
+    @Test
+    void create_whenAffineMethod_returnsAffineEstimator() {
+        final var estimator = FundamentalMatrixEstimator.create(FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM);
+
+        assertInstanceOf(AffineFundamentalMatrixEstimator.class, estimator);
+        assertNull(estimator.getLeftPoints());
+        assertNull(estimator.getRightPoints());
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isLocked());
+        assertFalse(estimator.isReady());
+        assertEquals(FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM, estimator.getMethod());
+    }
+
+    /**
+     * Checks the estimator created for points and the seven points method.
+     */
+    @Test
+    void create_whenPointsAndSevenPointsMethod_returnsSevenPointsEstimator() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = FundamentalMatrixEstimator.create(leftPoints, rightPoints,
+                FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM);
+
         assertInstanceOf(SevenPointsFundamentalMatrixEstimator.class, estimator);
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
@@ -84,12 +100,19 @@ class FundamentalMatrixEstimatorTest {
         assertFalse(estimator.isLocked());
         assertTrue(estimator.isReady());
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM, estimator.getMethod());
+    }
 
-        // 8 points
-        estimator = FundamentalMatrixEstimator.create(leftPoints, rightPoints,
+    /**
+     * Checks the estimator created for points and the eight points method.
+     */
+    @Test
+    void create_whenPointsAndEightPointsMethod_returnsEightPointsEstimator() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = FundamentalMatrixEstimator.create(leftPoints, rightPoints,
                 FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
 
-        // check correctness
         assertInstanceOf(EightPointsFundamentalMatrixEstimator.class, estimator);
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
@@ -97,12 +120,19 @@ class FundamentalMatrixEstimatorTest {
         assertFalse(estimator.isLocked());
         assertTrue(estimator.isReady());
         assertEquals(FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM, estimator.getMethod());
+    }
 
-        // affine
-        estimator = FundamentalMatrixEstimator.create(leftPoints, rightPoints,
+    /**
+     * Checks the estimator created for points and the affine method.
+     */
+    @Test
+    void create_whenPointsAndAffineMethod_returnsAffineEstimator() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = FundamentalMatrixEstimator.create(leftPoints, rightPoints,
                 FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM);
 
-        // check correctness
         assertInstanceOf(AffineFundamentalMatrixEstimator.class, estimator);
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
@@ -110,9 +140,14 @@ class FundamentalMatrixEstimatorTest {
         assertFalse(estimator.isLocked());
         assertTrue(estimator.isReady());
         assertEquals(FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM, estimator.getMethod());
+    }
 
-        // test create with default method
-        estimator = FundamentalMatrixEstimator.create();
+    /**
+     * Checks the estimator created by default.
+     */
+    @Test
+    void create_whenNoArguments_returnsSevenPointsEstimator() {
+        final var estimator = FundamentalMatrixEstimator.create();
 
         assertInstanceOf(SevenPointsFundamentalMatrixEstimator.class, estimator);
         assertNull(estimator.getLeftPoints());
@@ -121,11 +156,18 @@ class FundamentalMatrixEstimatorTest {
         assertFalse(estimator.isLocked());
         assertFalse(estimator.isReady());
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM, estimator.getMethod());
+    }
 
-        // test create with points and default method
-        estimator = FundamentalMatrixEstimator.create(leftPoints, rightPoints);
+    /**
+     * Checks the estimator created by default for points.
+     */
+    @Test
+    void create_whenPointsWithoutMethod_returnsSevenPointsEstimator() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
 
-        // check correctness
+        final var estimator = FundamentalMatrixEstimator.create(leftPoints, rightPoints);
+
         assertInstanceOf(SevenPointsFundamentalMatrixEstimator.class, estimator);
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
@@ -133,5 +175,18 @@ class FundamentalMatrixEstimatorTest {
         assertFalse(estimator.isLocked());
         assertTrue(estimator.isReady());
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM, estimator.getMethod());
+    }
+
+    /**
+     * Creates a list of default points.
+     * 
+     * @return a new list of points.
+     */
+    private static ArrayList<Point2D> createPoints() {
+        final var points = new ArrayList<Point2D>();
+        for (var i = 0; i < NUM_POINTS; i++) {
+            points.add(Point2D.create());
+        }
+        return points;
     }
 }

@@ -17,19 +17,32 @@ package com.irurueta.ar.epipolar;
 
 import com.irurueta.geometry.Point2D;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for the factory methods of {@link Corrector}.
+ */
+@ExtendWith(MockitoExtension.class)
 class CorrectorTest {
 
-    @Test
-    void testCreate() {
-        // create with type
+    /**
+     * Listener given to the created correctors.
+     */
+    @Mock
+    private CorrectorListener listener;
 
-        // SAMPSON
-        var corrector = Corrector.create(CorrectorType.SAMPSON_CORRECTOR);
+    /**
+     * Checks the corrector created with the Sampson type.
+     */
+    @Test
+    void create_whenSampsonType_createsSampsonCorrector() {
+        final var corrector = Corrector.create(CorrectorType.SAMPSON_CORRECTOR);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -43,9 +56,14 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
         assertInstanceOf(SampsonCorrector.class, corrector);
+    }
 
-        // GOLD STANDARD
-        corrector = Corrector.create(CorrectorType.GOLD_STANDARD);
+    /**
+     * Checks the corrector created with the gold standard type.
+     */
+    @Test
+    void create_whenGoldStandardType_createsGoldStandardCorrector() {
+        final var corrector = Corrector.create(CorrectorType.GOLD_STANDARD);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -59,12 +77,16 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.GOLD_STANDARD, corrector.getType());
         assertInstanceOf(GoldStandardCorrector.class, corrector);
+    }
 
-        // create with fundamental matrix and type
+    /**
+     * Checks the corrector created with a fundamental matrix and the Sampson type.
+     */
+    @Test
+    void create_whenFundamentalMatrixAndSampsonType_createsSampsonCorrector() {
         final var fundamentalMatrix = new FundamentalMatrix();
 
-        // SAMPSON
-        corrector = Corrector.create(fundamentalMatrix, CorrectorType.SAMPSON_CORRECTOR);
+        final var corrector = Corrector.create(fundamentalMatrix, CorrectorType.SAMPSON_CORRECTOR);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
@@ -78,9 +100,16 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
         assertInstanceOf(SampsonCorrector.class, corrector);
+    }
 
-        // GOLD STANDARD
-        corrector = Corrector.create(fundamentalMatrix, CorrectorType.GOLD_STANDARD);
+    /**
+     * Checks the corrector created with a fundamental matrix and the gold standard type.
+     */
+    @Test
+    void create_whenFundamentalMatrixAndGoldStandardType_createsGoldStandardCorrector() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+
+        final var corrector = Corrector.create(fundamentalMatrix, CorrectorType.GOLD_STANDARD);
 
         // check correctness
         assertSame(corrector.getFundamentalMatrix(), fundamentalMatrix);
@@ -94,13 +123,17 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.GOLD_STANDARD, corrector.getType());
         assertInstanceOf(GoldStandardCorrector.class, corrector);
+    }
 
-        // create with points and type
+    /**
+     * Checks the corrector created with points and the Sampson type.
+     */
+    @Test
+    void create_whenPointsAndSampsonType_createsSampsonCorrector() {
         final var leftPoints = new ArrayList<Point2D>();
         final var rightPoints = new ArrayList<Point2D>();
 
-        // SAMPSON
-        corrector = Corrector.create(leftPoints, rightPoints, CorrectorType.SAMPSON_CORRECTOR);
+        final var corrector = Corrector.create(leftPoints, rightPoints, CorrectorType.SAMPSON_CORRECTOR);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -114,9 +147,17 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
         assertInstanceOf(SampsonCorrector.class, corrector);
+    }
 
-        // GOLD STANDARD
-        corrector = Corrector.create(leftPoints, rightPoints, CorrectorType.GOLD_STANDARD);
+    /**
+     * Checks the corrector created with points and the gold standard type.
+     */
+    @Test
+    void create_whenPointsAndGoldStandardType_createsGoldStandardCorrector() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = Corrector.create(leftPoints, rightPoints, CorrectorType.GOLD_STANDARD);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -130,27 +171,19 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.GOLD_STANDARD, corrector.getType());
         assertInstanceOf(GoldStandardCorrector.class, corrector);
+    }
 
-        // create with points, fundamental matrix and type
+    /**
+     * Checks the corrector created with points, a fundamental matrix and the Sampson type.
+     */
+    @Test
+    void create_whenPointsAndFundamentalMatrixAndSampsonType_createsSampsonCorrector() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
 
-        // SAMPSON
-        corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, CorrectorType.SAMPSON_CORRECTOR);
-
-        // check correctness
-        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
-        assertSame(leftPoints, corrector.getLeftPoints());
-        assertSame(rightPoints, corrector.getRightPoints());
-        assertNull(corrector.getLeftCorrectedPoints());
-        assertNull(corrector.getRightCorrectedPoints());
-        assertFalse(corrector.isLocked());
-        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-        assertNull(corrector.getListener());
-        assertFalse(corrector.isReady());
-        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
-        assertInstanceOf(SampsonCorrector.class, corrector);
-
-        // GOLD STANDARD
-        corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, CorrectorType.GOLD_STANDARD);
+        final var corrector = Corrector.create(
+                leftPoints, rightPoints, fundamentalMatrix, CorrectorType.SAMPSON_CORRECTOR);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
@@ -162,30 +195,41 @@ class CorrectorTest {
         assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
         assertNull(corrector.getListener());
         assertFalse(corrector.isReady());
+        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+        assertInstanceOf(SampsonCorrector.class, corrector);
+    }
+
+    /**
+     * Checks the corrector created with points, a fundamental matrix and the gold standard type.
+     */
+    @Test
+    void create_whenPointsAndFundamentalMatrixAndGoldStandardType_createsGoldStandardCorrector() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, CorrectorType.GOLD_STANDARD);
+
+        // check correctness
+        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
+        assertSame(leftPoints, corrector.getLeftPoints());
+        assertSame(rightPoints, corrector.getRightPoints());
+        assertNull(corrector.getLeftCorrectedPoints());
+        assertNull(corrector.getRightCorrectedPoints());
+        assertFalse(corrector.isLocked());
+        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
+        assertNull(corrector.getListener());
+        assertFalse(corrector.isReady());
         assertEquals(CorrectorType.GOLD_STANDARD, corrector.getType());
         assertInstanceOf(GoldStandardCorrector.class, corrector);
+    }
 
-        // create with listener and type
-        final var listener = new CorrectorListener() {
-
-            @Override
-            public void onCorrectStart(final Corrector corrector) {
-                // no action needed
-            }
-
-            @Override
-            public void onCorrectEnd(final Corrector corrector) {
-                // no action needed
-            }
-
-            @Override
-            public void onCorrectProgressChange(final Corrector corrector, final float progress) {
-                // no action needed
-            }
-        };
-
-        // SAMPSON
-        corrector = Corrector.create(listener, CorrectorType.SAMPSON_CORRECTOR);
+    /**
+     * Checks the corrector created with a listener and the Sampson type.
+     */
+    @Test
+    void create_whenListenerAndSampsonType_createsSampsonCorrector() {
+        final var corrector = Corrector.create(listener, CorrectorType.SAMPSON_CORRECTOR);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -199,9 +243,14 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
         assertInstanceOf(SampsonCorrector.class, corrector);
+    }
 
-        // GOLD STANDARD
-        corrector = Corrector.create(listener, CorrectorType.GOLD_STANDARD);
+    /**
+     * Checks the corrector created with a listener and the gold standard type.
+     */
+    @Test
+    void create_whenListenerAndGoldStandardType_createsGoldStandardCorrector() {
+        final var corrector = Corrector.create(listener, CorrectorType.GOLD_STANDARD);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -215,11 +264,16 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.GOLD_STANDARD, corrector.getType());
         assertInstanceOf(GoldStandardCorrector.class, corrector);
+    }
 
-        // create with fundamental matrix, listener and type
+    /**
+     * Checks the corrector created with a fundamental matrix, a listener and the Sampson type.
+     */
+    @Test
+    void create_whenFundamentalMatrixAndListenerAndSampsonType_createsSampsonCorrector() {
+        final var fundamentalMatrix = new FundamentalMatrix();
 
-        // SAMPSON
-        corrector = Corrector.create(fundamentalMatrix, listener, CorrectorType.SAMPSON_CORRECTOR);
+        final var corrector = Corrector.create(fundamentalMatrix, listener, CorrectorType.SAMPSON_CORRECTOR);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
@@ -233,9 +287,16 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
         assertInstanceOf(SampsonCorrector.class, corrector);
+    }
 
-        // GOLD STANDARD
-        corrector = Corrector.create(fundamentalMatrix, listener, CorrectorType.GOLD_STANDARD);
+    /**
+     * Checks the corrector created with a fundamental matrix, a listener and the gold standard type.
+     */
+    @Test
+    void create_whenFundamentalMatrixAndListenerAndGoldStandardType_createsGoldStandardCorrector() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+
+        final var corrector = Corrector.create(fundamentalMatrix, listener, CorrectorType.GOLD_STANDARD);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
@@ -249,11 +310,17 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.GOLD_STANDARD, corrector.getType());
         assertInstanceOf(GoldStandardCorrector.class, corrector);
+    }
 
-        // create with points, listener and type
+    /**
+     * Checks the corrector created with points, a listener and the Sampson type.
+     */
+    @Test
+    void create_whenPointsAndListenerAndSampsonType_createsSampsonCorrector() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
 
-        // SAMPSON
-        corrector = Corrector.create(leftPoints, rightPoints, listener, CorrectorType.SAMPSON_CORRECTOR);
+        final var corrector = Corrector.create(leftPoints, rightPoints, listener, CorrectorType.SAMPSON_CORRECTOR);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -267,9 +334,17 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
         assertInstanceOf(SampsonCorrector.class, corrector);
+    }
 
-        // GOLD STANDARD
-        corrector = Corrector.create(leftPoints, rightPoints, listener, CorrectorType.GOLD_STANDARD);
+    /**
+     * Checks the corrector created with points, a listener and the gold standard type.
+     */
+    @Test
+    void create_whenPointsAndListenerAndGoldStandardType_createsGoldStandardCorrector() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = Corrector.create(leftPoints, rightPoints, listener, CorrectorType.GOLD_STANDARD);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -283,11 +358,18 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.GOLD_STANDARD, corrector.getType());
         assertInstanceOf(GoldStandardCorrector.class, corrector);
+    }
 
-        // create with points, fundamental matrix, listener and type
+    /**
+     * Checks the corrector created with points, a fundamental matrix, a listener and the Sampson type.
+     */
+    @Test
+    void create_whenPointsAndFundamentalMatrixAndListenerAndSampsonType_createsSampsonCorrector() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
 
-        // SAMPSON
-        corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, listener,
+        final var corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, listener,
                 CorrectorType.SAMPSON_CORRECTOR);
 
         // check correctness
@@ -302,9 +384,19 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
         assertInstanceOf(SampsonCorrector.class, corrector);
+    }
 
-        // GOLD STANDARD
-        corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, listener, CorrectorType.GOLD_STANDARD);
+    /**
+     * Checks the corrector created with points, a fundamental matrix, a listener and the gold standard type.
+     */
+    @Test
+    void create_whenPointsAndFundamentalMatrixAndListenerAndGoldStandardType_createsGoldStandardCorrector() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = Corrector.create(
+                leftPoints, rightPoints, fundamentalMatrix, listener, CorrectorType.GOLD_STANDARD);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
@@ -318,9 +410,14 @@ class CorrectorTest {
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.GOLD_STANDARD, corrector.getType());
         assertInstanceOf(GoldStandardCorrector.class, corrector);
+    }
 
-        // create without arguments
-        corrector = Corrector.create();
+    /**
+     * Checks the corrector created with no arguments.
+     */
+    @Test
+    void create_whenNoArguments_createsCorrectorOfDefaultType() {
+        final var corrector = Corrector.create();
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -333,9 +430,16 @@ class CorrectorTest {
         assertNull(corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(Corrector.DEFAULT_TYPE, corrector.getType());
+    }
 
-        // create with fundamental matrix
-        corrector = Corrector.create(fundamentalMatrix);
+    /**
+     * Checks the corrector created with a fundamental matrix.
+     */
+    @Test
+    void create_whenFundamentalMatrix_createsCorrectorOfDefaultType() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+
+        final var corrector = Corrector.create(fundamentalMatrix);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
@@ -348,9 +452,17 @@ class CorrectorTest {
         assertNull(corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(Corrector.DEFAULT_TYPE, corrector.getType());
+    }
 
-        // create with left and right points
-        corrector = Corrector.create(leftPoints, rightPoints);
+    /**
+     * Checks the corrector created with points.
+     */
+    @Test
+    void create_whenPoints_createsCorrectorOfDefaultType() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = Corrector.create(leftPoints, rightPoints);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -363,9 +475,18 @@ class CorrectorTest {
         assertNull(corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(Corrector.DEFAULT_TYPE, corrector.getType());
+    }
 
-        // create with left and right points and fundamental matrix
-        corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix);
+    /**
+     * Checks the corrector created with points and a fundamental matrix.
+     */
+    @Test
+    void create_whenPointsAndFundamentalMatrix_createsCorrectorOfDefaultType() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
@@ -378,9 +499,14 @@ class CorrectorTest {
         assertNull(corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(Corrector.DEFAULT_TYPE, corrector.getType());
+    }
 
-        // create with listener
-        corrector = Corrector.create(listener);
+    /**
+     * Checks the corrector created with a listener.
+     */
+    @Test
+    void create_whenListener_createsCorrectorOfDefaultType() {
+        final var corrector = Corrector.create(listener);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -393,9 +519,16 @@ class CorrectorTest {
         assertSame(listener, corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(Corrector.DEFAULT_TYPE, corrector.getType());
+    }
 
-        // create with fundamental matrix and listener
-        corrector = Corrector.create(fundamentalMatrix, listener);
+    /**
+     * Checks the corrector created with a fundamental matrix and a listener.
+     */
+    @Test
+    void create_whenFundamentalMatrixAndListener_createsCorrectorOfDefaultType() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+
+        final var corrector = Corrector.create(fundamentalMatrix, listener);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
@@ -408,9 +541,17 @@ class CorrectorTest {
         assertSame(listener, corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(Corrector.DEFAULT_TYPE, corrector.getType());
+    }
 
-        // create with left and right points and listener
-        corrector = Corrector.create(leftPoints, rightPoints, listener);
+    /**
+     * Checks the corrector created with points and a listener.
+     */
+    @Test
+    void create_whenPointsAndListener_createsCorrectorOfDefaultType() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = Corrector.create(leftPoints, rightPoints, listener);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -423,9 +564,18 @@ class CorrectorTest {
         assertSame(listener, corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(Corrector.DEFAULT_TYPE, corrector.getType());
+    }
 
-        // create with left and right points, fundamental matrix and listener
-        corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, listener);
+    /**
+     * Checks the corrector created with points, a fundamental matrix and a listener.
+     */
+    @Test
+    void create_whenPointsAndFundamentalMatrixAndListener_createsCorrectorOfDefaultType() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, listener);
 
         // check correctness
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());

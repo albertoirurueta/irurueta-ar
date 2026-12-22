@@ -23,7 +23,6 @@ import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.geometry.*;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.ProjectiveTransformation2DRobustEstimator;
-import com.irurueta.geometry.refiners.Refiner;
 import com.irurueta.geometry.refiners.RefinerListener;
 import com.irurueta.numerical.robust.InliersData;
 import com.irurueta.numerical.robust.RobustEstimatorException;
@@ -31,6 +30,9 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,73 +40,126 @@ import java.util.BitSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
+/**
+ * Tests for {@link InhomogeneousRightEpipoleRefiner}.
+ */
+@ExtendWith(MockitoExtension.class)
+class InhomogeneousRightEpipoleRefinerTest {
 
+    /**
+     * Minimum random value.
+     */
     private static final double MIN_RANDOM_VALUE = -1500.0;
+
+    /**
+     * Maximum random value.
+     */
     private static final double MAX_RANDOM_VALUE = 1500.0;
 
+    /**
+     * Minimum focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 750.0;
+
+    /**
+     * Maximum focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 1500.0;
 
+    /**
+     * Minimum rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /**
+     * Maximum rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 500.0;
+
+    /**
+     * Maximum separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 1000.0;
 
+    /**
+     * Minimum number of points.
+     */
     private static final int MIN_NUM_POINTS = 25;
+
+    /**
+     * Maximum number of points.
+     */
     private static final int MAX_NUM_POINTS = 50;
 
+    /**
+     * Tolerance used in comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
 
+    /**
+     * Standard deviation of the noise added to the epipole.
+     */
     private static final double ERROR_STD = 1e-3;
 
+    /**
+     * Maximum number of attempts to generate a point in front of both cameras.
+     */
     private static final int MAX_TRIES = 5000;
 
+    /**
+     * Maximum number of attempts to obtain a valid result.
+     */
     private static final int TIMES = 500;
 
-    private int refineStart;
-    private int refineEnd;
+    /**
+     * Size of the inliers set and residuals used by setter tests.
+     */
+    private static final int NUM_SAMPLES = 100;
 
+    /**
+     * Number of inliers used by the setter test.
+     */
+    private static final int NUM_INLIERS = 10;
+
+    /**
+     * Factor to average the sum of two vectors.
+     */
+    private static final double AVERAGE_FACTOR = 0.5;
+
+    /**
+     * Factor to change the sign of a matrix.
+     */
+    private static final double NEGATE = -1.0;
+
+    /**
+     * Listener notified by the refiner under test.
+     */
+    @Mock
+    private RefinerListener<Point2D> listener;
+
+    /**
+     * Checks the values set by the empty constructor.
+     */
     @Test
-    void testConstructor() throws GeometryException, AlgebraException, RobustEstimatorException {
-        final var refinementStandardDeviation = 1.0;
-        final var camera1 = new PinholeCamera();
-        final var camera2 = new PinholeCamera();
-        final var fundamentalMatrix = new FundamentalMatrix();
-        final var samples1 = new ArrayList<Point2D>();
-        final var samples2 = new ArrayList<Point2D>();
-        final var homography = generateHomography(camera1, camera2, fundamentalMatrix, samples1, samples2);
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        final var numPoints = samples1.size();
-        final var inliers = new BitSet(numPoints);
-        final var res = new double[numPoints];
-        final var inliersData = new InliersData() {
-            @Override
-            public BitSet getInliers() {
-                return inliers;
-            }
-
-            @Override
-            public double[] getResiduals() {
-                return res;
-            }
-
-            @Override
-            public int getNumInliers() {
-                return numPoints;
-            }
-        };
-        final var numInliers = inliersData.getNumInliers();
-
-        fundamentalMatrix.normalize();
-        fundamentalMatrix.computeEpipoles();
-        final var rightEpipole = fundamentalMatrix.getRightEpipole();
-
-        var refiner = new InhomogeneousRightEpipoleRefiner();
-
-        // check default values
         assertEquals(0.0, refiner.getRefinementStandardDeviation(), 0.0);
         assertNull(refiner.getHomography());
         assertNull(refiner.getSamples1());
@@ -119,32 +174,33 @@ class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
         assertFalse(refiner.isLocked());
         assertNull(refiner.getCovariance());
         assertNull(refiner.getListener());
+    }
 
-        // test non-empty constructor
-        refiner = new InhomogeneousRightEpipoleRefiner(rightEpipole, true, inliers, res, numInliers,
+    /**
+     * Checks the values set by the constructor receiving inliers and residuals.
+     */
+    @Test
+    void constructor_whenInliersAndResiduals_setsProvidedValues()
+            throws GeometryException, AlgebraException, RobustEstimatorException {
+        final var refinementStandardDeviation = 1.0;
+        final var camera1 = new PinholeCamera();
+        final var camera2 = new PinholeCamera();
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var samples1 = new ArrayList<Point2D>();
+        final var samples2 = new ArrayList<Point2D>();
+        final var homography = generateHomography(camera1, camera2, fundamentalMatrix, samples1, samples2);
+
+        final var numPoints = samples1.size();
+        final var inliers = new BitSet(numPoints);
+        final var res = new double[numPoints];
+
+        fundamentalMatrix.normalize();
+        fundamentalMatrix.computeEpipoles();
+        final var rightEpipole = fundamentalMatrix.getRightEpipole();
+
+        final var refiner = new InhomogeneousRightEpipoleRefiner(rightEpipole, true, inliers, res, numPoints,
                 samples1, samples2, refinementStandardDeviation, homography);
 
-        // check default values
-        assertEquals(refinementStandardDeviation, refiner.getRefinementStandardDeviation(), 0.0);
-        assertSame(homography, refiner.getHomography());
-        assertSame(samples1, refiner.getSamples1());
-        assertSame(samples2, refiner.getSamples2());
-        assertTrue(refiner.isReady());
-        assertSame(inliers, refiner.getInliers());
-        assertSame(res, refiner.getResiduals());
-        assertEquals(numPoints, refiner.getNumInliers());
-        assertEquals(numPoints, refiner.getTotalSamples());
-        assertSame(rightEpipole, refiner.getInitialEstimation());
-        assertTrue(refiner.isCovarianceKept());
-        assertFalse(refiner.isLocked());
-        assertNull(refiner.getCovariance());
-        assertNull(refiner.getListener());
-
-        // test non-empty constructor with InliersData
-        refiner = new InhomogeneousRightEpipoleRefiner(rightEpipole, true, inliersData, samples1,
-                samples2, refinementStandardDeviation, homography);
-
-        // check default values
         assertEquals(refinementStandardDeviation, refiner.getRefinementStandardDeviation(), 0.0);
         assertSame(homography, refiner.getHomography());
         assertSame(samples1, refiner.getSamples1());
@@ -161,130 +217,216 @@ class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
         assertNull(refiner.getListener());
     }
 
+    /**
+     * Checks the values set by the constructor receiving inliers data.
+     */
     @Test
-    void testGetSetListener() {
-        final var refiner = new InhomogeneousRightEpipoleRefiner();
+    void constructor_whenInliersData_setsProvidedValues()
+            throws GeometryException, AlgebraException, RobustEstimatorException {
+        final var refinementStandardDeviation = 1.0;
+        final var camera1 = new PinholeCamera();
+        final var camera2 = new PinholeCamera();
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var samples1 = new ArrayList<Point2D>();
+        final var samples2 = new ArrayList<Point2D>();
+        final var homography = generateHomography(camera1, camera2, fundamentalMatrix, samples1, samples2);
 
-        // check default value
+        final var numPoints = samples1.size();
+        final var inliers = new BitSet(numPoints);
+        final var res = new double[numPoints];
+        final var inliersData = mockInliersData(inliers, res, numPoints);
+
+        fundamentalMatrix.normalize();
+        fundamentalMatrix.computeEpipoles();
+        final var rightEpipole = fundamentalMatrix.getRightEpipole();
+
+        final var refiner = new InhomogeneousRightEpipoleRefiner(rightEpipole, true, inliersData, samples1, samples2,
+                refinementStandardDeviation, homography);
+
+        assertEquals(refinementStandardDeviation, refiner.getRefinementStandardDeviation(), 0.0);
+        assertSame(homography, refiner.getHomography());
+        assertSame(samples1, refiner.getSamples1());
+        assertSame(samples2, refiner.getSamples2());
+        assertTrue(refiner.isReady());
+        assertSame(inliers, refiner.getInliers());
+        assertSame(res, refiner.getResiduals());
+        assertEquals(numPoints, refiner.getNumInliers());
+        assertEquals(numPoints, refiner.getTotalSamples());
+        assertSame(rightEpipole, refiner.getInitialEstimation());
+        assertTrue(refiner.isCovarianceKept());
+        assertFalse(refiner.isLocked());
+        assertNull(refiner.getCovariance());
         assertNull(refiner.getListener());
-
-        // set new value
-        refiner.setListener(this);
-
-        // check correctness
-        assertSame(this, refiner.getListener());
     }
 
+    /**
+     * Checks the default listener.
+     */
     @Test
-    void testGetSetHomography() throws LockedException {
+    void getListener_whenDefault_returnsDefaultValue() {
         final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        // check default value
+        assertNull(refiner.getListener());
+    }
+
+    /**
+     * Checks that the listener can be set.
+     */
+    @Test
+    void setListener_whenValid_updatesValue() {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
+        refiner.setListener(listener);
+
+        assertSame(listener, refiner.getListener());
+    }
+
+    /**
+     * Checks the default homography.
+     */
+    @Test
+    void getHomography_whenDefault_returnsDefaultValue() {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
         assertNull(refiner.getHomography());
+    }
 
-        // set new value
+    /**
+     * Checks that the homography can be set.
+     */
+    @Test
+    void setHomography_whenValid_updatesValue() throws LockedException {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
         final var homography = new ProjectiveTransformation2D();
         refiner.setHomography(homography);
 
-        // check correctness
         assertSame(homography, refiner.getHomography());
     }
 
+    /**
+     * Checks the default samples 1.
+     */
     @Test
-    void testGetSetSamples1() throws LockedException {
+    void getSamples1_whenDefault_returnsDefaultValue() {
         final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        // check default value
         assertNull(refiner.getSamples1());
+    }
 
-        // set new value
+    /**
+     * Checks that the samples 1 can be set.
+     */
+    @Test
+    void setSamples1_whenValid_updatesValue() throws LockedException {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
         final var samples1 = new ArrayList<Point2D>();
         refiner.setSamples1(samples1);
 
-        // check correctness
         assertSame(samples1, refiner.getSamples1());
     }
 
+    /**
+     * Checks the default samples 2.
+     */
     @Test
-    void testGetSetSamples2() throws LockedException {
+    void getSamples2_whenDefault_returnsDefaultValue() {
         final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        // check default value
         assertNull(refiner.getSamples2());
+    }
 
-        // set new value
+    /**
+     * Checks that the samples 2 can be set.
+     */
+    @Test
+    void setSamples2_whenValid_updatesValue() throws LockedException {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
         final var samples2 = new ArrayList<Point2D>();
         refiner.setSamples2(samples2);
 
-        // check correctness
         assertSame(samples2, refiner.getSamples2());
     }
 
+    /**
+     * Checks the default inliers.
+     */
     @Test
-    void testGetSetInliers() throws LockedException {
+    void getInliers_whenDefault_returnsDefaultValue() {
         final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        // check default value
         assertNull(refiner.getInliers());
+    }
 
-        // set new value
-        final var inliers = new BitSet(100);
+    /**
+     * Checks that the inliers can be set.
+     */
+    @Test
+    void setInliers_whenValid_updatesValue() throws LockedException {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
+        final var inliers = new BitSet(NUM_SAMPLES);
         refiner.setInliers(inliers);
 
-        // check correctness
         assertSame(inliers, refiner.getInliers());
     }
 
+    /**
+     * Checks the default residuals.
+     */
     @Test
-    void testGetSetResiduals() throws LockedException {
+    void getResiduals_whenDefault_returnsDefaultValue() {
         final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        // check default value
         assertNull(refiner.getResiduals());
+    }
 
-        // set new value
-        final var residuals = new double[100];
+    /**
+     * Checks that the residuals can be set.
+     */
+    @Test
+    void setResiduals_whenValid_updatesValue() throws LockedException {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
+        final var residuals = new double[NUM_SAMPLES];
         refiner.setResiduals(residuals);
 
-        // check correctness
         assertSame(residuals, refiner.getResiduals());
     }
 
+    /**
+     * Checks the default number of inliers.
+     */
     @Test
-    void testGetSetNumInliers() throws LockedException {
+    void getNumInliers_whenDefault_returnsDefaultValue() {
         final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        // check default value
         assertEquals(0, refiner.getNumInliers());
-
-        // set new value
-        refiner.setNumInliers(10);
-
-        // check correctness
-        assertEquals(10, refiner.getNumInliers());
     }
 
+    /**
+     * Checks that the number of inliers can be set.
+     */
     @Test
-    void testSetInliersData() throws LockedException {
+    void setNumInliers_whenValid_updatesValue() throws LockedException {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
+        refiner.setNumInliers(NUM_INLIERS);
+
+        assertEquals(NUM_INLIERS, refiner.getNumInliers());
+    }
+
+    /**
+     * Checks that inliers data sets inliers, residuals and number of inliers.
+     */
+    @Test
+    void setInliersData_whenValid_updatesValues() throws LockedException {
         final var numPoints = MIN_NUM_POINTS;
         final var inliers = new BitSet(numPoints);
         final var res = new double[numPoints];
-        final var inliersData = new InliersData() {
-            @Override
-            public BitSet getInliers() {
-                return inliers;
-            }
-
-            @Override
-            public double[] getResiduals() {
-                return res;
-            }
-
-            @Override
-            public int getNumInliers() {
-                return numPoints;
-            }
-        };
+        final var inliersData = mockInliersData(inliers, res, numPoints);
         final var numInliers = inliersData.getNumInliers();
 
         final var refiner = new InhomogeneousRightEpipoleRefiner();
@@ -303,37 +445,59 @@ class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
         assertEquals(numInliers, refiner.getNumInliers());
     }
 
+    /**
+     * Checks the default initial estimation.
+     */
     @Test
-    void testGetSetInitialEstimation() throws LockedException {
+    void getInitialEstimation_whenDefault_returnsDefaultValue() {
         final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        // check default value
         assertNull(refiner.getInitialEstimation());
+    }
 
-        // set new value
+    /**
+     * Checks that the initial estimation can be set.
+     */
+    @Test
+    void setInitialEstimation_whenValid_updatesValue() throws LockedException {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
         final var initialEstimation = new HomogeneousPoint2D();
         refiner.setInitialEstimation(initialEstimation);
 
-        // check correctness
         assertSame(initialEstimation, refiner.getInitialEstimation());
     }
 
+    /**
+     * Checks the default covariance flag.
+     */
     @Test
-    void testIsSetCovarianceKept() throws LockedException {
+    void isCovarianceKept_whenDefault_returnsDefaultValue() {
         final var refiner = new InhomogeneousRightEpipoleRefiner();
 
-        // check default value
         assertFalse(refiner.isCovarianceKept());
+    }
 
-        // set new value
+    /**
+     * Checks that the covariance flag can be set.
+     */
+    @Test
+    void setCovarianceKept_whenValid_updatesValue() throws LockedException {
+        final var refiner = new InhomogeneousRightEpipoleRefiner();
+
         refiner.setCovarianceKept(true);
 
-        // check correctness
         assertTrue(refiner.isCovarianceKept());
     }
 
+    /**
+     * Checks that refinement recovers the epipole, notifying the listener while the refiner is locked.
+     */
     @Test
-    void testRefine() throws GeometryException, AlgebraException, RobustEstimatorException {
+    void refine_whenNoisyEpipole_recoversEpipoleAndNotifiesListener() throws GeometryException, AlgebraException,
+            RobustEstimatorException {
+        stubListenerToCheckLocked();
+
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var camera1 = new PinholeCamera();
@@ -365,22 +529,22 @@ class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
 
             final var refiner = new InhomogeneousRightEpipoleRefiner(noisyRightEpipole, true, inliers,
                     residuals, numPoints, samples1, samples2, ERROR_STD, homography);
-            refiner.setListener(this);
+            refiner.setListener(listener);
 
             final var groundTruthResidual = refiner.totalResidual(groundTruthFundamentalMatrix);
 
             assertTrue(groundTruthResidual >= 0);
 
-            reset();
-            assertEquals(0, refineStart);
-            assertEquals(0, refineEnd);
+            clearInvocations(listener);
+            verify(listener, never()).onRefineStart(any(), any());
+            verify(listener, never()).onRefineEnd(any(), any(), any(), anyBoolean());
 
             final var refinedEpipole1 = new HomogeneousPoint2D();
             refiner.refine(refinedEpipole1);
             final var refinedEpipole2 = refiner.refine();
 
-            assertEquals(2, refineStart);
-            assertEquals(2, refineEnd);
+            verify(listener, times(2)).onRefineStart(eq(refiner), any());
+            verify(listener, times(2)).onRefineEnd(eq(refiner), any(), any(), anyBoolean());
 
             refinedEpipole1.normalize();
             refinedEpipole2.normalize();
@@ -407,24 +571,24 @@ class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
             // check correctness
             if (!groundTruthFundamentalMatrix.getInternalMatrix().equals(
                     refinedFundamentalMatrix1.getInternalMatrix(), ABSOLUTE_ERROR)
-                    && !groundTruthFundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1.0)
+                    && !groundTruthFundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(NEGATE)
                     .equals(refinedFundamentalMatrix1.getInternalMatrix(), ABSOLUTE_ERROR)) {
                 continue;
             }
             assertTrue(groundTruthFundamentalMatrix.getInternalMatrix().equals(
                     refinedFundamentalMatrix1.getInternalMatrix(), ABSOLUTE_ERROR)
-                    || groundTruthFundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1.0)
+                    || groundTruthFundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(NEGATE)
                     .equals(refinedFundamentalMatrix1.getInternalMatrix(), ABSOLUTE_ERROR));
 
             if (!groundTruthFundamentalMatrix.getInternalMatrix().equals(
                     refinedFundamentalMatrix2.getInternalMatrix(), ABSOLUTE_ERROR)
-                    && !groundTruthFundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1.0)
+                    && !groundTruthFundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(NEGATE)
                     .equals(refinedFundamentalMatrix2.getInternalMatrix(), ABSOLUTE_ERROR)) {
                 continue;
             }
             assertTrue(groundTruthFundamentalMatrix.getInternalMatrix().equals(
                     refinedFundamentalMatrix2.getInternalMatrix(), ABSOLUTE_ERROR)
-                    || groundTruthFundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1.0)
+                    || groundTruthFundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(NEGATE)
                     .equals(refinedFundamentalMatrix2.getInternalMatrix(), ABSOLUTE_ERROR));
 
             numValid++;
@@ -434,6 +598,20 @@ class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Sets up two random cameras, their fundamental matrix and projections of coplanar points, and estimates the
+     * homography relating those projections.
+     *
+     * @param camera1           first camera to be set up.
+     * @param camera2           second camera to be set up.
+     * @param fundamentalMatrix fundamental matrix to be set from both cameras.
+     * @param projectedPoints1  list to be filled with points projected by the first camera.
+     * @param projectedPoints2  list to be filled with points projected by the second camera.
+     * @return estimated homography, or null if no point in front of both cameras could be generated.
+     * @throws GeometryException        if a geometric computation fails.
+     * @throws AlgebraException         if a numerical computation fails.
+     * @throws RobustEstimatorException if the homography cannot be estimated.
+     */
     private static Transformation2D generateHomography(
             final PinholeCamera camera1, final PinholeCamera camera2, final FundamentalMatrix fundamentalMatrix,
             final List<Point2D> projectedPoints1, final List<Point2D> projectedPoints2) throws GeometryException,
@@ -508,7 +686,7 @@ class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
         final var principalAxis1 = camera1.getPrincipalAxisArray();
         final var principalAxis2 = camera2.getPrincipalAxisArray();
         final var avgPrincipalAxis = ArrayUtils.multiplyByScalarAndReturnNew(
-                ArrayUtils.sumAndReturnNew(principalAxis1, principalAxis2), 0.5);
+                ArrayUtils.sumAndReturnNew(principalAxis1, principalAxis2), AVERAGE_FACTOR);
 
         final var plane = new Plane(centralCommonPoint, avgPrincipalAxis);
         plane.normalize();
@@ -570,24 +748,42 @@ class InhomogeneousRightEpipoleRefinerTest implements RefinerListener<Point2D> {
         return homographyEstimator.estimate();
     }
 
-    private void reset() {
-        refineStart = refineEnd = 0;
+    /**
+     * Creates inliers data returning the provided values.
+     *
+     * @param inliers    set of inliers.
+     * @param residuals  residuals of the samples.
+     * @param numInliers number of inliers.
+     * @return mocked inliers data.
+     */
+    private static InliersData mockInliersData(final BitSet inliers, final double[] residuals, final int numInliers) {
+        final var inliersData = mock(InliersData.class);
+        when(inliersData.getInliers()).thenReturn(inliers);
+        when(inliersData.getResiduals()).thenReturn(residuals);
+        when(inliersData.getNumInliers()).thenReturn(numInliers);
+        return inliersData;
     }
 
-    @Override
-    public void onRefineStart(final Refiner<Point2D> refiner, final Point2D initialEstimation) {
-        refineStart++;
-        checkLocked((InhomogeneousRightEpipoleRefiner) refiner);
+    /**
+     * Makes the listener check that the refiner is locked on every notification.
+     */
+    private void stubListenerToCheckLocked() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onRefineStart(any(), any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onRefineEnd(any(), any(), any(), anyBoolean());
     }
 
-    @Override
-    public void onRefineEnd(final Refiner<Point2D> refiner, final Point2D initialEstimation, final Point2D result,
-                            final boolean errorDecreased) {
-        refineEnd++;
-        checkLocked((InhomogeneousRightEpipoleRefiner) refiner);
-    }
-
-    private static void checkLocked(final InhomogeneousRightEpipoleRefiner refiner) {
+    /**
+     * Checks that a refiner is locked and rejects modifications.
+     *
+     * @param refiner refiner to check.
+     */
+    private static void assertLocked(final InhomogeneousRightEpipoleRefiner refiner) {
         assertTrue(refiner.isLocked());
         assertThrows(LockedException.class, () -> refiner.setHomography(null));
         assertThrows(LockedException.class, refiner::refine);

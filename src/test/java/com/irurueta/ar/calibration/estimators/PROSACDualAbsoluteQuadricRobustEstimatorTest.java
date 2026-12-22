@@ -38,46 +38,171 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 
-class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobustEstimatorListener {
+/**
+ * Tests for {@link PROSACDualAbsoluteQuadricRobustEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class PROSACDualAbsoluteQuadricRobustEstimatorTest {
 
+    /**
+     * Minimum focal length of random cameras.
+     */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /**
+     * Maximum focal length of random cameras.
+     */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /**
+     * Minimum value of random coordinates and matrix elements.
+     */
     private static final double MIN_RANDOM_VALUE = -10.0;
+
+    /**
+     * Maximum value of random coordinates and matrix elements.
+     */
     private static final double MAX_RANDOM_VALUE = 10.0;
 
+    /**
+     * Minimum random rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = 0.0;
+
+    /**
+     * Maximum random rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 90.0;
 
+    /**
+     * Tolerance to compare matrices.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance to compare decomposed camera parameters.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
+    /**
+     * Number of attempts of the randomized estimation.
+     */
     private static final int TIMES = 1000;
 
+    /**
+     * Number of cameras used for estimation.
+     */
     private static final int NUM_CAMS = 100;
 
+    /**
+     * Percentage of outlier cameras.
+     */
     private static final int PERCENTAGE_OUTLIERS = 10;
 
+    /**
+     * Standard deviation of the error added to outliers.
+     */
     private static final double STD_ERROR = 1.0;
 
+    /**
+     * Seed of the simulated data.
+     */
     private static final long SIMULATION_SEED = 123456789L;
 
+    /**
+     * Seed of the estimator.
+     */
     private static final long ESTIMATION_SEED = 987654321L;
 
-    private int estimateNextIteration;
+    /**
+     * Upper bound of the random percentage used to decide outliers.
+     */
+    private static final int TOTAL_PERCENTAGE = 100;
 
+    /**
+     * Quality score separating outliers from inliers.
+     */
+    private static final double QUALITY_SCORE_LIMIT = 0.5;
+
+    /**
+     * Focal distance aspect ratio set by tests.
+     */
+    private static final double NEW_ASPECT_RATIO = 0.5;
+
+    /**
+     * Determinant threshold set by tests.
+     */
+    private static final double NEW_DETERMINANT_THRESHOLD = 1e-3;
+
+    /**
+     * Progress delta set by tests.
+     */
+    private static final float NEW_PROGRESS_DELTA = 0.1f;
+
+    /**
+     * Confidence set by tests.
+     */
+    private static final double NEW_CONFIDENCE = 0.8;
+
+    /**
+     * Maximum number of iterations set by tests.
+     */
+    private static final int NEW_MAX_ITERATIONS = 100;
+
+    /**
+     * Inlier threshold set by tests.
+     */
+    private static final double NEW_THRESHOLD = 0.5;
+
+    /**
+     * Seed set by tests.
+     */
+    private static final long SEED = 1234L;
+
+    /**
+     * Required cameras when skewness is unknown.
+     */
+    private static final int MIN_CAMERAS_WITH_SKEWNESS = 4;
+
+    /**
+     * Required cameras when the aspect ratio is unknown.
+     */
+    private static final int MIN_CAMERAS_WITH_UNKNOWN_ASPECT_RATIO = 3;
+
+    /**
+     * Required cameras without skewness nor singularity constraints.
+     */
+    private static final int MIN_CAMERAS_WITHOUT_CONSTRAINTS = 5;
+
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private DualAbsoluteQuadricRobustEstimatorListener listener;
+
+    /**
+     * Checks the values of an estimator created without arguments.
+     */
     @Test
-    void testConstructor() {
-        // test empty constructor
-        var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+    void constructor_whenNoArguments_createsEstimatorWithExpectedValues() {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check correctness
         assertTrue(estimator.isZeroSkewness());
@@ -102,9 +227,14 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // test with listener
-        estimator = new PROSACDualAbsoluteQuadricRobustEstimator(this);
+    /**
+     * Checks the values of an estimator created with a listener.
+     */
+    @Test
+    void constructor_whenListener_createsEstimatorWithExpectedValues() {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator(listener);
 
         // check correctness
         assertTrue(estimator.isZeroSkewness());
@@ -115,7 +245,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertTrue(estimator.isEnforcedSingularityValidated());
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
@@ -129,13 +259,16 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // test with cameras
-        final var cameras = new ArrayList<PinholeCamera>();
-        cameras.add(new PinholeCamera());
-        cameras.add(new PinholeCamera());
+    /**
+     * Checks the values of an estimator created with cameras.
+     */
+    @Test
+    void constructor_whenCameras_createsEstimatorWithExpectedValues() {
+        final var cameras = createCameras();
 
-        estimator = new PROSACDualAbsoluteQuadricRobustEstimator(cameras);
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator(cameras);
 
         // check correctness
         assertTrue(estimator.isZeroSkewness());
@@ -160,13 +293,26 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that the constructor rejects an empty list of cameras.
+     */
+    @Test
+    void constructor_whenEmptyCameras_throwsIllegalArgumentException() {
         final var empty = Collections.<PinholeCamera>emptyList();
-        assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(empty));
 
-        // test with cameras and listener
-        estimator = new PROSACDualAbsoluteQuadricRobustEstimator(cameras, this);
+        assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(empty));
+    }
+
+    /**
+     * Checks the values of an estimator created with cameras and a listener.
+     */
+    @Test
+    void constructor_whenCamerasAndListener_createsEstimatorWithExpectedValues() {
+        final var cameras = createCameras();
+
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator(cameras, listener);
 
         // check correctness
         assertTrue(estimator.isZeroSkewness());
@@ -177,7 +323,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertTrue(estimator.isEnforcedSingularityValidated());
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
@@ -191,14 +337,27 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that the constructor rejects an empty list of cameras and a listener.
+     */
+    @Test
+    void constructor_whenEmptyCamerasAndListener_throwsIllegalArgumentException() {
+        final var empty = Collections.<PinholeCamera>emptyList();
+
         assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(empty,
-                this));
+                listener));
+    }
 
-        // test with quality scores
+    /**
+     * Checks the values of an estimator created with quality scores.
+     */
+    @Test
+    void constructor_whenQualityScores_createsEstimatorWithExpectedValues() {
         final var qualityScores = new double[2];
-        estimator = new PROSACDualAbsoluteQuadricRobustEstimator(qualityScores);
+
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator(qualityScores);
 
         // check correctness
         assertTrue(estimator.isZeroSkewness());
@@ -223,12 +382,24 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that the constructor rejects too few quality scores.
+     */
+    @Test
+    void constructor_whenTooFewQualityScores_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(new double[1]));
+    }
 
-        // test with quality scores and listener
-        estimator = new PROSACDualAbsoluteQuadricRobustEstimator(qualityScores, this);
+    /**
+     * Checks the values of an estimator created with quality scores and a listener.
+     */
+    @Test
+    void constructor_whenQualityScoresAndListener_createsEstimatorWithExpectedValues() {
+        final var qualityScores = new double[2];
+
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator(qualityScores, listener);
 
         // check correctness
         assertTrue(estimator.isZeroSkewness());
@@ -239,7 +410,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertTrue(estimator.isEnforcedSingularityValidated());
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
@@ -253,13 +424,26 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that the constructor rejects too few quality scores and a listener.
+     */
+    @Test
+    void constructor_whenTooFewQualityScoresAndListener_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class,
-                () -> new PROSACDualAbsoluteQuadricRobustEstimator(new double[1], this));
+                () -> new PROSACDualAbsoluteQuadricRobustEstimator(new double[1], listener));
+    }
 
-        // test with quality scores and cameras
-        estimator = new PROSACDualAbsoluteQuadricRobustEstimator(cameras, qualityScores);
+    /**
+     * Checks the values of an estimator created with cameras and quality scores.
+     */
+    @Test
+    void constructor_whenCamerasAndQualityScores_createsEstimatorWithExpectedValues() {
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator(cameras, qualityScores);
 
         // check correctness
         assertTrue(estimator.isZeroSkewness());
@@ -284,15 +468,32 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that the constructor rejects empty cameras or too few quality scores.
+     */
+    @Test
+    void constructor_whenEmptyCamerasOrTooFewQualityScores_throwsIllegalArgumentException() {
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+        final var empty = Collections.<PinholeCamera>emptyList();
+
         assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(empty,
                 qualityScores));
         assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(cameras,
                 new double[1]));
+    }
 
-        // test with quality scores, cameras and listener
-        estimator = new PROSACDualAbsoluteQuadricRobustEstimator(cameras, qualityScores, this);
+    /**
+     * Checks the values of an estimator created with cameras, quality scores and a listener.
+     */
+    @Test
+    void constructor_whenCamerasQualityScoresAndListener_createsEstimatorWithExpectedValues() {
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator(cameras, qualityScores, listener);
 
         // check correctness
         assertTrue(estimator.isZeroSkewness());
@@ -303,7 +504,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertTrue(estimator.isEnforcedSingularityValidated());
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
@@ -317,34 +518,65 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(empty,
-                qualityScores, this));
-        assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(cameras,
-                new double[1], this));
     }
 
+    /**
+     * Checks that the constructor rejects empty cameras or too few quality scores, with a listener.
+     */
     @Test
-    void testGetSetThreshold() throws LockedException {
+    void constructor_whenEmptyCamerasOrTooFewQualityScoresWithListener_throwsIllegalArgumentException() {
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+        final var empty = Collections.<PinholeCamera>emptyList();
+
+        assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(empty,
+                qualityScores, listener));
+        assertThrows(IllegalArgumentException.class, () -> new PROSACDualAbsoluteQuadricRobustEstimator(cameras,
+                new double[1], listener));
+    }
+
+    /**
+     * Checks the default value returned by {@code getThreshold}.
+     */
+    @Test
+    void getThreshold_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertEquals(PROSACDualAbsoluteQuadricRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
-
-        // set new value
-        estimator.setThreshold(0.5);
-
-        // check correctness
-        assertEquals(0.5, estimator.getThreshold(), 0.0);
     }
 
+    /**
+     * Checks that the threshold can be set.
+     */
     @Test
-    void testGetSetQualityScores() throws LockedException {
+    void setThreshold_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+
+        // set new value
+        estimator.setThreshold(NEW_THRESHOLD);
+
+        // check correctness
+        assertEquals(NEW_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
+
+    /**
+     * Checks the default value returned by {@code getQualityScores}.
+     */
+    @Test
+    void getQualityScores_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertNull(estimator.getQualityScores());
+    }
+
+    /**
+     * Checks that the quality scores can be set.
+     */
+    @Test
+    void setQualityScores_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
         final var qualityScores = new double[2];
@@ -354,12 +586,23 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertSame(qualityScores, estimator.getQualityScores());
     }
 
+    /**
+     * Checks the default value returned by {@code isZeroSkewness}.
+     */
     @Test
-    void testIsSetZeroSkewness() throws LockedException {
+    void isZeroSkewness_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertTrue(estimator.isZeroSkewness());
+    }
+
+    /**
+     * Checks that the zero skewness can be set.
+     */
+    @Test
+    void setZeroSkewness_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
         estimator.setZeroSkewness(false);
@@ -368,12 +611,23 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertFalse(estimator.isZeroSkewness());
     }
 
+    /**
+     * Checks the default value returned by {@code isPrincipalPointAtOrigin}.
+     */
     @Test
-    void testIsSetPrincipalPointAtOrigin() throws LockedException {
+    void isPrincipalPointAtOrigin_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertTrue(estimator.isPrincipalPointAtOrigin());
+    }
+
+    /**
+     * Checks that the principal point at origin can be set.
+     */
+    @Test
+    void setPrincipalPointAtOrigin_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
         estimator.setPrincipalPointAtOrigin(false);
@@ -382,12 +636,23 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertFalse(estimator.isPrincipalPointAtOrigin());
     }
 
+    /**
+     * Checks the default value returned by {@code isFocalDistanceAspectRatioKnown}.
+     */
     @Test
-    void testIsFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertTrue(estimator.isFocalDistanceAspectRatioKnown());
+    }
+
+    /**
+     * Checks that the focal distance aspect ratio known can be set.
+     */
+    @Test
+    void setFocalDistanceAspectRatioKnown_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
         estimator.setFocalDistanceAspectRatioKnown(false);
@@ -396,26 +661,48 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertFalse(estimator.isFocalDistanceAspectRatioKnown());
     }
 
+    /**
+     * Checks the default value returned by {@code getFocalDistanceAspectRatio}.
+     */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void getFocalDistanceAspectRatio_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertEquals(1.0, estimator.getFocalDistanceAspectRatio(), 0.0);
-
-        // set new value
-        estimator.setFocalDistanceAspectRatio(0.5);
-
-        // check correctness
-        assertEquals(0.5, estimator.getFocalDistanceAspectRatio(), 0.0);
     }
 
+    /**
+     * Checks that the focal distance aspect ratio can be set.
+     */
     @Test
-    void testIsSetSingularityEnforced() throws LockedException {
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+
+        // set new value
+        estimator.setFocalDistanceAspectRatio(NEW_ASPECT_RATIO);
+
+        // check correctness
+        assertEquals(NEW_ASPECT_RATIO, estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
+
+    /**
+     * Checks the default value returned by {@code isSingularityEnforced}.
+     */
+    @Test
+    void isSingularityEnforced_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertTrue(estimator.isSingularityEnforced());
+    }
+
+    /**
+     * Checks that the singularity enforced can be set.
+     */
+    @Test
+    void setSingularityEnforced_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
         estimator.setSingularityEnforced(false);
@@ -424,12 +711,23 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertFalse(estimator.isSingularityEnforced());
     }
 
+    /**
+     * Checks the default value returned by {@code isEnforcedSingularityValidated}.
+     */
     @Test
-    void testIsSetEnforcedSingularityValidated() throws LockedException {
+    void isEnforcedSingularityValidated_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertTrue(estimator.isEnforcedSingularityValidated());
+    }
+
+    /**
+     * Checks that the enforced singularity validated can be set.
+     */
+    @Test
+    void setEnforcedSingularityValidated_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
         estimator.setEnforcedSingularityValidated(false);
@@ -438,107 +736,209 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertFalse(estimator.isEnforcedSingularityValidated());
     }
 
+    /**
+     * Checks the default value returned by {@code getDeterminantThreshold}.
+     */
     @Test
-    void testGetSetDeterminantThreshold() throws LockedException {
+    void getDeterminantThreshold_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
-
-        // set new value
-        estimator.setDeterminantThreshold(1e-3);
-
-        // check correctness
-        assertEquals(1e-3, estimator.getDeterminantThreshold(), 0.0);
     }
 
+    /**
+     * Checks that the determinant threshold can be set.
+     */
     @Test
-    void testGetSetListenerAndIsListenerAvailable() throws LockedException {
+    void setDeterminantThreshold_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+
+        // set new value
+        estimator.setDeterminantThreshold(NEW_DETERMINANT_THRESHOLD);
+
+        // check correctness
+        assertEquals(NEW_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(), 0.0);
+    }
+
+    /**
+     * Checks the default value returned by {@code getListener}.
+     */
+    @Test
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
+    }
+
+    /**
+     * Checks the default value returned by {@code isListenerAvailable}.
+     */
+    @Test
+    void isListenerAvailable_whenDefault_returnsFalse() {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
-        assertNull(estimator.getListener());
         assertFalse(estimator.isListenerAvailable());
+    }
+
+    /**
+     * Checks that the listener can be set.
+     */
+    @Test
+    void setListener_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
-        estimator.setListener(this);
+        estimator.setListener(listener);
 
         // check correctness
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
     }
 
+    /**
+     * Checks the default value returned by {@code getProgressDelta}.
+     */
     @Test
-    void testGetSetProgressDelta() throws LockedException {
+    void getProgressDelta_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
                 0.0);
+    }
+
+    /**
+     * Checks that the progress delta can be set.
+     */
+    @Test
+    void setProgressDelta_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
-        estimator.setProgressDelta(0.1f);
+        estimator.setProgressDelta(NEW_PROGRESS_DELTA);
 
         // check correctness
-        assertEquals(0.1f, estimator.getProgressDelta(), 0.0);
+        assertEquals(NEW_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that {@code setProgressDelta} rejects a value that is out of range.
+     */
+    @Test
+    void setProgressDelta_whenOutOfRange_throwsIllegalArgumentException() {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(-1.0f));
         assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(2.0f));
     }
 
+    /**
+     * Checks the default value returned by {@code getConfidence}.
+     */
     @Test
-    void testGetSetConfidence() throws LockedException {
+    void getConfidence_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+    }
+
+    /**
+     * Checks that the confidence can be set.
+     */
+    @Test
+    void setConfidence_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
-        estimator.setConfidence(0.8);
+        estimator.setConfidence(NEW_CONFIDENCE);
 
         // check correctness
-        assertEquals(0.8, estimator.getConfidence(), 0.0);
+        assertEquals(NEW_CONFIDENCE, estimator.getConfidence(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that {@code setConfidence} rejects a value that is out of range.
+     */
+    @Test
+    void setConfidence_whenOutOfRange_throwsIllegalArgumentException() {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(-1.0));
         assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(2.0));
     }
 
+    /**
+     * Checks the default value returned by {@code getMaxIterations}.
+     */
     @Test
-    void testGetSetMaxIterations() throws LockedException {
+    void getMaxIterations_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+    }
+
+    /**
+     * Checks that the max iterations can be set.
+     */
+    @Test
+    void setMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
-        estimator.setMaxIterations(100);
+        estimator.setMaxIterations(NEW_MAX_ITERATIONS);
 
         // check correctness
-        assertEquals(100, estimator.getMaxIterations());
+        assertEquals(NEW_MAX_ITERATIONS, estimator.getMaxIterations());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that {@code setMaxIterations} rejects a value that is zero.
+     */
+    @Test
+    void setMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setMaxIterations(0));
     }
 
+    /**
+     * Checks the default value returned by {@code getSeed}.
+     */
     @Test
-    void testGetSetSeed() throws LockedException {
+    void getSeed_whenDefault_returnsNull() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
         assertNull(estimator.getSeed());
+    }
+
+    /**
+     * Checks that the seed can be set.
+     */
+    @Test
+    void setSeed_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
-        estimator.setSeed(1234L);
+        estimator.setSeed(SEED);
 
         // check correctness
-        assertEquals(1234L, estimator.getSeed());
+        assertEquals(SEED, estimator.getSeed());
+    }
+
+    /**
+     * Checks that setting a null seed clears it.
+     */
+    @Test
+    void setSeed_whenNull_clearsValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+        estimator.setSeed(SEED);
 
         // set null value
         estimator.setSeed(null);
@@ -547,30 +947,58 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertNull(estimator.getSeed());
     }
 
+    /**
+     * Checks the default value returned by {@code getCameras}.
+     */
     @Test
-    void testGetSetCameras() throws LockedException {
+    void getCameras_whenDefault_returnsNull() {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // initial value
         assertNull(estimator.getCameras());
+    }
+
+    /**
+     * Checks that the cameras can be set.
+     */
+    @Test
+    void setCameras_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // set new value
-        final var cameras = new ArrayList<PinholeCamera>();
-        cameras.add(new PinholeCamera());
-        cameras.add(new PinholeCamera());
+        final var cameras = createCameras();
         estimator.setCameras(cameras);
 
         // check correctness
         assertSame(cameras, estimator.getCameras());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that {@code setCameras} rejects a value that is null.
+     */
+    @Test
+    void setCameras_whenNull_throwsIllegalArgumentException() {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setCameras(null));
+    }
+
+    /**
+     * Checks that {@code setCameras} rejects a value that is empty.
+     */
+    @Test
+    void setCameras_whenEmpty_throwsIllegalArgumentException() {
+        final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
+
         final var empty = Collections.<PinholeCamera>emptyList();
         assertThrows(IllegalArgumentException.class, () -> estimator.setCameras(empty));
     }
 
+    /**
+     * Checks the required number of cameras for each combination of constraints.
+     */
     @Test
-    void testGetMinNumberOfRequiredCameras() throws LockedException {
+    void getMinNumberOfRequiredCameras_whenConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
@@ -587,31 +1015,34 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         estimator.setZeroSkewness(false);
 
         // check correctness
-        assertEquals(4, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(MIN_CAMERAS_WITH_SKEWNESS, estimator.getMinNumberOfRequiredCameras());
 
         // disable focal distance aspect ratio known
         estimator.setZeroSkewness(true);
         estimator.setFocalDistanceAspectRatioKnown(false);
 
         // check correctness
-        assertEquals(3, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(MIN_CAMERAS_WITH_UNKNOWN_ASPECT_RATIO, estimator.getMinNumberOfRequiredCameras());
 
         // disable zero skewness and singularity enforcement
         estimator.setZeroSkewness(false);
         estimator.setSingularityEnforced(false);
 
         // check correctness
-        assertEquals(5, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(MIN_CAMERAS_WITHOUT_CONSTRAINTS, estimator.getMinNumberOfRequiredCameras());
 
         // disable focal distance aspect ratio known and singularity enforcement
         estimator.setZeroSkewness(true);
 
         // check correctness
-        assertEquals(3, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(MIN_CAMERAS_WITH_UNKNOWN_ASPECT_RATIO, estimator.getMinNumberOfRequiredCameras());
     }
 
+    /**
+     * Checks which combinations of constraints are valid.
+     */
     @Test
-    void testAreValidConstraints() throws LockedException {
+    void areValidConstraints_whenConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
@@ -644,8 +1075,11 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertTrue(estimator.areValidConstraints());
     }
 
+    /**
+     * Checks readiness as inputs and constraints change.
+     */
     @Test
-    void testIsReady() throws LockedException {
+    void isReady_whenInputsAndConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
 
         // check default value
@@ -653,9 +1087,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
 
-        final var cameras = new ArrayList<PinholeCamera>();
-        cameras.add(new PinholeCamera());
-        cameras.add(new PinholeCamera());
+        final var cameras = createCameras();
 
         estimator.setCameras(cameras);
         estimator.setQualityScores(new double[cameras.size()]);
@@ -683,9 +1115,14 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertFalse(estimator.isReady());
     }
 
+    /**
+     * Checks that the quadric is estimated despite outlier cameras.
+     */
     @Test
-    void testEstimate() throws AlgebraException, InvalidTransformationException, LockedException, NotReadyException,
+    void estimate_whenCamerasContainOutliers_estimatesDualAbsoluteQuadric()
+            throws AlgebraException, InvalidTransformationException, LockedException, NotReadyException,
             CameraException, NotAvailableException {
+        stubListenerToAssertLocked();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -708,7 +1145,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
 
             // generate random projective transformation to transform ground
             // truth cameras
-            var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
+            final var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
                     ProjectiveTransformation3D.HOM_COORDS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
             // ensure last element is not zero
@@ -738,7 +1175,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
             estimator.setFocalDistanceAspectRatioKnown(true);
@@ -760,7 +1197,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
                 z = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
                 cameraCenter = new InhomogeneousPoint3D(x, y, z);
 
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, TOTAL_PERCENTAGE) < PERCENTAGE_OUTLIERS) {
                     // outlier (add error to metric intrinsics)
                     inliers[i] = false;
                     final var errorHorizontalFocalLength = errorRandomizer.nextDouble();
@@ -831,7 +1268,8 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
                 // DIAC in metric stratum (for inlier cameras only)
                 Point3D previousEstimatedMetricCenter = null;
                 Point3D previousMetricCenter = null;
-                Point3D estimatedMetricCenter, metricCenter;
+                Point3D estimatedMetricCenter;
+                Point3D metricCenter;
                 Rotation3D previousEstimatedMetricRotation = null;
                 Rotation3D previousMetricRotation = null;
                 Rotation3D estimatedMetricRotation;
@@ -938,21 +1376,26 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertTrue(numSucceeded > 0);
     }
 
-
+    /**
+     * Checks that estimations with the same seed are identical.
+     */
     @Test
-    void testEstimateWithSeed() throws AlgebraException, InvalidTransformationException, LockedException,
+    void estimate_whenSameSeed_returnsSameResult()
+            throws AlgebraException, InvalidTransformationException, LockedException,
             NotReadyException, CameraException, RobustEstimatorException {
         final var qualityScores = new double[NUM_CAMS];
         final var cameras = createSeededCameras(new Random(SIMULATION_SEED), qualityScores);
 
+        final var iterations = stubListenerToAssertLocked();
+
         // without a seed estimations might differ, with the same seed they must be exactly the same
         final var daq1 = estimateWithSeed(cameras, qualityScores);
-        final var iterations1 = estimateNextIteration;
-        estimateNextIteration = 0;
+        final var iterations1 = iterations.get();
+        iterations.set(0);
 
         final var daq2 = estimateWithSeed(cameras, qualityScores);
-        final var iterations2 = estimateNextIteration;
-        estimateNextIteration = 0;
+        final var iterations2 = iterations.get();
+        iterations.set(0);
 
         assertTrue(iterations1 > 0);
         assertEquals(iterations1, iterations2);
@@ -966,10 +1409,60 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         }
     }
 
+    /**
+     * Stubs every callback of the listener to check that the estimator is locked while estimating.
+     *
+     * @return counter of notified iterations.
+     */
+    private AtomicInteger stubListenerToAssertLocked() {
+        final var iterations = new AtomicInteger();
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
+        doAnswer(invocation -> {
+            iterations.incrementAndGet();
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateNextIteration(any(), anyInt());
+        // progress might not be notified when estimation finishes early
+        lenient().doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateProgressChange(any(), anyFloat());
+        return iterations;
+    }
+
+    /**
+     * Creates the two cameras needed by the default constraints.
+     *
+     * @return list of cameras.
+     */
+    private static ArrayList<PinholeCamera> createCameras() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+        return cameras;
+    }
+
+    /**
+     * Estimates the dual absolute quadric with a fixed seed, notifying the mocked listener.
+     *
+     * @param cameras projective cameras used for the estimation.
+     * @param qualityScores quality score of each camera.
+     * @return estimated dual absolute quadric.
+     * @throws LockedException if the estimator is locked.
+     * @throws NotReadyException if the estimator is not ready.
+     * @throws RobustEstimatorException if estimation fails.
+     */
     private DualAbsoluteQuadric estimateWithSeed(final List<PinholeCamera> cameras, final double[] qualityScores)
             throws LockedException, NotReadyException, RobustEstimatorException {
         final var estimator = new PROSACDualAbsoluteQuadricRobustEstimator();
-        estimator.setListener(this);
+        estimator.setListener(listener);
         estimator.setZeroSkewness(true);
         estimator.setPrincipalPointAtOrigin(true);
         estimator.setFocalDistanceAspectRatioKnown(true);
@@ -982,6 +1475,16 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         return estimator.estimate();
     }
 
+    /**
+     * Creates reproducible projective cameras, a fraction of them being outliers.
+     *
+     * @param random source of randomness.
+     * @param qualityScores array filled with the quality score of each camera.
+     * @return projective cameras.
+     * @throws AlgebraException if a numerical error occurs.
+     * @throws InvalidTransformationException if the projective transformation is invalid.
+     * @throws CameraException if a camera cannot be transformed.
+     */
     private static List<PinholeCamera> createSeededCameras(final Random random, final double[] qualityScores)
             throws AlgebraException, InvalidTransformationException, CameraException {
         final var randomizer = new UniformRandomizer(random);
@@ -1018,7 +1521,7 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
             final var z = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
             final var cameraCenter = new InhomogeneousPoint3D(x, y, z);
 
-            final var outlier = randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS;
+            final var outlier = randomizer.nextInt(0, TOTAL_PERCENTAGE) < PERCENTAGE_OUTLIERS;
             final PinholeCamera metricCamera;
             if (outlier) {
                 // outlier (add error to metric intrinsics)
@@ -1035,7 +1538,8 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
             }
             metricCamera.normalize();
 
-            qualityScores[i] = outlier ? randomizer.nextDouble(0.0, 0.5) : randomizer.nextDouble(0.5, 1.0);
+            qualityScores[i] = outlier ? randomizer.nextDouble(0.0, QUALITY_SCORE_LIMIT)
+                    : randomizer.nextDouble(QUALITY_SCORE_LIMIT, 1.0);
 
             projectiveCameras.add(transformation.transformAndReturnNew(metricCamera));
         }
@@ -1043,28 +1547,12 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         return projectiveCameras;
     }
 
-    @Override
-    public void onEstimateStart(final DualAbsoluteQuadricRobustEstimator estimator) {
-        checkLocked(estimator);
-    }
-
-    @Override
-    public void onEstimateEnd(final DualAbsoluteQuadricRobustEstimator estimator) {
-        checkLocked(estimator);
-    }
-
-    @Override
-    public void onEstimateNextIteration(final DualAbsoluteQuadricRobustEstimator estimator, final int iteration) {
-        estimateNextIteration++;
-        checkLocked(estimator);
-    }
-
-    @Override
-    public void onEstimateProgressChange(final DualAbsoluteQuadricRobustEstimator estimator, final float progress) {
-        checkLocked(estimator);
-    }
-
-    private static void checkLocked(final DualAbsoluteQuadricRobustEstimator estimator) {
+    /**
+     * Asserts that the estimator is locked and rejects any modification.
+     *
+     * @param estimator estimator being checked.
+     */
+    private static void assertLocked(final DualAbsoluteQuadricRobustEstimator estimator) {
         assertTrue(estimator.isLocked());
 
         final var prosacEstimator = (PROSACDualAbsoluteQuadricRobustEstimator) estimator;
@@ -1076,12 +1564,12 @@ class PROSACDualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadri
         assertThrows(LockedException.class, () -> prosacEstimator.setFocalDistanceAspectRatio(2.0));
         assertThrows(LockedException.class, () -> prosacEstimator.setSingularityEnforced(true));
         assertThrows(LockedException.class, () -> prosacEstimator.setEnforcedSingularityValidated(true));
-        assertThrows(LockedException.class, () -> prosacEstimator.setDeterminantThreshold(1e-3));
+        assertThrows(LockedException.class, () -> prosacEstimator.setDeterminantThreshold(NEW_DETERMINANT_THRESHOLD));
         assertThrows(LockedException.class, () -> prosacEstimator.setListener(null));
-        assertThrows(LockedException.class, () -> prosacEstimator.setProgressDelta(0.1f));
+        assertThrows(LockedException.class, () -> prosacEstimator.setProgressDelta(NEW_PROGRESS_DELTA));
         assertThrows(LockedException.class, () -> prosacEstimator.setSeed(1L));
-        assertThrows(LockedException.class, () -> prosacEstimator.setConfidence(0.8));
-        assertThrows(LockedException.class, () -> prosacEstimator.setMaxIterations(100));
+        assertThrows(LockedException.class, () -> prosacEstimator.setConfidence(NEW_CONFIDENCE));
+        assertThrows(LockedException.class, () -> prosacEstimator.setMaxIterations(NEW_MAX_ITERATIONS));
         assertThrows(LockedException.class, () -> prosacEstimator.setCameras(null));
         assertThrows(LockedException.class, prosacEstimator::estimate);
     }

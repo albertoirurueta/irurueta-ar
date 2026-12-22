@@ -32,33 +32,91 @@ import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Unit tests for {@link CameraPoseEstimator}.
+ */
 class CameraPoseEstimatorTest {
 
-    // use distance between 3cm and 20cm 10cm to the pattern
+    /**
+     * Minimum random camera center coordinate (distance to the pattern between 3cm and 20cm).
+     */
     private static final double MIN_RANDOM_VALUE = -0.2;
+
+    /**
+     * Maximum random camera center coordinate (distance to the pattern between 3cm and 20cm).
+     */
     private static final double MAX_RANDOM_VALUE = -0.03;
 
-    // use a typical focal length for a phone (Samsung Galaxy Note 4)
+    /**
+     * Minimum focal length, typical of a phone (Samsung Galaxy Note 4).
+     */
     private static final double MIN_FOCAL_LENGTH = 1400.0;
+
+    /**
+     * Maximum focal length, typical of a phone (Samsung Galaxy Note 4).
+     */
     private static final double MAX_FOCAL_LENGTH = 1500.0;
 
-    // skewness is always close to 0.0
+    /**
+     * Minimum skewness, always close to zero.
+     */
     private static final double MIN_SKEWNESS = -1e-6;
+
+    /**
+     * Maximum skewness, always close to zero.
+     */
     private static final double MAX_SKEWNESS = 1e-6;
 
+    /**
+     * Minimum random rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = 0.0;
+
+    /**
+     * Maximum random rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 5.0;
 
+    /**
+     * Tolerance for accurate comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance for the camera center distance.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
+
+    /**
+     * Tolerance for rotation, center coordinates and projections.
+     */
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 5e-4;
 
+    /**
+     * Standard deviation of the noise added to projected points.
+     */
     private static final double STD_ERROR = 0.5;
 
+    /**
+     * Number of attempts or repetitions of the estimation tests.
+     */
     private static final int TIMES = 100;
 
+    /**
+     * Index of the fourth point of the pattern.
+     */
+    private static final int FOURTH_POINT_INDEX = 3;
+
+    /**
+     * Number of rows and columns of a rotation matrix.
+     */
+    private static final int ROTATION_SIZE = 3;
+
+    /**
+     * Checks that a new estimator has no results.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_hasNoEstimationResults() {
         final var estimator = new CameraPoseEstimator();
 
         // check correctness
@@ -67,8 +125,11 @@ class CameraPoseEstimatorTest {
         assertNull(estimator.getCamera());
     }
 
+    /**
+     * Checks the estimation of the camera pose from exactly projected points.
+     */
     @Test
-    void testEstimate() throws AlgebraException, GeometryException {
+    void estimate_whenProjectedPointsAreExact_estimatesCameraPose() throws AlgebraException, GeometryException {
         final var pattern = Pattern2D.create(Pattern2DType.QR);
 
         final var patternPoints = pattern.getIdealPoints();
@@ -119,7 +180,7 @@ class CameraPoseEstimatorTest {
             assertTrue(camera.isPointInFrontOfCamera(points3D.get(0)));
             assertTrue(camera.isPointInFrontOfCamera(points3D.get(1)));
             assertTrue(camera.isPointInFrontOfCamera(points3D.get(2)));
-            assertTrue(camera.isPointInFrontOfCamera(points3D.get(3)));
+            assertTrue(camera.isPointInFrontOfCamera(points3D.get(FOURTH_POINT_INDEX)));
 
             // project 3D pattern points
             final var projectedPatternPoints = camera.project(points3D);
@@ -127,9 +188,10 @@ class CameraPoseEstimatorTest {
             // estimate homography between 2D pattern points and projected
             // pattern points
             final var homography = new ProjectiveTransformation2D(
-                    patternPoints.get(0), patternPoints.get(1), patternPoints.get(2), patternPoints.get(3),
+                    patternPoints.get(0), patternPoints.get(1), patternPoints.get(2),
+                    patternPoints.get(FOURTH_POINT_INDEX),
                     projectedPatternPoints.get(0), projectedPatternPoints.get(1), projectedPatternPoints.get(2),
-                    projectedPatternPoints.get(3));
+                    projectedPatternPoints.get(FOURTH_POINT_INDEX));
 
             // estimate camera pose
             final var estimator = new CameraPoseEstimator();
@@ -147,8 +209,8 @@ class CameraPoseEstimatorTest {
             // check that rotation is equal at matrix level (up to sign)
             final var rotMat1 = rotation.getInternalMatrix();
             final var rotMat2 = estimator.getRotation().asInhomogeneousMatrix();
-            for (var i = 0; i < 3; i++) {
-                for (var j = 0; j < 3; j++) {
+            for (var i = 0; i < ROTATION_SIZE; i++) {
+                for (var j = 0; j < ROTATION_SIZE; j++) {
                     assertEquals(Math.abs(rotMat1.getElementAt(i, j)), Math.abs(rotMat2.getElementAt(i, j)),
                             VERY_LARGE_ABSOLUTE_ERROR);
                 }
@@ -179,7 +241,7 @@ class CameraPoseEstimatorTest {
             assertTrue(estimator.getCamera().isPointInFrontOfCamera(points3D.get(0)));
             assertTrue(estimator.getCamera().isPointInFrontOfCamera(points3D.get(1)));
             assertTrue(estimator.getCamera().isPointInFrontOfCamera(points3D.get(2)));
-            assertTrue(estimator.getCamera().isPointInFrontOfCamera(points3D.get(3)));
+            assertTrue(estimator.getCamera().isPointInFrontOfCamera(points3D.get(FOURTH_POINT_INDEX)));
 
             final var distance = cameraCenter.distanceTo(estimator.getCameraCenter());
             if (distance > LARGE_ABSOLUTE_ERROR) {
@@ -213,8 +275,11 @@ class CameraPoseEstimatorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the estimation with a noisy QR pattern and logs the average errors.
+     */
     @Test
-    void testEstimateQRWithError() throws AlgebraException, GeometryException {
+    void estimate_whenQrPatternPointsAreNoisy_estimatesCameraPose() throws AlgebraException, GeometryException {
         final var pattern = Pattern2D.create(Pattern2DType.QR);
 
         final var patternPoints = pattern.getIdealPoints();
@@ -266,7 +331,7 @@ class CameraPoseEstimatorTest {
             assertTrue(camera.isPointInFrontOfCamera(points3D.get(0)));
             assertTrue(camera.isPointInFrontOfCamera(points3D.get(1)));
             assertTrue(camera.isPointInFrontOfCamera(points3D.get(2)));
-            assertTrue(camera.isPointInFrontOfCamera(points3D.get(3)));
+            assertTrue(camera.isPointInFrontOfCamera(points3D.get(FOURTH_POINT_INDEX)));
 
             // project 3D pattern points
             final var projectedPatternPoints = camera.project(points3D);
@@ -281,11 +346,11 @@ class CameraPoseEstimatorTest {
             // pattern points
             final var homography = new ProjectiveTransformation2D(
                     patternPoints.get(0), patternPoints.get(1),
-                    patternPoints.get(2), patternPoints.get(3),
+                    patternPoints.get(2), patternPoints.get(FOURTH_POINT_INDEX),
                     projectedPatternPoints.get(0),
                     projectedPatternPoints.get(1),
                     projectedPatternPoints.get(2),
-                    projectedPatternPoints.get(3));
+                    projectedPatternPoints.get(FOURTH_POINT_INDEX));
 
             // estimate camera pose
             final var estimator = new CameraPoseEstimator();
@@ -327,8 +392,12 @@ class CameraPoseEstimatorTest {
         Logger.getLogger(CameraPoseEstimatorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Checks the robust estimation with a noisy circles pattern and logs the average errors.
+     */
     @Test
-    void testEstimateCirclesWithError() throws AlgebraException, GeometryException, RobustEstimatorException {
+    void estimate_whenCirclesPatternPointsAreNoisy_estimatesCameraPose()
+            throws AlgebraException, GeometryException, RobustEstimatorException {
         final var pattern = Pattern2D.create(Pattern2DType.CIRCLES);
 
         final var patternPoints = pattern.getIdealPoints();
@@ -390,10 +459,10 @@ class CameraPoseEstimatorTest {
                 continue;
             }
             assertTrue(camera.isPointInFrontOfCamera(points3D.get(2), ABSOLUTE_ERROR));
-            if (!camera.isPointInFrontOfCamera(points3D.get(3), ABSOLUTE_ERROR)) {
+            if (!camera.isPointInFrontOfCamera(points3D.get(FOURTH_POINT_INDEX), ABSOLUTE_ERROR)) {
                 continue;
             }
-            assertTrue(camera.isPointInFrontOfCamera(points3D.get(3), ABSOLUTE_ERROR));
+            assertTrue(camera.isPointInFrontOfCamera(points3D.get(FOURTH_POINT_INDEX), ABSOLUTE_ERROR));
 
             // project 3D pattern points
             final var projectedPatternPoints = camera.project(points3D);
@@ -447,7 +516,7 @@ class CameraPoseEstimatorTest {
         avgDistanceError /= TIMES;
         avgProjectionError /= TIMES;
 
-        String msg = "Circles with Error - Average camera center error: " + avgDistanceError + "m";
+        var msg = "Circles with Error - Average camera center error: " + avgDistanceError + "m";
         Logger.getLogger(CameraPoseEstimatorTest.class.getName()).log(Level.INFO, msg);
         msg = "Circles with Error - Average projection error: " + avgProjectionError + "px";
         Logger.getLogger(CameraPoseEstimatorTest.class.getName()).log(Level.INFO, msg);

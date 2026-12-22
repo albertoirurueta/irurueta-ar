@@ -19,20 +19,48 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+    /**
+     * Unit tests for {@link HomographyDecomposerException}.
+     */
 class HomographyDecomposerExceptionTest {
 
+    /**
+     * Checks that the exception can be built without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new HomographyDecomposerException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsException() {
+        final var ex = new HomographyDecomposerException();
 
-        ex = new HomographyDecomposerException("message");
         assertNotNull(ex);
+    }
 
-        ex = new HomographyDecomposerException(new Exception());
+    /**
+     * Checks that the exception can be built with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsException() {
+        final var ex = new HomographyDecomposerException("message");
+
         assertNotNull(ex);
+    }
 
-        ex = new HomographyDecomposerException("message", new Exception());
+    /**
+     * Checks that the exception can be built with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsException() {
+        final var ex = new HomographyDecomposerException(new Exception());
+
+        assertNotNull(ex);
+    }
+
+    /**
+     * Checks that the exception can be built with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsException() {
+        final var ex = new HomographyDecomposerException("message", new Exception());
+
         assertNotNull(ex);
     }
 }

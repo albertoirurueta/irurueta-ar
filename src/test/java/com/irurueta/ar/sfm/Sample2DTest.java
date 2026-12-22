@@ -26,11 +26,25 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
+/**
+ * Tests {@link Sample2D}.
+ */
 class Sample2DTest {
 
+    /** View identifier set on the instance under test. */
+    private static final int NEW_VIEW_ID = 5;
+    /** Quality score set on the instance under test. */
+    private static final double NEW_QUALITY_SCORE = 15.0;
+
+    /**
+     * Checks the values of a newly created instance.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var s = new Sample2D();
 
         // check default values
@@ -43,110 +57,169 @@ class Sample2DTest {
         assertNull(s.getColorData());
     }
 
+    /**
+     * Checks the default identifier.
+     */
     @Test
-    void testGetSetId() {
+    void getId_whenDefault_returnsNull() {
         final var s = new Sample2D();
 
-        // check default value
         assertNull(s.getId());
+    }
 
-        // set new value
+    /**
+     * Checks that the identifier can be modified.
+     */
+    @Test
+    void setId_whenValid_updatesValue() {
+        final var s = new Sample2D();
+
         s.setId("id");
 
-        // check correctness
         assertEquals("id", s.getId());
     }
 
+    /**
+     * Checks the default view identifier.
+     */
     @Test
-    void testGetSetViewId() {
+    void getViewId_whenDefault_returnsZero() {
         final var s = new Sample2D();
 
-        // check default values
         assertEquals(0, s.getViewId());
-
-        // set new value
-        s.setViewId(5);
-
-        // check correctness
-        assertEquals(5, s.getViewId());
     }
 
+    /**
+     * Checks that the view identifier can be modified.
+     */
     @Test
-    void testGetSetPoint() {
+    void setViewId_whenValid_updatesValue() {
         final var s = new Sample2D();
 
-        // check default value
-        assertNull(s.getPoint());
+        s.setViewId(NEW_VIEW_ID);
 
-        // set new value
+        assertEquals(NEW_VIEW_ID, s.getViewId());
+    }
+
+    /**
+     * Checks the default point.
+     */
+    @Test
+    void getPoint_whenDefault_returnsNull() {
+        final var s = new Sample2D();
+
+        assertNull(s.getPoint());
+    }
+
+    /**
+     * Checks that the point can be modified.
+     */
+    @Test
+    void setPoint_whenValid_updatesValue() {
+        final var s = new Sample2D();
+
         final var p = Point2D.create();
         s.setPoint(p);
 
-        // check correctness
         assertSame(p, s.getPoint());
     }
 
+    /**
+     * Checks the default reconstructed point.
+     */
     @Test
-    void testGetSetReconstructedPoint() {
+    void getReconstructedPoint_whenDefault_returnsNull() {
         final var s = new Sample2D();
 
-        // check default value
         assertNull(s.getReconstructedPoint());
+    }
 
-        // set new value
+    /**
+     * Checks that the reconstructed point can be modified.
+     */
+    @Test
+    void setReconstructedPoint_whenValid_updatesValue() {
+        final var s = new Sample2D();
+
         final var reconstructedPoint3D = new ReconstructedPoint3D();
         s.setReconstructedPoint(reconstructedPoint3D);
 
-        // check correctness
         assertSame(reconstructedPoint3D, s.getReconstructedPoint());
     }
 
+    /**
+     * Checks the default quality score.
+     */
     @Test
-    void testGetSetQualityScore() {
+    void getQualityScore_whenDefault_returnsDefaultValue() {
         final var s = new Sample2D();
 
-        // check default value
         assertEquals(Sample2D.DEFAULT_QUALITY_SCORE, s.getQualityScore(), 0.0);
-
-        // set new value
-        s.setQualityScore(15.0);
-
-        // check correctness
-        assertEquals(15.0, s.getQualityScore(), 0.0);
     }
 
+    /**
+     * Checks that the quality score can be modified.
+     */
     @Test
-    void testGetSetCovariance() throws WrongSizeException {
+    void setQualityScore_whenValid_updatesValue() {
         final var s = new Sample2D();
 
-        // check default value
-        assertNull(s.getCovariance());
+        s.setQualityScore(NEW_QUALITY_SCORE);
 
-        // set new value
+        assertEquals(NEW_QUALITY_SCORE, s.getQualityScore(), 0.0);
+    }
+
+    /**
+     * Checks the default covariance.
+     */
+    @Test
+    void getCovariance_whenDefault_returnsNull() {
+        final var s = new Sample2D();
+
+        assertNull(s.getCovariance());
+    }
+
+    /**
+     * Checks that the covariance can be modified.
+     */
+    @Test
+    void setCovariance_whenValid_updatesValue() throws WrongSizeException {
+        final var s = new Sample2D();
+
         final var cov = new Matrix(2, 2);
         s.setCovariance(cov);
 
-        // check correctness
         assertSame(cov, s.getCovariance());
     }
 
+    /**
+     * Checks the default color data.
+     */
     @Test
-    void testGetSetColorData() {
+    void getColorData_whenDefault_returnsNull() {
         final var s = new Sample2D();
 
-        // check default value
         assertNull(s.getColorData());
+    }
 
-        // set new value
-        final var data = new CustomPointColorData();
+    /**
+     * Checks that the color data can be modified.
+     */
+    @Test
+    void setColorData_whenValid_updatesValue() {
+        final var s = new Sample2D();
+
+        final var data = createPointColorData();
         s.setColorData(data);
 
-        // check correctness
         assertSame(data, s.getColorData());
     }
 
+    /**
+     * Checks that all values survive serialization and deserialization.
+     */
     @Test
-    void testSerializeDeserialize() throws WrongSizeException, IOException, ClassNotFoundException {
+    void serialize_whenAllValuesSet_preservesValues() throws WrongSizeException, IOException, ClassNotFoundException {
         final var s1 = new Sample2D();
 
         // set new values
@@ -193,8 +266,26 @@ class Sample2DTest {
         assertEquals(s1.getColorData().getQualityScore(), s2.getColorData().getQualityScore(), 0.0);
     }
 
-    public static class CustomPointColorData extends PointColorData {
+    /**
+     * Creates a color data mock that runs the real constructor and concrete methods.
+     *
+     * @return a new color data mock.
+     */
+    private static PointColorData createPointColorData() {
+        return mock(PointColorData.class, withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
+    }
 
+    /**
+     * Serializable color data. A Mockito mock is not reliably serializable, so serialization tests use this subclass.
+     */
+    private static final class CustomPointColorData extends PointColorData {
+
+        /**
+         * Does nothing, since averaging is not exercised by these tests.
+         *
+         * @param other  color data to be averaged with this instance.
+         * @param result instance where the average would be stored.
+         */
         @Override
         public void average(final PointColorData other, final PointColorData result) {
             // no action needed

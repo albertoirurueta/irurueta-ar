@@ -32,6 +32,10 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.stubbing.Answer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,286 +43,337 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
-class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
+/**
+ * Tests for {@link AlternatingCameraCalibrator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class AlternatingCameraCalibratorTest {
 
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 3.0;
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 10.0;
 
+    /** Minimum random rotation angle in degrees. */
     private static final double MIN_ANGLE_DEGREES = -10.0;
+    /** Maximum random rotation angle in degrees. */
     private static final double MAX_ANGLE_DEGREES = 10.0;
 
+    /** Number of inhomogeneous coordinates of a 3D point. */
     private static final int INHOM_3D_COORDS = 3;
 
+    /** Minimum random camera center coordinate. */
     private static final double MIN_RANDOM_VALUE = -50.0;
+    /** Maximum random camera center coordinate. */
     private static final double MAX_RANDOM_VALUE = -10.0;
 
+    /** Tolerance for accurate results. */
     private static final double ABSOLUTE_ERROR = 5e-6;
+    /** Tolerance for results affected by noise. */
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 5e-1;
+    /** Tolerance unit for the focal length of hard cases. */
     private static final double ULTRA_LARGE_ABSOLUTE_ERROR = 3.0;
 
+    /** Minimum random number of samples. */
     private static final int MIN_NUM_SAMPLES = 100;
+    /** Maximum random number of samples. */
     private static final int MAX_NUM_SAMPLES = 500;
 
+    /** Number of repetitions of randomized calibrations. */
     private static final int TIMES = 10;
 
+    /** Standard deviation of the error of outliers. */
     private static final double STD_ERROR = 10.0;
+    /** Percentage of outlier markers. */
     private static final int PERCENTAGE_OUTLIERS = 20;
+    /** Upper bound of the random percentage used to choose outliers. */
+    private static final int HUNDRED_PERCENT = 100;
 
+    /** Minimum random distortion parameter. */
     private static final double MIN_DISTORTION_PARAM_VALUE = -1e-3;
+    /** Maximum random distortion parameter. */
     private static final double MAX_DISTORTION_PARAM_VALUE = 1e-3;
 
+    /** IAC estimator threshold for real data. */
     private static final double REAL_IAC_THRESHOLD = 1e-8;
+    /** IAC estimator threshold for synthetic data. */
+    private static final double IAC_THRESHOLD = 1e-6;
 
-    private int calibrateStart;
-    private int calibrateEnd;
-    private int calibrateProgressChange;
-    private int intrinsicParametersEstimationStarts;
-    private int intrinsicParametersEstimationEnds;
-    private int radialDistortionEstimationStarts;
-    private int radialDistortionEstimationEnds;
+    /** Focal distance aspect ratio set on tests. */
+    private static final double ASPECT_RATIO = 0.5;
+    /** Estimator confidence set on tests. */
+    private static final double CONFIDENCE = 0.5;
+    /** Progress delta set on tests. */
+    private static final float PROGRESS_DELTA = 0.5f;
+    /** Convergence threshold set while locked. */
+    private static final double CONVERGENCE_THRESHOLD = 0.5;
+    /** Estimator threshold set while locked. */
+    private static final double LOCKED_THRESHOLD = 0.5;
+    /** Threshold set when using MSAC. */
+    private static final double MSAC_THRESHOLD_VALUE = 3.0;
+    /** Threshold set when using PROSAC. */
+    private static final double PROSAC_THRESHOLD_VALUE = 4.0;
+    /** Stop threshold set when using PROMedS. */
+    private static final double PROMEDS_THRESHOLD_VALUE = 5.0;
+    /** Maximum iterations set on the internal estimators. */
+    private static final int ESTIMATOR_MAX_ITERATIONS = 10;
+    /** Maximum iterations set on the calibrator. */
+    private static final int NEW_MAX_ITERATIONS = 5;
 
+    /** Seed set on tests. */
+    private static final long SEED = 123L;
+    /** Seed that must survive changes of robust method. */
+    private static final long KEPT_SEED = 456L;
+    /** Seed of the reproducibility test. */
+    private static final long REPRODUCIBLE_SEED = 789L;
+
+    /** Maximum coordinate of the marker grid transformed to infinity. */
+    private static final int MAX_GRID_COORDINATE = 4;
+    /** Number of markers transformed to infinity. */
+    private static final int NUM_INFINITE_MARKERS = 5;
+    /** Minimum coordinate of the centered marker grid. */
+    private static final int MIN_CENTERED_GRID_COORDINATE = -2;
+    /** Tolerance for undistorted markers. */
+    private static final double MARKER_ABSOLUTE_ERROR = 1e-3;
+
+    /** Listener notified by the calibrators under test. */
+    @Mock
+    private CameraCalibratorListener listener;
+
+    /**
+     * Checks the values of a calibrator built without arguments.
+     */
     @Test
-    void testConstructor() {
-        // test constructor without arguments
-        var calibrator = new AlternatingCameraCalibrator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default values
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_MAX_ITERATIONS, calibrator.getMaxIterations());
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_CONVERGENCE_THRESHOLD, calibrator.getConvergenceThreshold(),
-                0.0);
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD, calibrator.getDistortionMethod());
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD,
-                calibrator.getDistortionEstimator().getMethod());
-        assertTrue(calibrator.getDistortionEstimatorThreshold() > 0);
-        assertEquals(calibrator.getDistortionEstimator().getConfidence(), calibrator.getDistortionEstimatorConfidence(),
-                0.0);
-        assertEquals(calibrator.getDistortionEstimator().getMaxIterations(),
-                calibrator.getDistortionEstimatorMaxIterations());
-        assertEquals(CameraCalibratorMethod.ALTERNATING_CALIBRATOR, calibrator.getMethod());
+        assertDefaultSettings(calibrator);
         assertNull(calibrator.getPattern());
         assertNull(calibrator.getSamples());
         assertNull(calibrator.getSamplesQualityScores());
-        assertNull(calibrator.getHomographyQualityScores());
-        assertNull(calibrator.getEstimatedImageOfAbsoluteConic());
-        assertNull(calibrator.getEstimatedIntrinsicParameters());
-        assertNull(calibrator.getDistortion());
-        assertEquals(CameraCalibrator.DEFAULT_ESTIMATE_RADIAL_DISTORTION, calibrator.getEstimateRadialDistortion());
-        assertEquals(CameraCalibrator.DEFAULT_HOMOGRAPHY_METHOD, calibrator.getHomographyMethod());
-        assertEquals(CameraCalibrator.DEFAULT_IAC_METHOD, calibrator.getImageOfAbsoluteConicMethod());
-        assertEquals(calibrator.getIACEstimator().isZeroSkewness(), calibrator.isZeroSkewness());
-        assertEquals(calibrator.getIACEstimator().isPrincipalPointAtOrigin(), calibrator.isPrincipalPointAtOrigin());
-        assertEquals(calibrator.getIACEstimator().isFocalDistanceAspectRatioKnown(),
-                calibrator.isFocalDistanceAspectRatioKnown());
-        assertEquals(calibrator.getIACEstimator().getFocalDistanceAspectRatio(),
-                calibrator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(calibrator.isLocked());
-        assertEquals(CameraCalibrator.DEFAULT_PROGRESS_DELTA, calibrator.getProgressDelta(), 0.0);
         assertFalse(calibrator.isReady());
-        assertTrue(calibrator.getHomographyEstimatorThreshold() > 0);
-        assertEquals(calibrator.getHomographyEstimator().getConfidence(), calibrator.getHomographyEstimatorConfidence(),
-                0.0);
-        assertEquals(calibrator.getHomographyEstimator().getMaxIterations(),
-                calibrator.getHomographyEstimatorMaxIterations());
-        assertTrue(calibrator.getIACEstimatorThreshold() > 0);
-        assertEquals(calibrator.getIACEstimator().getConfidence(), calibrator.getIACEstimatorConfidence(), 0.0);
-        assertEquals(calibrator.getIACEstimator().getMaxIterations(), calibrator.getIACEstimatorMaxIterations());
-        assertNull(calibrator.getListener());
+        assertEquals(1, calibrator.getIACEstimator().getMinNumberOfRequiredHomographies());
+    }
 
-        // test constructor with pattern and samples
+    /**
+     * Checks the values of a calibrator built with a pattern and samples.
+     */
+    @Test
+    void constructor_whenPatternAndSamples_setsValues() {
         final var pattern = Pattern2D.create(Pattern2DType.CIRCLES);
         final var samples = new ArrayList<CameraCalibratorSample>();
         samples.add(new CameraCalibratorSample());
 
-        assertEquals(1, calibrator.getIACEstimator().getMinNumberOfRequiredHomographies());
+        final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
 
-        calibrator = new AlternatingCameraCalibrator(pattern, samples);
-
-        // check default values
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_MAX_ITERATIONS, calibrator.getMaxIterations());
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_CONVERGENCE_THRESHOLD, calibrator.getConvergenceThreshold(),
-                0.0);
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD, calibrator.getDistortionMethod());
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD,
-                calibrator.getDistortionEstimator().getMethod());
-        assertTrue(calibrator.getDistortionEstimatorThreshold() > 0);
-        assertEquals(calibrator.getDistortionEstimator().getConfidence(), calibrator.getDistortionEstimatorConfidence(),
-                0.0);
-        assertEquals(calibrator.getDistortionEstimator().getMaxIterations(),
-                calibrator.getDistortionEstimatorMaxIterations());
-        assertEquals(CameraCalibratorMethod.ALTERNATING_CALIBRATOR, calibrator.getMethod());
+        assertDefaultSettings(calibrator);
         assertSame(pattern, calibrator.getPattern());
         assertSame(samples, calibrator.getSamples());
         assertNull(calibrator.getSamplesQualityScores());
-        assertNull(calibrator.getHomographyQualityScores());
-        assertNull(calibrator.getEstimatedImageOfAbsoluteConic());
-        assertNull(calibrator.getEstimatedIntrinsicParameters());
-        assertNull(calibrator.getDistortion());
-        assertEquals(CameraCalibrator.DEFAULT_ESTIMATE_RADIAL_DISTORTION, calibrator.getEstimateRadialDistortion());
-        assertEquals(CameraCalibrator.DEFAULT_HOMOGRAPHY_METHOD, calibrator.getHomographyMethod());
-        assertEquals(CameraCalibrator.DEFAULT_IAC_METHOD, calibrator.getImageOfAbsoluteConicMethod());
-        assertEquals(calibrator.getIACEstimator().isZeroSkewness(), calibrator.isZeroSkewness());
-        assertEquals(calibrator.getIACEstimator().isPrincipalPointAtOrigin(), calibrator.isPrincipalPointAtOrigin());
-        assertEquals(calibrator.getIACEstimator().isFocalDistanceAspectRatioKnown(),
-                calibrator.isFocalDistanceAspectRatioKnown());
-        assertEquals(calibrator.getIACEstimator().getFocalDistanceAspectRatio(),
-                calibrator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(calibrator.isLocked());
-        assertEquals(CameraCalibrator.DEFAULT_PROGRESS_DELTA, calibrator.getProgressDelta(), 0.0);
         assertTrue(calibrator.isReady());
-        assertTrue(calibrator.getHomographyEstimatorThreshold() > 0);
-        assertEquals(calibrator.getHomographyEstimator().getConfidence(), calibrator.getHomographyEstimatorConfidence(),
-                0.0);
-        assertEquals(calibrator.getHomographyEstimator().getMaxIterations(),
-                calibrator.getHomographyEstimatorMaxIterations());
-        assertTrue(calibrator.getIACEstimatorThreshold() > 0);
-        assertEquals(calibrator.getIACEstimator().getConfidence(), calibrator.getIACEstimatorConfidence(), 0.0);
-        assertEquals(calibrator.getIACEstimator().getMaxIterations(), calibrator.getIACEstimatorMaxIterations());
-        assertNull(calibrator.getListener());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that a calibrator cannot be built with empty samples.
+     */
+    @Test
+    void constructor_whenEmptySamples_throwsIllegalArgumentException() {
+        final var pattern = Pattern2D.create(Pattern2DType.CIRCLES);
         final var emptySamples = new ArrayList<CameraCalibratorSample>();
+
         assertThrows(IllegalArgumentException.class, () -> new AlternatingCameraCalibrator(pattern, emptySamples));
+    }
 
-        // test constructor with pattern, samples and quality scores
+    /**
+     * Checks the values of a calibrator built with a pattern, samples and quality scores.
+     */
+    @Test
+    void constructor_whenPatternSamplesAndQualityScores_setsValues() {
+        final var pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+        final var samples = new ArrayList<CameraCalibratorSample>();
+        samples.add(new CameraCalibratorSample());
         final var samplesQualityScores = new double[1];
-        calibrator = new AlternatingCameraCalibrator(pattern, samples, samplesQualityScores);
 
-        // check default values
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_MAX_ITERATIONS, calibrator.getMaxIterations());
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_CONVERGENCE_THRESHOLD, calibrator.getConvergenceThreshold(),
-                0.0);
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD, calibrator.getDistortionMethod());
-        assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD,
-                calibrator.getDistortionEstimator().getMethod());
-        assertTrue(calibrator.getDistortionEstimatorThreshold() > 0);
-        assertEquals(calibrator.getDistortionEstimator().getConfidence(), calibrator.getDistortionEstimatorConfidence(),
-                0.0);
-        assertEquals(calibrator.getDistortionEstimator().getMaxIterations(),
-                calibrator.getDistortionEstimatorMaxIterations());
-        assertEquals(CameraCalibratorMethod.ALTERNATING_CALIBRATOR, calibrator.getMethod());
+        final var calibrator = new AlternatingCameraCalibrator(pattern, samples, samplesQualityScores);
+
+        assertDefaultSettings(calibrator);
         assertSame(pattern, calibrator.getPattern());
         assertSame(samples, calibrator.getSamples());
         assertSame(samplesQualityScores, calibrator.getSamplesQualityScores());
-        assertNull(calibrator.getHomographyQualityScores());
-        assertNull(calibrator.getEstimatedImageOfAbsoluteConic());
-        assertNull(calibrator.getEstimatedIntrinsicParameters());
-        assertNull(calibrator.getDistortion());
-        assertEquals(CameraCalibrator.DEFAULT_ESTIMATE_RADIAL_DISTORTION, calibrator.getEstimateRadialDistortion());
-        assertEquals(CameraCalibrator.DEFAULT_HOMOGRAPHY_METHOD, calibrator.getHomographyMethod());
-        assertEquals(CameraCalibrator.DEFAULT_IAC_METHOD, calibrator.getImageOfAbsoluteConicMethod());
-        assertEquals(calibrator.getIACEstimator().isZeroSkewness(), calibrator.isZeroSkewness());
-        assertEquals(calibrator.getIACEstimator().isPrincipalPointAtOrigin(), calibrator.isPrincipalPointAtOrigin());
-        assertEquals(calibrator.getIACEstimator().isFocalDistanceAspectRatioKnown(),
-                calibrator.isFocalDistanceAspectRatioKnown());
-        assertEquals(calibrator.getIACEstimator().getFocalDistanceAspectRatio(),
-                calibrator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(calibrator.isLocked());
-        assertEquals(CameraCalibrator.DEFAULT_PROGRESS_DELTA, calibrator.getProgressDelta(), 0.0);
         assertTrue(calibrator.isReady());
-        assertTrue(calibrator.getHomographyEstimatorThreshold() > 0);
-        assertEquals(calibrator.getHomographyEstimator().getConfidence(), calibrator.getHomographyEstimatorConfidence(),
-                0.0);
-        assertEquals(calibrator.getHomographyEstimator().getMaxIterations(),
-                calibrator.getHomographyEstimatorMaxIterations());
-        assertTrue(calibrator.getIACEstimatorThreshold() > 0);
-        assertEquals(calibrator.getIACEstimator().getConfidence(), calibrator.getIACEstimatorConfidence(), 0.0);
-        assertEquals(calibrator.getIACEstimator().getMaxIterations(), calibrator.getIACEstimatorMaxIterations());
-        assertNull(calibrator.getListener());
+    }
 
-        // Force IllegalArgumentException
-        final var shortSamplesQualityScores = new double[0];
+    /**
+     * Checks that empty samples are rejected when quality scores are provided.
+     */
+    @Test
+    void constructor_whenEmptySamplesWithQualityScores_throwsIllegalArgumentException() {
+        final var pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+        final var emptySamples = new ArrayList<CameraCalibratorSample>();
+        final var samplesQualityScores = new double[1];
+
         assertThrows(IllegalArgumentException.class,
                 () -> new AlternatingCameraCalibrator(pattern, emptySamples, samplesQualityScores));
+    }
+
+    /**
+     * Checks that too few quality scores are rejected.
+     */
+    @Test
+    void constructor_whenTooFewQualityScores_throwsIllegalArgumentException() {
+        final var pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+        final var samples = new ArrayList<CameraCalibratorSample>();
+        samples.add(new CameraCalibratorSample());
+        final var shortSamplesQualityScores = new double[0];
+
         assertThrows(IllegalArgumentException.class,
                 () -> new AlternatingCameraCalibrator(pattern, samples, shortSamplesQualityScores));
     }
 
+    /**
+     * Checks the default pattern.
+     */
     @Test
-    void testGetSetPattern() throws LockedException {
+    void getPattern_whenDefault_returnsNull() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertNull(calibrator.getPattern());
+    }
 
-        // set new value
+    /**
+     * Checks that the pattern can be set.
+     */
+    @Test
+    void setPattern_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         final var pattern = Pattern2D.create(Pattern2DType.QR);
         calibrator.setPattern(pattern);
 
-        // check correctness
         assertSame(pattern, calibrator.getPattern());
     }
 
+    /**
+     * Checks the default samples.
+     */
     @Test
-    void testGetSetSamples() throws LockedException {
+    void getSamples_whenDefault_returnsNull() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertNull(calibrator.getSamples());
+    }
 
-        // set new value
+    /**
+     * Checks that samples can be set.
+     */
+    @Test
+    void setSamples_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         final var samples = new ArrayList<CameraCalibratorSample>();
         samples.add(new CameraCalibratorSample());
 
         calibrator.setSamples(samples);
 
-        // check correctness
         assertSame(samples, calibrator.getSamples());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that empty samples are rejected.
+     */
+    @Test
+    void setSamples_whenEmpty_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         final var emptySamples = new ArrayList<CameraCalibratorSample>();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setSamples(emptySamples));
     }
 
+    /**
+     * Checks the default samples quality scores.
+     */
     @Test
-    void testGetSetSamplesQualityScores() throws LockedException {
+    void getSamplesQualityScores_whenDefault_returnsNull() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertNull(calibrator.getSamplesQualityScores());
+    }
 
-        // set new value
+    /**
+     * Checks that samples quality scores can be set.
+     */
+    @Test
+    void setSamplesQualityScores_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         final var sampleQualityScores = new double[1];
         calibrator.setSamplesQualityScores(sampleQualityScores);
 
-        // check correctness
         assertSame(sampleQualityScores, calibrator.getSamplesQualityScores());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that empty quality scores are rejected.
+     */
+    @Test
+    void setSamplesQualityScores_whenEmpty_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         final var emptyQualityScores = new double[0];
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setSamplesQualityScores(emptyQualityScores));
     }
 
+    /**
+     * Checks the default radial distortion estimation flag.
+     */
     @Test
-    void testGetSetEstimateRadialDistortion() throws LockedException {
+    void getEstimateRadialDistortion_whenDefault_returnsDefaultValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(CameraCalibrator.DEFAULT_ESTIMATE_RADIAL_DISTORTION, calibrator.getEstimateRadialDistortion());
+    }
 
-        // set new value
+    /**
+     * Checks that radial distortion estimation can be changed.
+     */
+    @Test
+    void setEstimateRadialDistortion_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         calibrator.setEstimateRadialDistortion(!CameraCalibrator.DEFAULT_ESTIMATE_RADIAL_DISTORTION);
 
-        // check correctness
         assertEquals(!CameraCalibrator.DEFAULT_ESTIMATE_RADIAL_DISTORTION, calibrator.getEstimateRadialDistortion());
     }
 
+    /**
+     * Checks the default homography method.
+     */
     @Test
-    void testGetSetHomographyMethod() throws LockedException {
+    void getHomographyMethod_whenDefault_returnsDefaultValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(CameraCalibrator.DEFAULT_HOMOGRAPHY_METHOD, calibrator.getHomographyMethod());
         assertEquals(CameraCalibrator.DEFAULT_HOMOGRAPHY_METHOD, calibrator.getHomographyEstimator().getMethod());
+    }
+
+    /**
+     * Checks that changing the homography method keeps the estimator settings.
+     */
+    @Test
+    void setHomographyMethod_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
         final var threshold = calibrator.getHomographyEstimatorThreshold();
         final var confidence = calibrator.getHomographyEstimatorConfidence();
         final var maxIterations = calibrator.getHomographyEstimatorMaxIterations();
 
-        // set new value
         calibrator.setHomographyMethod(RobustEstimatorMethod.RANSAC);
 
-        // check correctness
         assertEquals(RobustEstimatorMethod.RANSAC, calibrator.getHomographyMethod());
         assertEquals(RobustEstimatorMethod.RANSAC, calibrator.getHomographyEstimator().getMethod());
 
@@ -327,13 +382,23 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertEquals(maxIterations, calibrator.getHomographyEstimatorMaxIterations());
     }
 
+    /**
+     * Checks the default image of absolute conic method.
+     */
     @Test
-    void testGetSetImageOfAbsoluteConicMethod() throws LockedException {
+    void getImageOfAbsoluteConicMethod_whenDefault_returnsDefaultValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(CameraCalibrator.DEFAULT_IAC_METHOD, calibrator.getImageOfAbsoluteConicMethod());
         assertEquals(CameraCalibrator.DEFAULT_IAC_METHOD, calibrator.getIACEstimator().getMethod());
+    }
+
+    /**
+     * Checks that changing the image of absolute conic method keeps the estimator settings.
+     */
+    @Test
+    void setImageOfAbsoluteConicMethod_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
         final var threshold = calibrator.getIACEstimatorThreshold();
         final var confidence = calibrator.getIACEstimatorConfidence();
@@ -343,10 +408,8 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         final var focalDistanceAspectRatioKnown = calibrator.isFocalDistanceAspectRatioKnown();
         final var focalDistanceAspectRatio = calibrator.getFocalDistanceAspectRatio();
 
-        // set new value
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.RANSAC);
 
-        // check correctness
         assertEquals(RobustEstimatorMethod.RANSAC, calibrator.getImageOfAbsoluteConicMethod());
         assertEquals(RobustEstimatorMethod.RANSAC, calibrator.getIACEstimator().getMethod());
 
@@ -359,398 +422,579 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertEquals(focalDistanceAspectRatio, calibrator.getFocalDistanceAspectRatio(), 0.0);
     }
 
+    /**
+     * Checks that the default value of zeroSkewness matches the one of the estimator.
+     */
     @Test
-    void testIsSetZeroSkewness() throws LockedException {
+    void isZeroSkewness_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         final var zeroSkewness = calibrator.isZeroSkewness();
-        assertEquals(zeroSkewness, calibrator.getIACEstimator().isZeroSkewness());
 
-        // set new value
+        assertEquals(zeroSkewness, calibrator.getIACEstimator().isZeroSkewness());
+    }
+
+    /**
+     * Checks that zeroSkewness can be changed.
+     */
+    @Test
+    void setZeroSkewness_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        final var zeroSkewness = calibrator.isZeroSkewness();
+
         calibrator.setZeroSkewness(!zeroSkewness);
 
-        // check correctness
         assertEquals(!zeroSkewness, calibrator.isZeroSkewness());
         assertEquals(!zeroSkewness, calibrator.getIACEstimator().isZeroSkewness());
     }
 
+    /**
+     * Checks that the default value of principalPointAtOrigin matches the one of the estimator.
+     */
     @Test
-    void testIsSetPrincipalPointAtOrigin() throws LockedException {
+    void isPrincipalPointAtOrigin_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         final var principalPointAtOrigin = calibrator.isPrincipalPointAtOrigin();
-        assertEquals(principalPointAtOrigin, calibrator.getIACEstimator().isPrincipalPointAtOrigin());
 
-        // set new value
+        assertEquals(principalPointAtOrigin, calibrator.getIACEstimator().isPrincipalPointAtOrigin());
+    }
+
+    /**
+     * Checks that principalPointAtOrigin can be changed.
+     */
+    @Test
+    void setPrincipalPointAtOrigin_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        final var principalPointAtOrigin = calibrator.isPrincipalPointAtOrigin();
+
         calibrator.setPrincipalPointAtOrigin(!principalPointAtOrigin);
 
-        // check correctness
         assertEquals(!principalPointAtOrigin, calibrator.isPrincipalPointAtOrigin());
         assertEquals(!principalPointAtOrigin, calibrator.getIACEstimator().isPrincipalPointAtOrigin());
     }
 
+    /**
+     * Checks that the default value of focalDistanceAspectRatioKnown matches the one of the estimator.
+     */
     @Test
-    void testIsSetFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         final var focalDistanceAspectRatioKnown = calibrator.isFocalDistanceAspectRatioKnown();
-        assertEquals(focalDistanceAspectRatioKnown, calibrator.getIACEstimator().isFocalDistanceAspectRatioKnown());
 
-        // set new value
+        assertEquals(focalDistanceAspectRatioKnown, calibrator.getIACEstimator().isFocalDistanceAspectRatioKnown());
+    }
+
+    /**
+     * Checks that focalDistanceAspectRatioKnown can be changed.
+     */
+    @Test
+    void setFocalDistanceAspectRatioKnown_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        final var focalDistanceAspectRatioKnown = calibrator.isFocalDistanceAspectRatioKnown();
+
         calibrator.setFocalDistanceAspectRatioKnown(!focalDistanceAspectRatioKnown);
 
-        // check correctness
         assertEquals(!focalDistanceAspectRatioKnown, calibrator.isFocalDistanceAspectRatioKnown());
         assertEquals(!focalDistanceAspectRatioKnown, calibrator.getIACEstimator().isFocalDistanceAspectRatioKnown());
     }
 
+    /**
+     * Checks the default focal distance aspect ratio.
+     */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void getFocalDistanceAspectRatio_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         final var focalDistanceAspectRatio = calibrator.getFocalDistanceAspectRatio();
+
         assertEquals(calibrator.getIACEstimator().getFocalDistanceAspectRatio(), focalDistanceAspectRatio, 0.0);
+    }
 
-        // set new value
-        calibrator.setFocalDistanceAspectRatio(0.5);
+    /**
+     * Checks that the focal distance aspect ratio can be set.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(0.5, calibrator.getFocalDistanceAspectRatio(), 0.0);
-        assertEquals(0.5, calibrator.getIACEstimator().getFocalDistanceAspectRatio(), 0.0);
+        calibrator.setFocalDistanceAspectRatio(ASPECT_RATIO);
 
-        // Force IllegalArgumentException
+        assertEquals(ASPECT_RATIO, calibrator.getFocalDistanceAspectRatio(), 0.0);
+        assertEquals(ASPECT_RATIO, calibrator.getIACEstimator().getFocalDistanceAspectRatio(), 0.0);
+    }
+
+    /**
+     * Checks that a zero focal distance aspect ratio is rejected.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenZero_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setFocalDistanceAspectRatio(0.0));
     }
 
+    /**
+     * Checks the default progress delta.
+     */
     @Test
-    void testGetSetProgressDelta() throws LockedException {
+    void getProgressDelta_whenDefault_returnsDefaultValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(CameraCalibrator.DEFAULT_PROGRESS_DELTA, calibrator.getProgressDelta(), 0.0);
-
-        // set new value
-        calibrator.setProgressDelta(0.5f);
-
-        // check correctness
-        assertEquals(0.5f, calibrator.getProgressDelta(), 0.0);
     }
 
+    /**
+     * Checks that the progress delta can be set.
+     */
     @Test
-    void testGetSetHomographyEstimatorThreshold() throws LockedException {
+    void setProgressDelta_whenValid_updatesValue() throws LockedException {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // set RANSAC homography method
+        calibrator.setProgressDelta(PROGRESS_DELTA);
+
+        assertEquals(PROGRESS_DELTA, calibrator.getProgressDelta(), 0.0);
+    }
+
+    /**
+     * Checks that the default homography estimator threshold matches the one of the estimator.
+     */
+    @Test
+    void getHomographyEstimatorThreshold_whenDefault_matchesEstimatorValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         calibrator.setHomographyMethod(RobustEstimatorMethod.RANSAC);
 
-        // check default value
         final var threshold = calibrator.getHomographyEstimatorThreshold();
+
         assertEquals(threshold, ((RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
                 .getHomographyEstimator()).getThreshold(), 0.0);
+    }
 
-        // set new value
+    /**
+     * Checks that the homography estimator threshold is set and kept when the method changes.
+     */
+    @Test
+    void setHomographyEstimatorThreshold_whenMethodChanges_updatesAndKeepsValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        calibrator.setHomographyMethod(RobustEstimatorMethod.RANSAC);
+
         calibrator.setHomographyEstimatorThreshold(1.0);
 
-        // check correctness
         assertEquals(1.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(1.0, ((RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
-                .getHomographyEstimator()).getThreshold(), 0.0);
+        assertEquals(1.0,
+                ((RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getThreshold(), 0.0);
 
-        // set LMedS homography method
+        // LMedS method keeps the previous value
         calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
 
-        // check default value
         assertEquals(1.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(1.0, ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator)
-                calibrator.getHomographyEstimator()).getStopThreshold(), 0.0);
+        assertEquals(1.0,
+                ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getStopThreshold(), 0.0);
 
-        // set new value
         calibrator.setHomographyEstimatorThreshold(2.0);
 
-        // check correctness
         assertEquals(2.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(2.0, ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
-                .getHomographyEstimator()).getStopThreshold(), 0.0);
+        assertEquals(2.0,
+                ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getStopThreshold(), 0.0);
 
-        // set MSAC homography method
+        // MSAC method keeps the previous value
         calibrator.setHomographyMethod(RobustEstimatorMethod.MSAC);
 
-        // check default value
         assertEquals(2.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(2.0, ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
-                .getHomographyEstimator()).getThreshold(), 0.0);
+        assertEquals(2.0,
+                ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getThreshold(), 0.0);
 
-        // set new value
-        calibrator.setHomographyEstimatorThreshold(3.0);
+        calibrator.setHomographyEstimatorThreshold(MSAC_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(3.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(3.0, ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
-                .getHomographyEstimator()).getThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE, calibrator.getHomographyEstimatorThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE,
+                ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getThreshold(), 0.0);
 
-        // set PROSAC homography method
+        // PROSAC method keeps the previous value
         calibrator.setHomographyMethod(RobustEstimatorMethod.PROSAC);
 
-        // check default value
-        assertEquals(3.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(3.0, ((PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
-                .getHomographyEstimator()).getThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE, calibrator.getHomographyEstimatorThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE,
+                ((PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getThreshold(), 0.0);
 
-        // set new value
-        calibrator.setHomographyEstimatorThreshold(4.0);
+        calibrator.setHomographyEstimatorThreshold(PROSAC_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(4.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(4.0, ((PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
-                .getHomographyEstimator()).getThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE, calibrator.getHomographyEstimatorThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE,
+                ((PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getThreshold(), 0.0);
 
-        // set PROMedS homography method
+        // PROMedS method keeps the previous value
         calibrator.setHomographyMethod(RobustEstimatorMethod.PROMEDS);
 
-        // check default value
-        assertEquals(4.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(4.0, ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
-                .getHomographyEstimator()).getStopThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE, calibrator.getHomographyEstimatorThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE,
+                ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getStopThreshold(), 0.0);
 
-        // set new value
-        calibrator.setHomographyEstimatorThreshold(5.0);
+        calibrator.setHomographyEstimatorThreshold(PROMEDS_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(5.0, calibrator.getHomographyEstimatorThreshold(), 0.0);
-        assertEquals(5.0, ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) calibrator
-                .getHomographyEstimator()).getStopThreshold(), 0.0);
+        assertEquals(PROMEDS_THRESHOLD_VALUE, calibrator.getHomographyEstimatorThreshold(), 0.0);
+        assertEquals(PROMEDS_THRESHOLD_VALUE,
+                ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                        calibrator.getHomographyEstimator()).getStopThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that a zero homography estimator threshold is rejected.
+     */
+    @Test
+    void setHomographyEstimatorThreshold_whenZero_throwsIllegalArgumentException() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        calibrator.setHomographyMethod(RobustEstimatorMethod.PROMEDS);
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setHomographyEstimatorThreshold(0.0));
     }
 
+    /**
+     * Checks that the default homography estimator confidence matches the one of the estimator.
+     */
     @Test
-    void testGetSetHomographyEstimatorConfidence() throws LockedException {
+    void getHomographyEstimatorConfidence_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(calibrator.getHomographyEstimatorConfidence(), calibrator.getHomographyEstimator().getConfidence(),
                 0.0);
+    }
 
-        // set new value
-        calibrator.setHomographyEstimatorConfidence(0.5);
+    /**
+     * Checks that the homography estimator confidence can be set.
+     */
+    @Test
+    void setHomographyEstimatorConfidence_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(0.5, calibrator.getHomographyEstimatorConfidence(), 0.0);
+        calibrator.setHomographyEstimatorConfidence(CONFIDENCE);
 
-        // Force IllegalArgumentException
+        assertEquals(CONFIDENCE, calibrator.getHomographyEstimatorConfidence(), 0.0);
+    }
+
+    /**
+     * Checks that a homography estimator confidence out of range is rejected.
+     */
+    @Test
+    void setHomographyEstimatorConfidence_whenOutOfRange_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setHomographyEstimatorConfidence(-1.0));
         assertThrows(IllegalArgumentException.class, () -> calibrator.setHomographyEstimatorConfidence(2.0));
     }
 
+    /**
+     * Checks that the default homography estimator maximum iterations match the ones of the estimator.
+     */
     @Test
-    void testGetSetHomographyEstimatorMaxIterations() throws LockedException {
+    void getHomographyEstimatorMaxIterations_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(calibrator.getHomographyEstimator().getMaxIterations(),
                 calibrator.getHomographyEstimatorMaxIterations());
+    }
 
-        // set new value
-        calibrator.setHomographyEstimatorMaxIterations(10);
+    /**
+     * Checks that the homography estimator maximum iterations can be set.
+     */
+    @Test
+    void setHomographyEstimatorMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(10, calibrator.getHomographyEstimatorMaxIterations());
+        calibrator.setHomographyEstimatorMaxIterations(ESTIMATOR_MAX_ITERATIONS);
 
-        // Force IllegalArgumentException
+        assertEquals(ESTIMATOR_MAX_ITERATIONS, calibrator.getHomographyEstimatorMaxIterations());
+    }
+
+    /**
+     * Checks that zero homography estimator maximum iterations are rejected.
+     */
+    @Test
+    void setHomographyEstimatorMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setHomographyEstimatorMaxIterations(0));
     }
 
+    /**
+     * Checks that the default IAC estimator threshold matches the one of the estimator.
+     */
     @Test
-    void testGetSetIACEstimatorThreshold() throws LockedException {
+    void getIACEstimatorThreshold_whenDefault_matchesEstimatorValue() throws LockedException {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // set RANSAC homography method
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.RANSAC);
 
-        // check default value
         final var threshold = calibrator.getIACEstimatorThreshold();
-        assertEquals(threshold, ((RANSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                .getThreshold(), 0.0);
 
-        // set new value
+        assertEquals(threshold, ((RANSACImageOfAbsoluteConicRobustEstimator) calibrator
+                .getIACEstimator()).getThreshold(), 0.0);
+    }
+
+    /**
+     * Checks that the IAC estimator threshold is set and kept when the method changes.
+     */
+    @Test
+    void setIACEstimatorThreshold_whenMethodChanges_updatesAndKeepsValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.RANSAC);
+
         calibrator.setIACEstimatorThreshold(1.0);
 
-        // check correctness
         assertEquals(1.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(1.0, ((RANSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                        .getThreshold(), 0.0);
+        assertEquals(1.0,
+                ((RANSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getThreshold(), 0.0);
 
-        // set LMedS homography method
+        // LMedS method keeps the previous value
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.LMEDS);
 
-        // check default value
         assertEquals(1.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(1.0, ((LMedSImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                .getStopThreshold(), 0.0);
+        assertEquals(1.0,
+                ((LMedSImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getStopThreshold(), 0.0);
 
-        // set new value
         calibrator.setIACEstimatorThreshold(2.0);
 
-        // check correctness
         assertEquals(2.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(2.0, ((LMedSImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                .getStopThreshold(), 0.0);
+        assertEquals(2.0,
+                ((LMedSImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getStopThreshold(), 0.0);
 
-        // set MSAC homography method
+        // MSAC method keeps the previous value
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.MSAC);
 
-        // check default value
         assertEquals(2.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(2.0, ((MSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                        .getThreshold(), 0.0);
+        assertEquals(2.0,
+                ((MSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getThreshold(), 0.0);
 
-        // set new value
-        calibrator.setIACEstimatorThreshold(3.0);
+        calibrator.setIACEstimatorThreshold(MSAC_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(3.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(3.0, ((MSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                        .getThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE, calibrator.getIACEstimatorThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE,
+                ((MSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getThreshold(), 0.0);
 
-        // set PROSAC homography method
+        // PROSAC method keeps the previous value
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
 
-        // check default value
-        assertEquals(3.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(3.0, ((PROSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                        .getThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE, calibrator.getIACEstimatorThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE,
+                ((PROSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getThreshold(), 0.0);
 
-        // set new value
-        calibrator.setIACEstimatorThreshold(4.0);
+        calibrator.setIACEstimatorThreshold(PROSAC_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(4.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(4.0, ((PROSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                        .getThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE, calibrator.getIACEstimatorThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE,
+                ((PROSACImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getThreshold(), 0.0);
 
-        // set PROMedS homography method
+        // PROMedS method keeps the previous value
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROMEDS);
 
-        // check default value
-        assertEquals(4.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(4.0, ((PROMedSImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                .getStopThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE, calibrator.getIACEstimatorThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE,
+                ((PROMedSImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getStopThreshold(), 0.0);
 
-        // set new value
-        calibrator.setIACEstimatorThreshold(5.0);
+        calibrator.setIACEstimatorThreshold(PROMEDS_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(5.0, calibrator.getIACEstimatorThreshold(), 0.0);
-        assertEquals(5.0, ((PROMedSImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator())
-                .getStopThreshold(), 0.0);
+        assertEquals(PROMEDS_THRESHOLD_VALUE, calibrator.getIACEstimatorThreshold(), 0.0);
+        assertEquals(PROMEDS_THRESHOLD_VALUE,
+                ((PROMedSImageOfAbsoluteConicRobustEstimator) calibrator.getIACEstimator()).getStopThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that a zero IAC estimator threshold is rejected.
+     */
+    @Test
+    void setIACEstimatorThreshold_whenZero_throwsIllegalArgumentException() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROMEDS);
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setIACEstimatorThreshold(0.0));
     }
 
+    /**
+     * Checks that the default IAC estimator confidence matches the one of the estimator.
+     */
     @Test
-    void testGetSetIACEstimatorConfidence() throws LockedException {
+    void getIACEstimatorConfidence_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
-        assertEquals(calibrator.getIACEstimatorConfidence(), calibrator.getIACEstimator().getConfidence(), 0.0);
+        assertEquals(calibrator.getIACEstimatorConfidence(), calibrator.getIACEstimator().getConfidence(),
+                0.0);
+    }
 
-        // set new value
-        calibrator.setIACEstimatorConfidence(0.5);
+    /**
+     * Checks that the IAC estimator confidence can be set.
+     */
+    @Test
+    void setIACEstimatorConfidence_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(0.5, calibrator.getIACEstimatorConfidence(), 0.0);
+        calibrator.setIACEstimatorConfidence(CONFIDENCE);
 
-        // Force IllegalArgumentException
+        assertEquals(CONFIDENCE, calibrator.getIACEstimatorConfidence(), 0.0);
+    }
+
+    /**
+     * Checks that a IAC estimator confidence out of range is rejected.
+     */
+    @Test
+    void setIACEstimatorConfidence_whenOutOfRange_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setIACEstimatorConfidence(-1.0));
         assertThrows(IllegalArgumentException.class, () -> calibrator.setIACEstimatorConfidence(2.0));
     }
 
+    /**
+     * Checks that the default IAC estimator maximum iterations match the ones of the estimator.
+     */
     @Test
-    void testGetSetIACEstimatorMaxIterations() throws LockedException {
+    void getIACEstimatorMaxIterations_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
-        assertEquals(calibrator.getIACEstimator().getMaxIterations(), calibrator.getIACEstimatorMaxIterations());
+        assertEquals(calibrator.getIACEstimator().getMaxIterations(),
+                calibrator.getIACEstimatorMaxIterations());
+    }
 
-        // set new value
-        calibrator.setIACEstimatorMaxIterations(10);
+    /**
+     * Checks that the IAC estimator maximum iterations can be set.
+     */
+    @Test
+    void setIACEstimatorMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(10, calibrator.getIACEstimatorMaxIterations());
+        calibrator.setIACEstimatorMaxIterations(ESTIMATOR_MAX_ITERATIONS);
 
-        // Force IllegalArgumentException
+        assertEquals(ESTIMATOR_MAX_ITERATIONS, calibrator.getIACEstimatorMaxIterations());
+    }
+
+    /**
+     * Checks that zero IAC estimator maximum iterations are rejected.
+     */
+    @Test
+    void setIACEstimatorMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setIACEstimatorMaxIterations(0));
     }
 
+    /**
+     * Checks the default listener.
+     */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsNull() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertNull(calibrator.getListener());
-
-        // set new value
-        calibrator.setListener(this);
-
-        // check correctness
-        assertSame(this, calibrator.getListener());
     }
 
+    /**
+     * Checks that the listener can be set.
+     */
     @Test
-    void testGetSetMaxIterations() throws LockedException {
+    void setListener_whenValid_updatesValue() throws LockedException {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
+        calibrator.setListener(listener);
+
+        assertSame(listener, calibrator.getListener());
+    }
+
+    /**
+     * Checks the default maximum iterations.
+     */
+    @Test
+    void getMaxIterations_whenDefault_returnsDefaultValue() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertEquals(AlternatingCameraCalibrator.DEFAULT_MAX_ITERATIONS, calibrator.getMaxIterations());
+    }
 
-        // set new value
-        calibrator.setMaxIterations(5);
+    /**
+     * Checks that the maximum iterations can be set.
+     */
+    @Test
+    void setMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(5, calibrator.getMaxIterations());
+        calibrator.setMaxIterations(NEW_MAX_ITERATIONS);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_MAX_ITERATIONS, calibrator.getMaxIterations());
+    }
+
+    /**
+     * Checks that zero maximum iterations are rejected.
+     */
+    @Test
+    void setMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setMaxIterations(0));
     }
 
+    /**
+     * Checks the default convergence threshold.
+     */
     @Test
-    void testGetSetConvergenceThreshold() throws LockedException {
+    void getConvergenceThreshold_whenDefault_returnsDefaultValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(AlternatingCameraCalibrator.DEFAULT_CONVERGENCE_THRESHOLD, calibrator.getConvergenceThreshold(),
                 0.0);
+    }
 
-        // set new value
+    /**
+     * Checks that the convergence threshold can be set.
+     */
+    @Test
+    void setConvergenceThreshold_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         calibrator.setConvergenceThreshold(1.0);
 
-        // check correctness
         assertEquals(1.0, calibrator.getConvergenceThreshold(), 0.0);
     }
 
+    /**
+     * Checks the default radial distortion method.
+     */
     @Test
-    void testGetSetDistortionMethod() throws LockedException {
+    void getDistortionMethod_whenDefault_returnsDefaultValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD, calibrator.getDistortionMethod());
         assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD,
                 calibrator.getDistortionEstimator().getMethod());
+    }
+
+    /**
+     * Checks that changing the radial distortion method keeps the estimator settings.
+     */
+    @Test
+    void setDistortionMethod_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
         final var threshold = calibrator.getDistortionEstimatorThreshold();
         final var confidence = calibrator.getDistortionEstimatorConfidence();
         final var maxIterations = calibrator.getDistortionEstimatorMaxIterations();
 
-        // set new value
         calibrator.setDistortionMethod(RobustEstimatorMethod.LMEDS);
 
-        // check correctness
         assertEquals(RobustEstimatorMethod.LMEDS, calibrator.getDistortionMethod());
         assertEquals(RobustEstimatorMethod.LMEDS, calibrator.getDistortionEstimator().getMethod());
 
@@ -759,153 +1003,205 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertEquals(maxIterations, calibrator.getDistortionEstimatorMaxIterations());
     }
 
+    /**
+     * Checks that the default distortion estimator threshold matches the one of the estimator.
+     */
     @Test
-    void testGetSetDistortionEstimatorThreshold() throws LockedException {
+    void getDistortionEstimatorThreshold_whenDefault_matchesEstimatorValue() throws LockedException {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // set RANSAC method
         calibrator.setDistortionMethod(RobustEstimatorMethod.RANSAC);
 
-        // check default value
         final var threshold = calibrator.getDistortionEstimatorThreshold();
-        assertEquals(threshold, ((RANSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getThreshold(), 0.0);
 
-        // set new value
+        assertEquals(threshold, ((RANSACRadialDistortionRobustEstimator) calibrator
+                .getDistortionEstimator()).getThreshold(), 0.0);
+    }
+
+    /**
+     * Checks that the distortion estimator threshold is set and kept when the method changes.
+     */
+    @Test
+    void setDistortionEstimatorThreshold_whenMethodChanges_updatesAndKeepsValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        calibrator.setDistortionMethod(RobustEstimatorMethod.RANSAC);
+
         calibrator.setDistortionEstimatorThreshold(1.0);
 
-        // check correctness
         assertEquals(1.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(1.0, ((RANSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getThreshold(), 0.0);
+        assertEquals(1.0,
+                ((RANSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getThreshold(), 0.0);
 
-        // set LMedS method
+        // LMedS method keeps the previous value
         calibrator.setDistortionMethod(RobustEstimatorMethod.LMEDS);
 
-        // check default value
         assertEquals(1.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(1.0, ((LMedSRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getStopThreshold(), 0.0);
+        assertEquals(1.0,
+                ((LMedSRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getStopThreshold(), 0.0);
 
-        // set new value
         calibrator.setDistortionEstimatorThreshold(2.0);
 
-        // check correctness
         assertEquals(2.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(2.0, ((LMedSRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getStopThreshold(), 0.0);
+        assertEquals(2.0,
+                ((LMedSRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getStopThreshold(), 0.0);
 
-        // set MSAC method
+        // MSAC method keeps the previous value
         calibrator.setDistortionMethod(RobustEstimatorMethod.MSAC);
 
-        // check default value
         assertEquals(2.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(2.0, ((MSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getThreshold(), 0.0);
+        assertEquals(2.0,
+                ((MSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getThreshold(), 0.0);
 
-        // set new value
-        calibrator.setDistortionEstimatorThreshold(3.0);
+        calibrator.setDistortionEstimatorThreshold(MSAC_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(3.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(3.0, ((MSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE, calibrator.getDistortionEstimatorThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE,
+                ((MSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getThreshold(), 0.0);
 
-        // set PROSAC method
+        // PROSAC method keeps the previous value
         calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
 
-        // check default value
-        assertEquals(3.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(3.0, ((PROSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE, calibrator.getDistortionEstimatorThreshold(), 0.0);
+        assertEquals(MSAC_THRESHOLD_VALUE,
+                ((PROSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getThreshold(), 0.0);
 
-        // set new value
-        calibrator.setDistortionEstimatorThreshold(4.0);
+        calibrator.setDistortionEstimatorThreshold(PROSAC_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(4.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(4.0, ((PROSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE, calibrator.getDistortionEstimatorThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE,
+                ((PROSACRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getThreshold(), 0.0);
 
-        // set PROMedS method
+        // PROMedS method keeps the previous value
         calibrator.setDistortionMethod(RobustEstimatorMethod.PROMEDS);
 
-        // check default value
-        assertEquals(4.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(4.0, ((PROMedSRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getStopThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE, calibrator.getDistortionEstimatorThreshold(), 0.0);
+        assertEquals(PROSAC_THRESHOLD_VALUE,
+                ((PROMedSRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getStopThreshold(), 0.0);
 
-        // set new value
-        calibrator.setDistortionEstimatorThreshold(5.0);
+        calibrator.setDistortionEstimatorThreshold(PROMEDS_THRESHOLD_VALUE);
 
-        // check correctness
-        assertEquals(5.0, calibrator.getDistortionEstimatorThreshold(), 0.0);
-        assertEquals(5.0, ((PROMedSRadialDistortionRobustEstimator) calibrator.getDistortionEstimator())
-                .getStopThreshold(), 0.0);
+        assertEquals(PROMEDS_THRESHOLD_VALUE, calibrator.getDistortionEstimatorThreshold(), 0.0);
+        assertEquals(PROMEDS_THRESHOLD_VALUE,
+                ((PROMedSRadialDistortionRobustEstimator) calibrator.getDistortionEstimator()).getStopThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that a zero distortion estimator threshold is rejected.
+     */
+    @Test
+    void setDistortionEstimatorThreshold_whenZero_throwsIllegalArgumentException() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        calibrator.setDistortionMethod(RobustEstimatorMethod.PROMEDS);
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setDistortionEstimatorThreshold(0.0));
     }
 
+    /**
+     * Checks that the default distortion estimator confidence matches the one of the estimator.
+     */
     @Test
-    void testGetSetDistortionEstimatorConfidence() throws LockedException {
-
+    void getDistortionEstimatorConfidence_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(calibrator.getDistortionEstimatorConfidence(), calibrator.getDistortionEstimator().getConfidence(),
                 0.0);
+    }
 
-        // set new value
-        calibrator.setDistortionEstimatorConfidence(0.5);
+    /**
+     * Checks that the distortion estimator confidence can be set.
+     */
+    @Test
+    void setDistortionEstimatorConfidence_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(0.5, calibrator.getDistortionEstimatorConfidence(), 0.0);
+        calibrator.setDistortionEstimatorConfidence(CONFIDENCE);
 
-        // Force IllegalArgumentException
+        assertEquals(CONFIDENCE, calibrator.getDistortionEstimatorConfidence(), 0.0);
+    }
+
+    /**
+     * Checks that a distortion estimator confidence out of range is rejected.
+     */
+    @Test
+    void setDistortionEstimatorConfidence_whenOutOfRange_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setDistortionEstimatorConfidence(-1.0));
         assertThrows(IllegalArgumentException.class, () -> calibrator.setDistortionEstimatorConfidence(2.0));
     }
 
+    /**
+     * Checks that the default distortion estimator maximum iterations match the ones of the estimator.
+     */
     @Test
-    void testGetSetDistortionEstimatorMaxIterations() throws LockedException {
-
+    void getDistortionEstimatorMaxIterations_whenDefault_matchesEstimatorValue() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertEquals(calibrator.getDistortionEstimator().getMaxIterations(),
                 calibrator.getDistortionEstimatorMaxIterations());
+    }
 
-        // set new value
-        calibrator.setDistortionEstimatorMaxIterations(10);
+    /**
+     * Checks that the distortion estimator maximum iterations can be set.
+     */
+    @Test
+    void setDistortionEstimatorMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(10, calibrator.getDistortionEstimatorMaxIterations());
+        calibrator.setDistortionEstimatorMaxIterations(ESTIMATOR_MAX_ITERATIONS);
 
-        // Force IllegalArgumentException
+        assertEquals(ESTIMATOR_MAX_ITERATIONS, calibrator.getDistortionEstimatorMaxIterations());
+    }
+
+    /**
+     * Checks that zero distortion estimator maximum iterations are rejected.
+     */
+    @Test
+    void setDistortionEstimatorMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
         assertThrows(IllegalArgumentException.class, () -> calibrator.setDistortionEstimatorMaxIterations(0));
     }
 
+    /**
+     * Checks that no seed is set by default.
+     */
     @Test
-    void testGetSetSeed() throws LockedException {
+    void getSeed_whenDefault_returnsNull() {
         final var calibrator = new AlternatingCameraCalibrator();
 
-        // check default value
         assertNull(calibrator.getSeed());
         assertNull(calibrator.getHomographyEstimator().getSeed());
         assertNull(calibrator.getIACEstimator().getSeed());
         assertNull(calibrator.getDistortionEstimator().getSeed());
+    }
 
-        // set new value
-        calibrator.setSeed(123L);
+    /**
+     * Checks that the seed is propagated to all estimators.
+     */
+    @Test
+    void setSeed_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
 
-        // check correctness
-        assertEquals(123L, calibrator.getSeed());
-        assertEquals(123L, calibrator.getHomographyEstimator().getSeed());
-        assertEquals(123L, calibrator.getIACEstimator().getSeed());
-        assertEquals(123L, calibrator.getDistortionEstimator().getSeed());
+        calibrator.setSeed(SEED);
 
-        // clear value
+        assertEquals(SEED, calibrator.getSeed());
+        assertEquals(SEED, calibrator.getHomographyEstimator().getSeed());
+        assertEquals(SEED, calibrator.getIACEstimator().getSeed());
+        assertEquals(SEED, calibrator.getDistortionEstimator().getSeed());
+    }
+
+    /**
+     * Checks that the seed can be cleared.
+     */
+    @Test
+    void setSeed_whenNull_clearsValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        calibrator.setSeed(SEED);
+
         calibrator.setSeed(null);
 
         assertNull(calibrator.getSeed());
@@ -914,36 +1210,43 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertNull(calibrator.getDistortionEstimator().getSeed());
     }
 
+    /**
+     * Checks that new estimators keep the seed when the robust methods change.
+     */
     @Test
-    void testSeedIsKeptWhenEstimatorMethodsChange() throws LockedException {
+    void setRobustMethods_whenSeedWasSet_keepsSeed() throws LockedException {
         final var calibrator = new AlternatingCameraCalibrator();
-        calibrator.setSeed(456L);
+
+        calibrator.setSeed(KEPT_SEED);
 
         calibrator.setHomographyMethod(RobustEstimatorMethod.RANSAC);
-        assertEquals(456L, calibrator.getHomographyEstimator().getSeed());
+        assertEquals(KEPT_SEED, calibrator.getHomographyEstimator().getSeed());
         calibrator.setHomographyMethod(RobustEstimatorMethod.MSAC);
-        assertEquals(456L, calibrator.getHomographyEstimator().getSeed());
+        assertEquals(KEPT_SEED, calibrator.getHomographyEstimator().getSeed());
 
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.RANSAC);
-        assertEquals(456L, calibrator.getIACEstimator().getSeed());
+        assertEquals(KEPT_SEED, calibrator.getIACEstimator().getSeed());
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.MSAC);
-        assertEquals(456L, calibrator.getIACEstimator().getSeed());
+        assertEquals(KEPT_SEED, calibrator.getIACEstimator().getSeed());
 
         calibrator.setDistortionMethod(RobustEstimatorMethod.RANSAC);
-        assertEquals(456L, calibrator.getDistortionEstimator().getSeed());
+        assertEquals(KEPT_SEED, calibrator.getDistortionEstimator().getSeed());
         calibrator.setDistortionMethod(RobustEstimatorMethod.MSAC);
-        assertEquals(456L, calibrator.getDistortionEstimator().getSeed());
+        assertEquals(KEPT_SEED, calibrator.getDistortionEstimator().getSeed());
 
-        assertEquals(456L, calibrator.getSeed());
+        assertEquals(KEPT_SEED, calibrator.getSeed());
     }
 
+    /**
+     * Checks that two calibrations using the same seed give the same result.
+     */
     @Test
-    void testCalibrateWithSameSeedIsReproducible() throws Exception {
+    void calibrate_whenSameSeed_givesSameResult() throws Exception {
         final var simulation = new CalibrationSimulation(1, 12, 0.5);
         final var calibrator1 = createCalibrator(simulation);
         final var calibrator2 = createCalibrator(simulation);
-        calibrator1.setSeed(789L);
-        calibrator2.setSeed(789L);
+        calibrator1.setSeed(REPRODUCIBLE_SEED);
+        calibrator2.setSeed(REPRODUCIBLE_SEED);
 
         calibrator1.calibrate();
         calibrator2.calibrate();
@@ -956,8 +1259,13 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertSameResult(calibrator1, calibrator2);
     }
 
+    /**
+     * Calibrates using a circles pattern without distortion.
+     */
     @Test
-    void testCalibrateCirclesPatternNoDistortion() throws LockedException, CalibrationException, NotReadyException {
+    void calibrate_whenCirclesPatternWithoutDistortion_estimatesIntrinsicParameters()
+            throws LockedException, CalibrationException, NotReadyException {
+        stubListenerLockChecks();
 
         final var startTime = System.currentTimeMillis();
 
@@ -1038,7 +1346,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
             // create calibrator
             final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
-            calibrator.setListener(this);
+            calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(false);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
             calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROMEDS);
@@ -1047,25 +1355,13 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
             assertTrue(calibrator.isReady());
             assertFalse(calibrator.isLocked());
 
-            assertEquals(0, calibrateStart);
-            assertEquals(0, calibrateEnd);
-            assertEquals(0, calibrateProgressChange);
-            assertEquals(0, intrinsicParametersEstimationStarts);
-            assertEquals(0, intrinsicParametersEstimationEnds);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
+            verifyNoInteractions(listener);
 
             // calibrate
             calibrator.calibrate();
 
-            assertEquals(1, calibrateStart);
-            assertEquals(1, calibrateEnd);
-            assertTrue(calibrateProgressChange >= 0);
-            assertTrue(intrinsicParametersEstimationStarts > 0);
-            assertTrue(intrinsicParametersEstimationEnds > 0);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
-            reset();
+            verifyCalibrationWithoutDistortionNotified(calibrator);
+            clearInvocations(listener);
 
             // check correctness
             assertFalse(calibrator.isLocked());
@@ -1191,8 +1487,13 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Calibrates using a QR pattern without distortion.
+     */
     @Test
-    void testCalibrateQRPatternNoDistortion() throws LockedException, CalibrationException, NotReadyException {
+    void calibrate_whenQrPatternWithoutDistortion_estimatesIntrinsicParameters()
+            throws LockedException, CalibrationException, NotReadyException {
+        stubListenerLockChecks();
 
         final var startTime = System.currentTimeMillis();
 
@@ -1273,7 +1574,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
             // create calibrator
             final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
-            calibrator.setListener(this);
+            calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(false);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
             calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROMEDS);
@@ -1282,25 +1583,13 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
             assertTrue(calibrator.isReady());
             assertFalse(calibrator.isLocked());
 
-            assertEquals(0, calibrateStart);
-            assertEquals(0, calibrateEnd);
-            assertEquals(0, calibrateProgressChange);
-            assertEquals(0, intrinsicParametersEstimationStarts);
-            assertEquals(0, intrinsicParametersEstimationEnds);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
+            verifyNoInteractions(listener);
 
             // calibrate
             calibrator.calibrate();
 
-            assertEquals(1, calibrateStart);
-            assertEquals(1, calibrateEnd);
-            assertTrue(calibrateProgressChange >= 0);
-            assertTrue(intrinsicParametersEstimationStarts > 0);
-            assertTrue(intrinsicParametersEstimationEnds > 0);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
-            reset();
+            verifyCalibrationWithoutDistortionNotified(calibrator);
+            clearInvocations(listener);
 
             // check correctness
             assertFalse(calibrator.isLocked());
@@ -1438,9 +1727,15 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Calibrates using a circles pattern with distortion.
+     */
     @Test
-    void testCalibrateCirclesPatternDistortion() throws LockedException, NotReadyException, NotSupportedException,
+    void calibrate_whenCirclesPatternWithDistortion_estimatesDistortion()
+            throws LockedException, NotReadyException, NotSupportedException,
             DistortionException {
+        stubListenerLockChecks();
+        stubRadialDistortionLockChecks();
 
         final var startTime = System.currentTimeMillis();
 
@@ -1543,7 +1838,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
             // To avoid optimization exceptions while computing distortions,
             // we need first to normalize samples and then denormalize them
             CameraCalibratorSample sample;
-            for (int i = 0; i < numSamples; i++) {
+            for (var i = 0; i < numSamples; i++) {
                 sample = samples.get(i);
 
                 sample.setSampledMarkers(distortion.distort(sample.getSampledMarkers()));
@@ -1551,24 +1846,18 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
             // create calibrator
             final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
-            calibrator.setListener(this);
+            calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
             calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
             calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
-            calibrator.setIACEstimatorThreshold(1e-6);
+            calibrator.setIACEstimatorThreshold(IAC_THRESHOLD);
 
             // check correctness
             assertTrue(calibrator.isReady());
             assertFalse(calibrator.isLocked());
 
-            assertEquals(0, calibrateStart);
-            assertEquals(0, calibrateEnd);
-            assertEquals(0, calibrateProgressChange);
-            assertEquals(0, intrinsicParametersEstimationStarts);
-            assertEquals(0, intrinsicParametersEstimationEnds);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
+            verifyNoInteractions(listener);
 
             // calibrate
             try {
@@ -1577,14 +1866,8 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
                 continue;
             }
 
-            assertEquals(1, calibrateStart);
-            assertEquals(1, calibrateEnd);
-            assertTrue(calibrateProgressChange >= 0);
-            assertTrue(intrinsicParametersEstimationStarts > 0);
-            assertTrue(intrinsicParametersEstimationEnds > 0);
-            assertTrue(radialDistortionEstimationStarts > 0);
-            assertTrue(radialDistortionEstimationEnds > 0);
-            reset();
+            verifyCalibrationWithDistortionNotified(calibrator);
+            clearInvocations(listener);
 
             // check correctness
             assertFalse(calibrator.isLocked());
@@ -1736,9 +2019,15 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Calibrates using a QR pattern with distortion.
+     */
     @Test
-    void testCalibrateQRPatternDistortion() throws LockedException, CalibrationException, NotReadyException,
+    void calibrate_whenQrPatternWithDistortion_estimatesDistortion()
+            throws LockedException, CalibrationException, NotReadyException,
             NotSupportedException, DistortionException {
+        stubListenerLockChecks();
+        stubRadialDistortionLockChecks();
 
         final var startTime = System.currentTimeMillis();
 
@@ -1848,36 +2137,24 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
             // create calibrator
             final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
-            calibrator.setListener(this);
+            calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
             calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
             calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
-            calibrator.setIACEstimatorThreshold(1e-6);
+            calibrator.setIACEstimatorThreshold(IAC_THRESHOLD);
 
             // check correctness
             assertTrue(calibrator.isReady());
             assertFalse(calibrator.isLocked());
 
-            assertEquals(0, calibrateStart);
-            assertEquals(0, calibrateEnd);
-            assertEquals(0, calibrateProgressChange);
-            assertEquals(0, intrinsicParametersEstimationStarts);
-            assertEquals(0, intrinsicParametersEstimationEnds);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
+            verifyNoInteractions(listener);
 
             // calibrate
             calibrator.calibrate();
 
-            assertEquals(1, calibrateStart);
-            assertEquals(1, calibrateEnd);
-            assertTrue(calibrateProgressChange >= 0);
-            assertTrue(intrinsicParametersEstimationStarts > 0);
-            assertTrue(intrinsicParametersEstimationEnds > 0);
-            assertTrue(radialDistortionEstimationStarts > 0);
-            assertTrue(radialDistortionEstimationEnds > 0);
-            reset();
+            verifyCalibrationWithDistortionNotified(calibrator);
+            clearInvocations(listener);
 
             // check correctness
             assertFalse(calibrator.isLocked());
@@ -2028,9 +2305,15 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Calibrates using a circles pattern with distortion and outliers.
+     */
     @Test
-    void testCalibrateCirclesPatternDistortionAndOutliers() throws LockedException, NotReadyException,
+    void calibrate_whenCirclesPatternWithDistortionAndOutliers_estimatesDistortion()
+            throws LockedException, NotReadyException,
             NotSupportedException, DistortionException {
+        stubListenerLockChecks();
+        stubRadialDistortionLockChecks();
 
         final var startTime = System.currentTimeMillis();
 
@@ -2041,7 +2324,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         // assume that pattern points are located on a 3D plane
         // (for instance Z = 0), but can be really any plane
         final var points3D = new ArrayList<Point3D>();
-        for (Point2D patternPoint : patternPoints) {
+        for (final var patternPoint : patternPoints) {
             points3D.add(new HomogeneousPoint3D(patternPoint.getInhomX(), patternPoint.getInhomY(), 0.0, 1.0));
         }
 
@@ -2125,7 +2408,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
                 // add outliers
                 final var projectedPatternPointsWithError = new ArrayList<Point2D>();
                 for (final var p : projectedPatternPoints) {
-                    if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                    if (randomizer.nextInt(0, HUNDRED_PERCENT) < PERCENTAGE_OUTLIERS) {
                         // outlier
                         final var errorX = errorRandomizer.nextDouble();
                         final var errorY = errorRandomizer.nextDouble();
@@ -2153,41 +2436,29 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
             // create calibrator
             final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
-            calibrator.setListener(this);
+            calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
             calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
             calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
-            calibrator.setIACEstimatorThreshold(1e-6);
+            calibrator.setIACEstimatorThreshold(IAC_THRESHOLD);
 
             // check correctness
             assertTrue(calibrator.isReady());
             assertFalse(calibrator.isLocked());
 
-            assertEquals(0, calibrateStart);
-            assertEquals(0, calibrateEnd);
-            assertEquals(0, calibrateProgressChange);
-            assertEquals(0, intrinsicParametersEstimationStarts);
-            assertEquals(0, intrinsicParametersEstimationEnds);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
+            verifyNoInteractions(listener);
 
             // calibrate
             try {
                 calibrator.calibrate();
             } catch (final CalibrationException e) {
-                reset();
+                clearInvocations(listener);
                 continue;
             }
 
-            assertEquals(1, calibrateStart);
-            assertEquals(1, calibrateEnd);
-            assertTrue(calibrateProgressChange >= 0);
-            assertTrue(intrinsicParametersEstimationStarts > 0);
-            assertTrue(intrinsicParametersEstimationEnds > 0);
-            assertTrue(radialDistortionEstimationStarts > 0);
-            assertTrue(radialDistortionEstimationEnds > 0);
-            reset();
+            verifyCalibrationWithDistortionNotified(calibrator);
+            clearInvocations(listener);
 
             // check correctness
             assertFalse(calibrator.isLocked());
@@ -2277,7 +2548,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
             // check camera poses were not estimated (because distortion was not
             // estimated)
-            int estimatedCams = 0;
+            var estimatedCams = 0;
             for (var i = 0; i < numSamples; i++) {
                 if (samples.get(i).getHomography() != null) {
                     assertNotNull(samples.get(i).getCamera());
@@ -2338,9 +2609,15 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Calibrates using a QR pattern with distortion and outliers.
+     */
     @Test
-    void testCalibrateQRPatternDistortionAndOutliers() throws LockedException, CalibrationException, NotReadyException,
+    void calibrate_whenQrPatternWithDistortionAndOutliers_estimatesDistortion()
+            throws LockedException, CalibrationException, NotReadyException,
             NotSupportedException, DistortionException {
+        stubListenerLockChecks();
+        stubRadialDistortionLockChecks();
 
         final var startTime = System.currentTimeMillis();
 
@@ -2434,7 +2711,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
                 // add outliers
                 final var projectedPatternPointsWithError = new ArrayList<Point2D>();
                 for (final var p : projectedPatternPoints) {
-                    if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                    if (randomizer.nextInt(0, HUNDRED_PERCENT) < PERCENTAGE_OUTLIERS) {
                         // outlier
                         final var errorX = errorRandomizer.nextDouble();
                         final var errorY = errorRandomizer.nextDouble();
@@ -2462,36 +2739,24 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
             // create calibrator
             final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
-            calibrator.setListener(this);
+            calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
             calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
             calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
-            calibrator.setIACEstimatorThreshold(1e-6);
+            calibrator.setIACEstimatorThreshold(IAC_THRESHOLD);
 
             // check correctness
             assertTrue(calibrator.isReady());
             assertFalse(calibrator.isLocked());
 
-            assertEquals(0, calibrateStart);
-            assertEquals(0, calibrateEnd);
-            assertEquals(0, calibrateProgressChange);
-            assertEquals(0, intrinsicParametersEstimationStarts);
-            assertEquals(0, intrinsicParametersEstimationEnds);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
+            verifyNoInteractions(listener);
 
             // calibrate
             calibrator.calibrate();
 
-            assertEquals(1, calibrateStart);
-            assertEquals(1, calibrateEnd);
-            assertTrue(calibrateProgressChange >= 0);
-            assertTrue(intrinsicParametersEstimationStarts > 0);
-            assertTrue(intrinsicParametersEstimationEnds > 0);
-            assertTrue(radialDistortionEstimationStarts > 0);
-            assertTrue(radialDistortionEstimationEnds > 0);
-            reset();
+            verifyCalibrationWithDistortionNotified(calibrator);
+            clearInvocations(listener);
 
             // check correctness
             assertFalse(calibrator.isLocked());
@@ -2642,9 +2907,15 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Calibrates using random patterns with distortion and outliers.
+     */
     @Test
-    void testCalibrateMixedPatternDistortionAndOutliers() throws LockedException, NotReadyException,
+    void calibrate_whenMixedPatternsWithDistortionAndOutliers_estimatesDistortion()
+            throws LockedException, NotReadyException,
             NotSupportedException, DistortionException {
+        stubListenerLockChecks();
+        stubRadialDistortionLockChecks();
 
         final var startTime = System.currentTimeMillis();
 
@@ -2742,7 +3013,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
                 // add outliers
                 final var projectedPatternPointsWithError = new ArrayList<Point2D>();
                 for (final var p : projectedPatternPoints) {
-                    if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                    if (randomizer.nextInt(0, HUNDRED_PERCENT) < PERCENTAGE_OUTLIERS) {
                         // outlier
                         final var errorX = errorRandomizer.nextDouble();
                         final var errorY = errorRandomizer.nextDouble();
@@ -2774,41 +3045,29 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
             // create calibrator
             final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
-            calibrator.setListener(this);
+            calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
             calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
             calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
-            calibrator.setIACEstimatorThreshold(1e-6);
+            calibrator.setIACEstimatorThreshold(IAC_THRESHOLD);
 
             // check correctness
             assertTrue(calibrator.isReady());
             assertFalse(calibrator.isLocked());
 
-            assertEquals(0, calibrateStart);
-            assertEquals(0, calibrateEnd);
-            assertEquals(0, calibrateProgressChange);
-            assertEquals(0, intrinsicParametersEstimationStarts);
-            assertEquals(0, intrinsicParametersEstimationEnds);
-            assertEquals(0, radialDistortionEstimationStarts);
-            assertEquals(0, radialDistortionEstimationEnds);
+            verifyNoInteractions(listener);
 
             // calibrate
             try {
                 calibrator.calibrate();
             } catch (final CalibrationException e) {
-                reset();
+                clearInvocations(listener);
                 continue;
             }
 
-            assertEquals(1, calibrateStart);
-            assertEquals(1, calibrateEnd);
-            assertTrue(calibrateProgressChange >= 0);
-            assertTrue(intrinsicParametersEstimationStarts > 0);
-            assertTrue(intrinsicParametersEstimationEnds > 0);
-            assertTrue(radialDistortionEstimationStarts > 0);
-            assertTrue(radialDistortionEstimationEnds > 0);
-            reset();
+            verifyCalibrationWithDistortionNotified(calibrator);
+            clearInvocations(listener);
 
             // check correctness
             assertFalse(calibrator.isLocked());
@@ -2962,8 +3221,14 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Calibrates using markers sampled on a real device.
+     */
     @Test
-    void testCalibrateRealData() throws LockedException, CalibrationException, NotReadyException {
+    void calibrate_whenRealData_estimatesParameters() throws LockedException, CalibrationException, NotReadyException {
+        stubListenerLockChecks();
+        stubRadialDistortionLockChecks();
+
         // For a QR pattern, assuming zero skewness, equal focal lengths and
         // principal point at origin on a nexus 5 device
         final var pattern = Pattern2D.create(Pattern2DType.QR);
@@ -3054,7 +3319,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
 
         // create calibrator
         final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
-        calibrator.setListener(this);
+        calibrator.setListener(listener);
         calibrator.setEstimateRadialDistortion(true);
         calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
@@ -3065,25 +3330,13 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertTrue(calibrator.isReady());
         assertFalse(calibrator.isLocked());
 
-        assertEquals(0, calibrateStart);
-        assertEquals(0, calibrateEnd);
-        assertEquals(0, calibrateProgressChange);
-        assertEquals(0, intrinsicParametersEstimationStarts);
-        assertEquals(0, intrinsicParametersEstimationEnds);
-        assertEquals(0, radialDistortionEstimationStarts);
-        assertEquals(0, radialDistortionEstimationEnds);
+        verifyNoInteractions(listener);
 
         // calibrate
         calibrator.calibrate();
 
-        assertEquals(1, calibrateStart);
-        assertEquals(1, calibrateEnd);
-        assertTrue(calibrateProgressChange >= 0);
-        assertTrue(intrinsicParametersEstimationStarts > 0);
-        assertTrue(intrinsicParametersEstimationEnds > 0);
-        assertTrue(radialDistortionEstimationStarts > 0);
-        assertTrue(radialDistortionEstimationEnds > 0);
-        reset();
+        verifyCalibrationWithDistortionNotified(calibrator);
+        clearInvocations(listener);
 
         // check correctness
         assertFalse(calibrator.isLocked());
@@ -3116,8 +3369,11 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Checks that markers transformed to infinity are ignored.
+     */
     @Test
-    void testEstimateRadialDistortionWhenSomeMarkersAreTransformedToInfinity() throws Exception {
+    void estimateRadialDistortion_whenSomeMarkersAreAtInfinity_ignoresThem() throws Exception {
         // homography of a camera rotated around the y axis. Markers having x = 4 are transformed to infinity
         final var t = new Matrix(3, 3);
         t.setSubmatrix(0, 0, 2, 2, new double[]{
@@ -3130,8 +3386,8 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         final var idealMarkers = new ArrayList<Point2D>();
         final var sampledMarkers = new ArrayList<Point2D>();
         var numInfinite = 0;
-        for (var x = 0; x <= 4; x++) {
-            for (var y = 0; y <= 4; y++) {
+        for (var x = 0; x <= MAX_GRID_COORDINATE; x++) {
+            for (var y = 0; y <= MAX_GRID_COORDINATE; y++) {
                 final var idealMarker = new InhomogeneousPoint2D(x, y);
                 final var undistorted = homography.transformAndReturnNew(idealMarker);
                 final var sampled = Point2D.create();
@@ -3144,7 +3400,7 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
                 sampledMarkers.add(sampled);
             }
         }
-        assertEquals(5, numInfinite);
+        assertEquals(NUM_INFINITE_MARKERS, numInfinite);
 
         final var sample = new CameraCalibratorSample(sampledMarkers);
         sample.setHomography(homography);
@@ -3162,15 +3418,18 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertEquals(expectedDistortion.getK2(), calibrator.getDistortion().getK2(), ABSOLUTE_ERROR);
     }
 
+    /**
+     * Checks that sampled markers that are not finite are ignored.
+     */
     @Test
-    void testEstimateRadialDistortionWhenASampledMarkerIsNotFinite() throws Exception {
+    void estimateRadialDistortion_whenSampledMarkerIsNotFinite_ignoresMarker() throws Exception {
         for (final var value : new double[]{Double.NaN, Double.POSITIVE_INFINITY}) {
             final var expectedDistortion = new RadialDistortion(1e-2, 1e-3);
 
             final var idealMarkers = new ArrayList<Point2D>();
             final var sampledMarkers = new ArrayList<Point2D>();
-            for (var x = -2; x <= 2; x++) {
-                for (var y = -2; y <= 2; y++) {
+            for (var x = MIN_CENTERED_GRID_COORDINATE; x <= 2; x++) {
+                for (var y = MIN_CENTERED_GRID_COORDINATE; y <= 2; y++) {
                     final var idealMarker = new InhomogeneousPoint2D(x, y);
                     idealMarkers.add(idealMarker);
                     sampledMarkers.add(expectedDistortion.distort(idealMarker));
@@ -3196,62 +3455,131 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
             // marker that is not finite is kept, and the remaining ones are undistorted
             final var undistortedMarkers = sample.getUndistortedMarkers();
             assertEquals(idealMarkers.size(), undistortedMarkers.size());
-            assertSame(notFiniteMarker, undistortedMarkers.get(0));
+            assertSame(notFiniteMarker, undistortedMarkers.getFirst());
             for (var i = 1; i < idealMarkers.size(); i++) {
-                assertEquals(0.0, idealMarkers.get(i).distanceTo(undistortedMarkers.get(i)), 1e-3);
+                assertEquals(0.0, idealMarkers.get(i).distanceTo(undistortedMarkers.get(i)), MARKER_ABSOLUTE_ERROR);
             }
         }
     }
 
-    @Override
-    public void onCalibrateStart(final CameraCalibrator calibrator) {
-        calibrateStart++;
-        checkLocked((AlternatingCameraCalibrator) calibrator);
+    /**
+     * Asserts the settings that do not depend on the constructor arguments of a new calibrator.
+     *
+     * @param calibrator calibrator just created.
+     */
+    private static void assertDefaultSettings(final AlternatingCameraCalibrator calibrator) {
+        assertEquals(AlternatingCameraCalibrator.DEFAULT_MAX_ITERATIONS, calibrator.getMaxIterations());
+        assertEquals(AlternatingCameraCalibrator.DEFAULT_CONVERGENCE_THRESHOLD, calibrator.getConvergenceThreshold(),
+                0.0);
+        assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD, calibrator.getDistortionMethod());
+        assertEquals(AlternatingCameraCalibrator.DEFAULT_RADIAL_DISTORTION_METHOD,
+                calibrator.getDistortionEstimator().getMethod());
+        assertTrue(calibrator.getDistortionEstimatorThreshold() > 0);
+        assertEquals(calibrator.getDistortionEstimator().getConfidence(), calibrator.getDistortionEstimatorConfidence(),
+                0.0);
+        assertEquals(calibrator.getDistortionEstimator().getMaxIterations(),
+                calibrator.getDistortionEstimatorMaxIterations());
+        assertEquals(CameraCalibratorMethod.ALTERNATING_CALIBRATOR, calibrator.getMethod());
+        assertNull(calibrator.getHomographyQualityScores());
+        assertNull(calibrator.getEstimatedImageOfAbsoluteConic());
+        assertNull(calibrator.getEstimatedIntrinsicParameters());
+        assertNull(calibrator.getDistortion());
+        assertEquals(CameraCalibrator.DEFAULT_ESTIMATE_RADIAL_DISTORTION, calibrator.getEstimateRadialDistortion());
+        assertEquals(CameraCalibrator.DEFAULT_HOMOGRAPHY_METHOD, calibrator.getHomographyMethod());
+        assertEquals(CameraCalibrator.DEFAULT_IAC_METHOD, calibrator.getImageOfAbsoluteConicMethod());
+        assertEquals(calibrator.getIACEstimator().isZeroSkewness(), calibrator.isZeroSkewness());
+        assertEquals(calibrator.getIACEstimator().isPrincipalPointAtOrigin(), calibrator.isPrincipalPointAtOrigin());
+        assertEquals(calibrator.getIACEstimator().isFocalDistanceAspectRatioKnown(),
+                calibrator.isFocalDistanceAspectRatioKnown());
+        assertEquals(calibrator.getIACEstimator().getFocalDistanceAspectRatio(),
+                calibrator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(calibrator.isLocked());
+        assertEquals(CameraCalibrator.DEFAULT_PROGRESS_DELTA, calibrator.getProgressDelta(), 0.0);
+        assertTrue(calibrator.getHomographyEstimatorThreshold() > 0);
+        assertEquals(calibrator.getHomographyEstimator().getConfidence(), calibrator.getHomographyEstimatorConfidence(),
+                0.0);
+        assertEquals(calibrator.getHomographyEstimator().getMaxIterations(),
+                calibrator.getHomographyEstimatorMaxIterations());
+        assertTrue(calibrator.getIACEstimatorThreshold() > 0);
+        assertEquals(calibrator.getIACEstimator().getConfidence(), calibrator.getIACEstimatorConfidence(), 0.0);
+        assertEquals(calibrator.getIACEstimator().getMaxIterations(), calibrator.getIACEstimatorMaxIterations());
+        assertNull(calibrator.getListener());
     }
 
-    @Override
-    public void onCalibrateEnd(final CameraCalibrator calibrator) {
-        calibrateEnd++;
-        checkLocked((AlternatingCameraCalibrator) calibrator);
+    /**
+     * Makes the listener check that the calibrator is locked on every notification common to all calibrations.
+     */
+    private void stubListenerLockChecks() {
+        doAnswer(lockCheck()).when(listener).onCalibrateStart(any());
+        doAnswer(lockCheck()).when(listener).onCalibrateEnd(any());
+        // progress might not be notified at all
+        lenient().doAnswer(lockCheck()).when(listener).onCalibrateProgressChange(any(), anyFloat());
+        doAnswer(lockCheck()).when(listener).onIntrinsicParametersEstimationStarts(any());
+        doAnswer(lockCheck()).when(listener).onIntrinsicParametersEstimationEnds(any(), any());
     }
 
-    @Override
-    public void onCalibrateProgressChange(final CameraCalibrator calibrator, final float progress) {
-        calibrateProgressChange++;
-        checkLocked((AlternatingCameraCalibrator) calibrator);
+    /**
+     * Makes the listener check that the calibrator is locked while radial distortion is estimated.
+     */
+    private void stubRadialDistortionLockChecks() {
+        doAnswer(lockCheck()).when(listener).onRadialDistortionEstimationStarts(any());
+        doAnswer(lockCheck()).when(listener).onRadialDistortionEstimationEnds(any(), any());
     }
 
-    @Override
-    public void onIntrinsicParametersEstimationStarts(final CameraCalibrator calibrator) {
-        intrinsicParametersEstimationStarts++;
-        checkLocked((AlternatingCameraCalibrator) calibrator);
+    /**
+     * Creates an answer checking that the notifying calibrator is locked.
+     *
+     * @return the answer.
+     */
+    private Answer<Void> lockCheck() {
+        return invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        };
     }
 
-    @Override
-    public void onIntrinsicParametersEstimationEnds(
-            final CameraCalibrator calibrator, final PinholeCameraIntrinsicParameters intrinsicParameters) {
-        intrinsicParametersEstimationEnds++;
-        checkLocked((AlternatingCameraCalibrator) calibrator);
+    /**
+     * Verifies the notifications of the calibration and of the intrinsic parameters estimation.
+     *
+     * @param calibrator calibrator that has been run.
+     */
+    private void verifyIntrinsicCalibrationNotified(final AlternatingCameraCalibrator calibrator) {
+        verify(listener).onCalibrateStart(calibrator);
+        verify(listener).onCalibrateEnd(calibrator);
+        verify(listener, atLeast(0)).onCalibrateProgressChange(eq(calibrator), anyFloat());
+        verify(listener, atLeastOnce()).onIntrinsicParametersEstimationStarts(calibrator);
+        verify(listener, atLeastOnce()).onIntrinsicParametersEstimationEnds(eq(calibrator), any());
     }
 
-    @Override
-    public void onRadialDistortionEstimationStarts(final CameraCalibrator calibrator) {
-        radialDistortionEstimationStarts++;
-        checkLocked((AlternatingCameraCalibrator) calibrator);
+    /**
+     * Verifies the notifications of a calibration that does not estimate radial distortion.
+     *
+     * @param calibrator calibrator that has been run.
+     */
+    private void verifyCalibrationWithoutDistortionNotified(final AlternatingCameraCalibrator calibrator) {
+        verifyIntrinsicCalibrationNotified(calibrator);
+        verify(listener, never()).onRadialDistortionEstimationStarts(any());
+        verify(listener, never()).onRadialDistortionEstimationEnds(any(), any());
     }
 
-    @Override
-    public void onRadialDistortionEstimationEnds(final CameraCalibrator calibrator, final RadialDistortion distortion) {
-        radialDistortionEstimationEnds++;
-        checkLocked((AlternatingCameraCalibrator) calibrator);
+    /**
+     * Verifies the notifications of a calibration that estimates radial distortion.
+     *
+     * @param calibrator calibrator that has been run.
+     */
+    private void verifyCalibrationWithDistortionNotified(final AlternatingCameraCalibrator calibrator) {
+        verifyIntrinsicCalibrationNotified(calibrator);
+        verify(listener, atLeastOnce()).onRadialDistortionEstimationStarts(calibrator);
+        verify(listener, atLeastOnce()).onRadialDistortionEstimationEnds(eq(calibrator), any());
     }
 
-    private void reset() {
-        calibrateStart = calibrateEnd = calibrateProgressChange = intrinsicParametersEstimationStarts =
-                intrinsicParametersEstimationEnds = radialDistortionEstimationStarts = radialDistortionEstimationEnds =
-                        0;
-    }
-
+    /**
+     * Creates a calibrator for a simulation.
+     *
+     * @param simulation simulated calibration data.
+     * @return the calibrator.
+     * @throws LockedException never, the calibrator is not running.
+     */
     private static AlternatingCameraCalibrator createCalibrator(final CalibrationSimulation simulation)
             throws LockedException {
         final var calibrator = new AlternatingCameraCalibrator(simulation.pattern, simulation.samples);
@@ -3262,11 +3590,18 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
         calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
         calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
-        calibrator.setIACEstimatorThreshold(1e-6);
+        calibrator.setIACEstimatorThreshold(IAC_THRESHOLD);
         return calibrator;
     }
 
-    private static void assertSameResult(final AlternatingCameraCalibrator calibrator1, final AlternatingCameraCalibrator calibrator2) {
+    /**
+     * Asserts that two calibrators estimated exactly the same parameters.
+     *
+     * @param calibrator1 first calibrator.
+     * @param calibrator2 second calibrator.
+     */
+    private static void assertSameResult(
+            final AlternatingCameraCalibrator calibrator1, final AlternatingCameraCalibrator calibrator2) {
         final var intrinsic1 = calibrator1.getEstimatedIntrinsicParameters();
         final var intrinsic2 = calibrator2.getEstimatedIntrinsicParameters();
         assertEquals(intrinsic1.getHorizontalFocalLength(), intrinsic2.getHorizontalFocalLength(), 0.0);
@@ -3278,13 +3613,19 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertEquals(calibrator1.getDistortion().getK2(), calibrator2.getDistortion().getK2(), 0.0);
     }
 
-    private void checkLocked(final AlternatingCameraCalibrator calibrator) {
+    /**
+     * Asserts that a running calibrator is locked and rejects changes.
+     *
+     * @param calibrator calibrator being run.
+     */
+    private void assertLocked(final AlternatingCameraCalibrator calibrator) {
         assertThrows(LockedException.class, () -> calibrator.setMaxIterations(1));
-        assertThrows(LockedException.class, () -> calibrator.setConvergenceThreshold(0.5));
+        assertThrows(LockedException.class, () -> calibrator.setConvergenceThreshold(CONVERGENCE_THRESHOLD));
         assertThrows(LockedException.class, () -> calibrator.setDistortionMethod(RobustEstimatorMethod.LMEDS));
         assertThrows(LockedException.class, () -> calibrator.setDistortionEstimatorThreshold(1.0));
-        assertThrows(LockedException.class, () -> calibrator.setDistortionEstimatorConfidence(0.5));
-        assertThrows(LockedException.class, () -> calibrator.setDistortionEstimatorMaxIterations(10));
+        assertThrows(LockedException.class, () -> calibrator.setDistortionEstimatorConfidence(CONFIDENCE));
+        assertThrows(LockedException.class,
+                () -> calibrator.setDistortionEstimatorMaxIterations(ESTIMATOR_MAX_ITERATIONS));
         assertThrows(LockedException.class, () -> calibrator.setPattern(null));
         assertThrows(LockedException.class, () -> calibrator.setSamples(null));
         assertThrows(LockedException.class, () -> calibrator.setSamplesQualityScores(null));
@@ -3295,16 +3636,17 @@ class AlternatingCameraCalibratorTest implements CameraCalibratorListener {
         assertThrows(LockedException.class, () -> calibrator.setZeroSkewness(true));
         assertThrows(LockedException.class, () -> calibrator.setPrincipalPointAtOrigin(true));
         assertThrows(LockedException.class, () -> calibrator.setFocalDistanceAspectRatioKnown(true));
-        assertThrows(LockedException.class, () -> calibrator.setFocalDistanceAspectRatio(0.5));
-        assertThrows(LockedException.class, () -> calibrator.setProgressDelta(0.5f));
+        assertThrows(LockedException.class, () -> calibrator.setFocalDistanceAspectRatio(ASPECT_RATIO));
+        assertThrows(LockedException.class, () -> calibrator.setProgressDelta(PROGRESS_DELTA));
         assertThrows(LockedException.class, () -> calibrator.setSeed(1L));
-        assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorThreshold(0.5));
-        assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorConfidence(0.5));
-        assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorMaxIterations(10));
-        assertThrows(LockedException.class, () -> calibrator.setIACEstimatorThreshold(0.5));
-        assertThrows(LockedException.class, () -> calibrator.setIACEstimatorConfidence(0.5));
-        assertThrows(LockedException.class, () -> calibrator.setIACEstimatorMaxIterations(10));
-        assertThrows(LockedException.class, () -> calibrator.setListener(this));
+        assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorThreshold(LOCKED_THRESHOLD));
+        assertThrows(LockedException.class, () -> calibrator.setHomographyEstimatorConfidence(CONFIDENCE));
+        assertThrows(LockedException.class,
+                () -> calibrator.setHomographyEstimatorMaxIterations(ESTIMATOR_MAX_ITERATIONS));
+        assertThrows(LockedException.class, () -> calibrator.setIACEstimatorThreshold(LOCKED_THRESHOLD));
+        assertThrows(LockedException.class, () -> calibrator.setIACEstimatorConfidence(CONFIDENCE));
+        assertThrows(LockedException.class, () -> calibrator.setIACEstimatorMaxIterations(ESTIMATOR_MAX_ITERATIONS));
+        assertThrows(LockedException.class, () -> calibrator.setListener(listener));
         assertThrows(LockedException.class, calibrator::calibrate);
         assertTrue(calibrator.isLocked());
     }

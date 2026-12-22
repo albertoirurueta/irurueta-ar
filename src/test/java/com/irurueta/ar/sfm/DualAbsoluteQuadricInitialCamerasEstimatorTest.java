@@ -23,31 +23,88 @@ import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 
-class DualAbsoluteQuadricInitialCamerasEstimatorTest implements InitialCamerasEstimatorListener {
+/**
+ * Tests {@link DualAbsoluteQuadricInitialCamerasEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class DualAbsoluteQuadricInitialCamerasEstimatorTest {
 
+    /**
+     * Minimum random point coordinate.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /**
+     * Maximum random point coordinate.
+     */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /**
+     * Minimum random camera rotation, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /**
+     * Maximum random camera rotation, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 30.0;
 
+    /**
+     * Minimum random separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /**
+     * Maximum random separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /**
+     * Tolerance of numerical comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Relaxed tolerance of numerical comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
 
+    /**
+     * Number of attempts of the estimation tests.
+     */
     private static final int TIMES = 50;
 
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private InitialCamerasEstimatorListener listener;
+
+    /**
+     * The empty constructor sets default values.
+     */
     @Test
-    void testConstructor() {
-        var estimator = new DualAbsoluteQuadricInitialCamerasEstimator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator();
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
@@ -57,35 +114,19 @@ class DualAbsoluteQuadricInitialCamerasEstimatorTest implements InitialCamerasEs
         assertNull(estimator.getEstimatedRightCamera());
         assertEquals(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC, estimator.getMethod());
         assertFalse(estimator.isReady());
+    }
 
+    /**
+     * The constructor keeps the fundamental matrix.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixIsGiven_setsExpectedValues() {
         final var fundamentalMatrix = new FundamentalMatrix();
-        estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix);
+        final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
         assertNull(estimator.getListener());
-        assertFalse(estimator.isLocked());
-        assertNull(estimator.getEstimatedLeftCamera());
-        assertNull(estimator.getEstimatedRightCamera());
-        assertEquals(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC, estimator.getMethod());
-        assertTrue(estimator.isReady());
-
-        estimator = new DualAbsoluteQuadricInitialCamerasEstimator(this);
-
-        // check default values
-        assertNull(estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
-        assertFalse(estimator.isLocked());
-        assertNull(estimator.getEstimatedLeftCamera());
-        assertNull(estimator.getEstimatedRightCamera());
-        assertEquals(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC, estimator.getMethod());
-        assertFalse(estimator.isReady());
-
-        estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix, this);
-
-        // check default values
-        assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -93,53 +134,129 @@ class DualAbsoluteQuadricInitialCamerasEstimatorTest implements InitialCamerasEs
         assertTrue(estimator.isReady());
     }
 
+    /**
+     * The constructor keeps the listener.
+     */
     @Test
-    void testGetSetFundamentalMatrix() throws com.irurueta.geometry.estimators.LockedException {
+    void constructor_whenListenerIsGiven_setsExpectedValues() {
+        final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(listener);
+
+        // check default values
+        assertNull(estimator.getFundamentalMatrix());
+        assertSame(listener, estimator.getListener());
+        assertFalse(estimator.isLocked());
+        assertNull(estimator.getEstimatedLeftCamera());
+        assertNull(estimator.getEstimatedRightCamera());
+        assertEquals(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC, estimator.getMethod());
+        assertFalse(estimator.isReady());
+    }
+
+    /**
+     * The constructor keeps the fundamental matrix and the listener.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndListenerAreGiven_setsExpectedValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix, listener);
+
+        // check default values
+        assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
+        assertSame(listener, estimator.getListener());
+        assertFalse(estimator.isLocked());
+        assertNull(estimator.getEstimatedLeftCamera());
+        assertNull(estimator.getEstimatedRightCamera());
+        assertEquals(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC, estimator.getMethod());
+        assertTrue(estimator.isReady());
+    }
+
+    /**
+     * There is no fundamental matrix by default.
+     */
+    @Test
+    void getFundamentalMatrix_whenDefault_returnsNull() {
         final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator();
 
-        // check default value
         assertNull(estimator.getFundamentalMatrix());
+    }
 
-        // set new value
+    /**
+     * Setting a fundamental matrix keeps it.
+     */
+    @Test
+    void setFundamentalMatrix_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator();
+
         final var fundamentalMatrix = new FundamentalMatrix();
         estimator.setFundamentalMatrix(fundamentalMatrix);
 
-        // check correctness
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
     }
 
+    /**
+     * There is no listener by default.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Setting a listener keeps it.
+     */
     @Test
-    void testGetSetAspectRatio() throws com.irurueta.geometry.estimators.LockedException {
+    void setListener_whenValid_updatesValue() {
         final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator();
 
-        // check default value
-        assertEquals(1.0, estimator.getAspectRatio(), 0.0);
+        estimator.setListener(listener);
 
-        // set new value
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * The aspect ratio is one by default.
+     */
+    @Test
+    void getAspectRatio_whenDefault_returnsDefaultValue() {
+        final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator();
+
+        assertEquals(1.0, estimator.getAspectRatio(), 0.0);
+    }
+
+    /**
+     * Setting the aspect ratio keeps it.
+     */
+    @Test
+    void setAspectRatio_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator();
+
         estimator.setAspectRatio(-1.0);
 
-        // check correctness
         assertEquals(-1.0, estimator.getAspectRatio(), 0.0);
     }
 
+    /**
+     * Initial cameras are estimated while the listener observes a locked instance.
+     */
     @Test
-    void testEstimate() throws InvalidPairOfCamerasException, LockedException, NotReadyException,
+    void estimate_whenValidFundamentalMatrix_estimatesCameras() throws InvalidPairOfCamerasException, LockedException,
+            NotReadyException,
             InitialCamerasEstimationFailedException, CameraException, NotAvailableException,
             InvalidFundamentalMatrixException {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onFinish(any(), any(), any());
+        lenient().doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onFail(any(), any());
+
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -173,7 +290,7 @@ class DualAbsoluteQuadricInitialCamerasEstimatorTest implements InitialCamerasEs
             final var fundamentalMatrix = new FundamentalMatrix(camera1, camera2);
 
             // generate initial cameras from fundamental matrix
-            final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix, this);
+            final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix, listener);
             estimator.setAspectRatio(aspectRatio);
 
             assertTrue(estimator.isReady());
@@ -402,8 +519,12 @@ class DualAbsoluteQuadricInitialCamerasEstimatorTest implements InitialCamerasEs
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Cameras generated with the default aspect ratio reproduce the input epipolar geometry.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDAQ1() throws InvalidPairOfCamerasException,
+    void generateInitialMetricCamerasUsingDAQ_whenDefaultAspectRatio_estimatesCameras()
+            throws InvalidPairOfCamerasException,
             InitialCamerasEstimationFailedException, CameraException, NotAvailableException, NotReadyException,
             InvalidFundamentalMatrixException {
         var numValid = 0;
@@ -606,8 +727,12 @@ class DualAbsoluteQuadricInitialCamerasEstimatorTest implements InitialCamerasEs
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Cameras generated with a given aspect ratio reproduce the input epipolar geometry.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDAQ2() throws InvalidPairOfCamerasException,
+    void generateInitialMetricCamerasUsingDAQ_whenAspectRatioIsGiven_estimatesCameras()
+            throws InvalidPairOfCamerasException,
             InitialCamerasEstimationFailedException, CameraException, NotAvailableException, NotReadyException,
             InvalidFundamentalMatrixException {
         var numValid = 0;
@@ -810,23 +935,13 @@ class DualAbsoluteQuadricInitialCamerasEstimatorTest implements InitialCamerasEs
         assertTrue(numValid > 0);
     }
 
-    @Override
-    public void onStart(final InitialCamerasEstimator estimator) {
-        checkLocked((DualAbsoluteQuadricInitialCamerasEstimator) estimator);
-    }
-
-    @Override
-    public void onFinish(final InitialCamerasEstimator estimator, final PinholeCamera estimatedLeftCamera,
-                         final PinholeCamera estimatedRightCamera) {
-        checkLocked((DualAbsoluteQuadricInitialCamerasEstimator) estimator);
-    }
-
-    @Override
-    public void onFail(final InitialCamerasEstimator estimator, final InitialCamerasEstimationFailedException e) {
-        checkLocked((DualAbsoluteQuadricInitialCamerasEstimator) estimator);
-    }
-
-    private static void checkLocked(final DualAbsoluteQuadricInitialCamerasEstimator estimator) {
+    /**
+     * Checks that the estimator is locked and rejects any change.
+     *
+     * @param initialCamerasEstimator estimator running an estimation.
+     */
+    private static void assertLocked(final InitialCamerasEstimator initialCamerasEstimator) {
+        final var estimator = (DualAbsoluteQuadricInitialCamerasEstimator) initialCamerasEstimator;
         assertThrows(com.irurueta.geometry.estimators.LockedException.class, estimator::estimate);
         assertThrows(com.irurueta.geometry.estimators.LockedException.class, () -> estimator.setAspectRatio(-1.0));
         assertThrows(com.irurueta.geometry.estimators.LockedException.class,

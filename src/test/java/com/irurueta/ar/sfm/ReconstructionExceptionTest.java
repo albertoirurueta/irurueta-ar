@@ -19,20 +19,48 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Tests {@link ReconstructionException}.
+ */
 class ReconstructionExceptionTest {
 
+    /**
+     * Checks construction without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new ReconstructionException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new ReconstructionException();
 
-        ex = new ReconstructionException("message");
         assertNotNull(ex);
+    }
 
-        ex = new ReconstructionException("message", new Exception());
+    /**
+     * Checks construction with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new ReconstructionException("message");
+
         assertNotNull(ex);
+    }
 
-        ex = new ReconstructionException(new Exception());
+    /**
+     * Checks construction with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new ReconstructionException("message", new Exception());
+
+        assertNotNull(ex);
+    }
+
+    /**
+     * Checks construction with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new ReconstructionException(new Exception());
+
         assertNotNull(ex);
     }
 }

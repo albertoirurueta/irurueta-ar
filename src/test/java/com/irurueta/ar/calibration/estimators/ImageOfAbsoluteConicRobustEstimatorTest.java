@@ -21,19 +21,26 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for the factory methods of {@link ImageOfAbsoluteConicRobustEstimator}.
+ */
 class ImageOfAbsoluteConicRobustEstimatorTest {
 
+    /**
+     * Number of homographies and quality scores assigned to the estimators under test.
+     */
+    private static final int NUMBER_OF_HOMOGRAPHIES = 3;
+
+    /**
+     * Checks the estimator created with: RANSAC method.
+     */
     @Test
-    void testCreate() {
-        // test with method
-
-        // RANSAC
-        var estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.RANSAC);
-
-        // check correctness
+    void create_whenRansacMethod_returnsRansacEstimator() {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.RANSAC);
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
@@ -54,11 +61,14 @@ class ImageOfAbsoluteConicRobustEstimatorTest {
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.RANSAC, estimator.getMethod());
         assertInstanceOf(RANSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
 
-        // LMedS
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.LMEDS);
-
-        // check correctness
+    /**
+     * Checks the estimator created with: LMEDS method.
+     */
+    @Test
+    void create_whenLMedSMethod_returnsLMedSEstimator() {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.LMEDS);
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
@@ -79,11 +89,14 @@ class ImageOfAbsoluteConicRobustEstimatorTest {
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
         assertInstanceOf(LMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
 
-        // MSAC
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.MSAC);
-
-        // check correctness
+    /**
+     * Checks the estimator created with: MSAC method.
+     */
+    @Test
+    void create_whenMsacMethod_returnsMsacEstimator() {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.MSAC);
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
@@ -104,11 +117,14 @@ class ImageOfAbsoluteConicRobustEstimatorTest {
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.MSAC, estimator.getMethod());
         assertInstanceOf(MSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
 
-        // PROSAC
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.PROSAC);
-
-        // check correctness
+    /**
+     * Checks the estimator created with: PROSAC method.
+     */
+    @Test
+    void create_whenProsacMethod_returnsProsacEstimator() {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.PROSAC);
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
@@ -129,11 +145,14 @@ class ImageOfAbsoluteConicRobustEstimatorTest {
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
         assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
 
-        // PROMedS
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.PROMEDS);
-
-        // check correctness
+    /**
+     * Checks the estimator created with: PROMEDS method.
+     */
+    @Test
+    void create_whenPROMedSMethod_returnsPROMedSEstimator() {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(RobustEstimatorMethod.PROMEDS);
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
@@ -154,343 +173,417 @@ class ImageOfAbsoluteConicRobustEstimatorTest {
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROMEDS, estimator.getMethod());
         assertInstanceOf(PROMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
 
-        // test with homographies, quality scores and method
+    /**
+     * Checks the estimator created with: homographies, quality scores, RANSAC method.
+     */
+    @Test
+    void create_whenHomographiesQualityScoresAndRansacMethod_returnsRansacEstimator() {
+        final var homographies = createHomographies();
+        final var qualityScores = new double[NUMBER_OF_HOMOGRAPHIES];
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
+                RobustEstimatorMethod.RANSAC);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.RANSAC, estimator.getMethod());
+        assertInstanceOf(RANSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, quality scores, LMEDS method.
+     */
+    @Test
+    void create_whenHomographiesQualityScoresAndLMedSMethod_returnsLMedSEstimator() {
+        final var homographies = createHomographies();
+        final var qualityScores = new double[NUMBER_OF_HOMOGRAPHIES];
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
+                RobustEstimatorMethod.LMEDS);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
+        assertInstanceOf(LMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, quality scores, MSAC method.
+     */
+    @Test
+    void create_whenHomographiesQualityScoresAndMsacMethod_returnsMsacEstimator() {
+        final var homographies = createHomographies();
+        final var qualityScores = new double[NUMBER_OF_HOMOGRAPHIES];
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
+                RobustEstimatorMethod.MSAC);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.MSAC, estimator.getMethod());
+        assertInstanceOf(MSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, quality scores, PROSAC method.
+     */
+    @Test
+    void create_whenHomographiesQualityScoresAndProsacMethod_returnsProsacEstimator() {
+        final var homographies = createHomographies();
+        final var qualityScores = new double[NUMBER_OF_HOMOGRAPHIES];
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
+                RobustEstimatorMethod.PROSAC);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertSame(qualityScores, estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, quality scores, PROMEDS method.
+     */
+    @Test
+    void create_whenHomographiesQualityScoresAndPROMedSMethod_returnsPROMedSEstimator() {
+        final var homographies = createHomographies();
+        final var qualityScores = new double[NUMBER_OF_HOMOGRAPHIES];
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
+                RobustEstimatorMethod.PROMEDS);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertSame(qualityScores, estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.PROMEDS, estimator.getMethod());
+        assertInstanceOf(PROMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, RANSAC method.
+     */
+    @Test
+    void create_whenHomographiesAndRansacMethod_returnsRansacEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.RANSAC);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.RANSAC, estimator.getMethod());
+        assertInstanceOf(RANSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, LMEDS method.
+     */
+    @Test
+    void create_whenHomographiesAndLMedSMethod_returnsLMedSEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.LMEDS);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
+        assertInstanceOf(LMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, MSAC method.
+     */
+    @Test
+    void create_whenHomographiesAndMsacMethod_returnsMsacEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.MSAC);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.MSAC, estimator.getMethod());
+        assertInstanceOf(MSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, PROSAC method.
+     */
+    @Test
+    void create_whenHomographiesAndProsacMethod_returnsProsacEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.PROSAC);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertFalse(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, PROMEDS method.
+     */
+    @Test
+    void create_whenHomographiesAndPROMedSMethod_returnsPROMedSEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.PROMEDS);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertFalse(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(RobustEstimatorMethod.PROMEDS, estimator.getMethod());
+        assertInstanceOf(PROMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: no arguments.
+     */
+    @Test
+    void create_whenNoArguments_returnsDefaultEstimator() {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create();
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertNull(estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertFalse(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_ROBUST_METHOD, estimator.getMethod());
+        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies, quality scores.
+     */
+    @Test
+    void create_whenHomographiesAndQualityScores_returnsDefaultEstimator() {
+        final var homographies = createHomographies();
+        final var qualityScores = new double[NUMBER_OF_HOMOGRAPHIES];
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertTrue(estimator.isReady());
+        assertSame(qualityScores, estimator.getQualityScores());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_ROBUST_METHOD, estimator.getMethod());
+        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with: homographies.
+     */
+    @Test
+    void create_whenHomographies_returnsDefaultEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getListener());
+        assertFalse(estimator.isListenerAvailable());
+        assertFalse(estimator.isLocked());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
+                0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+        assertSame(homographies, estimator.getHomographies());
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        assertFalse(estimator.isReady());
+        assertNull(estimator.getQualityScores());
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_ROBUST_METHOD, estimator.getMethod());
+        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /**
+     * Creates the homographies used to instantiate ready estimators.
+     *
+     * @return a list of identity homographies.
+     */
+    private static List<Transformation2D> createHomographies() {
         final var homographies = new ArrayList<Transformation2D>();
         homographies.add(new ProjectiveTransformation2D());
         homographies.add(new ProjectiveTransformation2D());
         homographies.add(new ProjectiveTransformation2D());
-        final var qualityScores = new double[3];
-
-        // RANSAC
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
-                RobustEstimatorMethod.RANSAC);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.RANSAC, estimator.getMethod());
-        assertInstanceOf(RANSACImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // LMedS
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
-                RobustEstimatorMethod.LMEDS);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
-        assertInstanceOf(LMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // MSAC
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores, RobustEstimatorMethod.MSAC);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.MSAC, estimator.getMethod());
-        assertInstanceOf(MSACImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // PROSAC
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
-                RobustEstimatorMethod.PROSAC);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertSame(qualityScores, estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
-        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // PROMedS
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores,
-                RobustEstimatorMethod.PROMEDS);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertSame(qualityScores, estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.PROMEDS, estimator.getMethod());
-        assertInstanceOf(PROMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // test with homographies and method
-
-        // RANSAC
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.RANSAC);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.RANSAC, estimator.getMethod());
-        assertInstanceOf(RANSACImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // LMedS
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.LMEDS);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
-        assertInstanceOf(LMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // MSAC
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.MSAC);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.MSAC, estimator.getMethod());
-        assertInstanceOf(MSACImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // PROSAC
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.PROSAC);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertFalse(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
-        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // PROMedS
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.PROMEDS);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertFalse(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(RobustEstimatorMethod.PROMEDS, estimator.getMethod());
-        assertInstanceOf(PROMedSImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // test without arguments
-        estimator = ImageOfAbsoluteConicRobustEstimator.create();
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertNull(estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertFalse(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_ROBUST_METHOD, estimator.getMethod());
-        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // test with homographies and quality scores
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, qualityScores);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertTrue(estimator.isReady());
-        assertSame(qualityScores, estimator.getQualityScores());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_ROBUST_METHOD, estimator.getMethod());
-        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
-
-        // test with homographies
-        estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getListener());
-        assertFalse(estimator.isListenerAvailable());
-        assertFalse(estimator.isLocked());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
-        assertSame(homographies, estimator.getHomographies());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
-        assertFalse(estimator.isReady());
-        assertNull(estimator.getQualityScores());
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_ROBUST_METHOD, estimator.getMethod());
-        assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+        return homographies;
     }
 }

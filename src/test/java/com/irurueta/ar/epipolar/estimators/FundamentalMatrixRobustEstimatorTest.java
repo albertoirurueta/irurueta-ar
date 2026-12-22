@@ -23,13 +23,20 @@ import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests for {@link FundamentalMatrixRobustEstimator}. */
 class FundamentalMatrixRobustEstimatorTest {
 
-    public static final int MIN_REQUIRED_POINTS_7 = 7;
-    public static final int MIN_REQUIRED_POINTS_8 = 8;
+    /** Points required by the seven points algorithm. */
+    private static final int MIN_REQUIRED_POINTS_7 = 7;
 
+    /** Points required by the eight points algorithm. */
+    private static final int MIN_REQUIRED_POINTS_8 = 8;
+
+    /**
+     * Checks the estimator created with a method.
+     */
     @Test
-    void testCreate() {
+    void create_whenMethod_returnsExpectedEstimator() {
         // create with method
 
         // RANSAC
@@ -141,17 +148,19 @@ class FundamentalMatrixRobustEstimatorTest {
         assertTrue(estimator.isResultRefined());
         assertFalse(estimator.isCovarianceKept());
         assertNull(estimator.getCovariance());
+    }
+
+    /**
+     * Checks the estimator created with a method and points.
+     */
+    @Test
+    void create_whenMethodAndPoints_returnsExpectedEstimator() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
 
         // create with left and right points
-        final var leftPoints = new ArrayList<Point2D>();
-        final var rightPoints = new ArrayList<Point2D>();
-        for (var i = 0; i < MIN_REQUIRED_POINTS_8; i++) {
-            leftPoints.add(Point2D.create());
-            rightPoints.add(Point2D.create());
-        }
-
         // RANSAC
-        estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints, RobustEstimatorMethod.RANSAC);
+        var estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints, RobustEstimatorMethod.RANSAC);
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM,
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
@@ -259,12 +268,21 @@ class FundamentalMatrixRobustEstimatorTest {
         assertTrue(estimator.isResultRefined());
         assertFalse(estimator.isCovarianceKept());
         assertNull(estimator.getCovariance());
+    }
 
-        // create with left and right points, and quality scores
+    /**
+     * Checks the estimator created with a method, points and quality scores.
+     */
+    @Test
+    void create_whenMethodPointsAndQualityScores_returnsExpectedEstimator() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
         final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
 
+        // create with left and right points, and quality scores
+
         // RANSAC
-        estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints, qualityScores,
+        var estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints, qualityScores,
                 RobustEstimatorMethod.RANSAC);
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM,
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
@@ -377,9 +395,15 @@ class FundamentalMatrixRobustEstimatorTest {
         assertTrue(estimator.isResultRefined());
         assertFalse(estimator.isCovarianceKept());
         assertNull(estimator.getCovariance());
+    }
 
+    /**
+     * Checks the estimator created with no arguments.
+     */
+    @Test
+    void create_whenNoArguments_returnsExpectedEstimator() {
         // test create without arguments
-        estimator = FundamentalMatrixRobustEstimator.create();
+        final var estimator = FundamentalMatrixRobustEstimator.create();
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM,
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
@@ -399,9 +423,18 @@ class FundamentalMatrixRobustEstimatorTest {
         assertTrue(estimator.isResultRefined());
         assertFalse(estimator.isCovarianceKept());
         assertNull(estimator.getCovariance());
+    }
+
+    /**
+     * Checks the estimator created with points.
+     */
+    @Test
+    void create_whenPoints_returnsExpectedEstimator() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
 
         // test create with left and right points
-        estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints);
+        final var estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints);
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM,
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
@@ -421,9 +454,19 @@ class FundamentalMatrixRobustEstimatorTest {
         assertTrue(estimator.isResultRefined());
         assertFalse(estimator.isCovarianceKept());
         assertNull(estimator.getCovariance());
+    }
+
+    /**
+     * Checks the estimator created with points and quality scores.
+     */
+    @Test
+    void create_whenPointsAndQualityScores_returnsExpectedEstimator() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+        final var qualityScores = new double[MIN_REQUIRED_POINTS_8];
 
         // test create with left and right points, and quality scores
-        estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints, qualityScores);
+        final var estimator = FundamentalMatrixRobustEstimator.create(leftPoints, rightPoints, qualityScores);
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM,
                 estimator.getNonRobustFundamentalMatrixEstimatorMethod());
         assertEquals(MIN_REQUIRED_POINTS_7, estimator.getMinRequiredPoints());
@@ -443,5 +486,18 @@ class FundamentalMatrixRobustEstimatorTest {
         assertTrue(estimator.isResultRefined());
         assertFalse(estimator.isCovarianceKept());
         assertNull(estimator.getCovariance());
+    }
+
+    /**
+     * Creates a list with enough default points for any algorithm.
+     *
+     * @return the list of points.
+     */
+    private static ArrayList<Point2D> createPoints() {
+        final var points = new ArrayList<Point2D>();
+        for (var i = 0; i < MIN_REQUIRED_POINTS_8; i++) {
+            points.add(Point2D.create());
+        }
+        return points;
     }
 }

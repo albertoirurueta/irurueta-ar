@@ -19,20 +19,48 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Tests for {@link InvalidPlaneAtInfinityException}.
+ */
 class InvalidPlaneAtInfinityExceptionTest {
 
+    /**
+     * Checks that the exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new InvalidPlaneAtInfinityException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new InvalidPlaneAtInfinityException();
 
-        ex = new InvalidPlaneAtInfinityException("message");
         assertNotNull(ex);
+    }
 
-        ex = new InvalidPlaneAtInfinityException(new Exception());
+    /**
+     * Checks that the exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new InvalidPlaneAtInfinityException("message");
+
         assertNotNull(ex);
+    }
 
-        ex = new InvalidPlaneAtInfinityException("message", new Exception());
+    /**
+     * Checks that the exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new InvalidPlaneAtInfinityException(new Exception());
+
+        assertNotNull(ex);
+    }
+
+    /**
+     * Checks that the exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new InvalidPlaneAtInfinityException("message", new Exception());
+
         assertNotNull(ex);
     }
 }

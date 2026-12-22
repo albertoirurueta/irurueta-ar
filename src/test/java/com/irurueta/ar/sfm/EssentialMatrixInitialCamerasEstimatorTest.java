@@ -26,38 +26,111 @@ import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
 import com.irurueta.geometry.*;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.BitSet;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 
-class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstimatorListener {
+/**
+ * Tests {@link EssentialMatrixInitialCamerasEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class EssentialMatrixInitialCamerasEstimatorTest {
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /**
+     * Minimum random camera rotation, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /**
+     * Maximum random camera rotation, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum random separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /**
+     * Maximum random separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /**
+     * Tolerance of numerical comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Relaxed tolerance of numerical comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
 
+    /**
+     * Minimum number of random points.
+     */
     private static final int MIN_POINTS = 50;
+
+    /**
+     * Maximum number of random points.
+     */
     private static final int MAX_POINTS = 100;
 
+    /**
+     * Minimum random displacement along a principal axis.
+     */
     private static final double MIN_LAMBDA = 100.0;
+
+    /**
+     * Maximum random displacement along a principal axis.
+     */
     private static final double MAX_LAMBDA = 500.0;
 
+    /**
+     * Number of attempts of the estimation tests.
+     */
     private static final int TIMES = 50;
+
+    /**
+     * Maximum attempts to draw a point in front of both cameras.
+     */
     private static final int MAX_TRIES = 2000;
 
+    /**
+     * Number of rows and columns of an inhomogeneous rotation matrix.
+     */
+    private static final int ROTATION_SIZE = 3;
+
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private InitialCamerasEstimatorListener listener;
+
+    /**
+     * The empty constructor sets default values.
+     */
     @Test
-    void testConstructor() {
-        var estimator = new EssentialMatrixInitialCamerasEstimator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
@@ -78,9 +151,16 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
+    /**
+     * The constructor taking fundamental matrix keeps them.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixGiven_setsExpectedValues() {
         final var fundamentalMatrix = new FundamentalMatrix();
-        estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix);
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix);
 
         // check default values
         assertSame(estimator.getFundamentalMatrix(), fundamentalMatrix);
@@ -101,10 +181,17 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
+    /**
+     * The constructor taking intrinsic parameters keeps them.
+     */
+    @Test
+    void constructor_whenIntrinsicsGiven_setsExpectedValues() {
         final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
         final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
-        estimator = new EssentialMatrixInitialCamerasEstimator(leftIntrinsic, rightIntrinsic);
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(leftIntrinsic, rightIntrinsic);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
@@ -125,8 +212,19 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, leftIntrinsic, rightIntrinsic);
+    /**
+     * The constructor taking fundamental matrix and intrinsic parameters keeps them.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndIntrinsicsGiven_setsExpectedValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, leftIntrinsic, rightIntrinsic);
 
         // check default values
         assertSame(estimator.getFundamentalMatrix(), fundamentalMatrix);
@@ -147,12 +245,17 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        final var leftPoints = new ArrayList<Point2D>();
-        leftPoints.add(Point2D.create());
-        final var rightPoints = new ArrayList<Point2D>();
-        rightPoints.add(Point2D.create());
-        estimator = new EssentialMatrixInitialCamerasEstimator(leftPoints, rightPoints);
+    /**
+     * The constructor taking points keeps them.
+     */
+    @Test
+    void constructor_whenPointsGiven_setsExpectedValues() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(leftPoints, rightPoints);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
@@ -173,14 +276,32 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * The constructor taking points rejects a missing list of points.
+     */
+    @Test
+    void constructor_whenNullPoints_throwsIllegalArgumentException() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
         assertThrows(IllegalArgumentException.class,
                 () -> new EssentialMatrixInitialCamerasEstimator(leftPoints, null));
         assertThrows(IllegalArgumentException.class,
                 () -> new EssentialMatrixInitialCamerasEstimator(null, rightPoints));
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, leftPoints, rightPoints);
+    /**
+     * The constructor taking fundamental matrix and points keeps them.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndPointsGiven_setsExpectedValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, leftPoints, rightPoints);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
@@ -201,14 +322,35 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * The constructor taking fundamental matrix and points rejects a missing list of points.
+     */
+    @Test
+    void constructor_whenNullPointsAndFundamentalMatrix_throwsIllegalArgumentException() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
         assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
                 fundamentalMatrix, leftPoints, null));
         assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
                 fundamentalMatrix, null, rightPoints));
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(leftIntrinsic, rightIntrinsic, leftPoints, rightPoints);
+    /**
+     * The constructor taking intrinsic parameters and points keeps them.
+     */
+    @Test
+    void constructor_whenIntrinsicsAndPointsGiven_setsExpectedValues() {
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(
+                leftIntrinsic, rightIntrinsic, leftPoints, rightPoints);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
@@ -229,15 +371,37 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * The constructor taking intrinsic parameters and points rejects a missing list of points.
+     */
+    @Test
+    void constructor_whenNullPointsAndIntrinsics_throwsIllegalArgumentException() {
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
         assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
                 leftIntrinsic, rightIntrinsic, leftPoints, null));
         assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
                 leftIntrinsic, rightIntrinsic, null, rightPoints));
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, leftIntrinsic, rightIntrinsic,
-                leftPoints, rightPoints);
+    /**
+     * The constructor taking fundamental matrix, intrinsic parameters and points keeps them.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixIntrinsicsAndPointsGiven_setsExpectedValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, leftIntrinsic, rightIntrinsic, leftPoints, rightPoints);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
@@ -258,18 +422,36 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * The constructor taking fundamental matrix, intrinsic parameters and points rejects a missing list of
+     * points.
+     */
+    @Test
+    void constructor_whenNullPointsAndFundamentalMatrixAndIntrinsics_throwsIllegalArgumentException() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
         assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
                 fundamentalMatrix, leftIntrinsic, rightIntrinsic, leftPoints, null));
         assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
                 fundamentalMatrix, leftIntrinsic, rightIntrinsic, null, rightPoints));
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(this);
+    /**
+     * The constructor taking listener keeps them.
+     */
+    @Test
+    void constructor_whenListenerGiven_setsExpectedValues() {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(listener);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -286,12 +468,20 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, this);
+    /**
+     * The constructor taking fundamental matrix and listener keeps them.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndListenerGiven_setsExpectedValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, listener);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -308,12 +498,21 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(leftIntrinsic, rightIntrinsic, this);
+    /**
+     * The constructor taking intrinsic parameters and listener keeps them.
+     */
+    @Test
+    void constructor_whenIntrinsicsAndListenerGiven_setsExpectedValues() {
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(leftIntrinsic, rightIntrinsic, listener);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -330,13 +529,23 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, leftIntrinsic, rightIntrinsic,
-                this);
+    /**
+     * The constructor taking fundamental matrix, intrinsic parameters and listener keeps them.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixIntrinsicsAndListenerGiven_setsExpectedValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, leftIntrinsic, rightIntrinsic, listener);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -353,12 +562,21 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(leftPoints, rightPoints, this);
+    /**
+     * The constructor taking points and listener keeps them.
+     */
+    @Test
+    void constructor_whenPointsAndListenerGiven_setsExpectedValues() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(leftPoints, rightPoints, listener);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -375,19 +593,37 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * The constructor taking points and listener rejects a missing list of points.
+     */
+    @Test
+    void constructor_whenNullPointsAndListener_throwsIllegalArgumentException() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
         assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(leftPoints,
-                null, this));
+                null, listener));
         assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(null,
-                rightPoints, this));
+                rightPoints, listener));
+    }
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, leftPoints, rightPoints,
-                this);
+    /**
+     * The constructor taking fundamental matrix, points and listener keeps them.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixPointsAndListenerGiven_setsExpectedValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, leftPoints, rightPoints, listener);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -404,19 +640,39 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
-                fundamentalMatrix, leftPoints, null, this));
-        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
-                fundamentalMatrix, null, rightPoints, this));
+    /**
+     * The constructor taking fundamental matrix, points and listener rejects a missing list of points.
+     */
+    @Test
+    void constructor_whenNullPointsAndFundamentalMatrixAndListener_throwsIllegalArgumentException() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(leftIntrinsic, rightIntrinsic, leftPoints, rightPoints,
-                this);
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, leftPoints, null, listener));
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, null, rightPoints, listener));
+    }
+
+    /**
+     * The constructor taking intrinsic parameters, points and listener keeps them.
+     */
+    @Test
+    void constructor_whenIntrinsicsPointsAndListenerGiven_setsExpectedValues() {
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(
+                leftIntrinsic, rightIntrinsic, leftPoints, rightPoints, listener);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -433,19 +689,41 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
-                leftIntrinsic, rightIntrinsic, leftPoints, null, this));
-        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
-                leftIntrinsic, rightIntrinsic, null, rightPoints, this));
+    /**
+     * The constructor taking intrinsic parameters, points and listener rejects a missing list of points.
+     */
+    @Test
+    void constructor_whenNullPointsAndIntrinsicsAndListener_throwsIllegalArgumentException() {
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
 
-        estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, leftIntrinsic, rightIntrinsic,
-                leftPoints, rightPoints, this);
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
+                leftIntrinsic, rightIntrinsic, leftPoints, null, listener));
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
+                leftIntrinsic, rightIntrinsic, null, rightPoints, listener));
+    }
+
+    /**
+     * The constructor taking fundamental matrix, intrinsic parameters, points and listener keeps them.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixIntrinsicsPointsAndListenerGiven_setsExpectedValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        final var estimator = new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, leftIntrinsic, rightIntrinsic, leftPoints, rightPoints, listener);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -462,75 +740,126 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
-                fundamentalMatrix, leftIntrinsic, rightIntrinsic, leftPoints, null, this));
-        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
-                fundamentalMatrix, leftIntrinsic, rightIntrinsic, null, rightPoints, this));
     }
 
+    /**
+     * The constructor taking fundamental matrix, intrinsic parameters, points and listener rejects a missing
+     * list of points.
+     */
     @Test
-    void testGetSetFundamentalMatrix() throws com.irurueta.geometry.estimators.LockedException {
+    void constructor_whenNullPointsAndFundamentalMatrixAndIntrinsicsAndListener_throwsIllegalArgumentException() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, leftIntrinsic, rightIntrinsic, leftPoints, null, listener));
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrixInitialCamerasEstimator(
+                fundamentalMatrix, leftIntrinsic, rightIntrinsic, null, rightPoints, listener));
+    }
+
+    /**
+     * There is no fundamental matrix by default.
+     */
+    @Test
+    void getFundamentalMatrix_whenDefault_returnsNull() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
         assertNull(estimator.getFundamentalMatrix());
+    }
 
-        // set new value
+    /**
+     * Setting a fundamental matrix keeps it.
+     */
+    @Test
+    void setFundamentalMatrix_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
         final var fundamentalMatrix = new FundamentalMatrix();
         estimator.setFundamentalMatrix(fundamentalMatrix);
 
-        // check correctness
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
     }
 
+    /**
+     * There is no listener by default.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Setting a listener keeps it.
+     */
     @Test
-    void testGetSetLeftIntrinsic() throws com.irurueta.geometry.estimators.LockedException {
+    void setListener_whenValid_updatesValue() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
-        assertNull(estimator.getLeftIntrinsic());
+        estimator.setListener(listener);
 
-        // set new value
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * There are no left intrinsic parameters by default.
+     */
+    @Test
+    void getLeftIntrinsic_whenDefault_returnsNull() {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
+        assertNull(estimator.getLeftIntrinsic());
+    }
+
+    /**
+     * Setting the left intrinsic parameters keeps them.
+     */
+    @Test
+    void setLeftIntrinsic_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
         final var leftIntrinsic = new PinholeCameraIntrinsicParameters();
         estimator.setLeftIntrinsic(leftIntrinsic);
 
-        // check correctness
         assertSame(leftIntrinsic, estimator.getLeftIntrinsic());
     }
 
+    /**
+     * There are no right intrinsic parameters by default.
+     */
     @Test
-    void testGetSetRightIntrinsic() throws com.irurueta.geometry.estimators.LockedException {
+    void getRightIntrinsic_whenDefault_returnsNull() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
         assertNull(estimator.getRightIntrinsic());
+    }
 
-        // set new value
+    /**
+     * Setting the right intrinsic parameters keeps them.
+     */
+    @Test
+    void setRightIntrinsic_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
         final var rightIntrinsic = new PinholeCameraIntrinsicParameters();
         estimator.setRightIntrinsic(rightIntrinsic);
 
-        // check correctness
         assertSame(rightIntrinsic, estimator.getRightIntrinsic());
     }
 
+    /**
+     * Setting both intrinsic parameters keeps them.
+     */
     @Test
-    void testSetLeftAndRightIntrinsics() throws com.irurueta.geometry.estimators.LockedException {
+    void setLeftAndRightIntrinsics_whenValid_updatesValues()
+            throws com.irurueta.geometry.estimators.LockedException {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
         // check default values
@@ -547,8 +876,12 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
         assertSame(rightIntrinsic, estimator.getRightIntrinsic());
     }
 
+    /**
+     * The same intrinsic parameters can be set for both cameras.
+     */
     @Test
-    void testSetIntrinsicsForBoth() throws com.irurueta.geometry.estimators.LockedException {
+    void setIntrinsicsForBoth_whenValid_updatesValues()
+            throws com.irurueta.geometry.estimators.LockedException {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
         // check default values
@@ -564,38 +897,60 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
         assertSame(intrinsic, estimator.getRightIntrinsic());
     }
 
+    /**
+     * There are no left points by default.
+     */
     @Test
-    void testGetSetLeftPoints() throws com.irurueta.geometry.estimators.LockedException {
+    void getLeftPoints_whenDefault_returnsNull() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
         assertNull(estimator.getLeftPoints());
+    }
 
-        // set new value
+    /**
+     * Setting the left points keeps them.
+     */
+    @Test
+    void setLeftPoints_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
         final var leftPoints = new ArrayList<Point2D>();
         estimator.setLeftPoints(leftPoints);
 
-        // check correctness
         assertSame(leftPoints, estimator.getLeftPoints());
     }
 
+    /**
+     * There are no right points by default.
+     */
     @Test
-    void testGetSetRightPoints() throws com.irurueta.geometry.estimators.LockedException {
+    void getRightPoints_whenDefault_returnsNull() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
         assertNull(estimator.getRightPoints());
+    }
 
-        // set new value
+    /**
+     * Setting the right points keeps them.
+     */
+    @Test
+    void setRightPoints_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
         final var rightPoints = new ArrayList<Point2D>();
         estimator.setRightPoints(rightPoints);
 
-        // check correctness
         assertSame(rightPoints, estimator.getRightPoints());
     }
 
+    /**
+     * Setting both lists of points keeps them.
+     */
     @Test
-    void testSetLeftAndRightPoints() throws com.irurueta.geometry.estimators.LockedException {
+    void setLeftAndRightPoints_whenValid_updatesValues()
+            throws com.irurueta.geometry.estimators.LockedException {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
         // check default values
@@ -603,17 +958,25 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
         assertNull(estimator.getRightPoints());
 
         // set new values
-        final var leftPoints = new ArrayList<Point2D>();
-        leftPoints.add(Point2D.create());
-        final var rightPoints = new ArrayList<Point2D>();
-        rightPoints.add(Point2D.create());
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
         estimator.setLeftAndRightPoints(leftPoints, rightPoints);
 
         // check correctness
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Missing lists or lists of different sizes are rejected.
+     */
+    @Test
+    void setLeftAndRightPoints_whenInvalidPoints_throwsIllegalArgumentException() {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setLeftAndRightPoints(leftPoints, null));
         assertThrows(IllegalArgumentException.class, () -> estimator.setLeftAndRightPoints(null, rightPoints));
 
@@ -621,58 +984,102 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
         assertThrows(IllegalArgumentException.class, () -> estimator.setLeftAndRightPoints(leftPoints, wrongPoints));
     }
 
+    /**
+     * The corrector type has a default value.
+     */
     @Test
-    void testGetSetCorrectorType() throws com.irurueta.geometry.estimators.LockedException {
+    void getCorrectorType_whenDefault_returnsDefaultValue() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
         assertEquals(Corrector.DEFAULT_TYPE, estimator.getCorrectorType());
+    }
 
-        // set new value
+    /**
+     * Setting the corrector type keeps it.
+     */
+    @Test
+    void setCorrectorType_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
         estimator.setCorrectorType(CorrectorType.GOLD_STANDARD);
 
-        // check correctness
         assertEquals(CorrectorType.GOLD_STANDARD, estimator.getCorrectorType());
     }
 
+    /**
+     * Triangulation of points has a default value.
+     */
     @Test
-    void testAreSetPointsTriangulated() throws com.irurueta.geometry.estimators.LockedException {
+    void arePointsTriangulated_whenDefault_returnsDefaultValue() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
         assertEquals(EssentialMatrixInitialCamerasEstimator.DEFAULT_TRIANGULATE_POINTS,
                 estimator.arePointsTriangulated());
+    }
 
-        // set new value
+    /**
+     * Triangulation of points can be changed.
+     */
+    @Test
+    void setPointsTriangulated_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
         estimator.setPointsTriangulated(!EssentialMatrixInitialCamerasEstimator.DEFAULT_TRIANGULATE_POINTS);
 
-        // check correctness
         assertEquals(!EssentialMatrixInitialCamerasEstimator.DEFAULT_TRIANGULATE_POINTS,
                 estimator.arePointsTriangulated());
     }
 
+    /**
+     * Marking of valid triangulated points has a default value.
+     */
     @Test
-    void testAreValidTriangulatedPointsMarked() throws com.irurueta.geometry.estimators.LockedException {
+    void areValidTriangulatedPointsMarked_whenDefault_returnsDefaultValue() {
         final var estimator = new EssentialMatrixInitialCamerasEstimator();
 
-        // check default value
         assertEquals(EssentialMatrixInitialCamerasEstimator.DEFAULT_MARK_VALID_TRIANGULATED_POINTS,
                 estimator.areValidTriangulatedPointsMarked());
+    }
 
-        // set new value
+    /**
+     * Marking of valid triangulated points can be changed.
+     */
+    @Test
+    void setValidTriangulatedPointsMarked_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
         estimator.setValidTriangulatedPointsMarked(
                 !EssentialMatrixInitialCamerasEstimator.DEFAULT_MARK_VALID_TRIANGULATED_POINTS);
 
-        // check correctness
         assertEquals(!EssentialMatrixInitialCamerasEstimator.DEFAULT_MARK_VALID_TRIANGULATED_POINTS,
                 estimator.areValidTriangulatedPointsMarked());
     }
 
+    /**
+     * Cameras and triangulated points are estimated while the listener observes a locked instance.
+     */
     @Test
-    void testEstimate() throws InvalidPairOfCamerasException, CameraException,
+    void estimate_whenValidFundamentalMatrixAndPoints_estimatesCamerasAndTriangulatesPoints()
+            throws InvalidPairOfCamerasException, CameraException,
             com.irurueta.geometry.estimators.LockedException, com.irurueta.geometry.estimators.NotReadyException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             InvalidFundamentalMatrixException, AlgebraException {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onFinish(any(), any(), any());
+        lenient().doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onFail(any(), any());
+
         var numValidTimes = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -790,8 +1197,8 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
                 rightPoints.add(rightPoint);
             }
 
-            var estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, intrinsic, intrinsic,
-                    leftPoints, rightPoints, this);
+            final var estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, intrinsic, intrinsic,
+                    leftPoints, rightPoints, listener);
             estimator.setPointsTriangulated(true);
             estimator.setValidTriangulatedPointsMarked(true);
 
@@ -834,7 +1241,8 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(ROTATION_SIZE, ROTATION_SIZE),
+                    ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -857,7 +1265,7 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
 
             // check that estimated cameras generate the same input fundamental
             // matrix
-            var fundamentalMatrixB = new FundamentalMatrix(camera1b, camera2b);
+            final var fundamentalMatrixB = new FundamentalMatrix(camera1b, camera2b);
 
             // compare fundamental matrices by checking generated epipolar
             // geometry
@@ -984,19 +1392,29 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
             final var camera2Matrix = camera2.getInternalMatrix();
             final var camera2cMatrix = camera2c.getInternalMatrix();
             assertTrue(camera2Matrix.equals(camera2cMatrix, ABSOLUTE_ERROR));
-
-            // force NotReadyException
-            estimator = new EssentialMatrixInitialCamerasEstimator();
-
-            assertFalse(estimator.isReady());
-            assertThrows(com.irurueta.geometry.estimators.NotReadyException.class, estimator::estimate);
         }
 
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Estimation is rejected when the estimator has no data.
+     */
     @Test
-    void testGenerateInitialMetricCamerasFromEssentialMatrix1() throws InvalidPairOfCamerasException, CameraException,
+    void estimate_whenNotReady_throwsNotReadyException() {
+        // force NotReadyException
+        final var estimator = new EssentialMatrixInitialCamerasEstimator();
+
+        assertFalse(estimator.isReady());
+        assertThrows(com.irurueta.geometry.estimators.NotReadyException.class, estimator::estimate);
+    }
+
+    /**
+     * Cameras are generated using the default corrector.
+     */
+    @Test
+    void generateInitialMetricCamerasFromEssentialMatrix_whenDefaultCorrector_estimatesCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException {
         var numValidTimes = 0;
@@ -1150,7 +1568,8 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(ROTATION_SIZE, ROTATION_SIZE),
+                    ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -1170,7 +1589,6 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
             final var invScaleTransformation2 = new MetricTransformation3D(invScaleFactor);
 
             assertTrue(invScaleTransformation.asMatrix().equals(invScaleTransformation2.asMatrix(), ABSOLUTE_ERROR));
-
 
             // check that estimated cameras generate the same input fundamental
             // matrix
@@ -1291,8 +1709,12 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Cameras are generated without correcting points.
+     */
     @Test
-    void testGenerateInitialMetricCamerasFromEssentialMatrix2() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasFromEssentialMatrix_whenNullCorrectorType_estimatesCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException {
         var numValidTimes = 0;
@@ -1449,7 +1871,8 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(ROTATION_SIZE, ROTATION_SIZE),
+                    ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -1589,8 +2012,12 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Cameras and triangulated points are generated.
+     */
     @Test
-    void testGenerateInitialMetricCamerasFromEssentialMatrix3() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasFromEssentialMatrix_whenTriangulatedPointsAreRequested_triangulatesPoints()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException {
         var numValidTimes = 0;
@@ -1749,7 +2176,8 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(ROTATION_SIZE, ROTATION_SIZE),
+                    ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -1903,8 +2331,12 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Cameras and triangulated points are generated using the Sampson corrector.
+     */
     @Test
-    void testGenerateInitialMetricCamerasFromEssentialMatrix4() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasFromEssentialMatrix_whenSampsonCorrectorIsGiven_triangulatesPoints()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException {
         var numValidTimes = 0;
@@ -2063,7 +2495,8 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(ROTATION_SIZE, ROTATION_SIZE),
+                    ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -2083,7 +2516,6 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
             final var invScaleTransformation2 = new MetricTransformation3D(invScaleFactor);
 
             assertTrue(invScaleTransformation.asMatrix().equals(invScaleTransformation2.asMatrix(), ABSOLUTE_ERROR));
-
 
             // check that estimated cameras generate the same input fundamental
             // matrix
@@ -2219,24 +2651,24 @@ class EssentialMatrixInitialCamerasEstimatorTest implements InitialCamerasEstima
         assertTrue(numValidTimes > 0);
     }
 
-    @Override
-    public void onStart(final InitialCamerasEstimator estimator) {
-        checkLocked((EssentialMatrixInitialCamerasEstimator) estimator);
+    /**
+     * Creates a list containing a single point.
+     *
+     * @return new list of points.
+     */
+    private static ArrayList<Point2D> createPoints() {
+        final var points = new ArrayList<Point2D>();
+        points.add(Point2D.create());
+        return points;
     }
 
-    @Override
-    public void onFinish(final InitialCamerasEstimator estimator,
-                         final PinholeCamera estimatedLeftCamera,
-                         final PinholeCamera estimatedRightCamera) {
-        checkLocked((EssentialMatrixInitialCamerasEstimator) estimator);
-    }
-
-    @Override
-    public void onFail(final InitialCamerasEstimator estimator, final InitialCamerasEstimationFailedException e) {
-        checkLocked((EssentialMatrixInitialCamerasEstimator) estimator);
-    }
-
-    private static void checkLocked(final EssentialMatrixInitialCamerasEstimator estimator) {
+    /**
+     * Checks that the estimator is locked and rejects any change.
+     *
+     * @param initialCamerasEstimator estimator running an estimation.
+     */
+    private static void assertLocked(final InitialCamerasEstimator initialCamerasEstimator) {
+        final var estimator = (EssentialMatrixInitialCamerasEstimator) initialCamerasEstimator;
         assertThrows(com.irurueta.geometry.estimators.LockedException.class, estimator::estimate);
         assertThrows(com.irurueta.geometry.estimators.LockedException.class, () -> estimator.setLeftIntrinsic(null));
         assertThrows(com.irurueta.geometry.estimators.LockedException.class, () -> estimator.setRightIntrinsic(null));

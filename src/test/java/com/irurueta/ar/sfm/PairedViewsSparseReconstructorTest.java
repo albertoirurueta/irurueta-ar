@@ -26,74 +26,224 @@ import com.irurueta.geometry.*;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for {@link PairedViewsSparseReconstructor}.
+ */
+@ExtendWith(MockitoExtension.class)
 class PairedViewsSparseReconstructorTest {
 
+    /**
+     * Minimum random coordinate value.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+    /**
+     * Maximum random coordinate value.
+     */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /**
+     * Minimum random coordinate value for planar scenes.
+     */
     private static final double MIN_RANDOM_VALUE_PLANAR = -1500.0;
+    /**
+     * Maximum random coordinate value for planar scenes.
+     */
     private static final double MAX_RANDOM_VALUE_PLANAR = 1500.0;
 
+    /**
+     * Minimum focal length for essential matrix and DAQ scenes.
+     */
     private static final double MIN_FOCAL_LENGTH_ESSENTIAL = 750.0;
+    /**
+     * Maximum focal length for essential matrix and DAQ scenes.
+     */
     private static final double MAX_FOCAL_LENGTH_ESSENTIAL = 1500.0;
 
+    /**
+     * Minimum focal length for DIAC scenes.
+     */
     private static final double MIN_FOCAL_LENGTH_DIAC = 1.0;
+    /**
+     * Maximum focal length for DIAC scenes.
+     */
     private static final double MAX_FOCAL_LENGTH_DIAC = 100.0;
 
+    /**
+     * Minimum principal point coordinate for essential matrix and DAQ scenes.
+     */
     private static final double MIN_PRINCIPAL_POINT_ESSENTIAL = 100.0;
+    /**
+     * Maximum principal point coordinate for essential matrix and DAQ scenes.
+     */
     private static final double MAX_PRINCIPAL_POINT_ESSENTIAL = 400.0;
 
+    /**
+     * Minimum principal point coordinate for DIAC scenes.
+     */
     private static final double MIN_PRINCIPAL_POINT_DIAC = 10.0;
+    /**
+     * Maximum principal point coordinate for DIAC scenes.
+     */
     private static final double MAX_PRINCIPAL_POINT_DIAC = 20.0;
 
+    /**
+     * Minimum camera rotation angle, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+    /**
+     * Maximum camera rotation angle, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum separation between camera centers for DIAC scenes.
+     */
     private static final double MIN_CAMERA_SEPARATION_DIAC = 5.0;
+    /**
+     * Maximum separation between camera centers for DIAC scenes.
+     */
     private static final double MAX_CAMERA_SEPARATION_DIAC = 10.0;
 
+    /**
+     * Minimum separation between camera centers for essential matrix and DAQ scenes.
+     */
     private static final double MIN_CAMERA_SEPARATION_ESSENTIAL = 500.0;
+    /**
+     * Maximum separation between camera centers for essential matrix and DAQ scenes.
+     */
     private static final double MAX_CAMERA_SEPARATION_ESSENTIAL = 1000.0;
 
+    /**
+     * Minimum number of scene points.
+     */
     private static final int MIN_NUM_POINTS = 25;
+    /**
+     * Maximum number of scene points.
+     */
     private static final int MAX_NUM_POINTS = 50;
 
+    /**
+     * Minimum offset of a scene point for essential matrix and DAQ scenes.
+     */
     private static final double MIN_LAMBDA_ESSENTIAL = -1000.0;
+    /**
+     * Maximum offset of a scene point for essential matrix and DAQ scenes.
+     */
     private static final double MAX_LAMBDA_ESSENTIAL = 1000.0;
 
+    /**
+     * Minimum offset of a scene point for DIAC scenes.
+     */
     private static final double MIN_LAMBDA_DIAC = 100.0;
+    /**
+     * Maximum offset of a scene point for DIAC scenes.
+     */
     private static final double MAX_LAMBDA_DIAC = 500.0;
 
+    /**
+     * Maximum number of attempts to obtain a successful reconstruction.
+     */
     private static final int TIMES = 500;
+    /**
+     * Maximum number of attempts to generate a point in front of all cameras.
+     */
     private static final int MAX_TRIES = 5000;
 
+    /**
+     * Tolerance used to compare estimated values.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+    /**
+     * Tolerance used to compare less accurate estimated values.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
+    /**
+     * View count reached once two view pairs (three views) have been processed.
+     */
+    private static final int VIEW_COUNT_TWO_PAIRS = 4;
+
+    /**
+     * Listener notified by the reconstructors under test.
+     */
+    @Mock
+    private PairedViewsSparseReconstructorListener callbackListener;
+
+    /**
+     * Number of views processed, as counted by the listeners.
+     */
     private int viewCount = 0;
+    /**
+     * Fundamental matrix estimated for the first view pair.
+     */
     private EstimatedFundamentalMatrix estimatedFundamentalMatrix;
+    /**
+     * Fundamental matrix estimated for the second view pair.
+     */
     private EstimatedFundamentalMatrix estimatedFundamentalMatrix2;
+    /**
+     * First Euclidean camera of the first view pair.
+     */
     private EstimatedCamera estimatedEuclideanCamera1;
+    /**
+     * Second Euclidean camera of the first view pair.
+     */
     private EstimatedCamera estimatedEuclideanCamera2;
+    /**
+     * First Euclidean camera of the second view pair.
+     */
     private EstimatedCamera estimatedEuclideanCamera2b;
+    /**
+     * Second Euclidean camera of the second view pair.
+     */
     private EstimatedCamera estimatedEuclideanCamera3;
+    /**
+     * Euclidean points reconstructed for the first view pair.
+     */
     private List<ReconstructedPoint3D> euclideanReconstructedPoints;
+    /**
+     * Euclidean points reconstructed for the second view pair.
+     */
     private List<ReconstructedPoint3D> euclideanReconstructedPoints2;
 
+    /**
+     * Scale estimated for the first view pair.
+     */
     private double scale;
+    /**
+     * Scale estimated for the second view pair.
+     */
     private double scale2;
 
+    /**
+     * Whether the reconstruction has been notified as started.
+     */
     private boolean started;
+    /**
+     * Whether the reconstruction has been notified as finished.
+     */
     private boolean finished;
+    /**
+     * Whether the reconstruction has been notified as failed.
+     */
     private boolean failed;
+    /**
+     * Whether the reconstruction has been notified as cancelled.
+     */
     private boolean cancelled;
 
+    /**
+     * Resets the values captured by the listeners.
+     */
     @BeforeEach
     void setUp() {
         viewCount = 0;
@@ -103,130 +253,18 @@ class PairedViewsSparseReconstructorTest {
         started = finished = failed = cancelled = false;
     }
 
+    /**
+     * Checks the default values of a reconstructor created with a listener.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenListenerProvided_setsDefaultValues() {
         assertEquals(2, PairedViewsSparseReconstructor.MIN_NUMBER_OF_VIEWS);
 
-        final var configuration = new PairedViewsSparseReconstructorConfiguration();
-        final var listener = new PairedViewsSparseReconstructorListener() {
-            @Override
-            public double onBaselineRequested(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final EstimatedCamera metricCamera1, final EstimatedCamera metricCamera2) {
-                return 1.0;
-            }
-
-            @Override
-            public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
-                return false;
-            }
-
-            @Override
-            public void onRequestSamplesForCurrentViewPair(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final List<Sample2D> samples1, final List<Sample2D> samples2) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesAccepted(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final List<Sample2D> samples1, final List<Sample2D> samples2) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesRejected(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final List<Sample2D> samples1, final List<Sample2D> samples2) {
-                // no action needed
-            }
-
-            @Override
-            public void onRequestMatches(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final List<Sample2D> samples1, final List<Sample2D> samples2, final List<MatchedSamples> matches) {
-                // no action needed
-            }
-
-            @Override
-            public void onFundamentalMatrixEstimated(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
-                // no action needed
-            }
-
-            @Override
-            public void onEuclideanCameraPairEstimated(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final double scale, final EstimatedCamera camera1, final EstimatedCamera camera2) {
-                // no action needed
-            }
-
-            @Override
-            public void onEuclideanReconstructedPointsEstimated(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final double scale, final List<ReconstructedPoint3D> points) {
-                // no action needed
-            }
-
-            @Override
-            public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
-                    final PairedViewsSparseReconstructor reconstructor, final int viewId) {
-                return null;
-            }
-
-            @Override
-            public void onStart(final PairedViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFail(final PairedViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-        };
-
-        // constructor with listener
-        var reconstructor = new PairedViewsSparseReconstructor(listener);
+        final var reconstructor = new PairedViewsSparseReconstructor(callbackListener);
 
         // check default values
         assertNotNull(reconstructor.getConfiguration());
-        assertSame(listener, reconstructor.getListener());
-        assertFalse(reconstructor.isRunning());
-        assertFalse(reconstructor.isCancelled());
-        assertFalse(reconstructor.hasFailed());
-        assertFalse(reconstructor.isFinished());
-        assertEquals(0, reconstructor.getViewCount());
-        assertNull(reconstructor.getCurrentEstimatedFundamentalMatrix());
-        assertNull(reconstructor.getCurrentMetricEstimatedCamera());
-        assertNull(reconstructor.getPreviousMetricEstimatedCamera());
-        assertNull(reconstructor.getCurrentEuclideanEstimatedCamera());
-        assertNull(reconstructor.getPreviousEuclideanEstimatedCamera());
-        assertNull(reconstructor.getMetricReconstructedPoints());
-        assertNull(reconstructor.getEuclideanReconstructedPoints());
-        assertEquals(BaseSparseReconstructor.DEFAULT_SCALE, reconstructor.getCurrentScale(), 0.0);
-        assertNull(reconstructor.getPreviousViewSamples());
-        assertNull(reconstructor.getCurrentViewSamples());
-        assertTrue(reconstructor.isFirstViewPair());
-        assertFalse(reconstructor.isAdditionalViewPair());
-
-        // constructor with configuration and listener
-        reconstructor = new PairedViewsSparseReconstructor(configuration, listener);
-
-        // check default values
-        assertSame(configuration, reconstructor.getConfiguration());
-        assertSame(listener, reconstructor.getListener());
+        assertSame(callbackListener, reconstructor.getListener());
         assertFalse(reconstructor.isRunning());
         assertFalse(reconstructor.isCancelled());
         assertFalse(reconstructor.hasFailed());
@@ -246,8 +284,48 @@ class PairedViewsSparseReconstructorTest {
         assertFalse(reconstructor.isAdditionalViewPair());
     }
 
+    /**
+     * Checks the default values of a reconstructor created with a configuration and a listener.
+     */
     @Test
-    void testGeneralPointsEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void constructor_whenConfigurationAndListenerProvided_setsDefaultValues() {
+        final var configuration = new PairedViewsSparseReconstructorConfiguration();
+        final var reconstructor = new PairedViewsSparseReconstructor(configuration, callbackListener);
+
+        // check default values
+        assertSame(configuration, reconstructor.getConfiguration());
+        assertSame(callbackListener, reconstructor.getListener());
+        assertFalse(reconstructor.isRunning());
+        assertFalse(reconstructor.isCancelled());
+        assertFalse(reconstructor.hasFailed());
+        assertFalse(reconstructor.isFinished());
+        assertEquals(0, reconstructor.getViewCount());
+        assertNull(reconstructor.getCurrentEstimatedFundamentalMatrix());
+        assertNull(reconstructor.getCurrentMetricEstimatedCamera());
+        assertNull(reconstructor.getPreviousMetricEstimatedCamera());
+        assertNull(reconstructor.getCurrentEuclideanEstimatedCamera());
+        assertNull(reconstructor.getPreviousEuclideanEstimatedCamera());
+        assertNull(reconstructor.getMetricReconstructedPoints());
+        assertNull(reconstructor.getEuclideanReconstructedPoints());
+        assertEquals(BaseSparseReconstructor.DEFAULT_SCALE, reconstructor.getCurrentScale(), 0.0);
+        assertNull(reconstructor.getPreviousViewSamples());
+        assertNull(reconstructor.getCurrentViewSamples());
+        assertTrue(reconstructor.isFirstViewPair());
+        assertFalse(reconstructor.isAdditionalViewPair());
+    }
+
+    /**
+     * Checks the reconstruction of two views of a general scene using the essential matrix.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
+    @Test
+    void start_whenGeneralSceneWithEssentialMatrixAndTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -374,6 +452,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1,
@@ -381,11 +462,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -409,6 +496,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -416,6 +506,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -423,6 +516,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -441,6 +537,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -448,6 +547,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -457,6 +559,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -465,27 +570,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -634,8 +754,18 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of two views of a general scene using the dual image of absolute conic.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsDIACTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenGeneralSceneWithDiacAndTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -779,6 +909,9 @@ class PairedViewsSparseReconstructorTest {
             }
 
             final var listener = new PairedViewsSparseReconstructorListener() {
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -786,11 +919,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -814,6 +953,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -821,6 +963,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -828,6 +973,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -846,6 +994,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -853,6 +1004,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -862,6 +1016,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -870,27 +1027,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1051,10 +1223,20 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of two views of a general scene using the DAQ and essential matrix,
+     * with zero principal point.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsDAQAndEssentialZeroPrincipalPointTwoViews() throws InvalidPairOfCamerasException,
-            AlgebraException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralSceneWithDaqAndEssentialMatrixAndZeroPrincipalPoint_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1199,6 +1381,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1206,11 +1391,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1234,6 +1425,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1241,6 +1435,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1248,6 +1445,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1266,6 +1466,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1273,6 +1476,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1282,6 +1488,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1290,27 +1499,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1459,10 +1683,19 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of two views of a general scene using the DAQ and essential matrix.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsDAQAndEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralSceneWithDaqAndEssentialMatrixAndTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1609,6 +1842,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1616,11 +1852,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1644,6 +1886,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1651,6 +1896,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1658,6 +1906,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1676,6 +1927,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1683,6 +1937,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1692,6 +1949,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1700,27 +1960,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1869,8 +2144,18 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of two views of a general scene using the dual absolute quadric.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsDAQTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenGeneralSceneWithDaqAndTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -2010,6 +2295,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2017,11 +2305,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2045,6 +2339,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2052,6 +2349,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2059,6 +2359,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2077,6 +2380,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2084,6 +2390,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2093,6 +2402,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2101,27 +2413,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -2230,8 +2557,18 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of two views of a planar scene using the essential matrix.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testPlanarPointsEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenPlanarSceneWithEssentialMatrixAndTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -2382,6 +2719,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2389,11 +2729,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2417,6 +2763,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2424,6 +2773,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2431,6 +2783,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2449,6 +2804,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2456,6 +2814,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2465,6 +2826,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2473,27 +2837,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -2652,8 +3031,18 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of two views of a planar scene using the dual image of absolute conic.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testPlanarPointsDIACTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenPlanarSceneWithDiacAndTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -2806,6 +3195,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2813,11 +3205,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2841,6 +3239,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2848,6 +3249,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2855,6 +3259,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2873,6 +3280,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2880,6 +3290,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2889,6 +3302,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2897,27 +3313,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -3042,10 +3473,20 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of two views of a planar scene using the DAQ and essential matrix,
+     * with zero principal point.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testPlanarPointsDAQAndEssentialZeroPrincipalPointTwoViews() throws InvalidPairOfCamerasException,
-            AlgebraException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenPlanarSceneWithDaqAndEssentialMatrixAndZeroPrincipalPoint_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -3196,6 +3637,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3203,11 +3647,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3231,6 +3681,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3238,6 +3691,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3245,6 +3701,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3263,6 +3722,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3270,6 +3732,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3279,6 +3744,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3287,27 +3755,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -3439,8 +3922,18 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of two views of a planar scene using the dual absolute quadric.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testPlanarPointsDAQTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenPlanarSceneWithDaqAndTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -3603,6 +4096,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3610,11 +4106,17 @@ class PairedViewsSparseReconstructorTest {
                     return center1.distanceTo(center2);
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3638,6 +4140,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3645,6 +4150,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3652,6 +4160,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3670,6 +4181,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3677,6 +4191,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3686,6 +4203,9 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3694,27 +4214,42 @@ class PairedViewsSparseReconstructorTest {
                     PairedViewsSparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     PairedViewsSparseReconstructorTest.this.failed = true;
@@ -3798,8 +4333,18 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks the reconstruction of three views of a general scene using the essential matrix.
+     *
+     * @throws InvalidPairOfCamerasException if cameras are degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsEssentialThreeViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenGeneralSceneWithEssentialMatrixAndThreeViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -4020,6 +4565,9 @@ class PairedViewsSparseReconstructorTest {
 
             final var listener = new PairedViewsSparseReconstructorListener() {
 
+                /**
+                 * Provides the baseline between the cameras of a view pair.
+                 */
                 @Override
                 public double onBaselineRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4034,12 +4582,18 @@ class PairedViewsSparseReconstructorTest {
                     return 1.0;
                 }
 
+                /**
+                 * Tells whether there are more view pairs to process.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                     // 3 views = 2 view pairs (2 images * 2 views --> 4 view counts)
-                    return viewCount < 4;
+                    return viewCount < VIEW_COUNT_TWO_PAIRS;
                 }
 
+                /**
+                 * Supplies the samples of the current view pair.
+                 */
                 @Override
                 public void onRequestSamplesForCurrentViewPair(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4082,6 +4636,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts the views of an accepted pair.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4089,6 +4646,9 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Counts the views of a rejected pair.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4096,10 +4656,14 @@ class PairedViewsSparseReconstructorTest {
                     viewCount += 2;
                 }
 
+                /**
+                 * Supplies the matches between the samples of a view pair.
+                 */
                 @Override
                 public void onRequestMatches(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                        final List<Sample2D> samples1, final List<Sample2D> samples2, final List<MatchedSamples> matches) {
+                        final List<Sample2D> samples1, final List<Sample2D> samples2,
+                        final List<MatchedSamples> matches) {
                     matches.clear();
 
                     final var vCount = reconstructor.getViewCount();
@@ -4123,6 +4687,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4136,6 +4703,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the estimated Euclidean cameras and scale.
+                 */
                 @Override
                 public void onEuclideanCameraPairEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4153,6 +4723,9 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Stores the reconstructed Euclidean points and scale.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4168,27 +4741,42 @@ class PairedViewsSparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Provides the intrinsic parameters of the cameras.
+                 */
                 @Override
                 public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                         final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                     return intrinsic;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 */
                 @Override
                 public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 */
                 @Override
                 public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 */
                 @Override
                 public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 */
                 @Override
                 public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -4458,8 +5046,15 @@ class PairedViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that a reconstruction cancelled while running stops without finishing.
+     *
+     * @throws GeometryException if a geometric operation fails.
+     * @throws AlgebraException if a numerical operation fails.
+     */
     @Test
-    void testCancel() throws GeometryException, AlgebraException {
+    void start_whenCancelledWhileRunning_stopsWithoutFinishing()
+            throws GeometryException, AlgebraException {
         final var configuration = new PairedViewsSparseReconstructorConfiguration();
         configuration.setPairedCamerasEstimatorMethod(InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX);
         configuration.setIntrinsicParametersKnown(true);
@@ -4667,6 +5262,9 @@ class PairedViewsSparseReconstructorTest {
 
         final var listener = new PairedViewsSparseReconstructorListener() {
 
+            /**
+             * Provides the baseline between the cameras of a view pair.
+             */
             @Override
             public double onBaselineRequested(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4681,12 +5279,19 @@ class PairedViewsSparseReconstructorTest {
                 return 1.0;
             }
 
+            /**
+             * Tells whether there are more view pairs to process.
+             */
             @Override
             public boolean hasMoreViewsAvailable(final PairedViewsSparseReconstructor reconstructor) {
                 reconstructor.cancel();
-                return viewCount < 4; //3 views = 2 view pairs (2 images * 2 views --> 4 view counts)
+                // 3 views = 2 view pairs (2 images * 2 views --> 4 view counts)
+                return viewCount < VIEW_COUNT_TWO_PAIRS;
             }
 
+            /**
+             * Supplies the samples of the current view pair.
+             */
             @Override
             public void onRequestSamplesForCurrentViewPair(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4729,6 +5334,9 @@ class PairedViewsSparseReconstructorTest {
                 }
             }
 
+            /**
+             * Counts the views of an accepted pair.
+             */
             @Override
             public void onSamplesAccepted(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4736,6 +5344,9 @@ class PairedViewsSparseReconstructorTest {
                 viewCount += 2;
             }
 
+            /**
+             * Counts the views of a rejected pair.
+             */
             @Override
             public void onSamplesRejected(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4743,6 +5354,9 @@ class PairedViewsSparseReconstructorTest {
                 viewCount += 2;
             }
 
+            /**
+             * Supplies the matches between the samples of a view pair.
+             */
             @Override
             public void onRequestMatches(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4770,6 +5384,9 @@ class PairedViewsSparseReconstructorTest {
                 }
             }
 
+            /**
+             * Stores the estimated fundamental matrix.
+             */
             @Override
             public void onFundamentalMatrixEstimated(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4783,6 +5400,9 @@ class PairedViewsSparseReconstructorTest {
                 }
             }
 
+            /**
+             * Stores the estimated Euclidean cameras and scale.
+             */
             @Override
             public void onEuclideanCameraPairEstimated(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4800,6 +5420,9 @@ class PairedViewsSparseReconstructorTest {
                 }
             }
 
+            /**
+             * Stores the reconstructed Euclidean points and scale.
+             */
             @Override
             public void onEuclideanReconstructedPointsEstimated(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -4815,27 +5438,42 @@ class PairedViewsSparseReconstructorTest {
                 }
             }
 
+            /**
+             * Provides the intrinsic parameters of the cameras.
+             */
             @Override
             public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
                     final PairedViewsSparseReconstructor reconstructor, final int viewId) {
                 return intrinsic;
             }
 
+            /**
+             * Records that the reconstruction has started.
+             */
             @Override
             public void onStart(final PairedViewsSparseReconstructor reconstructor) {
                 started = true;
             }
 
+            /**
+             * Records that the reconstruction has finished.
+             */
             @Override
             public void onFinish(final PairedViewsSparseReconstructor reconstructor) {
                 finished = true;
             }
 
+            /**
+             * Records that the reconstruction has been cancelled.
+             */
             @Override
             public void onCancel(final PairedViewsSparseReconstructor reconstructor) {
                 cancelled = true;
             }
 
+            /**
+             * Records that the reconstruction has failed.
+             */
             @Override
             public void onFail(final PairedViewsSparseReconstructor reconstructor) {
                 failed = true;
@@ -4879,6 +5517,9 @@ class PairedViewsSparseReconstructorTest {
         assertNotNull(reconstructor.getCurrentViewSamples());
     }
 
+    /**
+     * Resets the values captured by the listeners before starting a new reconstruction.
+     */
     private void reset() {
         viewCount = 0;
         estimatedFundamentalMatrix = estimatedFundamentalMatrix2 = null;

@@ -29,79 +29,145 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for {@link KnownBaselineSparseReconstructor}: construction defaults and reconstruction of synthetic scenes
+ * observed by cameras separated by a known baseline, using every supported initial cameras estimation method.
+ */
+@ExtendWith(MockitoExtension.class)
 class KnownBaselineSparseReconstructorTest {
 
+    /** Minimum number of views expected to be required by the reconstructor. */
+    private static final int EXPECTED_MIN_NUMBER_OF_VIEWS = 2;
+
+    /** Number of views processed by the three view reconstruction tests. */
+    private static final int NUMBER_OF_VIEWS = 3;
+
+    /** Minimum random coordinate of generated general points. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+    /** Maximum random coordinate of generated general points. */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /** Minimum random coordinate of generated planar points. */
     private static final double MIN_RANDOM_VALUE_PLANAR = -1500.0;
+    /** Maximum random coordinate of generated planar points. */
     private static final double MAX_RANDOM_VALUE_PLANAR = 1500.0;
 
+    /** Minimum focal length used in essential matrix scenes. */
     private static final double MIN_FOCAL_LENGTH_ESSENTIAL = 750.0;
+    /** Maximum focal length used in essential matrix scenes. */
     private static final double MAX_FOCAL_LENGTH_ESSENTIAL = 1500.0;
 
+    /** Minimum focal length used in DIAC and DAQ scenes. */
     private static final double MIN_FOCAL_LENGTH_DIAC = 1.0;
+    /** Maximum focal length used in DIAC and DAQ scenes. */
     private static final double MAX_FOCAL_LENGTH_DIAC = 100.0;
 
+    /** Minimum principal point coordinate used in essential matrix scenes. */
     private static final double MIN_PRINCIPAL_POINT_ESSENTIAL = 100.0;
+    /** Maximum principal point coordinate used in essential matrix scenes. */
     private static final double MAX_PRINCIPAL_POINT_ESSENTIAL = 400.0;
 
+    /** Minimum principal point coordinate used in DIAC and DAQ scenes. */
     private static final double MIN_PRINCIPAL_POINT_DIAC = 10.0;
+    /** Maximum principal point coordinate used in DIAC and DAQ scenes. */
     private static final double MAX_PRINCIPAL_POINT_DIAC = 20.0;
 
+    /** Minimum random camera rotation angle, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+    /** Maximum random camera rotation angle, in degrees. */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /** Minimum separation between cameras in DIAC and DAQ scenes. */
     private static final double MIN_CAMERA_SEPARATION_DIAC = 5.0;
+    /** Maximum separation between cameras in DIAC and DAQ scenes. */
     private static final double MAX_CAMERA_SEPARATION_DIAC = 10.0;
 
+    /** Minimum separation between cameras in essential matrix scenes. */
     private static final double MIN_CAMERA_SEPARATION_ESSENTIAL = 500.0;
+    /** Maximum separation between cameras in essential matrix scenes. */
     private static final double MAX_CAMERA_SEPARATION_ESSENTIAL = 1000.0;
 
+    /** Minimum number of generated points. */
     private static final int MIN_NUM_POINTS = 30;
+    /** Maximum number of generated points. */
     private static final int MAX_NUM_POINTS = 50;
 
+    /** Minimum random offset of points in essential matrix scenes. */
     private static final double MIN_LAMBDA_ESSENTIAL = -1000.0;
+    /** Maximum random offset of points in essential matrix scenes. */
     private static final double MAX_LAMBDA_ESSENTIAL = 1000.0;
 
+    /** Minimum random offset of points in DIAC and DAQ scenes. */
     private static final double MIN_LAMBDA_DIAC = 100.0;
+    /** Maximum random offset of points in DIAC and DAQ scenes. */
     private static final double MAX_LAMBDA_DIAC = 500.0;
 
+    /** Maximum number of attempts to obtain a successful reconstruction. */
     private static final int TIMES = 500;
+    /** Maximum number of attempts to generate a point in front of the cameras. */
     private static final int MAX_TRIES = 5000;
 
+    /** Tolerance used in comparisons. */
     private static final double ABSOLUTE_ERROR = 1e-6;
+    /** Relaxed tolerance used in comparisons. */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
+    /** Minimum number of points tracked between consecutive views. */
     private static final int MIN_TRACKED_POINTS = 10;
+    /** Maximum distance to consider two image points to be the same one. */
     private static final double NEAREST_THRESHOLD = 1e-6;
 
+    /** Listener used to check the construction of the reconstructor. */
+    @Mock
+    private KnownBaselineSparseReconstructorListener listener;
+
+    /** Number of views processed by the listener of the current test. */
     private int viewCount = 0;
+    /** First estimated fundamental matrix. */
     private EstimatedFundamentalMatrix estimatedFundamentalMatrix;
+    /** Second estimated fundamental matrix. */
     private EstimatedFundamentalMatrix estimatedFundamentalMatrix2;
+    /** First camera estimated in the metric stratum. */
     private EstimatedCamera estimatedMetricCamera1;
+    /** Second camera estimated in the metric stratum. */
     private EstimatedCamera estimatedMetricCamera2;
+    /** Third camera estimated in the metric stratum. */
     private EstimatedCamera estimatedMetricCamera3;
+    /** First camera estimated in the Euclidean stratum. */
     private EstimatedCamera estimatedEuclideanCamera1;
+    /** Second camera estimated in the Euclidean stratum. */
     private EstimatedCamera estimatedEuclideanCamera2;
+    /** Third camera estimated in the Euclidean stratum. */
     private EstimatedCamera estimatedEuclideanCamera3;
+    /** Points reconstructed in the metric stratum. */
     private List<ReconstructedPoint3D> metricReconstructedPoints;
+    /** Points reconstructed in the Euclidean stratum. */
     private List<ReconstructedPoint3D> euclideanReconstructedPoints;
 
+    /** First estimated scale. */
     private double scale;
+    /** Second estimated scale. */
     private double scale2;
 
+    /** Whether the reconstruction has been notified as started. */
     private boolean started;
+    /** Whether the reconstruction has been notified as finished. */
     private boolean finished;
+    /** Whether the reconstruction has been notified as failed. */
     private boolean failed;
+    /** Whether the reconstruction has been notified as cancelled. */
     private boolean cancelled;
 
+    /** Resets the state collected by the listeners before each test. */
     @BeforeEach
     void setUp() {
         viewCount = 0;
@@ -113,116 +179,12 @@ class KnownBaselineSparseReconstructorTest {
         started = finished = failed = cancelled = false;
     }
 
+    /** Checks that the constructor receiving a listener sets default values. */
     @Test
-    void testConstructor() {
-        assertEquals(2, KnownBaselineSparseReconstructor.MIN_NUMBER_OF_VIEWS);
+    void constructor_whenListener_setsDefaultValues() {
+        assertEquals(EXPECTED_MIN_NUMBER_OF_VIEWS, KnownBaselineSparseReconstructor.MIN_NUMBER_OF_VIEWS);
 
-        final var configuration = new KnownBaselineSparseReconstructorConfiguration();
-        final var listener = new KnownBaselineSparseReconstructorListener() {
-            @Override
-            public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
-                return false;
-            }
-
-            @Override
-            public void onRequestSamples(
-                    final KnownBaselineSparseReconstructor reconstructor,
-                    final int previousViewId, final int currentViewId,
-                    final List<Sample2D> previousViewTrackedSamples,
-                    final List<Sample2D> currentViewTrackedSamples,
-                    final List<Sample2D> currentViewNewlySpawnedSamples) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesAccepted(
-                    final KnownBaselineSparseReconstructor reconstructor, final int viewId,
-                    final List<Sample2D> previousViewTrackedSamples,
-                    final List<Sample2D> currentViewTrackedSamples) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesRejected(
-                    final KnownBaselineSparseReconstructor reconstructor, final int viewId,
-                    final List<Sample2D> previousViewTrackedSamples,
-                    final List<Sample2D> currentViewTrackedSamples) {
-                // no action needed
-            }
-
-            @Override
-            public void onRequestMatches(
-                    final KnownBaselineSparseReconstructor reconstructor,
-                    final List<Sample2D> allPreviousViewSamples,
-                    final List<Sample2D> previousViewTrackedSamples,
-                    final List<Sample2D> currentViewTrackedSamples,
-                    final int previousViewId, final int currentViewId,
-                    final List<MatchedSamples> matches) {
-                // no action needed
-            }
-
-            @Override
-            public void onFundamentalMatrixEstimated(
-                    final KnownBaselineSparseReconstructor reconstructor,
-                    final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
-                // no action needed
-            }
-
-            @Override
-            public void onMetricCameraEstimated(
-                    final KnownBaselineSparseReconstructor reconstructor,
-                    final int previousViewId, final int currentViewId,
-                    final EstimatedCamera previousCamera, final EstimatedCamera currentCamera) {
-                // no action needed
-            }
-
-            @Override
-            public void onMetricReconstructedPointsEstimated(
-                    final KnownBaselineSparseReconstructor reconstructor,
-                    final List<MatchedSamples> matches,
-                    final List<ReconstructedPoint3D> points) {
-                // no action needed
-            }
-
-            @Override
-            public void onEuclideanCameraEstimated(
-                    final KnownBaselineSparseReconstructor reconstructor,
-                    final int previousViewId, final int currentViewId, final double scale,
-                    final EstimatedCamera previousCamera, final EstimatedCamera currentCamera) {
-                // no action needed
-            }
-
-            @Override
-            public void onEuclideanReconstructedPointsEstimated(
-                    final KnownBaselineSparseReconstructor reconstructor,
-                    final double scale, final List<ReconstructedPoint3D> points) {
-                // no action needed
-            }
-
-            @Override
-            public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onCancel(
-                    final KnownBaselineSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
-                // no action needed
-            }
-        };
-
-        // constructor with listener
-        var reconstructor = new KnownBaselineSparseReconstructor(listener);
+        final var reconstructor = new KnownBaselineSparseReconstructor(listener);
 
         // check default values
         assertNotNull(reconstructor.getConfiguration());
@@ -246,9 +208,14 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(reconstructor.isFirstView());
         assertFalse(reconstructor.isSecondView());
         assertFalse(reconstructor.isAdditionalView());
+    }
 
-        // constructor with configuration and listener
-        reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
+    /** Checks that the constructor receiving a configuration and a listener sets them and default values. */
+    @Test
+    void constructor_whenConfigurationAndListener_setsDefaultValues() {
+        final var configuration = new KnownBaselineSparseReconstructorConfiguration();
+
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
 
         // check default values
         assertSame(configuration, reconstructor.getConfiguration());
@@ -274,9 +241,19 @@ class KnownBaselineSparseReconstructorTest {
         assertFalse(reconstructor.isAdditionalView());
     }
 
+    /**
+     * Checks reconstruction of general points in two views using the essential matrix.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
-            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsAndEssentialMatrixWithTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -353,7 +330,7 @@ class KnownBaselineSparseReconstructorTest {
             final var decomposer = new SingularValueDecomposer(planesIntersectionMatrix);
             decomposer.decompose();
             final var v = decomposer.getV();
-            final HomogeneousPoint3D centralCommonPoint = new HomogeneousPoint3D(
+            final var centralCommonPoint = new HomogeneousPoint3D(
                     v.getElementAt(0, 3),
                     v.getElementAt(1, 3),
                     v.getElementAt(2, 3),
@@ -435,11 +412,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -487,6 +466,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -495,6 +475,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -503,6 +484,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -524,6 +506,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -531,6 +514,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -540,6 +524,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -548,6 +533,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -558,6 +544,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -566,21 +553,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -814,9 +805,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in two views using the DIAC.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsDIACTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
-            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsAndDIACWithTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1000,11 +1001,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1052,6 +1055,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -1060,6 +1064,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -1068,6 +1073,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1089,6 +1095,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1096,6 +1103,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1105,6 +1113,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1113,6 +1122,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1123,6 +1133,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1131,21 +1142,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -1384,10 +1399,20 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in two views using the DAQ and essential matrix with a zero principal
+     * point.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsDAQAndEssentialZeroPrincipalPointTwoViews() throws InvalidPairOfCamerasException,
-            AlgebraException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsAndDAQWithEssentialAndZeroPrincipalPointInTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1573,11 +1598,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1625,6 +1652,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -1633,6 +1661,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -1641,6 +1670,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1662,6 +1692,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1669,6 +1700,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1679,6 +1711,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1687,6 +1720,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1697,6 +1731,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -1705,21 +1740,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -1955,10 +1994,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in two views using the DAQ and the essential matrix.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsDAQAndEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsAndDAQWithEssentialInTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -2146,11 +2194,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2198,6 +2248,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -2206,6 +2257,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -2214,6 +2266,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2235,6 +2288,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2242,6 +2296,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2251,6 +2306,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2258,6 +2314,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2268,6 +2325,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -2276,21 +2334,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -2529,10 +2591,22 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in two views using the DAQ.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     * @throws com.irurueta.geometry.estimators.LockedException if an estimator is locked.
+     * @throws RobustEstimatorException if robust estimation fails.
+     */
     @Test
-    void testGeneralPointsDAQTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
-            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException,
-            com.irurueta.geometry.estimators.LockedException, RobustEstimatorException {
+    void start_whenGeneralPointsAndDAQWithTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException,
+                    com.irurueta.geometry.estimators.LockedException, RobustEstimatorException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -2711,11 +2785,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2763,6 +2839,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -2771,6 +2848,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -2779,6 +2857,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2800,6 +2879,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2807,6 +2887,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2816,6 +2897,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2823,6 +2905,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -2833,6 +2916,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -2841,21 +2925,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -3015,10 +3103,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of planar points in two views using the essential matrix.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testPlanarPointsEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenPlanarPointsAndEssentialMatrixWithTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -3212,11 +3309,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3264,6 +3363,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -3272,6 +3372,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -3280,6 +3381,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3301,6 +3403,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3308,6 +3411,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3317,6 +3421,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3325,6 +3430,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3335,6 +3441,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -3343,21 +3450,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -3606,9 +3717,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of planar points in two views using the DIAC.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testPlanarPointsDIACTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
-            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
+    void start_whenPlanarPointsAndDIACWithTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -3801,11 +3922,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3853,6 +3976,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -3861,6 +3985,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -3869,6 +3994,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3890,6 +4016,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3897,6 +4024,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3906,6 +4034,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3913,6 +4042,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3923,6 +4053,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -3931,21 +4062,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -4103,10 +4238,20 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of planar points in two views using the DAQ and essential matrix with a zero principal
+     * point.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testPlanarPointsDAQAndEssentialZeroPrincipalPointTwoViews() throws InvalidPairOfCamerasException,
-            AlgebraException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenPlanarPointsAndDAQWithEssentialAndZeroPrincipalPointInTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -4301,11 +4446,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4353,6 +4500,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -4361,6 +4509,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -4369,13 +4518,14 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
                         final List<Sample2D> allPreviousViewSamples,
                         final List<Sample2D> previousViewTrackedSamples,
                         final List<Sample2D> currentViewTrackedSamples,
-                        final int previousViewId, int currentViewId,
+                        final int previousViewId, final int currentViewId,
                         final List<MatchedSamples> matches) {
                     matches.clear();
 
@@ -4390,6 +4540,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4397,6 +4548,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4406,6 +4558,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4413,6 +4566,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4423,6 +4577,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4431,21 +4586,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -4615,9 +4774,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of planar points in two views using the DAQ.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testPlanarPointsDAQTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
-            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
+    void start_whenPlanarPointsAndDAQWithTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -4828,11 +4997,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4880,6 +5051,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -4888,6 +5060,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -4896,6 +5069,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4917,6 +5091,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4924,6 +5099,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4933,6 +5109,7 @@ class KnownBaselineSparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4941,6 +5118,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -4951,6 +5129,7 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -4959,21 +5138,25 @@ class KnownBaselineSparseReconstructorTest {
                     KnownBaselineSparseReconstructorTest.this.scale = scale;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     KnownBaselineSparseReconstructorTest.this.failed = true;
@@ -5068,10 +5251,20 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in three views using the essential matrix, then EPnP with additional
+     * camera intrinsics.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsEssentialEPnPAdditionalIntrinsicThreeViews() throws InvalidPairOfCamerasException,
-            AlgebraException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenThreeViewsWithEPnPAndAdditionalCameraIntrinsics_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -5266,11 +5459,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < NUMBER_OF_VIEWS;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -5347,6 +5542,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -5355,6 +5551,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -5363,6 +5560,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -5440,17 +5638,20 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
                         final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
                     if (KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix == null) {
-                        KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
+                        KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix =
+                                estimatedFundamentalMatrix;
                     } else if (estimatedFundamentalMatrix2 == null) {
                         estimatedFundamentalMatrix2 = estimatedFundamentalMatrix;
                     }
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -5465,6 +5666,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -5472,6 +5674,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -5488,6 +5691,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -5501,21 +5705,25 @@ class KnownBaselineSparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -5606,7 +5814,7 @@ class KnownBaselineSparseReconstructorTest {
 
             assertNotSame(metricReconstructedPoints, euclideanReconstructedPoints);
 
-            var numReconstructedPoints = numPoints1 - start + numPoints2;
+            final var numReconstructedPoints = numPoints1 - start + numPoints2;
             if (metricReconstructedPoints.size() != numReconstructedPoints) {
                 continue;
             }
@@ -5830,10 +6038,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in three views using the essential matrix, then EPnP and the DAQ.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsEssentialEPnPDAQThreeViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenThreeViewsWithEPnPAndDAQ_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -6028,11 +6245,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < NUMBER_OF_VIEWS;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -6109,6 +6328,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -6117,6 +6337,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -6125,6 +6346,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -6202,17 +6424,20 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
                         final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
                     if (KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix == null) {
-                        KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
+                        KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix =
+                                estimatedFundamentalMatrix;
                     } else if (estimatedFundamentalMatrix2 == null) {
                         estimatedFundamentalMatrix2 = estimatedFundamentalMatrix;
                     }
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -6227,6 +6452,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -6234,6 +6460,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -6250,6 +6477,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -6263,21 +6491,25 @@ class KnownBaselineSparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -6617,10 +6849,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in three views using the essential matrix, then EPnP and the DIAC.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsEssentialEPnPDIACThreeViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenThreeViewsWithEPnPAndDIAC_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -6833,11 +7074,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < NUMBER_OF_VIEWS;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -6914,6 +7157,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -6922,6 +7166,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -6930,6 +7175,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7005,17 +7251,20 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
                         final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
                     if (KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix == null) {
-                        KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
+                        KnownBaselineSparseReconstructorTest.this.estimatedFundamentalMatrix =
+                                estimatedFundamentalMatrix;
                     } else if (estimatedFundamentalMatrix2 == null) {
                         estimatedFundamentalMatrix2 = estimatedFundamentalMatrix;
                     }
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7030,6 +7279,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7038,6 +7288,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7054,6 +7305,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -7067,21 +7319,25 @@ class KnownBaselineSparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -7337,10 +7593,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in three views using the essential matrix, then UPnP.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsEssentialUPnPThreeViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenThreeViewsWithUPnP_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -7538,11 +7803,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < NUMBER_OF_VIEWS;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7619,6 +7886,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -7627,6 +7895,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -7635,6 +7904,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7709,6 +7979,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7721,6 +7992,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final int previousViewId,
@@ -7735,6 +8007,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7743,6 +8016,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -7759,6 +8033,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -7772,21 +8047,25 @@ class KnownBaselineSparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -8107,10 +8386,19 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks reconstruction of general points in three views using the essential matrix, then DLT.
+     *
+     * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
+     * @throws AlgebraException if a numerical operation fails.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if an estimator is not ready.
+     * @throws com.irurueta.geometry.NotAvailableException if camera data is not available.
+     */
     @Test
-    void testGeneralPointsEssentialDLTThreeViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenThreeViewsWithDLT_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+                    com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -8304,11 +8592,13 @@ class KnownBaselineSparseReconstructorTest {
             }
 
             final var listener = new KnownBaselineSparseReconstructorListener() {
+                /** Reports whether there are still views of the synthetic scene to be processed. */
                 @Override
                 public boolean hasMoreViewsAvailable(final KnownBaselineSparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < NUMBER_OF_VIEWS;
                 }
 
+                /** Supplies the samples of the current view obtained by projecting the scene. */
                 @Override
                 public void onRequestSamples(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -8386,6 +8676,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Moves to the next view once the samples are accepted. */
                 @Override
                 public void onSamplesAccepted(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -8394,6 +8685,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Moves to the next view once the samples are rejected. */
                 @Override
                 public void onSamplesRejected(
                         final KnownBaselineSparseReconstructor reconstructor, final int viewId,
@@ -8402,6 +8694,7 @@ class KnownBaselineSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Supplies the matches between the samples of the previous and current views. */
                 @Override
                 public void onRequestMatches(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -8477,6 +8770,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -8489,6 +8783,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the cameras estimated in the metric stratum. */
                 @Override
                 public void onMetricCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -8503,6 +8798,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the metric stratum. */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -8511,6 +8807,7 @@ class KnownBaselineSparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /** Keeps the cameras estimated in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final KnownBaselineSparseReconstructor reconstructor,
@@ -8527,6 +8824,7 @@ class KnownBaselineSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the points reconstructed in the Euclidean stratum and the scale. */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final KnownBaselineSparseReconstructor reconstructor, final double scale,
@@ -8540,21 +8838,25 @@ class KnownBaselineSparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /** Records that the reconstruction has started. */
                 @Override
                 public void onStart(final KnownBaselineSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that the reconstruction has finished. */
                 @Override
                 public void onFinish(final KnownBaselineSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that the reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final KnownBaselineSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that the reconstruction has failed. */
                 @Override
                 public void onFail(final KnownBaselineSparseReconstructor reconstructor) {
                     failed = true;
@@ -8754,7 +9056,8 @@ class KnownBaselineSparseReconstructorTest {
             assertEquals(scaledIntrinsic2.getSkewness(), intrinsic.getSkewness(), ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic2.getHorizontalPrincipalPoint(), intrinsic.getHorizontalPrincipalPoint(),
                     ABSOLUTE_ERROR);
-            assertEquals(scaledIntrinsic2.getVerticalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(), ABSOLUTE_ERROR);
+            assertEquals(scaledIntrinsic2.getVerticalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),
+                    ABSOLUTE_ERROR);
 
             if (Math.abs(scaledIntrinsic3.getHorizontalFocalLength()
                     - intrinsic.getHorizontalFocalLength()) > LARGE_ABSOLUTE_ERROR) {
@@ -8892,6 +9195,7 @@ class KnownBaselineSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Clears the lifecycle flags collected by the listeners. */
     private void reset() {
         viewCount = 0;
         estimatedFundamentalMatrix = estimatedFundamentalMatrix2 = null;

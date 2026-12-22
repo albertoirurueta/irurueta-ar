@@ -28,10 +28,141 @@ import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests for {@link SparseReconstructorConfiguration}. */
 class SparseReconstructorConfigurationTest {
 
+    /** Value assigned to the fundamental matrix confidence by its setter test. */
+    private static final double NEW_FUNDAMENTAL_MATRIX_CONFIDENCE = 0.7;
+
+    /** Value assigned to the fundamental matrix max iterations by its setter test. */
+    private static final int NEW_FUNDAMENTAL_MATRIX_MAX_ITERATIONS = 10;
+
+    /** Value assigned to the initial cameras aspect ratio by its setter test. */
+    private static final double NEW_INITIAL_CAMERAS_ASPECT_RATIO = 0.5;
+
+    /** Value assigned to the principal point x by its setter test. */
+    private static final double NEW_PRINCIPAL_POINT_X = 10.0;
+
+    /** Value assigned to the principal point y by its setter test. */
+    private static final double NEW_PRINCIPAL_POINT_Y = 10.0;
+
+    /** Value assigned to the planar homography confidence by its setter test. */
+    private static final double NEW_PLANAR_HOMOGRAPHY_CONFIDENCE = 0.5;
+
+    /** Value assigned to the planar homography max iterations by its setter test. */
+    private static final int NEW_PLANAR_HOMOGRAPHY_MAX_ITERATIONS = 100;
+
+    /** Value assigned to the planar homography threshold by its setter test. */
+    private static final double NEW_PLANAR_HOMOGRAPHY_THRESHOLD = 0.5;
+
+    /** Value assigned to the additional cameras skewness by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_SKEWNESS = 1e-3;
+
+    /** Value assigned to the additional cameras horizontal principal point by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT = 320.0;
+
+    /** Value assigned to the additional cameras vertical principal point by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT = 240.0;
+
+    /** Value assigned to the additional cameras planar threshold by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD = 1e-3;
+
+    /** Value assigned to the additional cameras confidence by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_CONFIDENCE = 0.8;
+
+    /** Value assigned to the additional cameras max iterations by its setter test. */
+    private static final int NEW_ADDITIONAL_CAMERAS_MAX_ITERATIONS = 100;
+
+    /** Value assigned to the additional cameras suggested skewness value by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE = 1e-3;
+
+    /** Value assigned to the additional cameras suggested horizontal focal length value by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_SUGGESTED_HORIZONTAL_FOCAL_LENGTH_VALUE = 320.0;
+
+    /** Value assigned to the additional cameras suggested vertical focal length value by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_SUGGESTED_VERTICAL_FOCAL_LENGTH_VALUE = 240.0;
+
+    /** Value assigned to the additional cameras suggested aspect ratio value by its setter test. */
+    private static final double NEW_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE = 1.1;
+
+    /** Value assigned to the point triangulator confidence by its setter test. */
+    private static final double NEW_POINT_TRIANGULATOR_CONFIDENCE = 0.8;
+
+    /** Value assigned to the point triangulator max iterations by its setter test. */
+    private static final int NEW_POINT_TRIANGULATOR_MAX_ITERATIONS = 100;
+
+    /** Value assigned to the point triangulator threshold by its setter test. */
+    private static final double NEW_POINT_TRIANGULATOR_THRESHOLD = 1e-3;
+
+    /** Value of the fundamental matrix confidence of the serialized configuration. */
+    private static final double SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE = 0.8;
+
+    /** Value of the fundamental matrix max iterations of the serialized configuration. */
+    private static final int SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS = 500;
+
+    /** Value of the fundamental matrix threshold of the serialized configuration. */
+    private static final double SERIALIZED_FUNDAMENTAL_MATRIX_THRESHOLD = 0.5;
+
+    /** Value of the initial cameras aspect ratio of the serialized configuration. */
+    private static final double SERIALIZED_INITIAL_CAMERAS_ASPECT_RATIO = 0.9;
+
+    /** Value of the principal point x of the serialized configuration. */
+    private static final double SERIALIZED_PRINCIPAL_POINT_X = 0.1;
+
+    /** Value of the principal point y of the serialized configuration. */
+    private static final double SERIALIZED_PRINCIPAL_POINT_Y = -0.1;
+
+    /** Value of the planar homography confidence of the serialized configuration. */
+    private static final double SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE = 0.8;
+
+    /** Value of the planar homography max iterations of the serialized configuration. */
+    private static final int SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS = 500;
+
+    /** Value of the planar homography threshold of the serialized configuration. */
+    private static final double SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD = 1e-5;
+
+    /** Value of the additional cameras skewness of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_SKEWNESS = 1e-3;
+
+    /** Value of the additional cameras horizontal principal point of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT = -1e-3;
+
+    /** Value of the additional cameras vertical principal point of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT = 1e-3;
+
+    /** Value of the additional cameras aspect ratio of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_ASPECT_RATIO = 0.99;
+
+    /** Value of the additional cameras planar threshold of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD = 1e9;
+
+    /** Value of the additional cameras confidence of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_CONFIDENCE = 0.9;
+
+    /** Value of the additional cameras max iterations of the serialized configuration. */
+    private static final int SERIALIZED_ADDITIONAL_CAMERAS_MAX_ITERATIONS = 500;
+
+    /** Value of the additional cameras threshold of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_THRESHOLD = 0.5;
+
+    /** Value of the additional cameras suggested skewness value of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE = 1e-3;
+
+    /** Value of the additional cameras suggested aspect ratio value of the serialized configuration. */
+    private static final double SERIALIZED_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE = 0.99;
+
+    /** Value of the point triangulator confidence of the serialized configuration. */
+    private static final double SERIALIZED_POINT_TRIANGULATOR_CONFIDENCE = 0.8;
+
+    /** Value of the point triangulator max iterations of the serialized configuration. */
+    private static final int SERIALIZED_POINT_TRIANGULATOR_MAX_ITERATIONS = 500;
+
+    /** Value of the point triangulator threshold of the serialized configuration. */
+    private static final double SERIALIZED_POINT_TRIANGULATOR_THRESHOLD = 0.5;
+
+    /** Verifies the values set by the constructor without arguments. */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default values
@@ -147,8 +278,9 @@ class SparseReconstructorConfigurationTest {
                 cfg.getPointTriangulatorThreshold(), 0.0);
     }
 
+    /** Verifies the values of the instance created by the factory method. */
     @Test
-    void testMake() {
+    void make_whenCalled_returnsInstanceWithDefaultValues() {
         final var cfg = SparseReconstructorConfiguration.make();
 
         // check default values
@@ -266,13 +398,23 @@ class SparseReconstructorConfigurationTest {
                 cfg.getPointTriangulatorThreshold(), 0.0);
     }
 
+    /** Verifies the default value returned by {@code getNonRobustFundamentalMatrixEstimatorMethod}. */
     @Test
-    void testGetSetNonRobustFundamentalMatrixEstimatorMethod() {
+    void getNonRobustFundamentalMatrixEstimatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_NON_ROBUST_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD,
                 cfg.getNonRobustFundamentalMatrixEstimatorMethod());
+    }
+
+    /**
+     * Verifies that {@code setNonRobustFundamentalMatrixEstimatorMethod} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setNonRobustFundamentalMatrixEstimatorMethod_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setNonRobustFundamentalMatrixEstimatorMethod(
@@ -283,13 +425,23 @@ class SparseReconstructorConfigurationTest {
                 cfg.getNonRobustFundamentalMatrixEstimatorMethod());
     }
 
+    /** Verifies the default value returned by {@code getRobustFundamentalMatrixEstimatorMethod}. */
     @Test
-    void testGetSetRobustFundamentalMatrixEstimatorMethod() {
+    void getRobustFundamentalMatrixEstimatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ROBUST_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD,
                 cfg.getRobustFundamentalMatrixEstimatorMethod());
+    }
+
+    /**
+     * Verifies that {@code setRobustFundamentalMatrixEstimatorMethod} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setRobustFundamentalMatrixEstimatorMethod_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setRobustFundamentalMatrixEstimatorMethod(RobustEstimatorMethod.LMEDS));
@@ -298,13 +450,20 @@ class SparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.LMEDS, cfg.getRobustFundamentalMatrixEstimatorMethod());
     }
 
+    /** Verifies the default value returned by {@code isFundamentalMatrixRefined}. */
     @Test
-    void testIsSetFundamentalMatrixRefined() {
+    void isFundamentalMatrixRefined_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_REFINE_FUNDAMENTAL_MATRIX,
                 cfg.isFundamentalMatrixRefined());
+    }
+
+    /** Verifies that {@code setFundamentalMatrixRefined} returns the same instance and updates the value. */
+    @Test
+    void setFundamentalMatrixRefined_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixRefined(false));
@@ -313,13 +472,20 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.isFundamentalMatrixRefined());
     }
 
+    /** Verifies the default value returned by {@code isFundamentalMatrixCovarianceKept}. */
     @Test
-    void testIsSetFundamentalMatrixCovarianceKept() {
+    void isFundamentalMatrixCovarianceKept_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_KEEP_FUNDAMENTAL_MATRIX_COVARIANCE,
                 cfg.isFundamentalMatrixCovarianceKept());
+    }
+
+    /** Verifies that {@code setFundamentalMatrixCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setFundamentalMatrixCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixCovarianceKept(true));
@@ -328,43 +494,64 @@ class SparseReconstructorConfigurationTest {
         assertTrue(cfg.isFundamentalMatrixCovarianceKept());
     }
 
+    /** Verifies the default value returned by {@code getFundamentalMatrixConfidence}. */
     @Test
-    void testGetSetFundamentalMatrixConfidence() {
+    void getFundamentalMatrixConfidence_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_CONFIDENCE,
                 cfg.getFundamentalMatrixConfidence(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setFundamentalMatrixConfidence(0.7));
-
-        // check correctness
-        assertEquals(0.7, cfg.getFundamentalMatrixConfidence(), 0.0);
     }
 
+    /** Verifies that {@code setFundamentalMatrixConfidence} returns the same instance and updates the value. */
     @Test
-    void testGetSetFundamentalMatrixMaxIterations() {
+    void setFundamentalMatrixConfidence_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setFundamentalMatrixConfidence(NEW_FUNDAMENTAL_MATRIX_CONFIDENCE));
+
+        // check correctness
+        assertEquals(NEW_FUNDAMENTAL_MATRIX_CONFIDENCE, cfg.getFundamentalMatrixConfidence(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getFundamentalMatrixMaxIterations}. */
+    @Test
+    void getFundamentalMatrixMaxIterations_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_MAX_ITERATIONS,
                 cfg.getFundamentalMatrixMaxIterations());
-
-        // set new value
-        assertSame(cfg, cfg.setFundamentalMatrixMaxIterations(10));
-
-        // check correctness
-        assertEquals(10, cfg.getFundamentalMatrixMaxIterations());
     }
 
+    /** Verifies that {@code setFundamentalMatrixMaxIterations} returns the same instance and updates the value. */
     @Test
-    void testGetSetFundamentalMatrixThreshold() {
+    void setFundamentalMatrixMaxIterations_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setFundamentalMatrixMaxIterations(NEW_FUNDAMENTAL_MATRIX_MAX_ITERATIONS));
+
+        // check correctness
+        assertEquals(NEW_FUNDAMENTAL_MATRIX_MAX_ITERATIONS, cfg.getFundamentalMatrixMaxIterations());
+    }
+
+    /** Verifies the default value returned by {@code getFundamentalMatrixThreshold}. */
+    @Test
+    void getFundamentalMatrixThreshold_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_THRESHOLD,
                 cfg.getFundamentalMatrixThreshold(), 0.0);
+    }
+
+    /** Verifies that {@code setFundamentalMatrixThreshold} returns the same instance and updates the value. */
+    @Test
+    void setFundamentalMatrixThreshold_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixThreshold(2.0));
@@ -373,13 +560,23 @@ class SparseReconstructorConfigurationTest {
         assertEquals(2.0, cfg.getFundamentalMatrixThreshold(), 0.0);
     }
 
+    /** Verifies the default value returned by {@code getFundamentalMatrixComputeAndKeepInliers}. */
     @Test
-    void testGetSetFundamentalMatrixComputeAndKeepInliers() {
+    void getFundamentalMatrixComputeAndKeepInliers_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_COMPUTE_AND_KEEP_INLIERS,
                 cfg.getFundamentalMatrixComputeAndKeepInliers());
+    }
+
+    /**
+     * Verifies that {@code setFundamentalMatrixComputeAndKeepInliers} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setFundamentalMatrixComputeAndKeepInliers_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixComputeAndKeepInliers(false));
@@ -388,13 +585,23 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.getFundamentalMatrixComputeAndKeepInliers());
     }
 
+    /** Verifies the default value returned by {@code getFundamentalMatrixComputeAndKeepResiduals}. */
     @Test
-    void testGetSetFundamentalMatrixComputeAndKeepResiduals() {
+    void getFundamentalMatrixComputeAndKeepResiduals_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_COMPUTE_AND_KEEP_RESIDUALS,
                 cfg.getFundamentalMatrixComputeAndKeepResiduals());
+    }
+
+    /**
+     * Verifies that {@code setFundamentalMatrixComputeAndKeepResiduals} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setFundamentalMatrixComputeAndKeepResiduals_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixComputeAndKeepResiduals(false));
@@ -403,29 +610,44 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.getFundamentalMatrixComputeAndKeepResiduals());
     }
 
+    /** Verifies the default value returned by {@code getInitialCamerasEstimatorMethod}. */
     @Test
-    void testGetSetInitialCamerasEstimatorMethod() {
+    void getInitialCamerasEstimatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_INITIAL_CAMERAS_ESTIMATOR_METHOD,
                 cfg.getInitialCamerasEstimatorMethod());
+    }
+
+    /** Verifies that {@code setInitialCamerasEstimatorMethod} returns the same instance and updates the value. */
+    @Test
+    void setInitialCamerasEstimatorMethod_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setInitialCamerasEstimatorMethod(
                 InitialCamerasEstimatorMethod.DUAL_IMAGE_OF_ABSOLUTE_CONIC));
 
         // check correctness
-        assertEquals(InitialCamerasEstimatorMethod.DUAL_IMAGE_OF_ABSOLUTE_CONIC, cfg.getInitialCamerasEstimatorMethod());
+        assertEquals(
+                InitialCamerasEstimatorMethod.DUAL_IMAGE_OF_ABSOLUTE_CONIC, cfg.getInitialCamerasEstimatorMethod());
     }
 
+    /** Verifies the default value returned by {@code getDaqUseHomogeneousPointTriangulator}. */
     @Test
-    void testGetSetDaqUseHomogeneousPointTriangulator() {
+    void getDaqUseHomogeneousPointTriangulator_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_DAQ_USE_HOMOGENEOUS_POINT_TRIANGULATOR,
                 cfg.getDaqUseHomogeneousPointTriangulator());
+    }
+
+    /** Verifies that {@code setDaqUseHomogeneousPointTriangulator} returns the same instance and updates the value. */
+    @Test
+    void setDaqUseHomogeneousPointTriangulator_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setDaqUseHomogeneousPointTriangulator(false));
@@ -434,58 +656,86 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.getDaqUseHomogeneousPointTriangulator());
     }
 
+    /** Verifies the default value returned by {@code getInitialCamerasAspectRatio}. */
     @Test
-    void testGetSetInitialCamerasAspectRatio() {
+    void getInitialCamerasAspectRatio_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_INITIAL_CAMERAS_ASPECT_RATIO,
                 cfg.getInitialCamerasAspectRatio(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setInitialCamerasAspectRatio(0.5));
-
-        // check correctness
-        assertEquals(0.5, cfg.getInitialCamerasAspectRatio(), 0.0);
     }
 
+    /** Verifies that {@code setInitialCamerasAspectRatio} returns the same instance and updates the value. */
     @Test
-    void testGetSetPrincipalPointX() {
+    void setInitialCamerasAspectRatio_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setInitialCamerasAspectRatio(NEW_INITIAL_CAMERAS_ASPECT_RATIO));
+
+        // check correctness
+        assertEquals(NEW_INITIAL_CAMERAS_ASPECT_RATIO, cfg.getInitialCamerasAspectRatio(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPrincipalPointX}. */
+    @Test
+    void getPrincipalPointX_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_INITIAL_CAMERAS_PRINCIPAL_POINT_X,
                 cfg.getPrincipalPointX(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPrincipalPointX(10.0));
-
-        // check correctness
-        assertEquals(10.0, cfg.getPrincipalPointX(), 0.0);
     }
 
+    /** Verifies that {@code setPrincipalPointX} returns the same instance and updates the value. */
     @Test
-    void testGetSetPrincipalPointY() {
+    void setPrincipalPointX_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPrincipalPointX(NEW_PRINCIPAL_POINT_X));
+
+        // check correctness
+        assertEquals(NEW_PRINCIPAL_POINT_X, cfg.getPrincipalPointX(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPrincipalPointY}. */
+    @Test
+    void getPrincipalPointY_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_INITIAL_CAMERAS_PRINCIPAL_POINT_Y,
                 cfg.getPrincipalPointY(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPrincipalPointY(10.0));
-
-        // check correctness
-        assertEquals(10.0, cfg.getPrincipalPointY(), 0.0);
     }
 
+    /** Verifies that {@code setPrincipalPointY} returns the same instance and updates the value. */
     @Test
-    void testGetSetInitialCamerasCorrectorType() {
+    void setPrincipalPointY_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPrincipalPointY(NEW_PRINCIPAL_POINT_Y));
+
+        // check correctness
+        assertEquals(NEW_PRINCIPAL_POINT_Y, cfg.getPrincipalPointY(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getInitialCamerasCorrectorType}. */
+    @Test
+    void getInitialCamerasCorrectorType_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_INITIAL_CAMERAS_CORRECTOR_TYPE,
                 cfg.getInitialCamerasCorrectorType());
+    }
+
+    /** Verifies that {@code setInitialCamerasCorrectorType} returns the same instance and updates the value. */
+    @Test
+    void setInitialCamerasCorrectorType_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setInitialCamerasCorrectorType(CorrectorType.GOLD_STANDARD));
@@ -494,13 +744,23 @@ class SparseReconstructorConfigurationTest {
         assertEquals(CorrectorType.GOLD_STANDARD, cfg.getInitialCamerasCorrectorType());
     }
 
+    /** Verifies the default value returned by {@code getInitialCamerasMarkValidTriangulatedPoints}. */
     @Test
-    void testGetSetInitialCamerasMarkValidTriangulatedPoints() {
+    void getInitialCamerasMarkValidTriangulatedPoints_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_INITIAL_CAMERAS_MARK_VALID_TRIANGULATED_POINTS,
                 cfg.getInitialCamerasMarkValidTriangulatedPoints());
+    }
+
+    /**
+     * Verifies that {@code setInitialCamerasMarkValidTriangulatedPoints} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setInitialCamerasMarkValidTriangulatedPoints_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setInitialCamerasMarkValidTriangulatedPoints(false));
@@ -509,12 +769,19 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.getInitialCamerasMarkValidTriangulatedPoints());
     }
 
+    /** Verifies the default value returned by {@code getInitialIntrinsic1}. */
     @Test
-    void testGetSetInitialIntrinsic1() {
+    void getInitialIntrinsic1_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertNull(cfg.getInitialIntrinsic1());
+    }
+
+    /** Verifies that {@code setInitialIntrinsic1} returns the same instance and updates the value. */
+    @Test
+    void setInitialIntrinsic1_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         final var intrinsic = new PinholeCameraIntrinsicParameters();
@@ -524,12 +791,19 @@ class SparseReconstructorConfigurationTest {
         assertSame(intrinsic, cfg.getInitialIntrinsic1());
     }
 
+    /** Verifies the default value returned by {@code getInitialIntrinsic2}. */
     @Test
-    void testGetSetInitialIntrinsic2() {
+    void getInitialIntrinsic2_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertNull(cfg.getInitialIntrinsic2());
+    }
+
+    /** Verifies that {@code setInitialIntrinsic2} returns the same instance and updates the value. */
+    @Test
+    void setInitialIntrinsic2_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         final var intrinsic = new PinholeCameraIntrinsicParameters();
@@ -539,12 +813,19 @@ class SparseReconstructorConfigurationTest {
         assertSame(intrinsic, cfg.getInitialIntrinsic2());
     }
 
+    /** Verifies the default value returned by {@code isGeneralSceneAllowed}. */
     @Test
-    void testIsSetGeneralSceneAllowed() {
+    void isGeneralSceneAllowed_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ALLOW_GENERAL_SCENE, cfg.isGeneralSceneAllowed());
+    }
+
+    /** Verifies that {@code setGeneralSceneAllowed} returns the same instance and updates the value. */
+    @Test
+    void setGeneralSceneAllowed_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setGeneralSceneAllowed(!SparseReconstructorConfiguration.DEFAULT_ALLOW_GENERAL_SCENE));
@@ -553,12 +834,19 @@ class SparseReconstructorConfigurationTest {
         assertEquals(!SparseReconstructorConfiguration.DEFAULT_ALLOW_GENERAL_SCENE, cfg.isGeneralSceneAllowed());
     }
 
+    /** Verifies the default value returned by {@code isPlanarSceneAllowed}. */
     @Test
-    void testIsSetPlanarSceneAllowed() {
+    void isPlanarSceneAllowed_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ALLOW_PLANAR_SCENE, cfg.isPlanarSceneAllowed());
+    }
+
+    /** Verifies that {@code setPlanarSceneAllowed} returns the same instance and updates the value. */
+    @Test
+    void setPlanarSceneAllowed_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarSceneAllowed(!SparseReconstructorConfiguration.DEFAULT_ALLOW_PLANAR_SCENE));
@@ -567,13 +855,22 @@ class SparseReconstructorConfigurationTest {
         assertEquals(!SparseReconstructorConfiguration.DEFAULT_ALLOW_PLANAR_SCENE, cfg.isPlanarSceneAllowed());
     }
 
+    /** Verifies the default value returned by {@code getRobustPlanarHomographyEstimatorMethod}. */
     @Test
-    void testGetSetRobustPlanarHomographyEstimatorMethod() {
+    void getRobustPlanarHomographyEstimatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ROBUST_PLANAR_HOMOGRAPHY_ESTIMATOR_METHOD,
                 cfg.getRobustPlanarHomographyEstimatorMethod());
+    }
+
+    /**
+     * Verifies that {@code setRobustPlanarHomographyEstimatorMethod} returns the same instance and updates the value.
+     */
+    @Test
+    void setRobustPlanarHomographyEstimatorMethod_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setRobustPlanarHomographyEstimatorMethod(RobustEstimatorMethod.RANSAC));
@@ -582,13 +879,20 @@ class SparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.RANSAC, cfg.getRobustPlanarHomographyEstimatorMethod());
     }
 
+    /** Verifies the default value returned by {@code isPlanarHomographyRefined}. */
     @Test
-    void testIsSetPlanarHomographyRefined() {
+    void isPlanarHomographyRefined_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_REFINE_PLANAR_HOMOGRAPHY,
                 cfg.isPlanarHomographyRefined());
+    }
+
+    /** Verifies that {@code setPlanarHomographyRefined} returns the same instance and updates the value. */
+    @Test
+    void setPlanarHomographyRefined_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarHomographyRefined(
@@ -599,13 +903,20 @@ class SparseReconstructorConfigurationTest {
                 cfg.isPlanarHomographyRefined());
     }
 
+    /** Verifies the default value returned by {@code isPlanarHomographyCovarianceKept}. */
     @Test
-    void testIsSetPlanarHomographyCovarianceKept() {
+    void isPlanarHomographyCovarianceKept_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_KEEP_PLANAR_HOMOGRAPHY_COVARIANCE,
                 cfg.isPlanarHomographyCovarianceKept());
+    }
+
+    /** Verifies that {@code setPlanarHomographyCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setPlanarHomographyCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarHomographyCovarianceKept(
@@ -616,58 +927,88 @@ class SparseReconstructorConfigurationTest {
                 cfg.isPlanarHomographyCovarianceKept());
     }
 
+    /** Verifies the default value returned by {@code getPlanarHomographyConfidence}. */
     @Test
-    void testGetSetPlanarHomographyConfidence() {
+    void getPlanarHomographyConfidence_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_CONFIDENCE,
                 cfg.getPlanarHomographyConfidence(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPlanarHomographyConfidence(0.5));
-
-        // check correctness
-        assertEquals(0.5, cfg.getPlanarHomographyConfidence(), 0.0);
     }
 
+    /** Verifies that {@code setPlanarHomographyConfidence} returns the same instance and updates the value. */
     @Test
-    void testGetSetPlanarHomographyMaxIterations() {
+    void setPlanarHomographyConfidence_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPlanarHomographyConfidence(NEW_PLANAR_HOMOGRAPHY_CONFIDENCE));
+
+        // check correctness
+        assertEquals(NEW_PLANAR_HOMOGRAPHY_CONFIDENCE, cfg.getPlanarHomographyConfidence(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPlanarHomographyMaxIterations}. */
+    @Test
+    void getPlanarHomographyMaxIterations_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_MAX_ITERATIONS,
                 cfg.getPlanarHomographyMaxIterations());
-
-        // set new value
-        assertSame(cfg, cfg.setPlanarHomographyMaxIterations(100));
-
-        // check correctness
-        assertEquals(100, cfg.getPlanarHomographyMaxIterations());
     }
 
+    /** Verifies that {@code setPlanarHomographyMaxIterations} returns the same instance and updates the value. */
     @Test
-    void testGetSetPlanarHomographyThreshold() {
+    void setPlanarHomographyMaxIterations_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPlanarHomographyMaxIterations(NEW_PLANAR_HOMOGRAPHY_MAX_ITERATIONS));
+
+        // check correctness
+        assertEquals(NEW_PLANAR_HOMOGRAPHY_MAX_ITERATIONS, cfg.getPlanarHomographyMaxIterations());
+    }
+
+    /** Verifies the default value returned by {@code getPlanarHomographyThreshold}. */
+    @Test
+    void getPlanarHomographyThreshold_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_THRESHOLD,
                 cfg.getPlanarHomographyThreshold(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPlanarHomographyThreshold(0.5));
-
-        // check correctness
-        assertEquals(0.5, cfg.getPlanarHomographyThreshold(), 0.0);
     }
 
+    /** Verifies that {@code setPlanarHomographyThreshold} returns the same instance and updates the value. */
     @Test
-    void testGetSetPlanarHomographyComputeAndKeepInliers() {
+    void setPlanarHomographyThreshold_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPlanarHomographyThreshold(NEW_PLANAR_HOMOGRAPHY_THRESHOLD));
+
+        // check correctness
+        assertEquals(NEW_PLANAR_HOMOGRAPHY_THRESHOLD, cfg.getPlanarHomographyThreshold(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPlanarHomographyComputeAndKeepInliers}. */
+    @Test
+    void getPlanarHomographyComputeAndKeepInliers_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_INLIERS,
                 cfg.getPlanarHomographyComputeAndKeepInliers());
+    }
+
+    /**
+     * Verifies that {@code setPlanarHomographyComputeAndKeepInliers} returns the same instance and updates the value.
+     */
+    @Test
+    void setPlanarHomographyComputeAndKeepInliers_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarHomographyComputeAndKeepInliers(
@@ -678,13 +1019,23 @@ class SparseReconstructorConfigurationTest {
                 cfg.getPlanarHomographyComputeAndKeepInliers());
     }
 
+    /** Verifies the default value returned by {@code getPlanarHomographyComputeAndKeepResiduals}. */
     @Test
-    void testGetSetPlanarHomographyComputeAndKeepResiduals() {
+    void getPlanarHomographyComputeAndKeepResiduals_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_RESIDUALS,
                 cfg.getPlanarHomographyComputeAndKeepResiduals());
+    }
+
+    /**
+     * Verifies that {@code setPlanarHomographyComputeAndKeepResiduals} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setPlanarHomographyComputeAndKeepResiduals_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarHomographyComputeAndKeepResiduals(
@@ -695,13 +1046,20 @@ class SparseReconstructorConfigurationTest {
                 cfg.getPlanarHomographyComputeAndKeepResiduals());
     }
 
+    /** Verifies the default value returned by {@code getUseDAQForAdditionalCamerasIntrinsics}. */
     @Test
-    void testGetSetUseDAQForAdditionalCamerasIntrinsics() {
+    void getUseDAQForAdditionalCamerasIntrinsics_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_USE_DAQ_FOR_ADDITIONAL_CAMERAS_INTRINSICS,
                 cfg.getUseDAQForAdditionalCamerasIntrinsics());
+    }
+
+    /** Verifies that {@code setUseDAQForAdditionalCamerasIntrinics} returns the same instance and updates the value. */
+    @Test
+    void setUseDAQForAdditionalCamerasIntrinics_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setUseDAQForAdditionalCamerasIntrinics(
@@ -712,13 +1070,22 @@ class SparseReconstructorConfigurationTest {
                 cfg.getUseDAQForAdditionalCamerasIntrinsics());
     }
 
+    /** Verifies the default value returned by {@code getUseDIACForAdditionalCamerasIntrinsics}. */
     @Test
-    void testGetSetUseDIACForAdditionalCamerasIntrinsics() {
+    void getUseDIACForAdditionalCamerasIntrinsics_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_USE_DIAC_FOR_ADDITIONAL_CAMERAS_INTRINSICS,
                 cfg.getUseDIACForAdditionalCamerasIntrinsics());
+    }
+
+    /**
+     * Verifies that {@code setUseDIACForAdditionalCamerasIntrinsics} returns the same instance and updates the value.
+     */
+    @Test
+    void setUseDIACForAdditionalCamerasIntrinsics_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setUseDIACForAdditionalCamerasIntrinsics(
@@ -729,12 +1096,19 @@ class SparseReconstructorConfigurationTest {
                 cfg.getUseDIACForAdditionalCamerasIntrinsics());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasIntrinsics}. */
     @Test
-    void testGetSetAdditionalCamerasIntrinsics() {
+    void getAdditionalCamerasIntrinsics_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertNull(cfg.getAdditionalCamerasIntrinsics());
+    }
+
+    /** Verifies that {@code setAdditionalCamerasIntrinsics} returns the same instance and updates the value. */
+    @Test
+    void setAdditionalCamerasIntrinsics_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         final var intrinsics = new PinholeCameraIntrinsicParameters();
@@ -744,58 +1118,97 @@ class SparseReconstructorConfigurationTest {
         assertSame(intrinsics, cfg.getAdditionalCamerasIntrinsics());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasSkewness}. */
     @Test
-    void testGetSetAdditionalCamerasSkewness() {
+    void getAdditionalCamerasSkewness_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_SKEWNESS,
                 cfg.getAdditionalCamerasSkewness(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasSkewness(1e-3));
-
-        // check correctness
-        assertEquals(1e-3, cfg.getAdditionalCamerasSkewness(), 0.0);
     }
 
+    /** Verifies that {@code setAdditionalCamerasSkewness} returns the same instance and updates the value. */
     @Test
-    void testGetSetAdditionalCamerasHorizontalPrincipalPoint() {
+    void setAdditionalCamerasSkewness_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setAdditionalCamerasSkewness(NEW_ADDITIONAL_CAMERAS_SKEWNESS));
+
+        // check correctness
+        assertEquals(NEW_ADDITIONAL_CAMERAS_SKEWNESS, cfg.getAdditionalCamerasSkewness(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getAdditionalCamerasHorizontalPrincipalPoint}. */
+    @Test
+    void getAdditionalCamerasHorizontalPrincipalPoint_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT,
                 cfg.getAdditionalCamerasHorizontalPrincipalPoint(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasHorizontalPrincipalPoint(320.0));
-
-        // check correctness
-        assertEquals(320.0, cfg.getAdditionalCamerasHorizontalPrincipalPoint(), 0.0);
     }
 
+    /**
+     * Verifies that {@code setAdditionalCamerasHorizontalPrincipalPoint} returns the same instance and updates the
+     * value.
+     */
     @Test
-    void testGetSetAdditionalCamerasVerticalPrincipalPoint() {
+    void setAdditionalCamerasHorizontalPrincipalPoint_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg,
+                cfg.setAdditionalCamerasHorizontalPrincipalPoint(NEW_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT));
+
+        // check correctness
+        assertEquals(
+                NEW_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT, cfg.getAdditionalCamerasHorizontalPrincipalPoint(),
+                0.0);
+    }
+
+    /** Verifies the default value returned by {@code getAdditionalCamerasVerticalPrincipalPoint}. */
+    @Test
+    void getAdditionalCamerasVerticalPrincipalPoint_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT,
                 cfg.getAdditionalCamerasVerticalPrincipalPoint(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasVerticalPrincipalPoint(240.0));
-
-        // check correctness
-        assertEquals(240.0, cfg.getAdditionalCamerasVerticalPrincipalPoint(), 0.0);
     }
 
+    /**
+     * Verifies that {@code setAdditionalCamerasVerticalPrincipalPoint} returns the same instance and updates the
+     * value.
+     */
     @Test
-    void testGetSetAdditionalCamerasAspectRatio() {
+    void setAdditionalCamerasVerticalPrincipalPoint_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(
+                cfg, cfg.setAdditionalCamerasVerticalPrincipalPoint(NEW_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT));
+
+        // check correctness
+        assertEquals(
+                NEW_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT, cfg.getAdditionalCamerasVerticalPrincipalPoint(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getAdditionalCamerasAspectRatio}. */
+    @Test
+    void getAdditionalCamerasAspectRatio_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_ASPECT_RATIO,
                 cfg.getAdditionalCamerasAspectRatio(), 0.0);
+    }
+
+    /** Verifies that {@code setAdditionalCamerasAspectRatio} returns the same instance and updates the value. */
+    @Test
+    void setAdditionalCamerasAspectRatio_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasAspectRatio(-1.0));
@@ -804,13 +1217,22 @@ class SparseReconstructorConfigurationTest {
         assertEquals(-1.0, cfg.getAdditionalCamerasAspectRatio(), 0.0);
     }
 
+    /** Verifies the default value returned by {@code getUseEPnPForAdditionalCamerasEstimation}. */
     @Test
-    void testGetSetUseEPnPForAdditionalCamerasEstimation() {
+    void getUseEPnPForAdditionalCamerasEstimation_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_USE_EPNP_FOR_ADDITIONAL_CAMERAS_ESTIMATION,
                 cfg.getUseEPnPForAdditionalCamerasEstimation());
+    }
+
+    /**
+     * Verifies that {@code setUseEPnPForAdditionalCamerasEstimation} returns the same instance and updates the value.
+     */
+    @Test
+    void setUseEPnPForAdditionalCamerasEstimation_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setUseEPnPForAdditionalCamerasEstimation(
@@ -821,13 +1243,22 @@ class SparseReconstructorConfigurationTest {
                 cfg.getUseEPnPForAdditionalCamerasEstimation());
     }
 
+    /** Verifies the default value returned by {@code getUseUPnPForAdditionalCamerasEstimation}. */
     @Test
-    void testGetSetUseUPnPForAdditionalCamerasEstimation() {
+    void getUseUPnPForAdditionalCamerasEstimation_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_USE_UPNP_FOR_ADDITIONAL_CAMERAS_ESTIMATION,
                 cfg.getUseUPnPForAdditionalCamerasEstimation());
+    }
+
+    /**
+     * Verifies that {@code setUseUPnPForAdditionalCamerasEstimation} returns the same instance and updates the value.
+     */
+    @Test
+    void setUseUPnPForAdditionalCamerasEstimation_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setUseUPnPForAdditionalCamerasEstimation(
@@ -838,13 +1269,23 @@ class SparseReconstructorConfigurationTest {
                 cfg.getUseUPnPForAdditionalCamerasEstimation());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasRobustEstimationMethod}. */
     @Test
-    void testGetSetAdditionalCamerasRobustEstimationMethod() {
+    void getAdditionalCamerasRobustEstimationMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_ROBUST_ESTIMATION_METHOD,
                 cfg.getAdditionalCamerasRobustEstimationMethod());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasRobustEstimationMethod} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setAdditionalCamerasRobustEstimationMethod_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasRobustEstimationMethod(RobustEstimatorMethod.LMEDS));
@@ -853,12 +1294,22 @@ class SparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.LMEDS, cfg.getAdditionalCamerasRobustEstimationMethod());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasAllowPlanarConfiguration}. */
     @Test
-    void testGetSetAdditionalCamerasAllowPlanarConfiguration() {
+    void getAdditionalCamerasAllowPlanarConfiguration_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertTrue(cfg.getAdditionalCamerasAllowPlanarConfiguration());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasAllowPlanarConfiguration} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setAdditionalCamerasAllowPlanarConfiguration_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasAllowPlanarConfiguration(false));
@@ -867,12 +1318,22 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.getAdditionalCamerasAllowPlanarConfiguration());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasAllowNullspaceDimension2}. */
     @Test
-    void testGetSetAdditionalCamerasAllowNullspaceDimension2() {
+    void getAdditionalCamerasAllowNullspaceDimension2_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertTrue(cfg.getAdditionalCamerasAllowNullspaceDimension2());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasAllowNullspaceDimension2} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setAdditionalCamerasAllowNullspaceDimension2_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasAllowNullspaceDimension2(false));
@@ -881,12 +1342,22 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.getAdditionalCamerasAllowNullspaceDimension2());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasAllowNullspaceDimension3}. */
     @Test
-    void testGetSetAdditionalCamerasAllowNullspaceDimension3() {
+    void getAdditionalCamerasAllowNullspaceDimension3_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertTrue(cfg.getAdditionalCamerasAllowNullspaceDimension3());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasAllowNullspaceDimension3} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setAdditionalCamerasAllowNullspaceDimension3_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasAllowNullspaceDimension3(false));
@@ -895,27 +1366,41 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.getAdditionalCamerasAllowNullspaceDimension3());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasPlanarThreshold}. */
     @Test
-    void testGetSetAdditionalCamerasPlanarThreshold() {
+    void getAdditionalCamerasPlanarThreshold_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD,
                 cfg.getAdditionalCamerasPlanarThreshold(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasPlanarThreshold(1e-3));
-
-        // check correctness
-        assertEquals(1e-3, cfg.getAdditionalCamerasPlanarThreshold(), 0.0);
     }
 
+    /** Verifies that {@code setAdditionalCamerasPlanarThreshold} returns the same instance and updates the value. */
     @Test
-    void testAreSetAdditionalCamerasRefined() {
+    void setAdditionalCamerasPlanarThreshold_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setAdditionalCamerasPlanarThreshold(NEW_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD));
+
+        // check correctness
+        assertEquals(NEW_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD, cfg.getAdditionalCamerasPlanarThreshold(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code areAdditionalCamerasRefined}. */
+    @Test
+    void areAdditionalCamerasRefined_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertTrue(cfg.areAdditionalCamerasRefined());
+    }
+
+    /** Verifies that {@code setAdditionalCamerasRefined} returns the same instance and updates the value. */
+    @Test
+    void setAdditionalCamerasRefined_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasRefined(false));
@@ -924,13 +1409,20 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.areAdditionalCamerasRefined());
     }
 
+    /** Verifies the default value returned by {@code isAdditionalCamerasCovarianceKept}. */
     @Test
-    void testIsSetAdditionalCamerasCovarianceKept() {
+    void isAdditionalCamerasCovarianceKept_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_KEEP_COVARIANCE_ADDITIONAL_CAMERAS,
                 cfg.isAdditionalCamerasCovarianceKept());
+    }
+
+    /** Verifies that {@code setAdditionalCamerasCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setAdditionalCamerasCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasCovarianceKept(
@@ -941,13 +1433,20 @@ class SparseReconstructorConfigurationTest {
                 cfg.isAdditionalCamerasCovarianceKept());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasUseFastRefinement}. */
     @Test
-    void testGetSetAdditionalCamerasUseFastRefinement() {
+    void getAdditionalCamerasUseFastRefinement_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_USE_FAST_REFINEMENT,
                 cfg.getAdditionalCamerasUseFastRefinement());
+    }
+
+    /** Verifies that {@code setAdditionalCamerasUseFastRefinement} returns the same instance and updates the value. */
+    @Test
+    void setAdditionalCamerasUseFastRefinement_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasUseFastRefinement(
@@ -958,43 +1457,64 @@ class SparseReconstructorConfigurationTest {
                 cfg.getAdditionalCamerasUseFastRefinement());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasConfidence}. */
     @Test
-    void testGetSetAdditionalCamerasConfidence() {
+    void getAdditionalCamerasConfidence_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_CONFIDENCE,
                 cfg.getAdditionalCamerasConfidence(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasConfidence(0.8));
-
-        // check correctness
-        assertEquals(0.8, cfg.getAdditionalCamerasConfidence(), 0.0);
     }
 
+    /** Verifies that {@code setAdditionalCamerasConfidence} returns the same instance and updates the value. */
     @Test
-    void testGetSetAdditionalCamerasMaxIterations() {
+    void setAdditionalCamerasConfidence_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setAdditionalCamerasConfidence(NEW_ADDITIONAL_CAMERAS_CONFIDENCE));
+
+        // check correctness
+        assertEquals(NEW_ADDITIONAL_CAMERAS_CONFIDENCE, cfg.getAdditionalCamerasConfidence(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getAdditionalCamerasMaxIterations}. */
+    @Test
+    void getAdditionalCamerasMaxIterations_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_MAX_ITERATIONS,
                 cfg.getAdditionalCamerasMaxIterations());
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasMaxIterations(100));
-
-        // check correctness
-        assertEquals(100, cfg.getAdditionalCamerasMaxIterations());
     }
 
+    /** Verifies that {@code setAdditionalCamerasMaxIterations} returns the same instance and updates the value. */
     @Test
-    void testGetSetAdditionalCamerasThreshold() {
+    void setAdditionalCamerasMaxIterations_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setAdditionalCamerasMaxIterations(NEW_ADDITIONAL_CAMERAS_MAX_ITERATIONS));
+
+        // check correctness
+        assertEquals(NEW_ADDITIONAL_CAMERAS_MAX_ITERATIONS, cfg.getAdditionalCamerasMaxIterations());
+    }
+
+    /** Verifies the default value returned by {@code getAdditionalCamerasThreshold}. */
+    @Test
+    void getAdditionalCamerasThreshold_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_THRESHOLD,
                 cfg.getAdditionalCamerasThreshold(), 0.0);
+    }
+
+    /** Verifies that {@code setAdditionalCamerasThreshold} returns the same instance and updates the value. */
+    @Test
+    void setAdditionalCamerasThreshold_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasThreshold(2.0));
@@ -1003,13 +1523,23 @@ class SparseReconstructorConfigurationTest {
         assertEquals(2.0, cfg.getAdditionalCamerasThreshold(), 0.0);
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasComputeAndKeepInliers}. */
     @Test
-    void testGetSetAdditionalCamerasComputeAndKeepInliers() {
+    void getAdditionalCamerasComputeAndKeepInliers_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_COMPUTE_AND_KEEP_INLIERS,
                 cfg.getAdditionalCamerasComputeAndKeepInliers());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasComputeAndKeepInliers} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setAdditionalCamerasComputeAndKeepInliers_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasComputeAndKeepInliers(
@@ -1020,13 +1550,23 @@ class SparseReconstructorConfigurationTest {
                 cfg.getAdditionalCamerasComputeAndKeepInliers());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasComputeAndKeepResiduals}. */
     @Test
-    void testGetSetAdditionalCamerasComputeAndKeepResiduals() {
+    void getAdditionalCamerasComputeAndKeepResiduals_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_COMPUTE_AND_KEEP_RESIDUALS,
                 cfg.getAdditionalCamerasComputeAndKeepResiduals());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasComputeAndKeepResiduals} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setAdditionalCamerasComputeAndKeepResiduals_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasComputeAndKeepResiduals(
@@ -1037,12 +1577,22 @@ class SparseReconstructorConfigurationTest {
                 cfg.getAdditionalCamerasComputeAndKeepResiduals());
     }
 
+    /** Verifies the default value returned by {@code isAdditionalCamerasSuggestSkewnessValueEnabled}. */
     @Test
-    void testIsSetAdditionalCamerasSuggestSkewnessValueEnabled() {
+    void isAdditionalCamerasSuggestSkewnessValueEnabled_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertFalse(cfg.isAdditionalCamerasSuggestSkewnessValueEnabled());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestSkewnessValueEnabled} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setAdditionalCamerasSuggestSkewnessValueEnabled_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasSuggestSkewnessValueEnabled(true));
@@ -1051,27 +1601,49 @@ class SparseReconstructorConfigurationTest {
         assertTrue(cfg.isAdditionalCamerasSuggestSkewnessValueEnabled());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasSuggestedSkewnessValue}. */
     @Test
-    void testGetSetAdditionalCamerasSuggestedSkewnessValue() {
+    void getAdditionalCamerasSuggestedSkewnessValue_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE,
                 cfg.getAdditionalCamerasSuggestedSkewnessValue(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasSuggestedSkewnessValue(1e-3));
-
-        // check correctness
-        assertEquals(1e-3, cfg.getAdditionalCamerasSuggestedSkewnessValue(), 0.0);
     }
 
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestedSkewnessValue} returns the same instance and updates the
+     * value.
+     */
     @Test
-    void testIsSetAdditionalCamerasSuggestHorizontalFocalLengthEnabled() {
+    void setAdditionalCamerasSuggestedSkewnessValue_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(
+                cfg, cfg.setAdditionalCamerasSuggestedSkewnessValue(NEW_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE));
+
+        // check correctness
+        assertEquals(
+                NEW_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE, cfg.getAdditionalCamerasSuggestedSkewnessValue(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code isAdditionalCamerasSuggestHorizontalFocalLengthEnabled}. */
+    @Test
+    void isAdditionalCamerasSuggestHorizontalFocalLengthEnabled_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertFalse(cfg.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestHorizontalFocalLengthEnabled} returns the same instance and
+     * updates the value.
+     */
+    @Test
+    void setAdditionalCamerasSuggestHorizontalFocalLengthEnabled_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasSuggestHorizontalFocalLengthEnabled(true));
@@ -1080,26 +1652,49 @@ class SparseReconstructorConfigurationTest {
         assertTrue(cfg.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasSuggestedHorizontalFocalLengthValue}. */
     @Test
-    void testGetSetAdditionalCamerasSuggestedHorizontalFocalLengthValue() {
+    void getAdditionalCamerasSuggestedHorizontalFocalLengthValue_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(0.0, cfg.getAdditionalCamerasSuggestedHorizontalFocalLengthValue(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasSuggestedHorizontalFocalLengthValue(320.0));
-
-        // check correctness
-        assertEquals(320.0, cfg.getAdditionalCamerasSuggestedHorizontalFocalLengthValue(), 0.0);
     }
 
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestedHorizontalFocalLengthValue} returns the same instance and
+     * updates the value.
+     */
     @Test
-    void testIsSetAdditionalCamerasSuggestVerticalFocalLengthEnabled() {
+    void setAdditionalCamerasSuggestedHorizontalFocalLengthValue_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg,
+                cfg.setAdditionalCamerasSuggestedHorizontalFocalLengthValue(
+                        NEW_ADDITIONAL_CAMERAS_SUGGESTED_HORIZONTAL_FOCAL_LENGTH_VALUE));
+
+        // check correctness
+        assertEquals(NEW_ADDITIONAL_CAMERAS_SUGGESTED_HORIZONTAL_FOCAL_LENGTH_VALUE,
+                cfg.getAdditionalCamerasSuggestedHorizontalFocalLengthValue(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code isAdditionalCamerasSuggestVerticalFocalLengthEnabled}. */
+    @Test
+    void isAdditionalCamerasSuggestVerticalFocalLengthEnabled_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertFalse(cfg.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestVerticalFocalLengthEnabled} returns the same instance and
+     * updates the value.
+     */
+    @Test
+    void setAdditionalCamerasSuggestVerticalFocalLengthEnabled_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasSuggestVerticalFocalLengthEnabled(true));
@@ -1108,26 +1703,49 @@ class SparseReconstructorConfigurationTest {
         assertTrue(cfg.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasSuggestedVerticalFocalLengthValue}. */
     @Test
-    void testGetSetAdditionalCamerasSuggestedVerticalFocalLengthValue() {
+    void getAdditionalCamerasSuggestedVerticalFocalLengthValue_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(0.0, cfg.getAdditionalCamerasSuggestedVerticalFocalLengthValue(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasSuggestedVerticalFocalLengthValue(240.0));
-
-        // check correctness
-        assertEquals(240.0, cfg.getAdditionalCamerasSuggestedVerticalFocalLengthValue(), 0.0);
     }
 
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestedVerticalFocalLengthValue} returns the same instance and
+     * updates the value.
+     */
     @Test
-    void testIsSetAdditionalCamerasSuggestAspectRatioEnabled() {
+    void setAdditionalCamerasSuggestedVerticalFocalLengthValue_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg,
+                cfg.setAdditionalCamerasSuggestedVerticalFocalLengthValue(
+                        NEW_ADDITIONAL_CAMERAS_SUGGESTED_VERTICAL_FOCAL_LENGTH_VALUE));
+
+        // check correctness
+        assertEquals(NEW_ADDITIONAL_CAMERAS_SUGGESTED_VERTICAL_FOCAL_LENGTH_VALUE,
+                cfg.getAdditionalCamerasSuggestedVerticalFocalLengthValue(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code isAdditionalCamerasSuggestAspectRatioEnabled}. */
+    @Test
+    void isAdditionalCamerasSuggestAspectRatioEnabled_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertFalse(cfg.isAdditionalCamerasSuggestAspectRatioEnabled());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestAspectRatioEnabled} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setAdditionalCamerasSuggestAspectRatioEnabled_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasSuggestAspectRatioEnabled(true));
@@ -1136,38 +1754,67 @@ class SparseReconstructorConfigurationTest {
         assertTrue(cfg.isAdditionalCamerasSuggestAspectRatioEnabled());
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasSuggestedAspectRatioValue}. */
     @Test
-    void testGetSetAdditionalCamerasSuggestedAspectRatioValue() {
+    void getAdditionalCamerasSuggestedAspectRatioValue_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE,
                 cfg.getAdditionalCamerasSuggestedAspectRatioValue(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setAdditionalCamerasSuggestedAspectRatioValue(1.1));
-
-        // check correctness
-        assertEquals(1.1, cfg.getAdditionalCamerasSuggestedAspectRatioValue(), 0.0);
     }
 
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestedAspectRatioValue} returns the same instance and updates the
+     * value.
+     */
     @Test
-    void testIsSetAdditionalCamerasSuggestPrincipalPointEnabled() {
+    void setAdditionalCamerasSuggestedAspectRatioValue_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg,
+                cfg.setAdditionalCamerasSuggestedAspectRatioValue(NEW_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE));
+
+        // check correctness
+        assertEquals(NEW_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE,
+                cfg.getAdditionalCamerasSuggestedAspectRatioValue(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code isAdditionalCamerasSuggestPrincipalPointEnabled}. */
+    @Test
+    void isAdditionalCamerasSuggestPrincipalPointEnabled_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertFalse(cfg.isAdditionalCamerasSuggestPrincipalPointEnabled());
+    }
+
+    /** Verifies that {@code setAdditionalCamerasSuggestPrincipalPointEnabled} returns the same instance. */
+    @Test
+    void setAdditionalCamerasSuggestPrincipalPointEnabled_whenValid_returnsSameInstance() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setAdditionalCamerasSuggestPrincipalPointEnabled(true));
     }
 
+    /** Verifies the default value returned by {@code getAdditionalCamerasSuggestedPrincipalPointValue}. */
     @Test
-    void testGetSetAdditionalCamerasSuggestedPrincipalPointValue() {
+    void getAdditionalCamerasSuggestedPrincipalPointValue_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertNull(cfg.getAdditionalCamerasSuggestedPrincipalPointValue());
+    }
+
+    /**
+     * Verifies that {@code setAdditionalCamerasSuggestedPrincipalPointValue} returns the same instance and updates
+     * the value.
+     */
+    @Test
+    void setAdditionalCamerasSuggestedPrincipalPointValue_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         final var principalPoint = new InhomogeneousPoint2D();
@@ -1177,12 +1824,19 @@ class SparseReconstructorConfigurationTest {
         assertSame(principalPoint, cfg.getAdditionalCamerasSuggestedPrincipalPointValue());
     }
 
+    /** Verifies the default value returned by {@code isHomogeneousPointTriangulatorUsed}. */
     @Test
-    void testIsSetHomogeneousPointTriangulatorUsed() {
+    void isHomogeneousPointTriangulatorUsed_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertTrue(cfg.isHomogeneousPointTriangulatorUsed());
+    }
+
+    /** Verifies that {@code setHomogeneousPointTriangulatorUsed} returns the same instance and updates the value. */
+    @Test
+    void setHomogeneousPointTriangulatorUsed_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setHomogeneousPointTriangulatorUsed(false));
@@ -1191,13 +1845,20 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.isHomogeneousPointTriangulatorUsed());
     }
 
+    /** Verifies the default value returned by {@code getRobustPointTriangulatorMethod}. */
     @Test
-    void testGetSetRobustPointTriangulatorMethod() {
+    void getRobustPointTriangulatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_ROBUST_POINT_TRIANGULATOR_METHOD,
                 cfg.getRobustPointTriangulatorMethod());
+    }
+
+    /** Verifies that {@code setRobustPointTriangulatorMethod} returns the same instance and updates the value. */
+    @Test
+    void setRobustPointTriangulatorMethod_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setRobustPointTriangulatorMethod(RobustEstimatorMethod.MSAC));
@@ -1206,53 +1867,80 @@ class SparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.MSAC, cfg.getRobustPointTriangulatorMethod());
     }
 
+    /** Verifies the default value returned by {@code getPointTriangulatorConfidence}. */
     @Test
-    void testGetSetPointTriangulatorConfidence() {
+    void getPointTriangulatorConfidence_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_POINT_TRIANGULATOR_CONFIDENCE,
                 cfg.getPointTriangulatorConfidence(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPointTriangulatorConfidence(0.8));
-
-        // check correctness
-        assertEquals(0.8, cfg.getPointTriangulatorConfidence(), 0.0);
     }
 
+    /** Verifies that {@code setPointTriangulatorConfidence} returns the same instance and updates the value. */
     @Test
-    void testGetSetPointTriangulatorMaxIterations() {
+    void setPointTriangulatorConfidence_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPointTriangulatorConfidence(NEW_POINT_TRIANGULATOR_CONFIDENCE));
+
+        // check correctness
+        assertEquals(NEW_POINT_TRIANGULATOR_CONFIDENCE, cfg.getPointTriangulatorConfidence(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPointTriangulatorMaxIterations}. */
+    @Test
+    void getPointTriangulatorMaxIterations_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_POINT_TRIANGULATOR_MAX_ITERATIONS,
                 cfg.getPointTriangulatorMaxIterations());
-
-        // set new value
-        assertSame(cfg, cfg.setPointTriangulatorMaxIterations(100));
-
-        // check correctness
-        assertEquals(100, cfg.getPointTriangulatorMaxIterations());
     }
 
+    /** Verifies that {@code setPointTriangulatorMaxIterations} returns the same instance and updates the value. */
     @Test
-    void testGetStPointTriangulatorThreshold() {
+    void setPointTriangulatorMaxIterations_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPointTriangulatorMaxIterations(NEW_POINT_TRIANGULATOR_MAX_ITERATIONS));
+
+        // check correctness
+        assertEquals(NEW_POINT_TRIANGULATOR_MAX_ITERATIONS, cfg.getPointTriangulatorMaxIterations());
+    }
+
+    /** Verifies the default value returned by {@code getPointTriangulatorThreshold}. */
+    @Test
+    void getPointTriangulatorThreshold_whenDefault_returnsDefaultValue() {
         final var cfg = new SparseReconstructorConfiguration();
 
         // check default value
         assertEquals(SparseReconstructorConfiguration.DEFAULT_POINT_TRIANGULATOR_THRESHOLD,
                 cfg.getPointTriangulatorThreshold(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPointTriangulatorThreshold(1e-3));
-
-        // check correctness
-        assertEquals(1e-3, cfg.getPointTriangulatorThreshold(), 0.0);
     }
 
+    /** Verifies that {@code setPointTriangulatorThreshold} returns the same instance and updates the value. */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void setPointTriangulatorThreshold_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPointTriangulatorThreshold(NEW_POINT_TRIANGULATOR_THRESHOLD));
+
+        // check correctness
+        assertEquals(NEW_POINT_TRIANGULATOR_THRESHOLD, cfg.getPointTriangulatorThreshold(), 0.0);
+    }
+
+    /**
+     * Verifies that a configuration with custom values keeps them after being serialized and deserialized.
+     *
+     * @throws IOException if serialization fails.
+     * @throws ClassNotFoundException if deserialization fails.
+     */
+    @Test
+    void deserialize_whenSerializedWithCustomValues_restoresValues() throws IOException, ClassNotFoundException {
         final var cfg1 = new SparseReconstructorConfiguration();
 
         // set new values
@@ -1260,16 +1948,16 @@ class SparseReconstructorConfigurationTest {
         cfg1.setRobustFundamentalMatrixEstimatorMethod(RobustEstimatorMethod.RANSAC);
         cfg1.setFundamentalMatrixRefined(false);
         cfg1.setFundamentalMatrixCovarianceKept(true);
-        cfg1.setFundamentalMatrixConfidence(0.8);
-        cfg1.setFundamentalMatrixMaxIterations(500);
-        cfg1.setFundamentalMatrixThreshold(0.5);
+        cfg1.setFundamentalMatrixConfidence(SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE);
+        cfg1.setFundamentalMatrixMaxIterations(SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS);
+        cfg1.setFundamentalMatrixThreshold(SERIALIZED_FUNDAMENTAL_MATRIX_THRESHOLD);
         cfg1.setFundamentalMatrixComputeAndKeepInliers(false);
         cfg1.setFundamentalMatrixComputeAndKeepResiduals(false);
         cfg1.setInitialCamerasEstimatorMethod(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC);
         cfg1.setDaqUseHomogeneousPointTriangulator(false);
-        cfg1.setInitialCamerasAspectRatio(0.9);
-        cfg1.setPrincipalPointX(0.1);
-        cfg1.setPrincipalPointY(-0.1);
+        cfg1.setInitialCamerasAspectRatio(SERIALIZED_INITIAL_CAMERAS_ASPECT_RATIO);
+        cfg1.setPrincipalPointX(SERIALIZED_PRINCIPAL_POINT_X);
+        cfg1.setPrincipalPointY(SERIALIZED_PRINCIPAL_POINT_Y);
         cfg1.setInitialCamerasCorrectorType(CorrectorType.GOLD_STANDARD);
         cfg1.setInitialCamerasMarkValidTriangulatedPoints(false);
         final var intrinsic1a = new PinholeCameraIntrinsicParameters();
@@ -1281,50 +1969,50 @@ class SparseReconstructorConfigurationTest {
         cfg1.setRobustPlanarHomographyEstimatorMethod(RobustEstimatorMethod.RANSAC);
         cfg1.setPlanarHomographyRefined(false);
         cfg1.setPlanarHomographyCovarianceKept(true);
-        cfg1.setPlanarHomographyConfidence(0.8);
-        cfg1.setPlanarHomographyMaxIterations(500);
-        cfg1.setPlanarHomographyThreshold(1e-5);
+        cfg1.setPlanarHomographyConfidence(SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE);
+        cfg1.setPlanarHomographyMaxIterations(SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS);
+        cfg1.setPlanarHomographyThreshold(SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD);
         cfg1.setPlanarHomographyComputeAndKeepInliers(false);
         cfg1.setPlanarHomographyComputeAndKeepResiduals(false);
         cfg1.setUseDAQForAdditionalCamerasIntrinics(false);
         cfg1.setUseDIACForAdditionalCamerasIntrinsics(true);
         final var additionalIntrinsics1 = new PinholeCameraIntrinsicParameters();
         cfg1.setAdditionalCamerasIntrinsics(additionalIntrinsics1);
-        cfg1.setAdditionalCamerasSkewness(1e-3);
-        cfg1.setAdditionalCamerasHorizontalPrincipalPoint(-1e-3);
-        cfg1.setAdditionalCamerasVerticalPrincipalPoint(1e-3);
-        cfg1.setAdditionalCamerasAspectRatio(0.99);
+        cfg1.setAdditionalCamerasSkewness(SERIALIZED_ADDITIONAL_CAMERAS_SKEWNESS);
+        cfg1.setAdditionalCamerasHorizontalPrincipalPoint(SERIALIZED_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT);
+        cfg1.setAdditionalCamerasVerticalPrincipalPoint(SERIALIZED_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT);
+        cfg1.setAdditionalCamerasAspectRatio(SERIALIZED_ADDITIONAL_CAMERAS_ASPECT_RATIO);
         cfg1.setUseEPnPForAdditionalCamerasEstimation(true);
         cfg1.setUseUPnPForAdditionalCamerasEstimation(false);
         cfg1.setAdditionalCamerasRobustEstimationMethod(RobustEstimatorMethod.LMEDS);
         cfg1.setAdditionalCamerasAllowPlanarConfiguration(false);
         cfg1.setAdditionalCamerasAllowNullspaceDimension2(false);
         cfg1.setAdditionalCamerasAllowNullspaceDimension3(false);
-        cfg1.setAdditionalCamerasPlanarThreshold(1e9);
+        cfg1.setAdditionalCamerasPlanarThreshold(SERIALIZED_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD);
         cfg1.setAdditionalCamerasRefined(false);
         cfg1.setAdditionalCamerasCovarianceKept(false);
         cfg1.setAdditionalCamerasUseFastRefinement(false);
-        cfg1.setAdditionalCamerasConfidence(0.9);
-        cfg1.setAdditionalCamerasMaxIterations(500);
-        cfg1.setAdditionalCamerasThreshold(0.5);
+        cfg1.setAdditionalCamerasConfidence(SERIALIZED_ADDITIONAL_CAMERAS_CONFIDENCE);
+        cfg1.setAdditionalCamerasMaxIterations(SERIALIZED_ADDITIONAL_CAMERAS_MAX_ITERATIONS);
+        cfg1.setAdditionalCamerasThreshold(SERIALIZED_ADDITIONAL_CAMERAS_THRESHOLD);
         cfg1.setAdditionalCamerasComputeAndKeepInliers(false);
         cfg1.setAdditionalCamerasComputeAndKeepResiduals(false);
         cfg1.setAdditionalCamerasSuggestSkewnessValueEnabled(true);
-        cfg1.setAdditionalCamerasSuggestedSkewnessValue(1e-3);
+        cfg1.setAdditionalCamerasSuggestedSkewnessValue(SERIALIZED_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE);
         cfg1.setAdditionalCamerasSuggestHorizontalFocalLengthEnabled(true);
         cfg1.setAdditionalCamerasSuggestedHorizontalFocalLengthValue(1.0);
         cfg1.setAdditionalCamerasSuggestVerticalFocalLengthEnabled(true);
         cfg1.setAdditionalCamerasSuggestedVerticalFocalLengthValue(2.0);
         cfg1.setAdditionalCamerasSuggestAspectRatioEnabled(true);
-        cfg1.setAdditionalCamerasSuggestedAspectRatioValue(0.99);
+        cfg1.setAdditionalCamerasSuggestedAspectRatioValue(SERIALIZED_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE);
         cfg1.setAdditionalCamerasSuggestPrincipalPointEnabled(true);
         final var additionalPrincipalPoint = new InhomogeneousPoint2D(0.0, 0.0);
         cfg1.setAdditionalCamerasSuggestedPrincipalPointValue(additionalPrincipalPoint);
         cfg1.setHomogeneousPointTriangulatorUsed(false);
         cfg1.setRobustPointTriangulatorMethod(RobustEstimatorMethod.RANSAC);
-        cfg1.setPointTriangulatorConfidence(0.8);
-        cfg1.setPointTriangulatorMaxIterations(500);
-        cfg1.setPointTriangulatorThreshold(0.5);
+        cfg1.setPointTriangulatorConfidence(SERIALIZED_POINT_TRIANGULATOR_CONFIDENCE);
+        cfg1.setPointTriangulatorMaxIterations(SERIALIZED_POINT_TRIANGULATOR_MAX_ITERATIONS);
+        cfg1.setPointTriangulatorThreshold(SERIALIZED_POINT_TRIANGULATOR_THRESHOLD);
 
         // check
         assertEquals(FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM,
@@ -1332,16 +2020,16 @@ class SparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.RANSAC, cfg1.getRobustFundamentalMatrixEstimatorMethod());
         assertFalse(cfg1.isFundamentalMatrixRefined());
         assertTrue(cfg1.isFundamentalMatrixCovarianceKept());
-        assertEquals(0.8, cfg1.getFundamentalMatrixConfidence(), 0.0);
-        assertEquals(500, cfg1.getFundamentalMatrixMaxIterations());
-        assertEquals(0.5, cfg1.getFundamentalMatrixThreshold(), 0.0);
+        assertEquals(SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE, cfg1.getFundamentalMatrixConfidence(), 0.0);
+        assertEquals(SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS, cfg1.getFundamentalMatrixMaxIterations());
+        assertEquals(SERIALIZED_FUNDAMENTAL_MATRIX_THRESHOLD, cfg1.getFundamentalMatrixThreshold(), 0.0);
         assertFalse(cfg1.getFundamentalMatrixComputeAndKeepInliers());
         assertFalse(cfg1.getFundamentalMatrixComputeAndKeepResiduals());
         assertEquals(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC, cfg1.getInitialCamerasEstimatorMethod());
         assertFalse(cfg1.getDaqUseHomogeneousPointTriangulator());
-        assertEquals(0.9, cfg1.getInitialCamerasAspectRatio(), 0.0);
-        assertEquals(0.1, cfg1.getPrincipalPointX(), 0.0);
-        assertEquals(-0.1, cfg1.getPrincipalPointY(), 0.0);
+        assertEquals(SERIALIZED_INITIAL_CAMERAS_ASPECT_RATIO, cfg1.getInitialCamerasAspectRatio(), 0.0);
+        assertEquals(SERIALIZED_PRINCIPAL_POINT_X, cfg1.getPrincipalPointX(), 0.0);
+        assertEquals(SERIALIZED_PRINCIPAL_POINT_Y, cfg1.getPrincipalPointY(), 0.0);
         assertEquals(CorrectorType.GOLD_STANDARD, cfg1.getInitialCamerasCorrectorType());
         assertFalse(cfg1.getInitialCamerasMarkValidTriangulatedPoints());
         assertSame(intrinsic1a, cfg1.getInitialIntrinsic1());
@@ -1351,48 +2039,52 @@ class SparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.RANSAC, cfg1.getRobustPlanarHomographyEstimatorMethod());
         assertFalse(cfg1.isPlanarHomographyRefined());
         assertTrue(cfg1.isPlanarHomographyCovarianceKept());
-        assertEquals(0.8, cfg1.getPlanarHomographyConfidence(), 0.0);
-        assertEquals(500, cfg1.getPlanarHomographyMaxIterations());
-        assertEquals(1e-5, cfg1.getPlanarHomographyThreshold(), 0.0);
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE, cfg1.getPlanarHomographyConfidence(), 0.0);
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS, cfg1.getPlanarHomographyMaxIterations());
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD, cfg1.getPlanarHomographyThreshold(), 0.0);
         assertFalse(cfg1.getPlanarHomographyComputeAndKeepInliers());
         assertFalse(cfg1.getPlanarHomographyComputeAndKeepResiduals());
         assertFalse(cfg1.getUseDAQForAdditionalCamerasIntrinsics());
         assertTrue(cfg1.getUseDIACForAdditionalCamerasIntrinsics());
         assertSame(additionalIntrinsics1, cfg1.getAdditionalCamerasIntrinsics());
-        assertEquals(1e-3, cfg1.getAdditionalCamerasSkewness(), 0.0);
-        assertEquals(-1e-3, cfg1.getAdditionalCamerasHorizontalPrincipalPoint(), 0.0);
-        assertEquals(1e-3, cfg1.getAdditionalCamerasVerticalPrincipalPoint(), 0.0);
-        assertEquals(0.99, cfg1.getAdditionalCamerasAspectRatio(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_SKEWNESS, cfg1.getAdditionalCamerasSkewness(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT,
+                cfg1.getAdditionalCamerasHorizontalPrincipalPoint(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT,
+                cfg1.getAdditionalCamerasVerticalPrincipalPoint(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_ASPECT_RATIO, cfg1.getAdditionalCamerasAspectRatio(), 0.0);
         assertTrue(cfg1.getUseEPnPForAdditionalCamerasEstimation());
         assertFalse(cfg1.getUseUPnPForAdditionalCamerasEstimation());
         assertEquals(RobustEstimatorMethod.LMEDS, cfg1.getAdditionalCamerasRobustEstimationMethod());
         assertFalse(cfg1.getAdditionalCamerasAllowPlanarConfiguration());
         assertFalse(cfg1.getAdditionalCamerasAllowNullspaceDimension2());
         assertFalse(cfg1.getAdditionalCamerasAllowNullspaceDimension3());
-        assertEquals(1e9, cfg1.getAdditionalCamerasPlanarThreshold(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD, cfg1.getAdditionalCamerasPlanarThreshold(), 0.0);
         assertFalse(cfg1.areAdditionalCamerasRefined());
         assertFalse(cfg1.isAdditionalCamerasCovarianceKept());
         assertFalse(cfg1.getAdditionalCamerasUseFastRefinement());
-        assertEquals(0.9, cfg1.getAdditionalCamerasConfidence(), 0.0);
-        assertEquals(500, cfg1.getAdditionalCamerasMaxIterations());
-        assertEquals(0.5, cfg1.getAdditionalCamerasThreshold(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_CONFIDENCE, cfg1.getAdditionalCamerasConfidence(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_MAX_ITERATIONS, cfg1.getAdditionalCamerasMaxIterations());
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_THRESHOLD, cfg1.getAdditionalCamerasThreshold(), 0.0);
         assertFalse(cfg1.getAdditionalCamerasComputeAndKeepInliers());
         assertFalse(cfg1.getAdditionalCamerasComputeAndKeepResiduals());
         assertTrue(cfg1.isAdditionalCamerasSuggestSkewnessValueEnabled());
-        assertEquals(1e-3, cfg1.getAdditionalCamerasSuggestedSkewnessValue(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE,
+                cfg1.getAdditionalCamerasSuggestedSkewnessValue(), 0.0);
         assertTrue(cfg1.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());
         assertEquals(1.0, cfg1.getAdditionalCamerasSuggestedHorizontalFocalLengthValue(), 0.0);
         assertTrue(cfg1.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());
         assertEquals(2.0, cfg1.getAdditionalCamerasSuggestedVerticalFocalLengthValue(), 0.0);
         assertTrue(cfg1.isAdditionalCamerasSuggestAspectRatioEnabled());
-        assertEquals(0.99, cfg1.getAdditionalCamerasSuggestedAspectRatioValue(), 0.0);
+        assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE,
+                cfg1.getAdditionalCamerasSuggestedAspectRatioValue(), 0.0);
         assertTrue(cfg1.isAdditionalCamerasSuggestPrincipalPointEnabled());
         assertSame(additionalPrincipalPoint, cfg1.getAdditionalCamerasSuggestedPrincipalPointValue());
         assertFalse(cfg1.isHomogeneousPointTriangulatorUsed());
         assertEquals(RobustEstimatorMethod.RANSAC, cfg1.getRobustPointTriangulatorMethod());
-        assertEquals(0.8, cfg1.getPointTriangulatorConfidence(), 0.0);
-        assertEquals(500, cfg1.getPointTriangulatorMaxIterations());
-        assertEquals(0.5, cfg1.getPointTriangulatorThreshold(), 0.0);
+        assertEquals(SERIALIZED_POINT_TRIANGULATOR_CONFIDENCE, cfg1.getPointTriangulatorConfidence(), 0.0);
+        assertEquals(SERIALIZED_POINT_TRIANGULATOR_MAX_ITERATIONS, cfg1.getPointTriangulatorMaxIterations());
+        assertEquals(SERIALIZED_POINT_TRIANGULATOR_THRESHOLD, cfg1.getPointTriangulatorThreshold(), 0.0);
 
         // serialize and deserialize
         final var bytes = SerializationHelper.serialize(cfg1);

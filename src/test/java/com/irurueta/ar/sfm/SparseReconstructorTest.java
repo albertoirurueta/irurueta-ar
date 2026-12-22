@@ -29,79 +29,241 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for {@link SparseReconstructor}.
+ */
+@ExtendWith(MockitoExtension.class)
 class SparseReconstructorTest {
 
+    /**
+     * Minimum random coordinate value.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+    /**
+     * Maximum random coordinate value.
+     */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /**
+     * Minimum random coordinate value for points on a plane.
+     */
     private static final double MIN_RANDOM_VALUE_PLANAR = -1500.0;
+    /**
+     * Maximum random coordinate value for points on a plane.
+     */
     private static final double MAX_RANDOM_VALUE_PLANAR = 1500.0;
 
+    /**
+     * Minimum focal length used with the essential matrix.
+     */
     private static final double MIN_FOCAL_LENGTH_ESSENTIAL = 750.0;
+    /**
+     * Maximum focal length used with the essential matrix.
+     */
     private static final double MAX_FOCAL_LENGTH_ESSENTIAL = 1500.0;
 
+    /**
+     * Minimum focal length used with the DIAC or DAQ estimators.
+     */
     private static final double MIN_FOCAL_LENGTH_DIAC = 1.0;
+    /**
+     * Maximum focal length used with the DIAC or DAQ estimators.
+     */
     private static final double MAX_FOCAL_LENGTH_DIAC = 100.0;
 
+    /**
+     * Minimum principal point coordinate used with the essential matrix.
+     */
     private static final double MIN_PRINCIPAL_POINT_ESSENTIAL = 100.0;
+    /**
+     * Maximum principal point coordinate used with the essential matrix.
+     */
     private static final double MAX_PRINCIPAL_POINT_ESSENTIAL = 400.0;
 
+    /**
+     * Minimum principal point coordinate used with the DIAC or DAQ estimators.
+     */
     private static final double MIN_PRINCIPAL_POINT_DIAC = 10.0;
+    /**
+     * Maximum principal point coordinate used with the DIAC or DAQ estimators.
+     */
     private static final double MAX_PRINCIPAL_POINT_DIAC = 20.0;
 
+    /**
+     * Minimum rotation angle of the cameras, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+    /**
+     * Maximum rotation angle of the cameras, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum separation between cameras used with the DIAC or DAQ estimators.
+     */
     private static final double MIN_CAMERA_SEPARATION_DIAC = 5.0;
+    /**
+     * Maximum separation between cameras used with the DIAC or DAQ estimators.
+     */
     private static final double MAX_CAMERA_SEPARATION_DIAC = 10.0;
 
+    /**
+     * Minimum separation between cameras used with the essential matrix.
+     */
     private static final double MIN_CAMERA_SEPARATION_ESSENTIAL = 500.0;
+    /**
+     * Maximum separation between cameras used with the essential matrix.
+     */
     private static final double MAX_CAMERA_SEPARATION_ESSENTIAL = 1000.0;
 
+    /**
+     * Minimum number of 3D points to generate.
+     */
     private static final int MIN_NUM_POINTS = 25;
+    /**
+     * Maximum number of 3D points to generate.
+     */
     private static final int MAX_NUM_POINTS = 50;
 
+    /**
+     * Minimum random offset of a point used with the essential matrix.
+     */
     private static final double MIN_LAMBDA_ESSENTIAL = -1000.0;
+    /**
+     * Maximum random offset of a point used with the essential matrix.
+     */
     private static final double MAX_LAMBDA_ESSENTIAL = 1000.0;
 
+    /**
+     * Minimum random offset of a point used with the DIAC or DAQ estimators.
+     */
     private static final double MIN_LAMBDA_DIAC = 100.0;
+    /**
+     * Maximum random offset of a point used with the DIAC or DAQ estimators.
+     */
     private static final double MAX_LAMBDA_DIAC = 500.0;
 
+    /**
+     * Maximum number of attempts to obtain a valid reconstruction.
+     */
     private static final int TIMES = 500;
+    /**
+     * Maximum number of attempts to generate a point in front of the cameras.
+     */
     private static final int MAX_TRIES = 5000;
 
+    /**
+     * Tolerance used to compare values.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+    /**
+     * Relaxed tolerance used to compare values.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
+    /**
+     * Minimum number of tracked points.
+     */
     private static final int MIN_TRACKED_POINTS = 10;
+    /**
+     * Maximum distance for a tracked sample to match a previous sample.
+     */
     private static final double NEAREST_THRESHOLD = 1e-6;
 
+    /**
+     * Number of views processed by the tests using three views.
+     */
+    private static final int THREE_VIEWS = 3;
+
+    /**
+     * Number of views processed by the reconstructor listener.
+     */
     private int viewCount = 0;
+    /**
+     * First estimated fundamental matrix.
+     */
     private EstimatedFundamentalMatrix estimatedFundamentalMatrix;
+    /**
+     * Second estimated fundamental matrix.
+     */
     private EstimatedFundamentalMatrix estimatedFundamentalMatrix2;
+    /**
+     * First estimated camera in the metric stratum.
+     */
     private EstimatedCamera estimatedMetricCamera1;
+    /**
+     * Second estimated camera in the metric stratum.
+     */
     private EstimatedCamera estimatedMetricCamera2;
+    /**
+     * Third estimated camera in the metric stratum.
+     */
     private EstimatedCamera estimatedMetricCamera3;
+    /**
+     * First estimated camera in the Euclidean stratum.
+     */
     private EstimatedCamera estimatedEuclideanCamera1;
+    /**
+     * Second estimated camera in the Euclidean stratum.
+     */
     private EstimatedCamera estimatedEuclideanCamera2;
+    /**
+     * Third estimated camera in the Euclidean stratum.
+     */
     private EstimatedCamera estimatedEuclideanCamera3;
+    /**
+     * Points reconstructed in the metric stratum.
+     */
     private List<ReconstructedPoint3D> metricReconstructedPoints;
+    /**
+     * Points reconstructed in the Euclidean stratum.
+     */
     private List<ReconstructedPoint3D> euclideanReconstructedPoints;
 
+    /**
+     * Scale notified for the first pair of views.
+     */
     private double scale;
+    /**
+     * Scale notified for the second pair of views.
+     */
     private double scale2;
 
+    /**
+     * Indicates whether the start of the reconstruction has been notified.
+     */
     private boolean started;
+    /**
+     * Indicates whether the end of the reconstruction has been notified.
+     */
     private boolean finished;
+    /**
+     * Indicates whether a failure has been notified.
+     */
     private boolean failed;
+    /**
+     * Indicates whether a cancellation has been notified.
+     */
     private boolean cancelled;
 
+    /**
+     * Listener used to check the constructors of the reconstructor.
+     */
+    @Mock
+    private SparseReconstructorListener callbackListener;
+
+    /**
+     * Clears the data collected by the reconstructor listeners.
+     */
     @BeforeEach
     void setUp() {
         viewCount = 0;
@@ -113,135 +275,19 @@ class SparseReconstructorTest {
         started = finished = failed = cancelled = false;
     }
 
+    /**
+     * Checks that building a reconstructor with a listener keeps the listener and sets default values.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenListener_setsDefaultValues() {
         assertEquals(2, SparseReconstructor.MIN_NUMBER_OF_VIEWS);
 
-        final var configuration = new SparseReconstructorConfiguration();
-        final var listener = new SparseReconstructorListener() {
-            @Override
-            public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
-                return false;
-            }
-
-            @Override
-            public void onRequestSamples(
-                    final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
-                    final List<Sample2D> previousViewTrackedSamples, final List<Sample2D> currentViewTrackedSamples,
-                    final List<Sample2D> currentViewNewlySpawnedSamples) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesAccepted(
-                    final SparseReconstructor reconstructor, final int viewId,
-                    final List<Sample2D> previousViewTrackedSamples, final List<Sample2D> currentViewTrackedSamples) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesRejected(
-                    final SparseReconstructor reconstructor, final int viewId,
-                    final List<Sample2D> previousViewTrackedSamples, final List<Sample2D> currentViewTrackedSamples) {
-                // no action needed
-            }
-
-            @Override
-            public void onRequestMatches(
-                    final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
-                    final List<Sample2D> previousViewTrackedSamples, final List<Sample2D> currentViewTrackedSamples,
-                    final int previousViewId, final int currentViewId, final List<MatchedSamples> matches) {
-                // no action needed
-            }
-
-            @Override
-            public void onFundamentalMatrixEstimated(
-                    final SparseReconstructor reconstructor,
-                    final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
-                // no action needed
-            }
-
-            @Override
-            public void onMetricCameraEstimated(
-                    final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
-                    final EstimatedCamera previousCamera, final EstimatedCamera currentCamera) {
-                // no action needed
-            }
-
-            @Override
-            public void onMetricReconstructedPointsEstimated(
-                    final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
-                    final List<ReconstructedPoint3D> points) {
-                // no action needed
-            }
-
-            @Override
-            public void onEuclideanCameraEstimated(
-                    final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
-                    final double scale, final EstimatedCamera previousCamera, final EstimatedCamera currentCamera) {
-                // no action needed
-            }
-
-            @Override
-            public void onEuclideanReconstructedPointsEstimated(
-                    final SparseReconstructor reconstructor, final double scale,
-                    final List<ReconstructedPoint3D> points) {
-                // no action needed
-            }
-
-            @Override
-            public void onStart(final SparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFinish(final SparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onCancel(final SparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFail(final SparseReconstructor reconstructor) {
-                // no action needed
-            }
-        };
-
         // constructor with listener
-        var reconstructor = new SparseReconstructor(listener);
+        final var reconstructor = new SparseReconstructor(callbackListener);
 
         // check default values
         assertNotNull(reconstructor.getConfiguration());
-        assertSame(listener, reconstructor.getListener());
-        assertFalse(reconstructor.isRunning());
-        assertFalse(reconstructor.isCancelled());
-        assertFalse(reconstructor.hasFailed());
-        assertFalse(reconstructor.isFinished());
-        assertEquals(0, reconstructor.getViewCount());
-        assertNull(reconstructor.getCurrentEstimatedFundamentalMatrix());
-        assertNull(reconstructor.getCurrentMetricEstimatedCamera());
-        assertNull(reconstructor.getPreviousMetricEstimatedCamera());
-        assertNull(reconstructor.getCurrentEuclideanEstimatedCamera());
-        assertNull(reconstructor.getPreviousEuclideanEstimatedCamera());
-        assertNull(reconstructor.getActiveMetricReconstructedPoints());
-        assertNull(reconstructor.getActiveEuclideanReconstructedPoints());
-        assertEquals(BaseSparseReconstructor.DEFAULT_SCALE, reconstructor.getCurrentScale(), 0.0);
-        assertNull(reconstructor.getPreviousViewTrackedSamples());
-        assertNull(reconstructor.getCurrentViewTrackedSamples());
-        assertNull(reconstructor.getCurrentViewNewlySpawnedSamples());
-        assertTrue(reconstructor.isFirstView());
-        assertFalse(reconstructor.isSecondView());
-        assertFalse(reconstructor.isAdditionalView());
-
-        // constructor with configuration and listener
-        reconstructor = new SparseReconstructor(configuration, listener);
-
-        // check default values
-        assertSame(configuration, reconstructor.getConfiguration());
-        assertSame(listener, reconstructor.getListener());
+        assertSame(callbackListener, reconstructor.getListener());
         assertFalse(reconstructor.isRunning());
         assertFalse(reconstructor.isCancelled());
         assertFalse(reconstructor.hasFailed());
@@ -263,8 +309,47 @@ class SparseReconstructorTest {
         assertFalse(reconstructor.isAdditionalView());
     }
 
+    /**
+     * Checks that building a reconstructor with a configuration and a listener keeps both and sets default values.
+     */
     @Test
-    void testGeneralPointsEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void constructor_whenConfigurationAndListener_setsDefaultValues() {
+        final var configuration = new SparseReconstructorConfiguration();
+
+        // constructor with configuration and listener
+        final var reconstructor = new SparseReconstructor(configuration, callbackListener);
+
+        // check default values
+        assertSame(configuration, reconstructor.getConfiguration());
+        assertSame(callbackListener, reconstructor.getListener());
+        assertFalse(reconstructor.isRunning());
+        assertFalse(reconstructor.isCancelled());
+        assertFalse(reconstructor.hasFailed());
+        assertFalse(reconstructor.isFinished());
+        assertEquals(0, reconstructor.getViewCount());
+        assertNull(reconstructor.getCurrentEstimatedFundamentalMatrix());
+        assertNull(reconstructor.getCurrentMetricEstimatedCamera());
+        assertNull(reconstructor.getPreviousMetricEstimatedCamera());
+        assertNull(reconstructor.getCurrentEuclideanEstimatedCamera());
+        assertNull(reconstructor.getPreviousEuclideanEstimatedCamera());
+        assertNull(reconstructor.getActiveMetricReconstructedPoints());
+        assertNull(reconstructor.getActiveEuclideanReconstructedPoints());
+        assertEquals(BaseSparseReconstructor.DEFAULT_SCALE, reconstructor.getCurrentScale(), 0.0);
+        assertNull(reconstructor.getPreviousViewTrackedSamples());
+        assertNull(reconstructor.getCurrentViewTrackedSamples());
+        assertNull(reconstructor.getCurrentViewNewlySpawnedSamples());
+        assertTrue(reconstructor.isFirstView());
+        assertFalse(reconstructor.isSecondView());
+        assertFalse(reconstructor.isAdditionalView());
+    }
+
+    /**
+     * Checks that the scene is reconstructed from general points in two views when the initial cameras are estimated
+     * using the essential matrix.
+     */
+    @Test
+    void start_whenGeneralPointsEssentialTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -426,11 +511,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor,
@@ -478,6 +579,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -486,6 +595,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -494,6 +611,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -512,6 +640,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -519,6 +653,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -527,6 +670,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -534,6 +684,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -543,6 +703,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -551,21 +718,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -740,8 +927,13 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in two views when the initial cameras are estimated
+     * using the dual image of the absolute conic.
+     */
     @Test
-    void testGeneralPointsDIACTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenGeneralPointsDiacTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -920,11 +1112,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor,
@@ -972,6 +1180,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -980,6 +1196,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -988,6 +1212,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -1006,6 +1241,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -1013,6 +1254,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -1021,6 +1271,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -1028,6 +1285,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -1037,6 +1304,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -1045,21 +1319,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -1247,10 +1541,14 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in two views when the initial cameras are estimated
+     * using the dual absolute quadric and the essential matrix, with a zero principal point.
+     */
     @Test
-    void testGeneralPointsDAQAndEssentialZeroPrincipalPointTwoViews() throws InvalidPairOfCamerasException,
-            AlgebraException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsDaqAndEssentialZeroPrincipalPointTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1429,11 +1727,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -1479,6 +1793,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -1487,6 +1809,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -1495,6 +1825,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -1513,6 +1854,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -1520,6 +1867,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -1528,6 +1884,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -1535,6 +1898,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -1544,6 +1917,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -1552,21 +1932,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -1743,10 +2143,14 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in two views when the initial cameras are estimated
+     * using the dual absolute quadric and the essential matrix.
+     */
     @Test
-    void testGeneralPointsDAQAndEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsDaqAndEssentialTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1931,11 +2335,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -1981,6 +2401,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -1989,6 +2417,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -1997,6 +2433,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -2015,6 +2462,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -2022,6 +2475,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -2030,6 +2492,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -2037,6 +2506,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -2046,6 +2525,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -2054,21 +2540,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -2245,8 +2751,13 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in two views when the initial cameras are estimated
+     * using the dual absolute quadric.
+     */
     @Test
-    void testGeneralPointsDAQTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenGeneralPointsDaqTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.LockedException, RobustEstimatorException {
 
@@ -2424,11 +2935,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -2474,6 +3001,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -2482,6 +3017,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -2490,6 +3033,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -2508,6 +3062,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -2515,6 +3075,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -2523,6 +3092,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -2530,6 +3106,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -2539,6 +3125,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -2547,21 +3140,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -2686,8 +3299,13 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from points on a plane in two views when the initial cameras are
+     * estimated using the essential matrix.
+     */
     @Test
-    void testPlanarPointsEssentialTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenPlanarPointsEssentialTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -2879,11 +3497,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -2929,6 +3563,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -2937,6 +3579,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -2945,6 +3595,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -2963,6 +3624,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -2970,6 +3637,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -2978,6 +3654,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -2985,6 +3668,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -2994,6 +3687,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -3002,21 +3702,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -3201,8 +3921,13 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from points on a plane in two views when the initial cameras are
+     * estimated using the dual image of the absolute conic.
+     */
     @Test
-    void testPlanarPointsDIACTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenPlanarPointsDiacTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -3393,11 +4118,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -3443,6 +4184,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -3451,6 +4200,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -3459,6 +4216,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -3477,6 +4245,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -3484,6 +4258,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -3492,6 +4275,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -3499,6 +4289,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -3508,6 +4308,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -3516,21 +4323,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -3676,10 +4503,14 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from points on a plane in two views when the initial cameras are
+     * estimated using the dual absolute quadric and the essential matrix, with a zero principal point.
+     */
     @Test
-    void testPlanarPointsDAQAndEssentialZeroPrincipalPointTwoViews() throws InvalidPairOfCamerasException,
-            AlgebraException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenPlanarPointsDaqAndEssentialZeroPrincipalPointTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -3871,11 +4702,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -3921,6 +4768,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -3929,6 +4784,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -3937,6 +4800,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -3955,6 +4829,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -3962,6 +4842,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -3970,6 +4859,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -3977,6 +4873,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -3986,6 +4892,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -3994,21 +4907,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -4164,8 +5097,13 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from points on a plane in two views when the initial cameras are
+     * estimated using the dual absolute quadric.
+     */
     @Test
-    void testPlanarPointsDAQTwoViews() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+    void start_whenPlanarPointsDaqTwoViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
             com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
@@ -4376,11 +5314,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -4426,6 +5380,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -4434,6 +5396,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -4442,6 +5412,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -4460,6 +5441,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -4467,6 +5454,15 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -4475,6 +5471,13 @@ class SparseReconstructorTest {
                     estimatedMetricCamera2 = currentCamera;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -4482,6 +5485,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -4491,6 +5504,13 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -4499,21 +5519,41 @@ class SparseReconstructorTest {
                     SparseReconstructorTest.this.scale = scale;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     SparseReconstructorTest.this.failed = true;
@@ -4601,10 +5641,14 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in three views when the initial cameras are
+     * estimated using the essential matrix, adding views by EPnP with additional intrinsic parameters.
+     */
     @Test
-    void testGeneralPointsEssentialEPnPAdditionalIntrinsicThreeViews() throws InvalidPairOfCamerasException,
-            AlgebraException, CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsEssentialEpnpAdditionalIntrinsicThreeViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -4796,11 +5840,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < THREE_VIEWS;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -4875,6 +5935,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -4883,6 +5951,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -4891,6 +5967,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -4965,6 +6052,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -4976,6 +6069,15 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -4989,6 +6091,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -4996,6 +6105,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -5011,6 +6130,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -5024,21 +6150,41 @@ class SparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -5258,10 +6404,14 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in three views when the initial cameras are
+     * estimated using the essential matrix, adding views by EPnP with the dual absolute quadric.
+     */
     @Test
-    void testGeneralPointsEssentialEPnPDAQThreeViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsEssentialEpnpDaqThreeViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -5453,11 +6603,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < THREE_VIEWS;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -5532,6 +6698,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -5540,6 +6714,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -5548,6 +6730,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -5622,6 +6815,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -5633,6 +6832,15 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -5646,6 +6854,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -5653,6 +6868,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -5668,6 +6893,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -5681,21 +6913,41 @@ class SparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -5913,7 +7165,7 @@ class SparseReconstructorTest {
                 continue;
             }
 
-            for (int i = 0; i < numPoints2; i++) {
+            for (var i = 0; i < numPoints2; i++) {
                 if (!points3D2.get(i).equals(scaledReconstructionPoints3D.get(i + numPoints1 - start),
                         LARGE_ABSOLUTE_ERROR)) {
                     validPoints = false;
@@ -5934,10 +7186,14 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in three views when the initial cameras are
+     * estimated using the essential matrix, adding views by EPnP with the dual image of the absolute conic.
+     */
     @Test
-    void testGeneralPointsEssentialEPnPDIACThreeViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsEssentialEpnpDiacThreeViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -6148,11 +7404,27 @@ class SparseReconstructorTest {
 
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < THREE_VIEWS;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -6227,6 +7499,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -6235,6 +7515,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -6243,6 +7531,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -6283,7 +7582,7 @@ class SparseReconstructorTest {
                     final var tree = new KDTree2D(allPreviousPoints);
 
                     // search previous view tracked samples within tree
-                    var numTrackedSamples = previousViewTrackedSamples.size();
+                    final var numTrackedSamples = previousViewTrackedSamples.size();
                     Point2D point;
                     Point2D nearestPoint;
                     int nearestIndex;
@@ -6317,6 +7616,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -6328,6 +7633,15 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -6341,6 +7655,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -6348,6 +7669,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -6363,6 +7694,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -6376,21 +7714,41 @@ class SparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -6478,7 +7836,7 @@ class SparseReconstructorTest {
             if (estimatedMetricCamera3 == null) {
                 continue;
             }
-            final PinholeCamera estMetricCam3 = this.estimatedMetricCamera3.getCamera();
+            final var estMetricCam3 = this.estimatedMetricCamera3.getCamera();
             assertSame(this.estimatedMetricCamera1, estimatedEuclideanCamera1);
             assertSame(this.estimatedMetricCamera2, estimatedEuclideanCamera2);
             assertSame(this.estimatedMetricCamera3, estimatedEuclideanCamera3);
@@ -6586,10 +7944,14 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in three views when the initial cameras are
+     * estimated using the essential matrix, adding views by UPnP.
+     */
     @Test
-    void testGeneralPointsEssentialUPnPThreeViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsEssentialUpnpThreeViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -6780,11 +8142,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < THREE_VIEWS;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -6859,6 +8237,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -6867,6 +8253,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -6875,6 +8269,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -6949,6 +8354,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -6960,6 +8371,15 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -6973,6 +8393,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -6980,6 +8407,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -6995,6 +8432,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -7008,21 +8452,41 @@ class SparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -7249,10 +8713,14 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the scene is reconstructed from general points in three views when the initial cameras are
+     * estimated using the essential matrix, adding views by DLT.
+     */
     @Test
-    void testGeneralPointsEssentialDLTThreeViews() throws InvalidPairOfCamerasException, AlgebraException,
-            CameraException, com.irurueta.geometry.estimators.NotReadyException,
-            com.irurueta.geometry.NotAvailableException {
+    void start_whenGeneralPointsEssentialDltThreeViews_reconstructsScene()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException,
+            com.irurueta.geometry.estimators.NotReadyException, com.irurueta.geometry.NotAvailableException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -7443,11 +8911,27 @@ class SparseReconstructorTest {
             }
 
             final var listener = new SparseReconstructorListener() {
+                /**
+                 * Reports whether the test has more views to process.
+                 *
+                 * @param reconstructor reconstructor asking for views.
+                 * @return true while not all views of the test have been processed.
+                 */
                 @Override
                 public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
-                    return viewCount < 3;
+                    return viewCount < THREE_VIEWS;
                 }
 
+                /**
+                 * Supplies the projected points of the requested view as samples.
+                 *
+                 * @param reconstructor reconstructor asking for samples.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view, filled by this method.
+                 * @param currentViewTrackedSamples samples tracked in the current view, filled by this method.
+                 * @param currentViewNewlySpawnedSamples samples first seen in the current view, filled by this method.
+                 */
                 @Override
                 public void onRequestSamples(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -7522,6 +9006,14 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Counts an accepted view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the accepted view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesAccepted(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -7530,6 +9022,14 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Counts a rejected view.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param viewId id of the rejected view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 */
                 @Override
                 public void onSamplesRejected(
                         final SparseReconstructor reconstructor, final int viewId,
@@ -7538,6 +9038,17 @@ class SparseReconstructorTest {
                     viewCount++;
                 }
 
+                /**
+                 * Supplies the matches between the samples of the previous and current views.
+                 *
+                 * @param reconstructor reconstructor asking for matches.
+                 * @param allPreviousViewSamples all samples of the previous view.
+                 * @param previousViewTrackedSamples samples tracked in the previous view.
+                 * @param currentViewTrackedSamples samples tracked in the current view.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param matches list to be filled with the matches.
+                 */
                 @Override
                 public void onRequestMatches(
                         final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
@@ -7612,6 +9123,12 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated fundamental matrix.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param estimatedFundamentalMatrix estimated fundamental matrix.
+                 */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final SparseReconstructor reconstructor,
@@ -7623,6 +9140,15 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the estimated metric cameras.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onMetricCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -7636,6 +9162,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the metric stratum.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param matches matches used for the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onMetricReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -7643,6 +9176,16 @@ class SparseReconstructorTest {
                     metricReconstructedPoints = points;
                 }
 
+                /**
+                 * Keeps the estimated Euclidean cameras and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param previousViewId id of the previous view.
+                 * @param currentViewId id of the current view.
+                 * @param scale scale of the reconstruction.
+                 * @param previousCamera camera of the previous view.
+                 * @param currentCamera camera of the current view.
+                 */
                 @Override
                 public void onEuclideanCameraEstimated(
                         final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
@@ -7658,6 +9201,13 @@ class SparseReconstructorTest {
                     }
                 }
 
+                /**
+                 * Keeps the points reconstructed in the Euclidean stratum and their scale.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 * @param scale scale of the reconstruction.
+                 * @param points reconstructed points.
+                 */
                 @Override
                 public void onEuclideanReconstructedPointsEstimated(
                         final SparseReconstructor reconstructor, final double scale,
@@ -7671,21 +9221,41 @@ class SparseReconstructorTest {
                     euclideanReconstructedPoints = points;
                 }
 
+                /**
+                 * Records that the reconstruction has started.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onStart(final SparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /**
+                 * Records that the reconstruction has finished.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFinish(final SparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /**
+                 * Records that the reconstruction has been cancelled.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onCancel(final SparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /**
+                 * Records that the reconstruction has failed.
+                 *
+                 * @param reconstructor reconstructor notifying the event.
+                 */
                 @Override
                 public void onFail(final SparseReconstructor reconstructor) {
                     failed = true;
@@ -7922,6 +9492,9 @@ class SparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Clears the data collected by the reconstructor listeners before a new attempt.
+     */
     private void reset() {
         viewCount = 0;
         estimatedFundamentalMatrix = estimatedFundamentalMatrix2 = null;

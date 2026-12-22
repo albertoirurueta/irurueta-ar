@@ -22,10 +22,21 @@ import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for {@link CirclesPattern2D}.
+ */
 class CirclesPattern2DTest {
 
+    /**
+     * Number of columns and rows of the grid used to check ideal points.
+     */
+    private static final int GRID_SIZE = 3;
+
+    /**
+     * Checks the default values of a new pattern.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var pattern = new CirclesPattern2D();
 
         // check default values
@@ -36,102 +47,137 @@ class CirclesPattern2DTest {
         assertEquals(CirclesPattern2D.DEFAULT_NUMBER_OF_POINTS, pattern.getNumberOfPoints());
     }
 
+    /**
+     * Checks the default point separation.
+     */
     @Test
-    void testGetSetPointSeparation() {
+    void getPointSeparation_whenDefault_returnsDefaultValue() {
         final var pattern = new CirclesPattern2D();
 
-        // check default value
         assertEquals(CirclesPattern2D.DEFAULT_POINT_SEPARATION, pattern.getPointSeparation(), 0.0);
+    }
 
-        // set new value
+    /**
+     * Checks that the point separation can be modified.
+     */
+    @Test
+    void setPointSeparation_whenValid_updatesValue() {
+        final var pattern = new CirclesPattern2D();
+
         pattern.setPointSeparation(1.0);
 
-        // check correctness
         assertEquals(1.0, pattern.getPointSeparation(), 0.0);
+    }
 
-        // force IllegalArgumentException
+    /**
+     * Checks that an invalid point separation is rejected.
+     */
+    @Test
+    void setPointSeparation_whenTooSmall_throwsIllegalArgumentException() {
+        final var pattern = new CirclesPattern2D();
+
         assertThrows(IllegalArgumentException.class, () -> pattern.setPointSeparation(0.0));
     }
 
+    /**
+     * Checks the default number of columns.
+     */
     @Test
-    void testGetSetCols() {
+    void getCols_whenDefault_returnsDefaultValue() {
         final var pattern = new CirclesPattern2D();
 
-        // check default value
         assertEquals(CirclesPattern2D.DEFAULT_COLS, pattern.getCols());
         assertEquals(CirclesPattern2D.DEFAULT_NUMBER_OF_POINTS, pattern.getNumberOfPoints());
+    }
 
-        // set new value
+    /**
+     * Checks that the number of columns can be modified.
+     */
+    @Test
+    void setCols_whenValid_updatesValue() {
+        final var pattern = new CirclesPattern2D();
+
         pattern.setCols(2);
 
-        // check correctness
         assertEquals(2, pattern.getCols());
         assertEquals(pattern.getRows() * pattern.getCols(), pattern.getNumberOfPoints());
+    }
 
-        // force IllegalArgumentException
+    /**
+     * Checks that an invalid number of columns is rejected.
+     */
+    @Test
+    void setCols_whenTooSmall_throwsIllegalArgumentException() {
+        final var pattern = new CirclesPattern2D();
+
         assertThrows(IllegalArgumentException.class, () -> pattern.setCols(1));
     }
 
+    /**
+     * Checks the default number of rows.
+     */
     @Test
-    void testGetSetRows() {
+    void getRows_whenDefault_returnsDefaultValue() {
         final var pattern = new CirclesPattern2D();
 
-        // check default value
         assertEquals(CirclesPattern2D.DEFAULT_ROWS, pattern.getRows());
         assertEquals(CirclesPattern2D.DEFAULT_NUMBER_OF_POINTS, pattern.getNumberOfPoints());
+    }
 
-        // set new value
+    /**
+     * Checks that the number of rows can be modified.
+     */
+    @Test
+    void setRows_whenValid_updatesValue() {
+        final var pattern = new CirclesPattern2D();
+
         pattern.setRows(2);
 
-        // check correctness
         assertEquals(2, pattern.getRows());
         assertEquals(pattern.getRows() * pattern.getCols(), pattern.getNumberOfPoints());
+    }
 
-        // force IllegalArgumentException
+    /**
+     * Checks that an invalid number of rows is rejected.
+     */
+    @Test
+    void setRows_whenTooSmall_throwsIllegalArgumentException() {
+        final var pattern = new CirclesPattern2D();
+
         assertThrows(IllegalArgumentException.class, () -> pattern.setRows(1));
     }
 
+    /**
+     * Checks the positions of the ideal points.
+     */
     @Test
-    void testGetIdealPoints() {
+    void getIdealPoints_whenSquareGrid_returnsAsymmetricGridPositions() {
         final var pattern = new CirclesPattern2D();
         pattern.setPointSeparation(1.0);
-        pattern.setCols(3);
-        pattern.setRows(3);
+        pattern.setCols(GRID_SIZE);
+        pattern.setRows(GRID_SIZE);
 
         final var points = pattern.getIdealPoints();
 
-        assertEquals(0.0, points.get(0).getInhomX(), 0.0);
-        assertEquals(0.0, points.get(0).getInhomY(), 0.0);
-
-        assertEquals(2.0, points.get(1).getInhomX(), 0.0);
-        assertEquals(0.0, points.get(1).getInhomY(), 0.0);
-
-        assertEquals(4.0, points.get(2).getInhomX(), 0.0);
-        assertEquals(0.0, points.get(2).getInhomY(), 0.0);
-
-        assertEquals(1.0, points.get(3).getInhomX(), 0.0);
-        assertEquals(1.0, points.get(3).getInhomY(), 0.0);
-
-        assertEquals(3.0, points.get(4).getInhomX(), 0.0);
-        assertEquals(1.0, points.get(4).getInhomY(), 0.0);
-
-        assertEquals(5.0, points.get(5).getInhomX(), 0.0);
-        assertEquals(1.0, points.get(5).getInhomY(), 0.0);
-
-        assertEquals(0.0, points.get(6).getInhomX(), 0.0);
-        assertEquals(2.0, points.get(6).getInhomY(), 0.0);
-
-        assertEquals(2.0, points.get(7).getInhomX(), 0.0);
-        assertEquals(2.0, points.get(7).getInhomY(), 0.0);
-
-        assertEquals(4.0, points.get(8).getInhomX(), 0.0);
-        assertEquals(2.0, points.get(8).getInhomY(), 0.0);
+        // markers are placed on an asymmetric grid, listed row by row
+        final var expected = new double[][]{
+                {0.0, 0.0}, {2.0, 0.0}, {4.0, 0.0},
+                {1.0, 1.0}, {3.0, 1.0}, {5.0, 1.0},
+                {0.0, 2.0}, {2.0, 2.0}, {4.0, 2.0}};
+        for (var i = 0; i < expected.length; i++) {
+            final var point = points.get(i);
+            assertEquals(expected[i][0], point.getInhomX(), 0.0);
+            assertEquals(expected[i][1], point.getInhomY(), 0.0);
+        }
 
         assertEquals(points.size(), pattern.getNumberOfPoints());
     }
 
+    /**
+     * Checks that serialization preserves the grid settings.
+     */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void serialize_whenDeserialized_preservesValues() throws IOException, ClassNotFoundException {
         final var pattern1 = new CirclesPattern2D();
 
         // set new values

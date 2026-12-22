@@ -29,25 +29,46 @@ import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@link EstimatedCamera}.
+ */
 class EstimatedCameraTest {
 
+    /** Minimum random rotation angle, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+    /** Maximum random rotation angle, in degrees. */
     private static final double MAX_ANGLE_DEGREES = 30.0;
 
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /** Minimum random skewness. */
     private static final double MIN_SKEWNESS = -1.0;
+    /** Maximum random skewness. */
     private static final double MAX_SKEWNESS = 1.0;
 
+    /** Minimum random principal point coordinate. */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+    /** Maximum random principal point coordinate. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /** Minimum random camera center coordinate. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+    /** Maximum random camera center coordinate. */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /** Quality score set on the instance under test. */
+    private static final double NEW_QUALITY_SCORE = 5.0;
+    /** Quality score of the serialized instance. */
+    private static final double SERIALIZED_QUALITY_SCORE = 0.5;
+
+    /**
+     * Checks the values of a newly created instance.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var ec = new EstimatedCamera();
 
         // check default values
@@ -58,80 +79,123 @@ class EstimatedCameraTest {
         assertNull(ec.getCovariance());
     }
 
+    /**
+     * Checks the default identifier.
+     */
     @Test
-    void testGetSetId() {
+    void getId_whenDefault_returnsNull() {
         final var ec = new EstimatedCamera();
 
-        // check default value
         assertNull(ec.getId());
+    }
 
-        // set new value
+    /**
+     * Checks that the identifier can be modified.
+     */
+    @Test
+    void setId_whenValid_updatesValue() {
+        final var ec = new EstimatedCamera();
+
         ec.setId("id");
 
-        // check correctness
         assertEquals("id", ec.getId());
     }
 
+    /**
+     * Checks the default view identifier.
+     */
     @Test
-    void testGetSetViewId() {
+    void getViewId_whenDefault_returnsZero() {
         final var ec = new EstimatedCamera();
 
-        // check default value
         assertEquals(0, ec.getViewId());
+    }
 
-        // set new value
+    /**
+     * Checks that the view identifier can be modified.
+     */
+    @Test
+    void setViewId_whenValid_updatesValue() {
+        final var ec = new EstimatedCamera();
+
         ec.setViewId(1);
 
-        // check
         assertEquals(1, ec.getViewId());
     }
 
+    /**
+     * Checks the default camera.
+     */
     @Test
-    void testGetSetCamera() {
+    void getCamera_whenDefault_returnsNull() {
         final var ec = new EstimatedCamera();
 
-        // check default value
         assertNull(ec.getCamera());
+    }
 
-        // set new value
+    /**
+     * Checks that the camera can be modified.
+     */
+    @Test
+    void setCamera_whenValid_updatesValue() {
+        final var ec = new EstimatedCamera();
+
         final var camera = new PinholeCamera();
         ec.setCamera(camera);
 
-        // check correctness
         assertSame(camera, ec.getCamera());
     }
 
+    /**
+     * Checks the default quality score.
+     */
     @Test
-    void testGetSetQualityScore() {
+    void getQualityScore_whenDefault_returnsDefaultValue() {
         final var ec = new EstimatedCamera();
 
-        // check default value
         assertEquals(EstimatedCamera.DEFAULT_QUALITY_SCORE, ec.getQualityScore(), 0.0);
-
-        // set new value
-        ec.setQualityScore(5.0);
-
-        // check correctness
-        assertEquals(5.0, ec.getQualityScore(), 0.0);
     }
 
+    /**
+     * Checks that the quality score can be modified.
+     */
     @Test
-    void testGetSetCovariance() throws WrongSizeException {
+    void setQualityScore_whenValid_updatesValue() {
         final var ec = new EstimatedCamera();
 
-        // check default value
-        assertNull(ec.getCovariance());
+        ec.setQualityScore(NEW_QUALITY_SCORE);
 
-        // set new value
+        assertEquals(NEW_QUALITY_SCORE, ec.getQualityScore(), 0.0);
+    }
+
+    /**
+     * Checks the default covariance.
+     */
+    @Test
+    void getCovariance_whenDefault_returnsNull() {
+        final var ec = new EstimatedCamera();
+
+        assertNull(ec.getCovariance());
+    }
+
+    /**
+     * Checks that the covariance can be modified.
+     */
+    @Test
+    void setCovariance_whenValid_updatesValue() throws WrongSizeException {
+        final var ec = new EstimatedCamera();
+
         final var cov = new Matrix(12, 12);
         ec.setCovariance(cov);
 
-        // check correctness
         assertSame(cov, ec.getCovariance());
     }
 
+    /**
+     * Checks that all values survive serialization and deserialization.
+     */
     @Test
-    void testSerializeDeserialize() throws WrongSizeException, IOException, ClassNotFoundException {
+    void serialize_whenAllValuesSet_preservesValues() throws WrongSizeException, IOException, ClassNotFoundException {
         final var ec1 = new EstimatedCamera();
 
         // set new values
@@ -162,7 +226,7 @@ class EstimatedCameraTest {
         final var camera = new PinholeCamera(intrinsic, rotation, center);
 
         ec1.setCamera(camera);
-        ec1.setQualityScore(0.5);
+        ec1.setQualityScore(SERIALIZED_QUALITY_SCORE);
 
         final var cov = new Matrix(12, 12);
         ec1.setCovariance(cov);
@@ -171,7 +235,7 @@ class EstimatedCameraTest {
         assertEquals("id", ec1.getId());
         assertEquals(1, ec1.getViewId());
         assertSame(camera, ec1.getCamera());
-        assertEquals(0.5, ec1.getQualityScore(), 0.0);
+        assertEquals(SERIALIZED_QUALITY_SCORE, ec1.getQualityScore(), 0.0);
         assertSame(cov, ec1.getCovariance());
 
         // serialize and deserialize

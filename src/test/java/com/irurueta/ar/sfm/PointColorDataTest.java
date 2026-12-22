@@ -21,51 +21,82 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
+/**
+ * Tests {@link PointColorData}.
+ */
 class PointColorDataTest {
 
+    /** Quality score set on the instances under test. */
+    private static final double NEW_QUALITY_SCORE = 5.0;
+
+    /**
+     * Checks the values of a newly created instance.
+     */
     @Test
-    void testConstructor() {
-        final var data = new CustomPointColorData();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var data = createPointColorData();
 
         // check default value
         assertNull(data.getId());
         assertEquals(PointColorData.DEFAULT_QUALITY_SCORE, data.getQualityScore(), 0.0);
     }
 
+    /**
+     * Checks the default identifier.
+     */
     @Test
-    void testGetSetId() {
-        final var data = new CustomPointColorData();
+    void getId_whenDefault_returnsNull() {
+        final var data = createPointColorData();
 
-        // check default value
         assertNull(data.getId());
+    }
 
-        // set new value
+    /**
+     * Checks that the identifier can be modified.
+     */
+    @Test
+    void setId_whenValid_updatesValue() {
+        final var data = createPointColorData();
+
         data.setId("id");
 
-        // check correctness
         assertEquals("id", data.getId());
     }
 
+    /**
+     * Checks the default quality score.
+     */
     @Test
-    void testGetSetQualityScore() {
-        final var data = new CustomPointColorData();
+    void getQualityScore_whenDefault_returnsDefaultValue() {
+        final var data = createPointColorData();
 
-        // check default value
         assertEquals(PointColorData.DEFAULT_QUALITY_SCORE, data.getQualityScore(), 0.0);
-
-        // set new value
-        data.setQualityScore(5.0);
-
-        // check correctness
-        assertEquals(5.0, data.getQualityScore(), 0.0);
     }
 
+    /**
+     * Checks that the quality score can be modified.
+     */
     @Test
-    void testAverage() {
-        final var data1 = new CustomPointColorData();
-        final var data2 = new CustomPointColorData();
-        final var data3 = new CustomPointColorData();
+    void setQualityScore_whenValid_updatesValue() {
+        final var data = createPointColorData();
+
+        data.setQualityScore(NEW_QUALITY_SCORE);
+
+        assertEquals(NEW_QUALITY_SCORE, data.getQualityScore(), 0.0);
+    }
+
+    /**
+     * Checks that averaging color data can be invoked.
+     */
+    @Test
+    void average_whenInvoked_doesNotFail() {
+        final var data1 = createPointColorData();
+        final var data2 = createPointColorData();
+        final var data3 = createPointColorData();
 
         data1.average(data2, data3);
 
@@ -74,17 +105,20 @@ class PointColorDataTest {
         assertNotNull(data3);
     }
 
+    /**
+     * Checks that all values survive serialization and deserialization.
+     */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void serialize_whenAllValuesSet_preservesValues() throws IOException, ClassNotFoundException {
         final var data1 = new CustomPointColorData();
 
         // set new values
         data1.setId("id");
-        data1.setQualityScore(5.0);
+        data1.setQualityScore(NEW_QUALITY_SCORE);
 
         // check correctness
         assertEquals("id", data1.getId());
-        assertEquals(5.0, data1.getQualityScore(), 0.0);
+        assertEquals(NEW_QUALITY_SCORE, data1.getQualityScore(), 0.0);
 
         // serialize and deserialize
         final var bytes = SerializationHelper.serialize(data1);
@@ -94,8 +128,26 @@ class PointColorDataTest {
         assertEquals(data1.getQualityScore(), data2.getQualityScore(), 0.0);
     }
 
-    public static class CustomPointColorData extends PointColorData {
+    /**
+     * Creates a color data mock that runs the real constructor and concrete methods.
+     *
+     * @return a new color data mock.
+     */
+    private static PointColorData createPointColorData() {
+        return mock(PointColorData.class, withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
+    }
 
+    /**
+     * Serializable color data. A Mockito mock is not reliably serializable, so serialization tests use this subclass.
+     */
+    private static final class CustomPointColorData extends PointColorData {
+
+        /**
+         * Does nothing, since averaging is not exercised by these tests.
+         *
+         * @param other  color data to be averaged with this instance.
+         * @param result instance where the average would be stored.
+         */
         @Override
         public void average(final PointColorData other, final PointColorData result) {
             // no action needed

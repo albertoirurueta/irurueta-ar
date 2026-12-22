@@ -26,6 +26,9 @@ import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,41 +36,96 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
-class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstimatorListener {
+/** Tests for {@link LMSEImageOfAbsoluteConicEstimator}. */
+@ExtendWith(MockitoExtension.class)
+class LMSEImageOfAbsoluteConicEstimatorTest {
 
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 3.0;
+
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 10.0;
 
+    /** Minimum random skewness. */
     private static final double MIN_SKEWNESS = -0.01;
+
+    /** Maximum random skewness. */
     private static final double MAX_SKEWNESS = 0.01;
 
+    /** Minimum random principal point coordinate. */
     private static final double MIN_PRINCIPAL_POINT = -0.2;
+
+    /** Maximum random principal point coordinate. */
     private static final double MAX_PRINCIPAL_POINT = 0.2;
 
+    /** Minimum random Euler angle in degrees. */
     private static final double MIN_ANGLE_DEGREES = -10.0;
+
+    /** Maximum random Euler angle in degrees. */
     private static final double MAX_ANGLE_DEGREES = 10.0;
 
+    /** Number of inhomogeneous coordinates of a 3D point. */
     private static final int INHOM_3D_COORDS = 3;
 
+    /** Minimum random camera center coordinate. */
     private static final double MIN_RANDOM_VALUE = -50.0;
+
+    /** Maximum random camera center coordinate. */
     private static final double MAX_RANDOM_VALUE = -10.0;
 
+    /** Small absolute error. */
     private static final double ABSOLUTE_ERROR = 5e-6;
+
+    /** Large absolute error. */
     private static final double LARGE_ABSOLUTE_ERROR = 5e-3;
+
+    /** Very large absolute error. */
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 5e-1;
+
+    /** Ultra large absolute error. */
     private static final double ULTRA_LARGE_ABSOLUTE_ERROR = 3.0;
 
+    /** Number of random trials of each estimation test. */
     private static final int TIMES = 50;
 
-    private int estimateStart;
-    private int estimateEnd;
-    private int estimationProgressChange;
+    /** Homographies required when no constraint is assumed. */
+    private static final int NO_CONSTRAINTS_HOMOGRAPHIES = 3;
 
+    /** Homographies used to estimate an LMSE solution. */
+    private static final int LMSE_HOMOGRAPHIES = 50;
+
+    /** Non-default focal distance aspect ratio. */
+    private static final double NEW_FOCAL_DISTANCE_ASPECT_RATIO = 0.5;
+
+    /** Maximum ratio of failed trials without LMSE. */
+    private static final double MAX_FAILED_RATIO_NO_LMSE = 0.6;
+
+    /** Minimum ratio of successful trials without LMSE. */
+    private static final double MIN_SUCCEEDED_RATIO_NO_LMSE = 0.4;
+
+    /** Maximum ratio of failed trials with LMSE. */
+    private static final double MAX_FAILED_RATIO_LMSE = 0.75;
+
+    /** Minimum ratio of successful trials with LMSE. */
+    private static final double MIN_SUCCEEDED_RATIO_LMSE = 0.25;
+
+    /** Maximum ratio of failed trials without LMSE and principal point at origin. */
+    private static final double MAX_FAILED_RATIO_PRINCIPAL_POINT_NO_LMSE = 0.5;
+
+    /** Minimum ratio of successful trials without LMSE and principal point at origin. */
+    private static final double MIN_SUCCEEDED_RATIO_PRINCIPAL_POINT_NO_LMSE = 0.5;
+
+    /** Listener notified by the estimators under test. */
+    @Mock
+    private ImageOfAbsoluteConicEstimatorListener listener;
+
+    /** Checks the constructor without arguments. */
     @Test
-    void testConstructor() {
-        // test constructor without arguments
-        var estimator = new LMSEImageOfAbsoluteConicEstimator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
         // check default values
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -84,9 +142,12 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
         assertFalse(estimator.isReady());
         assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
+    }
 
-        // test constructor with listener
-        estimator = new LMSEImageOfAbsoluteConicEstimator(this);
+    /** Checks the constructor with a listener. */
+    @Test
+    void constructor_whenListener_setsDefaultValuesAndListener() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator(listener);
 
         // check default values
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -97,20 +158,19 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertNull(estimator.getHomographies());
         assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
         assertFalse(estimator.isReady());
         assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
+    }
 
-        // test constructor with homographies
-        final var homographies = new ArrayList<Transformation2D>();
-        homographies.add(new ProjectiveTransformation2D());
-        homographies.add(new ProjectiveTransformation2D());
-        homographies.add(new ProjectiveTransformation2D());
-
-        estimator = new LMSEImageOfAbsoluteConicEstimator(homographies);
+    /** Checks the constructor with homographies. */
+    @Test
+    void constructor_whenHomographies_setsDefaultValuesAndHomographies() {
+        final var homographies = createIdentityHomographies();
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies);
 
         // check default values
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -127,16 +187,13 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
         assertTrue(estimator.isReady());
         assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
+    }
 
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> new LMSEImageOfAbsoluteConicEstimator((List<Transformation2D>) null));
-
-        final var emptyHomographies = new ArrayList<Transformation2D>();
-        assertThrows(IllegalArgumentException.class, () -> new LMSEImageOfAbsoluteConicEstimator(emptyHomographies));
-
-        // test constructor with homographies and listener
-        estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, this);
+    /** Checks the constructor with homographies and a listener. */
+    @Test
+    void constructor_whenHomographiesAndListener_setsDefaultValuesHomographiesAndListener() {
+        final var homographies = createIdentityHomographies();
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
 
         // check default values
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -147,138 +204,220 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertSame(estimator.getHomographies(), homographies);
         assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
         assertTrue(estimator.isReady());
         assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
+    }
 
-        // Force IllegalArgumentException
+    /** Checks that constructors reject null homographies. */
+    @Test
+    void constructor_whenNullHomographies_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class,
                 () -> new LMSEImageOfAbsoluteConicEstimator((List<Transformation2D>) null));
-        assertThrows(IllegalArgumentException.class, () -> new LMSEImageOfAbsoluteConicEstimator(emptyHomographies));
+        assertThrows(IllegalArgumentException.class,
+                () -> new LMSEImageOfAbsoluteConicEstimator((List<Transformation2D>) null, listener));
     }
 
+    /** Checks that constructors reject empty homographies. */
     @Test
-    void testIsSetZeroSkewness() throws LockedException {
+    void constructor_whenEmptyHomographies_throwsIllegalArgumentException() {
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        assertThrows(IllegalArgumentException.class, () -> new LMSEImageOfAbsoluteConicEstimator(emptyHomographies));
+        assertThrows(IllegalArgumentException.class,
+                () -> new LMSEImageOfAbsoluteConicEstimator(emptyHomographies, listener));
+    }
+
+    /** Checks the default value of isZeroSkewness. */
+    @Test
+    void isZeroSkewness_whenDefault_returnsDefaultValue() {
         final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
-        // check default value
-        assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS,
+                estimator.isZeroSkewness());
+    }
 
-        // set new value
+    /** Checks that setZeroSkewness updates the value. */
+    @Test
+    void setZeroSkewness_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
         estimator.setZeroSkewness(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS);
 
-        // check correctness
-        assertEquals(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS,
+                estimator.isZeroSkewness());
     }
 
+    /** Checks the default value of isPrincipalPointAtOrigin. */
     @Test
-    void testIsSetPrincipalPointAtOrigin() throws LockedException {
+    void isPrincipalPointAtOrigin_whenDefault_returnsDefaultValue() {
         final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
+    }
 
-        // set new value
+    /** Checks that setPrincipalPointAtOrigin updates the value. */
+    @Test
+    void setPrincipalPointAtOrigin_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
         estimator.setPrincipalPointAtOrigin(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN);
 
-        // check correctness
         assertEquals(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
     }
 
+    /** Checks the default value of isFocalDistanceAspectRatioKnown. */
     @Test
-    void testIsFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_returnsDefaultValue() {
         final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
                 estimator.isFocalDistanceAspectRatioKnown());
-
-        // set new value
-        estimator.setFocalDistanceAspectRatioKnown(
-                !LMSEImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN);
     }
 
+    /** Checks that setFocalDistanceAspectRatioKnown updates the value. */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void setFocalDistanceAspectRatioKnown_whenValid_updatesValue() throws LockedException {
         final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
-        // check default value
+        estimator.setFocalDistanceAspectRatioKnown(
+                !LMSEImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN);
+
+        assertEquals(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+    }
+
+    /** Checks the default value of isLMSESolutionAllowed. */
+    @Test
+    void isLMSESolutionAllowed_whenDefault_returnsDefaultValue() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
+        assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION,
+                estimator.isLMSESolutionAllowed());
+    }
+
+    /** Checks that setLMSESolutionAllowed updates the value. */
+    @Test
+    void setLMSESolutionAllowed_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
+        estimator.setLMSESolutionAllowed(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION);
+
+        assertEquals(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION,
+                estimator.isLMSESolutionAllowed());
+    }
+
+    /** Checks the default focal distance aspect ratio. */
+    @Test
+    void getFocalDistanceAspectRatio_whenDefault_returnsDefaultValue() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
         assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
 
-        // set new value
-        estimator.setFocalDistanceAspectRatio(0.5);
+    /** Checks that the focal distance aspect ratio is updated. */
+    @Test
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
-        // check correctness
-        assertEquals(0.5, estimator.getFocalDistanceAspectRatio(), 0.0);
+        estimator.setFocalDistanceAspectRatio(NEW_FOCAL_DISTANCE_ASPECT_RATIO);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_FOCAL_DISTANCE_ASPECT_RATIO, estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
+
+    /** Checks that a zero focal distance aspect ratio is rejected. */
+    @Test
+    void setFocalDistanceAspectRatio_whenZero_throwsIllegalArgumentException() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setFocalDistanceAspectRatio(0.0));
     }
 
+    /** Checks that there is no listener by default. */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /** Checks that the listener is updated. */
     @Test
-    void testGetSetHomographiesAndIsReady() throws LockedException {
+    void setListener_whenValid_updatesValue() throws LockedException {
         final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
-        // check default value
-        assertNull(estimator.getHomographies());
-        assertFalse(estimator.isReady());
+        estimator.setListener(listener);
 
-        // set new value
-        final var homographies = new ArrayList<Transformation2D>();
-        homographies.add(new ProjectiveTransformation2D());
-        homographies.add(new ProjectiveTransformation2D());
-        homographies.add(new ProjectiveTransformation2D());
+        assertSame(listener, estimator.getListener());
+    }
+
+    /** Checks that there are no homographies by default. */
+    @Test
+    void getHomographies_whenDefault_returnsNull() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
+        assertNull(estimator.getHomographies());
+    }
+
+    /** Checks that an estimator without homographies is not ready. */
+    @Test
+    void isReady_whenNoHomographies_returnsFalse() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
+        assertFalse(estimator.isReady());
+    }
+
+    /** Checks that homographies are updated. */
+    @Test
+    void setHomographies_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+        final var homographies = createIdentityHomographies();
 
         estimator.setHomographies(homographies);
 
-        // check correctness
         assertSame(homographies, estimator.getHomographies());
-        assertTrue(estimator.isReady());
+    }
 
-        // Force IllegalArgumentException
+    /** Checks that an estimator with homographies is ready. */
+    @Test
+    void isReady_whenHomographiesSet_returnsTrue() throws LockedException {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+        final var homographies = createIdentityHomographies();
+
+        estimator.setHomographies(homographies);
+
+        assertTrue(estimator.isReady());
+    }
+
+    /** Checks that null homographies are rejected. */
+    @Test
+    void setHomographies_whenNull_throwsIllegalArgumentException() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographies(null));
+    }
+
+    /** Checks that empty homographies are rejected. */
+    @Test
+    void setHomographies_whenEmpty_throwsIllegalArgumentException() {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
 
         final var emptyHomographies = new ArrayList<Transformation2D>();
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographies(emptyHomographies));
     }
 
+    /** Estimates the IAC on random data: no constraints and no LMSE. */
     @Test
-    void testIsSetLMSESolutionAllowed() throws LockedException {
-        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+    void estimate_whenNoConstraintsAndNoLmse_estimatesIac()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
+            RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
 
-        // check default value
-        assertEquals(LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
-
-        // set new value
-        estimator.setLMSESolutionAllowed(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION);
-
-        // check correctness
-        assertEquals(!LMSEImageOfAbsoluteConicEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
-    }
-
-    @Test
-    void testEstimateNoConstraintsAndNoLMSE() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
-            NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -334,7 +473,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            for (var i = 0; i < 3; i++) {
+            for (var i = 0; i < NO_CONSTRAINTS_HOMOGRAPHIES; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -363,28 +502,26 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(false);
             estimator.setPrincipalPointAtOrigin(false);
             estimator.setFocalDistanceAspectRatioKnown(false);
 
-            assertEquals(3, estimator.getMinNumberOfRequiredHomographies());
+            assertEquals(NO_CONSTRAINTS_HOMOGRAPHIES, estimator.getMinNumberOfRequiredHomographies());
 
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -549,14 +686,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.6);
-        assertTrue(succeededRatio >= 0.4);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_NO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_NO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: no constraints and LMSE. */
     @Test
-    void testEstimateNoConstraintsAndLMSE() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
-            NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+    void estimate_whenNoConstraintsAndLmse_estimatesIac()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
+            RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -614,7 +755,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // created intrinsic parameters in order to obtain 50 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < LMSE_HOMOGRAPHIES; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -643,28 +784,26 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(false);
             estimator.setPrincipalPointAtOrigin(false);
             estimator.setFocalDistanceAspectRatioKnown(false);
 
-            assertEquals(3, estimator.getMinNumberOfRequiredHomographies());
+            assertEquals(NO_CONSTRAINTS_HOMOGRAPHIES, estimator.getMinNumberOfRequiredHomographies());
 
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -792,14 +931,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: zero skewness and no LMSE. */
     @Test
-    void testEstimateZeroSkewnessAndNoLMSE() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
-            NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+    void estimate_whenZeroSkewnessAndNoLmse_estimatesIac()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
+            RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -884,7 +1027,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(false);
@@ -896,17 +1039,15 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1031,14 +1172,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.6);
-        assertTrue(succeededRatio >= 0.4);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_NO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_NO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: zero skewness and LMSE. */
     @Test
-    void testEstimateZeroSkewnessAndLMSE() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
-            NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+    void estimate_whenZeroSkewnessAndLmse_estimatesIac()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
+            RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -1094,7 +1239,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < LMSE_HOMOGRAPHIES; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -1123,7 +1268,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(false);
@@ -1134,17 +1279,15 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1265,14 +1408,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: principal point at origin and no LMSE. */
     @Test
-    void testEstimatePrincipalPointAtOriginAndNoLMSE() throws InvalidPinholeCameraIntrinsicParametersException,
-            LockedException, NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+    void estimate_whenPrincipalPointAtOriginAndNoLmse_estimatesIac()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
+            RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -1359,7 +1506,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(false);
             estimator.setPrincipalPointAtOrigin(true);
@@ -1371,17 +1518,15 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1525,14 +1670,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.5);
-        assertTrue(succeededRatio >= 0.5);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_PRINCIPAL_POINT_NO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_PRINCIPAL_POINT_NO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: principal point at origin and LMSE. */
     @Test
-    void testEstimatePrincipalPointAtOriginAndLMSE() throws InvalidPinholeCameraIntrinsicParametersException,
-            LockedException, NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+    void estimate_whenPrincipalPointAtOriginAndLmse_estimatesIac()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
+            RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -1588,7 +1737,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < LMSE_HOMOGRAPHIES; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -1617,7 +1766,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(false);
             estimator.setPrincipalPointAtOrigin(true);
@@ -1628,17 +1777,15 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1759,15 +1906,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: zero skewness principal point at origin and no LMSE. */
     @Test
-    void testEstimateZeroSkewnessPrincipalPointAtOriginAndNoLMSE()
+    void estimate_whenZeroSkewnessPrincipalPointAtOriginAndNoLmse_estimatesIac()
             throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
             RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -1852,7 +2002,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -1864,18 +2014,16 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
             assertFalse(estimator.isLocked());
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -2006,15 +2154,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.5);
-        assertTrue(succeededRatio >= 0.5);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_PRINCIPAL_POINT_NO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_PRINCIPAL_POINT_NO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: zero skewness principal point at origin and LMSE. */
     @Test
-    void testEstimateZeroSkewnessPrincipalPointAtOriginAndLMSE()
+    void estimate_whenZeroSkewnessPrincipalPointAtOriginAndLmse_estimatesIac()
             throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
             RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -2070,7 +2221,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < LMSE_HOMOGRAPHIES; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -2099,7 +2250,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -2110,17 +2261,15 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -2243,14 +2392,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: zero skewness aspect ratio known and no LMSE. */
     @Test
-    void testEstimateZeroSkewnessAspectRatioKnownAndNoLMSE() throws InvalidPinholeCameraIntrinsicParametersException,
-            LockedException, NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+    void estimate_whenZeroSkewnessAspectRatioKnownAndNoLmse_estimatesIac()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
+            RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -2334,7 +2487,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(false);
@@ -2347,17 +2500,15 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -2514,14 +2665,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.6);
-        assertTrue(succeededRatio >= 0.4);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_NO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_NO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: zero skewness aspect ratio known and LMSE. */
     @Test
-    void testEstimateZeroSkewnessAspectRatioKnownAndLMSE() throws InvalidPinholeCameraIntrinsicParametersException,
-            LockedException, NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+    void estimate_whenZeroSkewnessAspectRatioKnownAndLmse_estimatesIac()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
+            RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -2576,7 +2731,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < LMSE_HOMOGRAPHIES; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -2605,7 +2760,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(false);
@@ -2617,17 +2772,15 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -2748,15 +2901,18 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC on random data: zero skewness principal point at origin aspect ratio known and no LMSE. */
     @Test
-    void testEstimateZeroSkewnessPrincipalPointAtOriginAspectRatioKnownAndNoLMSE()
+    void estimate_whenZeroSkewnessPrincipalPointAtOriginAspectRatioKnownAndNoLmse_estimatesIac()
             throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
             RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var failed = 0;
         var succeeded = 0;
@@ -2839,7 +2995,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -2852,18 +3008,16 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
             assertFalse(estimator.isLocked());
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -2995,14 +3149,17 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.5);
-        assertTrue(succeededRatio >= 0.5);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_PRINCIPAL_POINT_NO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_PRINCIPAL_POINT_NO_LMSE);
     }
 
+    /** Estimates the IAC on random data: zero skewness principal point at origin aspect ratio known and LMSE. */
     @Test
-    void testEstimateZeroSkewnessPrincipalPointAtOriginAspectRatioKnownAndLMSE()
+    void estimate_whenZeroSkewnessPrincipalPointAtOriginAspectRatioKnownAndLmse_estimatesIac()
             throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
             RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -3057,7 +3214,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < LMSE_HOMOGRAPHIES; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -3086,7 +3243,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             }
 
             // Estimate  IAC
-            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, this);
+            final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -3098,17 +3255,15 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeast(0)).onEstimationProgressChange(eq(estimator), anyFloat());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -3239,19 +3394,21 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO_LMSE);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO_LMSE);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /** Estimates the IAC from homographies of real sampled data. */
     @Test
-    void testEstimateRealData() throws CoincidentPointsException, LockedException, NotReadyException,
+    void estimate_whenRealData_estimatesIac()
+            throws CoincidentPointsException, LockedException, NotReadyException,
             ImageOfAbsoluteConicEstimatorException, InvalidPinholeCameraIntrinsicParametersException {
         // For a QR pattern, assuming zero skewness, equal focal lengths and
         // principal point at origin on a nexus 5 device
         final var pattern = Pattern2D.create(Pattern2DType.QR);
         final var patternPoints = pattern.getIdealPoints();
-                
+        
         /*
         Sampled data (before and after centering coordinates and setting correct y-axis
         direction)
@@ -3265,7 +3422,6 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
         sampledPoints.add(new InhomogeneousPoint2D(-417.0, 550.5));
         sampledPoints.add(new InhomogeneousPoint2D(-183.0, 572.5));
         sampledPoints.add(new InhomogeneousPoint2D(-176.0, 370.5));
-
 
         // obtain homography
         final var homography = new ProjectiveTransformation2D(
@@ -3311,33 +3467,43 @@ class LMSEImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstim
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
     }
 
-    @Override
-    public void onEstimateStart(final ImageOfAbsoluteConicEstimator estimator) {
-        estimateStart++;
-        testLocked((LMSEImageOfAbsoluteConicEstimator) estimator);
+    /**
+     * Makes the listener check that the estimator is locked whenever estimation starts or ends.
+     */
+    private void assertLockedOnCallbacks() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
     }
 
-    @Override
-    public void onEstimateEnd(final ImageOfAbsoluteConicEstimator estimator) {
-        estimateEnd++;
-        testLocked((LMSEImageOfAbsoluteConicEstimator) estimator);
-    }
-
-    @Override
-    public void onEstimationProgressChange(final ImageOfAbsoluteConicEstimator estimator, final float progress) {
-        estimationProgressChange++;
-        testLocked((LMSEImageOfAbsoluteConicEstimator) estimator);
-    }
-
-    private void reset() {
-        estimateStart = estimateEnd = estimationProgressChange = 0;
-    }
-
-    private void testLocked(final LMSEImageOfAbsoluteConicEstimator estimator) {
+    /**
+     * Checks that setters of a locked estimator throw {@link LockedException}.
+     *
+     * @param estimator estimator being checked.
+     */
+    private void assertLocked(final LMSEImageOfAbsoluteConicEstimator estimator) {
         assertThrows(LockedException.class, () -> estimator.setZeroSkewness(true));
         assertThrows(LockedException.class, () -> estimator.setPrincipalPointAtOrigin(true));
-        assertThrows(LockedException.class, () -> estimator.setListener(this));
+        assertThrows(LockedException.class, () -> estimator.setListener(listener));
         assertThrows(LockedException.class, () -> estimator.setHomographies(null));
         assertThrows(LockedException.class, () -> estimator.setLMSESolutionAllowed(true));
+    }
+
+    /**
+     * Creates three identity homographies.
+     *
+     * @return a new list of homographies.
+     */
+    private static List<Transformation2D> createIdentityHomographies() {
+        final var homographies = new ArrayList<Transformation2D>();
+        homographies.add(new ProjectiveTransformation2D());
+        homographies.add(new ProjectiveTransformation2D());
+        homographies.add(new ProjectiveTransformation2D());
+        return homographies;
     }
 }

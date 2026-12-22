@@ -24,14 +24,13 @@ import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Unit tests of {@link RobustSinglePoint3DTriangulator}. */
 class RobustSinglePoint3DTriangulatorTest {
 
+    /** Factory method with method RANSAC creates a {@link RANSACRobustSinglePoint3DTriangulator}. */
     @Test
-    void testCreate() {
-        // create with method
-
-        // RANSAC
-        var triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.RANSAC);
+    void create_whenRansacMethod_returnsRANSACTriangulator() {
+        final var triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.RANSAC);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -48,9 +47,12 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.RANSAC, triangulator.getMethod());
         assertInstanceOf(RANSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // LMedS
-        triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.LMEDS);
+    /** Factory method with method LMEDS creates a {@link LMedSRobustSinglePoint3DTriangulator}. */
+    @Test
+    void create_whenLMedSMethod_returnsLMedSTriangulator() {
+        final var triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.LMEDS);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -68,9 +70,12 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.LMEDS, triangulator.getMethod());
         assertInstanceOf(LMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // MSAC
-        triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.MSAC);
+    /** Factory method with method MSAC creates a {@link MSACRobustSinglePoint3DTriangulator}. */
+    @Test
+    void create_whenMsacMethod_returnsMSACTriangulator() {
+        final var triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.MSAC);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -88,9 +93,12 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.MSAC, triangulator.getMethod());
         assertInstanceOf(MSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // PROSAC
-        triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.PROSAC);
+    /** Factory method with method PROSAC creates a {@link PROSACRobustSinglePoint3DTriangulator}. */
+    @Test
+    void create_whenProsacMethod_returnsPROSACTriangulator() {
+        final var triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.PROSAC);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -108,9 +116,12 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.PROSAC, triangulator.getMethod());
         assertInstanceOf(PROSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // PROMedS
-        triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.PROMEDS);
+    /** Factory method with method PROMEDS creates a {@link PROMedSRobustSinglePoint3DTriangulator}. */
+    @Test
+    void create_whenPROMedSMethod_returnsPROMedSTriangulator() {
+        final var triangulator = RobustSinglePoint3DTriangulator.create(RobustEstimatorMethod.PROMEDS);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -128,19 +139,17 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.PROMEDS, triangulator.getMethod());
         assertInstanceOf(PROMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // create with points, cameras and methods
+    /**
+     * Factory method with points and cameras, method RANSAC creates a {@link RANSACRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsAndCamerasAndRansacMethod_returnsRANSACTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
 
-        final var points = new ArrayList<Point2D>();
-        points.add(Point2D.create());
-        points.add(Point2D.create());
-
-        final var cameras = new ArrayList<PinholeCamera>();
-        cameras.add(new PinholeCamera());
-        cameras.add(new PinholeCamera());
-
-        // RANSAC
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.RANSAC);
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.RANSAC);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -158,9 +167,15 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.RANSAC, triangulator.getMethod());
         assertInstanceOf(RANSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // LMedS
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.LMEDS);
+    /** Factory method with points and cameras, method LMEDS creates a {@link LMedSRobustSinglePoint3DTriangulator}. */
+    @Test
+    void create_whenPointsAndCamerasAndLMedSMethod_returnsLMedSTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.LMEDS);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -178,9 +193,15 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.LMEDS, triangulator.getMethod());
         assertInstanceOf(LMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // MSAC
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.MSAC);
+    /** Factory method with points and cameras, method MSAC creates a {@link MSACRobustSinglePoint3DTriangulator}. */
+    @Test
+    void create_whenPointsAndCamerasAndMsacMethod_returnsMSACTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.MSAC);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -198,9 +219,17 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.MSAC, triangulator.getMethod());
         assertInstanceOf(MSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // PROSAC
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.PROSAC);
+    /**
+     * Factory method with points and cameras, method PROSAC creates a {@link PROSACRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsAndCamerasAndProsacMethod_returnsPROSACTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.PROSAC);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -218,9 +247,18 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.PROSAC, triangulator.getMethod());
         assertInstanceOf(PROSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // PROMedS
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.PROMEDS);
+    /**
+     * Factory method with points and cameras, method PROMEDS creates a {@link
+     * PROMedSRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsAndCamerasAndPROMedSMethod_returnsPROMedSTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, RobustEstimatorMethod.PROMEDS);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -238,12 +276,19 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.PROMEDS, triangulator.getMethod());
         assertInstanceOf(PROMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // create with points, cameras, quality scores and method
+    /**
+     * Factory method with points, cameras and quality scores, method RANSAC creates a {@link
+     * RANSACRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsCamerasAndQualityScoresAndRansacMethod_returnsRANSACTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
         final var qualityScores = new double[2];
 
-        // RANSAC
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
                 RobustEstimatorMethod.RANSAC);
 
         // check correctness
@@ -262,9 +307,19 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.RANSAC, triangulator.getMethod());
         assertInstanceOf(RANSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // LMedS
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
+    /**
+     * Factory method with points, cameras and quality scores, method LMEDS creates a {@link
+     * LMedSRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsCamerasAndQualityScoresAndLMedSMethod_returnsLMedSTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
                 RobustEstimatorMethod.LMEDS);
 
         // check correctness
@@ -283,9 +338,19 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.LMEDS, triangulator.getMethod());
         assertInstanceOf(LMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // MSAC
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
+    /**
+     * Factory method with points, cameras and quality scores, method MSAC creates a {@link
+     * MSACRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsCamerasAndQualityScoresAndMsacMethod_returnsMSACTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
                 RobustEstimatorMethod.MSAC);
 
         // check correctness
@@ -304,9 +369,19 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.MSAC, triangulator.getMethod());
         assertInstanceOf(MSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // PROSAC
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
+    /**
+     * Factory method with points, cameras and quality scores, method PROSAC creates a {@link
+     * PROSACRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsCamerasAndQualityScoresAndProsacMethod_returnsPROSACTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
                 RobustEstimatorMethod.PROSAC);
 
         // check correctness
@@ -325,9 +400,19 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.PROSAC, triangulator.getMethod());
         assertInstanceOf(PROSACRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // PROMedS
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
+    /**
+     * Factory method with points, cameras and quality scores, method PROMEDS creates a {@link
+     * PROMedSRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsCamerasAndQualityScoresAndPROMedSMethod_returnsPROMedSTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores,
                 RobustEstimatorMethod.PROMEDS);
 
         // check correctness
@@ -346,9 +431,12 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustEstimatorMethod.PROMEDS, triangulator.getMethod());
         assertInstanceOf(PROMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // test without arguments
-        triangulator = RobustSinglePoint3DTriangulator.create();
+    /** Factory method with no arguments creates a {@link PROMedSRobustSinglePoint3DTriangulator}. */
+    @Test
+    void create_whenNoArguments_returnsPROMedSTriangulator() {
+        final var triangulator = RobustSinglePoint3DTriangulator.create();
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -366,9 +454,15 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustSinglePoint3DTriangulator.DEFAULT_ROBUST_METHOD, triangulator.getMethod());
         assertInstanceOf(PROMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // test with points and cameras
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras);
+    /** Factory method with points and cameras creates a {@link PROMedSRobustSinglePoint3DTriangulator}. */
+    @Test
+    void create_whenPointsAndCamerasProvided_returnsPROMedSTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -386,9 +480,19 @@ class RobustSinglePoint3DTriangulatorTest {
         assertFalse(triangulator.isReady());
         assertEquals(RobustSinglePoint3DTriangulator.DEFAULT_ROBUST_METHOD, triangulator.getMethod());
         assertInstanceOf(PROMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
 
-        // test with points, cameras and quality scores
-        triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores);
+    /**
+     * Factory method with points, cameras and quality scores creates a {@link
+     * PROMedSRobustSinglePoint3DTriangulator}.
+     */
+    @Test
+    void create_whenPointsCamerasAndQualityScoresProvided_returnsPROMedSTriangulator() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+        final var qualityScores = new double[2];
+
+        final var triangulator = RobustSinglePoint3DTriangulator.create(points, cameras, qualityScores);
 
         // check correctness
         assertNull(triangulator.getListener());
@@ -406,5 +510,29 @@ class RobustSinglePoint3DTriangulatorTest {
         assertTrue(triangulator.isReady());
         assertEquals(RobustSinglePoint3DTriangulator.DEFAULT_ROBUST_METHOD, triangulator.getMethod());
         assertInstanceOf(PROMedSRobustSinglePoint3DTriangulator.class, triangulator);
+    }
+
+    /**
+     * Creates a list of two points.
+     *
+     * @return list of points.
+     */
+    private static ArrayList<Point2D> createPoints() {
+        final var points = new ArrayList<Point2D>();
+        points.add(Point2D.create());
+        points.add(Point2D.create());
+        return points;
+    }
+
+    /**
+     * Creates a list of two cameras.
+     *
+     * @return list of cameras.
+     */
+    private static ArrayList<PinholeCamera> createCameras() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+        return cameras;
     }
 }

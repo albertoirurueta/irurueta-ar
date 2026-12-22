@@ -22,22 +22,79 @@ import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for {@link QRPattern2D}.
+ */
 class QRPattern2DTest {
 
-    public static final double ABSOLUTE_ERROR = 1e-6;
+    /**
+     * Tolerance used to compare coordinates.
+     */
+    private static final double ABSOLUTE_ERROR = 1e-6;
 
+    /**
+     * Expected number of points of the pattern.
+     */
+    private static final int EXPECTED_NUMBER_OF_POINTS = 4;
+
+    /**
+     * Expected number of modules of each side of the code.
+     */
+    private static final int EXPECTED_NUMBER_OF_MODULES = 25;
+
+    /**
+     * Expected offset of the finder pattern origin, in modules.
+     */
+    private static final int EXPECTED_ORIGIN_OFFSET = 4;
+
+    /**
+     * Expected default width and height of the code, in meters.
+     */
+    private static final double EXPECTED_CODE_SIZE = 1.1e-2;
+
+    /**
+     * Width set on the pattern.
+     */
+    private static final double NEW_CODE_WIDTH = 5.0;
+
+    /**
+     * Height set on the pattern.
+     */
+    private static final double NEW_CODE_HEIGHT = 10.0;
+
+    /**
+     * Coordinate of the far finder patterns, in meters.
+     */
+    private static final double FINDER_PATTERN_COORDINATE = 0.00792;
+
+    /**
+     * Coordinate of the bottom-right pattern, in meters.
+     */
+    private static final double BOTTOM_RIGHT_COORDINATE = 0.0066;
+
+    /**
+     * Position of the bottom-right pattern in the list of points.
+     */
+    private static final int BOTTOM_RIGHT_INDEX = 3;
+
+    /**
+     * Checks the values of the public constants.
+     */
     @Test
-    void testConstants() {
-        assertEquals(4, QRPattern2D.NUMBER_OF_POINTS);
+    void constants_whenRead_haveExpectedValues() {
+        assertEquals(EXPECTED_NUMBER_OF_POINTS, QRPattern2D.NUMBER_OF_POINTS);
         assertEquals(2, QRPattern2D.QR_VERSION);
-        assertEquals(25, QRPattern2D.NUMBER_OF_MODULES);
-        assertEquals(4, QRPattern2D.ORIGIN_OFFSET);
-        assertEquals(1.1e-2, QRPattern2D.DEFAULT_QR_CODE_WIDTH, 0.0);
-        assertEquals(1.1e-2, QRPattern2D.DEFAULT_QR_CODE_HEIGHT, 0.0);
+        assertEquals(EXPECTED_NUMBER_OF_MODULES, QRPattern2D.NUMBER_OF_MODULES);
+        assertEquals(EXPECTED_ORIGIN_OFFSET, QRPattern2D.ORIGIN_OFFSET);
+        assertEquals(EXPECTED_CODE_SIZE, QRPattern2D.DEFAULT_QR_CODE_WIDTH, 0.0);
+        assertEquals(EXPECTED_CODE_SIZE, QRPattern2D.DEFAULT_QR_CODE_HEIGHT, 0.0);
     }
 
+    /**
+     * Checks the default values of a new pattern.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var pattern = new QRPattern2D();
 
         // check default values
@@ -47,56 +104,89 @@ class QRPattern2DTest {
         assertEquals(QRPattern2D.NUMBER_OF_POINTS, pattern.getNumberOfPoints());
     }
 
+    /**
+     * Checks the default code width.
+     */
     @Test
-    void testGetSetCodeWidth() {
+    void getCodeWidth_whenDefault_returnsDefaultValue() {
         final var pattern = new QRPattern2D();
 
-        // check default value
         assertEquals(QRPattern2D.DEFAULT_QR_CODE_WIDTH, pattern.getCodeWidth(), 0.0);
+    }
 
-        // set new value
-        pattern.setCodeWidth(5.0);
+    /**
+     * Checks that the code width can be modified.
+     */
+    @Test
+    void setCodeWidth_whenValid_updatesValue() {
+        final var pattern = new QRPattern2D();
 
-        // check correctness
-        assertEquals(5.0, pattern.getCodeWidth(), 0.0);
+        pattern.setCodeWidth(NEW_CODE_WIDTH);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_CODE_WIDTH, pattern.getCodeWidth(), 0.0);
+    }
+
+    /**
+     * Checks that an invalid code width is rejected.
+     */
+    @Test
+    void setCodeWidth_whenTooSmall_throwsIllegalArgumentException() {
+        final var pattern = new QRPattern2D();
+
         assertThrows(IllegalArgumentException.class, () -> pattern.setCodeWidth(0.0));
     }
 
+    /**
+     * Checks the default code height.
+     */
     @Test
-    void testGetSetCodeHeight() {
+    void getCodeHeight_whenDefault_returnsDefaultValue() {
         final var pattern = new QRPattern2D();
 
-        // check default value
         assertEquals(QRPattern2D.DEFAULT_QR_CODE_HEIGHT, pattern.getCodeHeight(), 0.0);
+    }
 
-        // set new value
-        pattern.setCodeHeight(10.0);
+    /**
+     * Checks that the code height can be modified.
+     */
+    @Test
+    void setCodeHeight_whenValid_updatesValue() {
+        final var pattern = new QRPattern2D();
 
-        // check correctness
-        assertEquals(10.0, pattern.getCodeHeight(), 0.0);
+        pattern.setCodeHeight(NEW_CODE_HEIGHT);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_CODE_HEIGHT, pattern.getCodeHeight(), 0.0);
+    }
+
+    /**
+     * Checks that an invalid code height is rejected.
+     */
+    @Test
+    void setCodeHeight_whenTooSmall_throwsIllegalArgumentException() {
+        final var pattern = new QRPattern2D();
+
         assertThrows(IllegalArgumentException.class, () -> pattern.setCodeHeight(0.0));
     }
 
+    /**
+     * Checks the positions of the ideal points.
+     */
     @Test
-    void testGetIdealPoints() {
+    void getIdealPoints_whenDefaultSize_returnsFinderPatternPositions() {
         final var pattern = new QRPattern2D();
 
         // check correctness
         final var points = pattern.getIdealPoints();
 
         // check correctness
-        assertEquals(4, points.size());
+        assertEquals(EXPECTED_NUMBER_OF_POINTS, points.size());
 
         // by default QR codes are assumed to be 1.1 x 1.1 centimeters
 
         // 1st point is bottom-left finder pattern, which is located at:
         // (0cm, 0.792cm)
         assertEquals(0.0, points.get(0).getInhomX(), 0.0);
-        assertEquals(0.00792, points.get(0).getInhomY(), ABSOLUTE_ERROR);
+        assertEquals(FINDER_PATTERN_COORDINATE, points.get(0).getInhomY(), ABSOLUTE_ERROR);
 
         // 2nd point is top-left finder pattern, which is located at:
         // (0cm, 0cm)
@@ -105,19 +195,22 @@ class QRPattern2DTest {
 
         // 3rd point is top-right finder pattern, which is located at:
         // (0.792cm, 0cm)
-        assertEquals(0.00792, points.get(2).getInhomX(), ABSOLUTE_ERROR);
+        assertEquals(FINDER_PATTERN_COORDINATE, points.get(2).getInhomX(), ABSOLUTE_ERROR);
         assertEquals(0.0, points.get(2).getInhomY(), ABSOLUTE_ERROR);
 
         // 4th point is bottom-right finder pattern, which is located at:
         // (0.66cm, 0.66cm)
-        assertEquals(0.0066, points.get(3).getInhomX(), ABSOLUTE_ERROR);
-        assertEquals(0.0066, points.get(3).getInhomY(), ABSOLUTE_ERROR);
+        assertEquals(BOTTOM_RIGHT_COORDINATE, points.get(BOTTOM_RIGHT_INDEX).getInhomX(), ABSOLUTE_ERROR);
+        assertEquals(BOTTOM_RIGHT_COORDINATE, points.get(BOTTOM_RIGHT_INDEX).getInhomY(), ABSOLUTE_ERROR);
 
         assertEquals(points.size(), pattern.getNumberOfPoints());
     }
 
+    /**
+     * Checks that serialization preserves the code size.
+     */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void serialize_whenDeserialized_preservesValues() throws IOException, ClassNotFoundException {
         final var pattern1 = new QRPattern2D();
 
         // set new values

@@ -25,38 +25,135 @@ import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTrans
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.Mockito.*;
 
-class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicEstimatorListener {
+/**
+ * Tests for {@link WeightedImageOfAbsoluteConicEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class WeightedImageOfAbsoluteConicEstimatorTest {
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 3.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 10.0;
 
+    /**
+     * Minimum random skewness.
+     */
     private static final double MIN_SKEWNESS = -0.01;
+
+    /**
+     * Maximum random skewness.
+     */
     private static final double MAX_SKEWNESS = 0.01;
 
+    /**
+     * Minimum random principal point coordinate.
+     */
     private static final double MIN_PRINCIPAL_POINT = -0.2;
+
+    /**
+     * Maximum random principal point coordinate.
+     */
     private static final double MAX_PRINCIPAL_POINT = 0.2;
 
+    /**
+     * Minimum random rotation angle, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -10.0;
+
+    /**
+     * Maximum random rotation angle, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 10.0;
 
+    /**
+     * Number of inhomogeneous coordinates of a 3D point.
+     */
     private static final int INHOM_3D_COORDS = 3;
 
+    /**
+     * Minimum random value of weights and camera center coordinates.
+     */
     private static final double MIN_RANDOM_VALUE = -50.0;
+
+    /**
+     * Maximum random value of weights and camera center coordinates.
+     */
     private static final double MAX_RANDOM_VALUE = -10.0;
 
+    /**
+     * Tolerance for noiseless values.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance for average errors.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 5e-3;
+
+    /**
+     * Tolerance for individual estimations.
+     */
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 5e-1;
+
+    /**
+     * Tolerance for focal lengths of the most constrained estimations.
+     */
     private static final double ULTRA_LARGE_ABSOLUTE_ERROR = 3.0;
 
+    /**
+     * Number of random trials.
+     */
     private static final int TIMES = 50;
+
+    /**
+     * Number of random views, and weights, used by each estimation.
+     */
+    private static final int NUMBER_OF_VIEWS = 50;
+
+    /**
+     * Number of weights used by the constructor and setter tests.
+     */
+    private static final int NUMBER_OF_WEIGHTS = 3;
+
+    /**
+     * Homographies required when there are no constraints.
+     */
+    private static final int MIN_HOMOGRAPHIES_NO_CONSTRAINTS = 3;
+
+    /**
+     * Aspect ratio used to check the setter.
+     */
+    private static final double ASPECT_RATIO = 0.5;
+
+    /**
+     * Maximum accepted ratio of failed estimations.
+     */
+    private static final double MAX_FAILED_RATIO = 0.75;
+
+    /**
+     * Minimum accepted ratio of successful estimations.
+     */
+    private static final double MIN_SUCCEEDED_RATIO = 0.25;
 
     /**
      * Threshold used to estimate homographies from noiseless points. The default one (1.0) is larger than the pattern
@@ -65,14 +162,18 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
      */
     private static final double HOMOGRAPHY_THRESHOLD = 1e-9;
 
-    private int estimateStart;
-    private int estimateEnd;
-    private int estimationProgressChange;
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private ImageOfAbsoluteConicEstimatorListener listener;
 
+    /**
+     * Checks the default values of the constructor without arguments.
+     */
     @Test
-    void testConstructor() {
-        // test constructor without arguments
-        var estimator = new WeightedImageOfAbsoluteConicEstimator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
         // check default values
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -92,9 +193,14 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
         assertFalse(estimator.areWeightsAvailable());
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_MAX_HOMOGRAPHIES, estimator.getMaxHomographies());
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS, estimator.isSortWeightsEnabled());
+    }
 
-        // test constructor with listener
-        estimator = new WeightedImageOfAbsoluteConicEstimator(this);
+    /**
+     * Checks the values set by the constructor with a listener.
+     */
+    @Test
+    void constructor_whenListener_setsListenerAndDefaultValues() {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator(listener);
 
         // check default values
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -105,7 +211,7 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertNull(estimator.getHomographies());
         assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
         assertFalse(estimator.isReady());
@@ -114,15 +220,17 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
         assertFalse(estimator.areWeightsAvailable());
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_MAX_HOMOGRAPHIES, estimator.getMaxHomographies());
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS, estimator.isSortWeightsEnabled());
+    }
 
-        // test constructor with homographies
-        final var homographies = new ArrayList<Transformation2D>();
-        homographies.add(new ProjectiveTransformation2D());
-        homographies.add(new ProjectiveTransformation2D());
-        homographies.add(new ProjectiveTransformation2D());
-        final var weights = new double[3];
+    /**
+     * Checks the values set by the constructor with homographies and weights.
+     */
+    @Test
+    void constructor_whenHomographiesAndWeights_setsValues() {
+        final var homographies = createHomographies();
+        final var weights = new double[NUMBER_OF_WEIGHTS];
 
-        estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights);
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights);
 
         // check default values
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -142,8 +250,15 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
         assertTrue(estimator.areWeightsAvailable());
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_MAX_HOMOGRAPHIES, estimator.getMaxHomographies());
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS, estimator.isSortWeightsEnabled());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that invalid homographies or weights are rejected.
+     */
+    @Test
+    void constructor_whenInvalidHomographiesOrWeights_throwsIllegalArgumentException() {
+        final var homographies = createHomographies();
+        final var weights = new double[NUMBER_OF_WEIGHTS];
         final var emptyHomographies = new ArrayList<Transformation2D>();
         final var shortWeights = new double[1];
 
@@ -155,9 +270,17 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 () -> new WeightedImageOfAbsoluteConicEstimator(emptyHomographies, weights));
         assertThrows(IllegalArgumentException.class,
                 () -> new WeightedImageOfAbsoluteConicEstimator(homographies, shortWeights));
+    }
 
-        // test constructor with homographies and listener
-        estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, this);
+    /**
+     * Checks the values set by the constructor with homographies, weights and listener.
+     */
+    @Test
+    void constructor_whenHomographiesWeightsAndListener_setsValues() {
+        final var homographies = createHomographies();
+        final var weights = new double[NUMBER_OF_WEIGHTS];
+
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
 
         // check default values
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -168,7 +291,7 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertSame(estimator.getHomographies(), homographies);
         assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
         assertTrue(estimator.isReady());
@@ -177,57 +300,96 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
         assertTrue(estimator.areWeightsAvailable());
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_MAX_HOMOGRAPHIES, estimator.getMaxHomographies());
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS, estimator.isSortWeightsEnabled());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> new WeightedImageOfAbsoluteConicEstimator(null, weights, this));
-        assertThrows(IllegalArgumentException.class,
-                () -> new WeightedImageOfAbsoluteConicEstimator(homographies, shortWeights, this));
-        assertThrows(IllegalArgumentException.class,
-                () -> new WeightedImageOfAbsoluteConicEstimator(emptyHomographies, weights, this));
-        assertThrows(IllegalArgumentException.class,
-                () -> new WeightedImageOfAbsoluteConicEstimator(homographies, shortWeights, this));
     }
 
+    /**
+     * Checks that invalid homographies or weights are rejected when a listener is provided.
+     */
     @Test
-    void testIsSetZeroSkewness() throws LockedException {
-        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+    void constructor_whenInvalidHomographiesOrWeightsAndListener_throwsIllegalArgumentException() {
+        final var homographies = createHomographies();
+        final var weights = new double[NUMBER_OF_WEIGHTS];
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        final var shortWeights = new double[1];
 
-        // check default value
-        assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-
-        // set new value
-        estimator.setZeroSkewness(!WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS);
-
-        // check correctness
-        assertEquals(!WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertThrows(IllegalArgumentException.class,
+                () -> new WeightedImageOfAbsoluteConicEstimator(null, weights, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WeightedImageOfAbsoluteConicEstimator(homographies, shortWeights, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WeightedImageOfAbsoluteConicEstimator(emptyHomographies, weights, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WeightedImageOfAbsoluteConicEstimator(homographies, shortWeights, listener));
     }
 
+    /**
+     * Checks the default value of the zero skewness flag.
+     */
     @Test
-    void testIsSetPrincipalPointAtOrigin() throws LockedException {
+    void isZeroSkewness_whenDefault_returnsDefaultValue() {
         final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check default value
+        assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS,
+                estimator.isZeroSkewness());
+    }
+
+    /**
+     * Checks that the zero skewness flag can be changed.
+     */
+    @Test
+    void setZeroSkewness_whenValid_updatesValue() throws LockedException {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
+        estimator.setZeroSkewness(
+                !WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS);
+
+        assertEquals(!WeightedImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS,
+                estimator.isZeroSkewness());
+    }
+
+    /**
+     * Checks the default value of the principal point at origin flag.
+     */
+    @Test
+    void isPrincipalPointAtOrigin_whenDefault_returnsDefaultValue() {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
+    }
 
-        // set new value
-        estimator.setPrincipalPointAtOrigin(!WeightedImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN);
+    /**
+     * Checks that the principal point at origin flag can be changed.
+     */
+    @Test
+    void setPrincipalPointAtOrigin_whenValid_updatesValue() throws LockedException {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check correctness
+        estimator.setPrincipalPointAtOrigin(
+                !WeightedImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN);
+
         assertEquals(!WeightedImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
     }
 
+    /**
+     * Checks the default value of the known aspect ratio flag.
+     */
     @Test
-    void testIsFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_returnsDefaultValue() {
         final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
                 estimator.isFocalDistanceAspectRatioKnown());
+    }
 
-        // set new value
+    /**
+     * Checks that the known aspect ratio flag can be changed.
+     */
+    @Test
+    void setFocalDistanceAspectRatioKnown_whenValid_updatesValue() throws LockedException {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
         estimator.setFocalDistanceAspectRatioKnown(
                 !WeightedImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN);
 
@@ -235,64 +397,102 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 estimator.isFocalDistanceAspectRatioKnown());
     }
 
+    /**
+     * Checks the default focal distance aspect ratio.
+     */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void getFocalDistanceAspectRatio_whenDefault_returnsDefaultValue() {
         final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
 
-        // set new value
-        estimator.setFocalDistanceAspectRatio(0.5);
+    /**
+     * Checks that the focal distance aspect ratio can be changed.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check correctness
-        assertEquals(0.5, estimator.getFocalDistanceAspectRatio(), 0.0);
+        estimator.setFocalDistanceAspectRatio(ASPECT_RATIO);
 
-        // Force IllegalArgumentException
+        assertEquals(ASPECT_RATIO, estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
+
+    /**
+     * Checks that a zero focal distance aspect ratio is rejected.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenZero_throwsIllegalArgumentException() {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setFocalDistanceAspectRatio(0.0));
     }
 
+    /**
+     * Checks that there is no default listener.
+     */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Checks that the listener can be changed.
+     */
     @Test
-    void testGetSetHomographiesAndWeightsAndIsReady() throws LockedException {
+    void setListener_whenValid_updatesValue() throws LockedException {
         final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check default value
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Checks that there are no default homographies nor weights.
+     */
+    @Test
+    void getHomographiesAndWeights_whenDefault_returnsNull() {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
         assertNull(estimator.getHomographies());
         assertNull(estimator.getWeights());
         assertFalse(estimator.isReady());
+    }
 
-        // set new value
-        final var homographies = new ArrayList<Transformation2D>();
-        homographies.add(new ProjectiveTransformation2D());
-        homographies.add(new ProjectiveTransformation2D());
-        homographies.add(new ProjectiveTransformation2D());
-        final var weights = new double[3];
+    /**
+     * Checks that homographies and weights can be set.
+     */
+    @Test
+    void setHomographiesAndWeights_whenValid_updatesValues() throws LockedException {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
+        final var homographies = createHomographies();
+        final var weights = new double[NUMBER_OF_WEIGHTS];
 
         estimator.setHomographiesAndWeights(homographies, weights);
 
-        // check correctness
         assertSame(estimator.getHomographies(), homographies);
         assertSame(estimator.getWeights(), weights);
         assertTrue(estimator.isReady());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that invalid homographies or weights are rejected.
+     */
+    @Test
+    void setHomographiesAndWeights_whenInvalid_throwsIllegalArgumentException() {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
+        final var homographies = createHomographies();
+        final var weights = new double[NUMBER_OF_WEIGHTS];
         final var emptyHomographies = new ArrayList<Transformation2D>();
         final var shortWeights = new double[1];
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographiesAndWeights(null,
                 weights));
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographiesAndWeights(homographies,
@@ -301,47 +501,87 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 weights));
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographiesAndWeights(homographies,
                 shortWeights));
+    }
 
-        // setting only homographies always fails because weights must be
-        // provided too
+    /**
+     * Checks that setting only homographies always fails, because weights are required too.
+     */
+    @Test
+    void setHomographies_whenWeightsNotProvided_throwsIllegalArgumentException() {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
+        final var homographies = createHomographies();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographies(homographies));
     }
 
+    /**
+     * Checks the default maximum number of homographies.
+     */
     @Test
-    void testGetSetMaxHomographies() throws LockedException {
+    void getMaxHomographies_whenDefault_returnsDefaultValue() {
         final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check default value
         assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_MAX_HOMOGRAPHIES, estimator.getMaxHomographies());
+    }
 
-        // set new value
+    /**
+     * Checks that the maximum number of homographies can be changed.
+     */
+    @Test
+    void setMaxHomographies_whenValid_updatesValue() throws LockedException {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
         estimator.setMaxHomographies(estimator.getMinNumberOfRequiredHomographies());
 
-        // check correctness
         assertEquals(1, estimator.getMaxHomographies());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that fewer homographies than required are rejected.
+     */
+    @Test
+    void setMaxHomographies_whenBelowMinimum_throwsIllegalArgumentException() {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
         final var wrong = estimator.getMinNumberOfRequiredHomographies() - 1;
         assertThrows(IllegalArgumentException.class, () -> estimator.setMaxHomographies(wrong));
     }
 
+    /**
+     * Checks the default value of weight sorting.
+     */
     @Test
-    void testIsSetSortWeightsEnabled() throws LockedException {
+    void isSortWeightsEnabled_whenDefault_returnsDefaultValue() {
         final var estimator = new WeightedImageOfAbsoluteConicEstimator();
 
-        // check default value
-        assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS, estimator.isSortWeightsEnabled());
-
-        // set new value
-        estimator.setSortWeightsEnabled(!WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS);
-
-        // check correctness
-        assertEquals(!WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS, estimator.isSortWeightsEnabled());
+        assertEquals(WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS,
+                estimator.isSortWeightsEnabled());
     }
 
+    /**
+     * Checks that weight sorting can be changed.
+     */
     @Test
-    void testEstimateNoConstraints() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
+    void setSortWeightsEnabled_whenValid_updatesValue() throws LockedException {
+        final var estimator = new WeightedImageOfAbsoluteConicEstimator();
+
+        estimator.setSortWeightsEnabled(
+                !WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS);
+
+        assertEquals(!WeightedImageOfAbsoluteConicEstimator.DEFAULT_SORT_WEIGHTS,
+                estimator.isSortWeightsEnabled());
+    }
+
+    /**
+     * Estimates the IAC without any constraint on the intrinsic parameters.
+     */
+    @Test
+    void estimate_whenNoConstraints_estimatesImageOfAbsoluteConic()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
             NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        stubListenerLockChecks();
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -399,9 +639,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 // created intrinsic parameters in order to obtain 3 homographies to
                 // estimate the IAC
                 final var homographies = new ArrayList<Transformation2D>();
-                final var weights = new double[50];
+                final var weights = new double[NUMBER_OF_VIEWS];
                 randomizer.fill(weights, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-                for (var i = 0; i < 50; i++) {
+                for (var i = 0; i < NUMBER_OF_VIEWS; i++) {
                     // rotation
                     final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                     final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -422,7 +662,8 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                     // project 3D pattern points in a plane
                     final var projectedPatternPoints = camera.project(points3D);
 
-                    final var homographyEstimator = new RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator(
+                    final var homographyEstimator =
+                            new RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator(
                             patternPoints, projectedPatternPoints);
                     homographyEstimator.setThreshold(HOMOGRAPHY_THRESHOLD);
 
@@ -431,27 +672,26 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 }
 
                 // Estimate  IAC
-                final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, this);
+                final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
                 estimator.setZeroSkewness(false);
                 estimator.setPrincipalPointAtOrigin(false);
                 estimator.setFocalDistanceAspectRatioKnown(false);
 
-                assertEquals(3, estimator.getMinNumberOfRequiredHomographies());
+                assertEquals(MIN_HOMOGRAPHIES_NO_CONSTRAINTS, estimator.getMinNumberOfRequiredHomographies());
 
                 // check initial state
                 assertFalse(estimator.isLocked());
                 assertTrue(estimator.isReady());
-                assertEquals(0, estimateStart);
-                assertEquals(0, estimateEnd);
-                assertEquals(0, estimationProgressChange);
+                verify(listener, never()).onEstimateStart(any());
+                verify(listener, never()).onEstimateEnd(any());
+                verify(listener, never()).onEstimationProgressChange(any(), anyFloat());
 
                 // estimate
                 final var iac2 = estimator.estimate();
 
-                assertEquals(1, estimateStart);
-                assertEquals(1, estimateEnd);
-                assertTrue(estimationProgressChange >= 0);
-                reset();
+                verify(listener).onEstimateStart(estimator);
+                verify(listener).onEstimateEnd(estimator);
+                clearInvocations(listener);
 
                 // check that estimated iac corresponds to the initial one (up to
                 // scale)
@@ -578,8 +818,8 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                     + " max vertical principal point error: " + maxVerticalPrincipalPointError;
             Logger.getLogger(WeightedImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-            assertTrue(failedRatio < 0.75);
-            assertTrue(succeededRatio >= 0.25);
+            assertTrue(failedRatio < MAX_FAILED_RATIO);
+            assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO);
             assertTrue(succeededAtLeastOnce);
 
             numValid++;
@@ -589,9 +829,15 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Estimates the IAC assuming zero skewness.
+     */
     @Test
-    void testEstimateZeroSkewness() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
+    void estimate_whenZeroSkewness_estimatesImageOfAbsoluteConic()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
             NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        stubListenerLockChecks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -647,9 +893,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            final var weights = new double[50];
+            final var weights = new double[NUMBER_OF_VIEWS];
             randomizer.fill(weights, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < NUMBER_OF_VIEWS; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -679,7 +925,7 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             }
 
             // Estimate  IAC
-            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, this);
+            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(false);
             estimator.setFocalDistanceAspectRatioKnown(false);
@@ -689,17 +935,16 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
+            verify(listener, never()).onEstimationProgressChange(any(), anyFloat());
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -820,14 +1065,20 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /**
+     * Estimates the IAC assuming the principal point is at the origin.
+     */
     @Test
-    void testEstimatePrincipalPointAtOrigin() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
+    void estimate_whenPrincipalPointAtOrigin_estimatesImageOfAbsoluteConic()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
             NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        stubListenerLockChecks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -883,9 +1134,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            final var weights = new double[50];
+            final var weights = new double[NUMBER_OF_VIEWS];
             randomizer.fill(weights, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < NUMBER_OF_VIEWS; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -915,7 +1166,7 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             }
 
             // Estimate  IAC
-            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, this);
+            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
             estimator.setZeroSkewness(false);
             estimator.setPrincipalPointAtOrigin(true);
             estimator.setFocalDistanceAspectRatioKnown(false);
@@ -925,17 +1176,16 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
+            verify(listener, never()).onEstimationProgressChange(any(), anyFloat());
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1067,14 +1317,20 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /**
+     * Estimates the IAC assuming zero skewness and principal point at the origin.
+     */
     @Test
-    void testEstimateZeroSkewnessPrincipalPointAtOrigin() throws InvalidPinholeCameraIntrinsicParametersException,
+    void estimate_whenZeroSkewnessAndPrincipalPointAtOrigin_estimatesImageOfAbsoluteConic()
+            throws InvalidPinholeCameraIntrinsicParametersException,
             LockedException, NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        stubListenerLockChecks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -1130,9 +1386,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            final var weights = new double[50];
+            final var weights = new double[NUMBER_OF_VIEWS];
             randomizer.fill(weights, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < NUMBER_OF_VIEWS; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -1162,7 +1418,7 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             }
 
             // Estimate  IAC
-            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, this);
+            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
             estimator.setFocalDistanceAspectRatioKnown(false);
@@ -1172,17 +1428,16 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
+            verify(listener, never()).onEstimationProgressChange(any(), anyFloat());
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1305,14 +1560,20 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /**
+     * Estimates the IAC assuming zero skewness and known aspect ratio.
+     */
     @Test
-    void testEstimateZeroSkewnessAspectRatioKnown() throws InvalidPinholeCameraIntrinsicParametersException,
+    void estimate_whenZeroSkewnessAndAspectRatioKnown_estimatesImageOfAbsoluteConic()
+            throws InvalidPinholeCameraIntrinsicParametersException,
             LockedException, NotReadyException, RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        stubListenerLockChecks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -1367,9 +1628,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            final var weights = new double[50];
+            final var weights = new double[NUMBER_OF_VIEWS];
             randomizer.fill(weights, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < NUMBER_OF_VIEWS; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -1399,7 +1660,7 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             }
 
             // Estimate  IAC
-            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, this);
+            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(false);
             estimator.setFocalDistanceAspectRatioKnown(true);
@@ -1410,17 +1671,16 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
+            verify(listener, never()).onEstimationProgressChange(any(), anyFloat());
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1541,15 +1801,20 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /**
+     * Estimates the IAC assuming zero skewness, principal point at origin and known aspect ratio.
+     */
     @Test
-    void testEstimateZeroSkewnessPrincipalPointAtOriginAspectRatioKnown()
+    void estimate_whenAllConstraints_estimatesImageOfAbsoluteConic()
             throws InvalidPinholeCameraIntrinsicParametersException, LockedException, NotReadyException,
             RobustEstimatorException, ImageOfAbsoluteConicEstimatorException {
+
+        stubListenerLockChecks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -1604,9 +1869,9 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // created intrinsic parameters in order to obtain 3 homographies to
             // estimate the IAC
             final var homographies = new ArrayList<Transformation2D>();
-            final var weights = new double[50];
+            final var weights = new double[NUMBER_OF_VIEWS];
             randomizer.fill(weights, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            for (var i = 0; i < 50; i++) {
+            for (var i = 0; i < NUMBER_OF_VIEWS; i++) {
                 // rotation
                 final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -1636,7 +1901,7 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             }
 
             // Estimate IAC
-            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, this);
+            final var estimator = new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
             estimator.setFocalDistanceAspectRatioKnown(true);
@@ -1647,17 +1912,16 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimationProgressChange);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
+            verify(listener, never()).onEstimationProgressChange(any(), anyFloat());
 
             // estimate
             final var iac2 = estimator.estimate();
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimationProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1784,13 +2048,17 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.75);
-        assertTrue(succeededRatio >= 0.25);
+        assertTrue(failedRatio < MAX_FAILED_RATIO);
+        assertTrue(succeededRatio >= MIN_SUCCEEDED_RATIO);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /**
+     * Estimates the IAC from points sampled with a real camera.
+     */
     @Test
-    void testEstimateRealData() throws CoincidentPointsException, InvalidPinholeCameraIntrinsicParametersException,
+    void estimate_whenRealData_estimatesImageOfAbsoluteConic()
+            throws CoincidentPointsException, InvalidPinholeCameraIntrinsicParametersException,
             LockedException, NotReadyException, ImageOfAbsoluteConicEstimatorException {
         // For a QR pattern, assuming zero skewness, equal focal lengths and
         // principal point at origin on a nexus 5 device
@@ -1930,35 +2198,50 @@ class WeightedImageOfAbsoluteConicEstimatorTest implements ImageOfAbsoluteConicE
         Logger.getLogger(WeightedImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
     }
 
-    @Override
-    public void onEstimateStart(final ImageOfAbsoluteConicEstimator estimator) {
-        estimateStart++;
-        testLocked((WeightedImageOfAbsoluteConicEstimator) estimator);
+    /**
+     * Makes every listener callback check that the notifying estimator is locked. Progress notifications are stubbed
+     * leniently because the estimator does not currently send them.
+     */
+    private void stubListenerLockChecks() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
+        lenient().doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimationProgressChange(any(), anyFloat());
     }
 
-    @Override
-    public void onEstimateEnd(final ImageOfAbsoluteConicEstimator estimator) {
-        estimateEnd++;
-        testLocked((WeightedImageOfAbsoluteConicEstimator) estimator);
-    }
-
-    @Override
-    public void onEstimationProgressChange(final ImageOfAbsoluteConicEstimator estimator, final float progress) {
-        estimationProgressChange++;
-        testLocked((WeightedImageOfAbsoluteConicEstimator) estimator);
-    }
-
-    private void reset() {
-        estimateStart = estimateEnd = estimationProgressChange = 0;
-    }
-
-    private void testLocked(final WeightedImageOfAbsoluteConicEstimator estimator) {
+    /**
+     * Checks that an estimator cannot be modified while it is locked.
+     *
+     * @param estimator estimator to be checked.
+     */
+    private void assertLocked(final WeightedImageOfAbsoluteConicEstimator estimator) {
         assertThrows(LockedException.class, () -> estimator.setZeroSkewness(true));
         assertThrows(LockedException.class, () -> estimator.setPrincipalPointAtOrigin(true));
-        assertThrows(LockedException.class, () -> estimator.setListener(this));
+        assertThrows(LockedException.class, () -> estimator.setListener(listener));
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographies(null));
         assertThrows(LockedException.class, () -> estimator.setHomographiesAndWeights(null, null));
         assertThrows(LockedException.class, () -> estimator.setMaxHomographies(1));
         assertThrows(LockedException.class, () -> estimator.setSortWeightsEnabled(true));
+    }
+
+    /**
+     * Creates the homographies used to instantiate ready estimators.
+     *
+     * @return a list of identity homographies.
+     */
+    private static List<Transformation2D> createHomographies() {
+        final var homographies = new ArrayList<Transformation2D>();
+        homographies.add(new ProjectiveTransformation2D());
+        homographies.add(new ProjectiveTransformation2D());
+        homographies.add(new ProjectiveTransformation2D());
+        return homographies;
     }
 }

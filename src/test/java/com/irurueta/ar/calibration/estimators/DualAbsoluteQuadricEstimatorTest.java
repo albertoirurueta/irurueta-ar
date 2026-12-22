@@ -19,19 +19,62 @@ import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorListener {
+/**
+ * Unit tests for {@link DualAbsoluteQuadricEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class DualAbsoluteQuadricEstimatorTest {
 
+    /**
+     * Minimum random aspect ratio.
+     */
     private static final double MIN_ASPECT_RATIO = 0.5;
+
+    /**
+     * Maximum random aspect ratio.
+     */
     private static final double MAX_ASPECT_RATIO = 2.0;
 
+    /**
+     * Determinant threshold set by tests.
+     */
+    private static final double NEW_DETERMINANT_THRESHOLD = 1e-3;
+
+    /**
+     * Cameras required when the principal point is at origin and skewness is unknown.
+     */
+    private static final int REQUIRED_CAMERAS_WITH_SKEWNESS = 4;
+
+    /**
+     * Cameras required when the focal distance aspect ratio is unknown.
+     */
+    private static final int REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO = 3;
+
+    /**
+     * Cameras required when skewness and aspect ratio are unknown and singularity is not enforced.
+     */
+    private static final int REQUIRED_CAMERAS_WITHOUT_CONSTRAINTS = 5;
+
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private DualAbsoluteQuadricEstimatorListener listener;
+
+    /**
+     * Checks {@code create} when no arguments: returns LMSE estimator.
+     */
     @Test
-    void testCreate() {
-        var estimator = DualAbsoluteQuadricEstimator.create();
+    void create_whenNoArguments_returnsLmseEstimator() {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
 
         assertInstanceOf(LMSEDualAbsoluteQuadricEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
@@ -49,8 +92,14 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        estimator = DualAbsoluteQuadricEstimator.create(
+    /**
+     * Checks {@code create} when LMSE type: returns LMSE estimator.
+     */
+    @Test
+    void create_whenLmseType_returnsLmseEstimator() {
+        final var estimator = DualAbsoluteQuadricEstimator.create(
                 DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR);
 
         assertInstanceOf(LMSEDualAbsoluteQuadricEstimator.class, estimator);
@@ -69,8 +118,14 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        estimator = DualAbsoluteQuadricEstimator.create(
+    /**
+     * Checks {@code create} when weighted type: returns weighted estimator.
+     */
+    @Test
+    void create_whenWeightedType_returnsWeightedEstimator() {
+        final var estimator = DualAbsoluteQuadricEstimator.create(
                 DualAbsoluteQuadricEstimatorType.WEIGHTED_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR);
 
         assertInstanceOf(WeightedDualAbsoluteQuadricEstimator.class, estimator);
@@ -89,9 +144,14 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.WEIGHTED_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        // test create with listener
-        estimator = DualAbsoluteQuadricEstimator.create(this);
+    /**
+     * Checks {@code create} when listener: returns LMSE estimator.
+     */
+    @Test
+    void create_whenListener_returnsLmseEstimator() {
+        final var estimator = DualAbsoluteQuadricEstimator.create(listener);
 
         assertInstanceOf(LMSEDualAbsoluteQuadricEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
@@ -103,14 +163,20 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertNull(estimator.getCameras());
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        estimator = DualAbsoluteQuadricEstimator.create(this,
+    /**
+     * Checks {@code create} when listener and LMSE type: returns LMSE estimator.
+     */
+    @Test
+    void create_whenListenerAndLmseType_returnsLmseEstimator() {
+        final var estimator = DualAbsoluteQuadricEstimator.create(listener,
                 DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR);
 
         assertInstanceOf(LMSEDualAbsoluteQuadricEstimator.class, estimator);
@@ -123,14 +189,20 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertNull(estimator.getCameras());
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        estimator = DualAbsoluteQuadricEstimator.create(this,
+    /**
+     * Checks {@code create} when listener and weighted type: returns weighted estimator.
+     */
+    @Test
+    void create_whenListenerAndWeightedType_returnsWeightedEstimator() {
+        final var estimator = DualAbsoluteQuadricEstimator.create(listener,
                 DualAbsoluteQuadricEstimatorType.WEIGHTED_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR);
 
         assertInstanceOf(WeightedDualAbsoluteQuadricEstimator.class, estimator);
@@ -143,19 +215,24 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertNull(estimator.getCameras());
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.WEIGHTED_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        // test create with cameras
+    /**
+     * Checks {@code create} when cameras: returns LMSE estimator.
+     */
+    @Test
+    void create_whenCameras_returnsLmseEstimator() {
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
         cameras.add(new PinholeCamera());
 
-        estimator = DualAbsoluteQuadricEstimator.create(cameras);
+        final var estimator = DualAbsoluteQuadricEstimator.create(cameras);
 
         assertInstanceOf(LMSEDualAbsoluteQuadricEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
@@ -173,8 +250,18 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertTrue(estimator.areValidConstraints());
         assertTrue(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        estimator = DualAbsoluteQuadricEstimator.create(cameras,
+    /**
+     * Checks {@code create} when cameras and LMSE type: returns LMSE estimator.
+     */
+    @Test
+    void create_whenCamerasAndLmseType_returnsLmseEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
+        final var estimator = DualAbsoluteQuadricEstimator.create(cameras,
                 DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR);
 
         assertInstanceOf(LMSEDualAbsoluteQuadricEstimator.class, estimator);
@@ -193,8 +280,18 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertTrue(estimator.areValidConstraints());
         assertTrue(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        estimator = DualAbsoluteQuadricEstimator.create(cameras,
+    /**
+     * Checks {@code create} when cameras and weighted type: returns weighted estimator.
+     */
+    @Test
+    void create_whenCamerasAndWeightedType_returnsWeightedEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
+        final var estimator = DualAbsoluteQuadricEstimator.create(cameras,
                 DualAbsoluteQuadricEstimatorType.WEIGHTED_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR);
 
         assertInstanceOf(WeightedDualAbsoluteQuadricEstimator.class, estimator);
@@ -213,9 +310,18 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.WEIGHTED_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        // test create with cameras and listener
-        estimator = DualAbsoluteQuadricEstimator.create(cameras, this);
+    /**
+     * Checks {@code create} when cameras and listener: returns LMSE estimator.
+     */
+    @Test
+    void create_whenCamerasAndListener_returnsLmseEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
+        final var estimator = DualAbsoluteQuadricEstimator.create(cameras, listener);
 
         assertInstanceOf(LMSEDualAbsoluteQuadricEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
@@ -227,14 +333,24 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertSame(estimator.getCameras(), cameras);
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
         assertTrue(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        estimator = DualAbsoluteQuadricEstimator.create(cameras, this,
+    /**
+     * Checks {@code create} when cameras listener and LMSE type: returns LMSE estimator.
+     */
+    @Test
+    void create_whenCamerasListenerAndLmseType_returnsLmseEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
+        final var estimator = DualAbsoluteQuadricEstimator.create(cameras, listener,
                 DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR);
 
         assertInstanceOf(LMSEDualAbsoluteQuadricEstimator.class, estimator);
@@ -247,14 +363,24 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertSame(estimator.getCameras(), cameras);
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
         assertTrue(estimator.isReady());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
+    }
 
-        estimator = DualAbsoluteQuadricEstimator.create(cameras, this,
+    /**
+     * Checks {@code create} when cameras listener and weighted type: returns weighted estimator.
+     */
+    @Test
+    void create_whenCamerasListenerAndWeightedType_returnsWeightedEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
+        final var estimator = DualAbsoluteQuadricEstimator.create(cameras, listener,
                 DualAbsoluteQuadricEstimatorType.WEIGHTED_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR);
 
         assertInstanceOf(WeightedDualAbsoluteQuadricEstimator.class, estimator);
@@ -267,7 +393,7 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
         assertFalse(estimator.isLocked());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertSame(estimator.getCameras(), cameras);
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
@@ -275,133 +401,222 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertEquals(DualAbsoluteQuadricEstimatorType.WEIGHTED_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
     }
 
+    /**
+     * Checks {@code isZeroSkewness} when default: returns true.
+     */
     @Test
-    void testIsSetZeroSkewness() throws LockedException {
+    void isZeroSkewness_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
         assertTrue(estimator.isZeroSkewness());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setZeroSkewness} when valid: updates value.
+     */
+    @Test
+    void setZeroSkewness_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
         estimator.setZeroSkewness(false);
 
-        // check correctness
         assertFalse(estimator.isZeroSkewness());
     }
 
+    /**
+     * Checks {@code isPrincipalPointAtOrigin} when default: returns true.
+     */
     @Test
-    void testIsSetPrincipalPointAtOrigin() throws LockedException {
+    void isPrincipalPointAtOrigin_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
         assertTrue(estimator.isPrincipalPointAtOrigin());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setPrincipalPointAtOrigin} when valid: updates value.
+     */
+    @Test
+    void setPrincipalPointAtOrigin_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
         estimator.setPrincipalPointAtOrigin(false);
 
-        // check correctness
         assertFalse(estimator.isPrincipalPointAtOrigin());
     }
 
+    /**
+     * Checks {@code isFocalDistanceAspectRatioKnown} when default: returns true.
+     */
     @Test
-    void testIsSetFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
         assertTrue(estimator.isFocalDistanceAspectRatioKnown());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setFocalDistanceAspectRatioKnown} when valid: updates value.
+     */
+    @Test
+    void setFocalDistanceAspectRatioKnown_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
         estimator.setFocalDistanceAspectRatioKnown(false);
 
-        // check correctness
         assertFalse(estimator.isFocalDistanceAspectRatioKnown());
     }
 
+    /**
+     * Checks {@code getFocalDistanceAspectRatio} when default: returns default value.
+     */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void getFocalDistanceAspectRatio_whenDefault_returnsDefaultValue() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
+
+    /**
+     * Checks {@code setFocalDistanceAspectRatio} when valid: updates value.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
 
         final var randomizer = new UniformRandomizer();
         final var aspectRatio = randomizer.nextDouble(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO);
         estimator.setFocalDistanceAspectRatio(aspectRatio);
 
-        // check correctness
         assertEquals(aspectRatio, estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code setFocalDistanceAspectRatio} when zero: throws illegal argument exception.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenZero_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setFocalDistanceAspectRatio(0.0));
     }
 
+    /**
+     * Checks {@code isSingularityEnforced} when default: returns true.
+     */
     @Test
-    void testIsSetSingularityEnforced() throws LockedException {
+    void isSingularityEnforced_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
         assertTrue(estimator.isSingularityEnforced());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setSingularityEnforced} when valid: updates value.
+     */
+    @Test
+    void setSingularityEnforced_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
         estimator.setSingularityEnforced(false);
 
-        // check correctness
         assertFalse(estimator.isSingularityEnforced());
     }
 
+    /**
+     * Checks {@code isEnforcedSingularityValidated} when default: returns true.
+     */
     @Test
-    void testIsSetEnforcedSingularityValidated() throws LockedException {
+    void isEnforcedSingularityValidated_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
         assertTrue(estimator.isEnforcedSingularityValidated());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setEnforcedSingularityValidated} when valid: updates value.
+     */
+    @Test
+    void setEnforcedSingularityValidated_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
         estimator.setEnforcedSingularityValidated(false);
 
-        // check correctness
         assertFalse(estimator.isEnforcedSingularityValidated());
     }
 
+    /**
+     * Checks {@code getDeterminantThreshold} when default: returns default value.
+     */
     @Test
-    void testGetSetDeterminantThreshold() throws LockedException {
+    void getDeterminantThreshold_whenDefault_returnsDefaultValue() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
+    }
 
-        // set new value
-        estimator.setDeterminantThreshold(1e-3);
+    /**
+     * Checks {@code setDeterminantThreshold} when valid: updates value.
+     */
+    @Test
+    void setDeterminantThreshold_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check correctness
-        assertEquals(1e-3, estimator.getDeterminantThreshold(), 0.0);
+        estimator.setDeterminantThreshold(NEW_DETERMINANT_THRESHOLD);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(), 0.0);
+    }
+
+    /**
+     * Checks {@code setDeterminantThreshold} when negative: throws illegal argument exception.
+     */
+    @Test
+    void setDeterminantThreshold_whenNegative_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setDeterminantThreshold(-1.0));
     }
 
+    /**
+     * Checks {@code getListener} when default: returns null.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Checks {@code setListener} when valid: updates listener.
+     */
     @Test
-    void testGetSetCameras() throws LockedException {
+    void setListener_whenValid_updatesListener() {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Checks {@code getCameras} when default: returns null.
+     */
+    @Test
+    void getCameras_whenDefault_returnsNull() {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
         assertNull(estimator.getCameras());
+    }
+
+    /**
+     * Checks {@code setCameras} when valid: updates cameras.
+     */
+    @Test
+    void setCameras_whenValid_updatesCameras() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
 
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
@@ -409,19 +624,34 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
 
         estimator.setCameras(cameras);
 
-        // check correctness
         assertSame(cameras, estimator.getCameras());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code setCameras} when empty: throws illegal argument exception.
+     */
+    @Test
+    void setCameras_whenEmpty_throwsIllegalArgumentException() throws LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
+        estimator.setCameras(cameras);
         cameras.clear();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setCameras(cameras));
     }
 
+    /**
+     * Checks {@code getMinNumberOfRequiredCameras} when constraints change: returns expected value.
+     */
     @Test
-    void testGetMinNumberOfRequiredCameras() throws LockedException {
+    void getMinNumberOfRequiredCameras_whenConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
+        // default configuration
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
 
         // disable principal point at origin
@@ -435,34 +665,37 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         estimator.setZeroSkewness(false);
 
         // check correctness
-        assertEquals(4, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_WITH_SKEWNESS, estimator.getMinNumberOfRequiredCameras());
 
         // disable focal distance aspect ratio known
         estimator.setZeroSkewness(true);
         estimator.setFocalDistanceAspectRatioKnown(false);
 
         // check correctness
-        assertEquals(3, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO, estimator.getMinNumberOfRequiredCameras());
 
         // disable zero skewness and singularity enforcement
         estimator.setZeroSkewness(false);
         estimator.setSingularityEnforced(false);
 
         // check correctness
-        assertEquals(5, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_WITHOUT_CONSTRAINTS, estimator.getMinNumberOfRequiredCameras());
 
         // disable focal distance aspect ratio known and singularity enforcement
         estimator.setZeroSkewness(true);
 
         // check correctness
-        assertEquals(3, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO, estimator.getMinNumberOfRequiredCameras());
     }
 
+    /**
+     * Checks {@code areValidConstraints} when constraints change: returns expected value.
+     */
     @Test
-    void testAreValidConstraints() throws LockedException {
+    void areValidConstraints_whenConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
+        // default configuration
         assertTrue(estimator.areValidConstraints());
 
         // disable principal point at origin
@@ -492,11 +725,14 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
         assertTrue(estimator.areValidConstraints());
     }
 
+    /**
+     * Checks {@code isReady} when input changes: reflects readiness.
+     */
     @Test
-    void testIsReady() throws LockedException {
+    void isReady_whenInputChanges_reflectsReadiness() throws LockedException {
         final var estimator = DualAbsoluteQuadricEstimator.create();
 
-        // check default value
+        // default configuration
         assertNull(estimator.getCameras());
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
@@ -528,20 +764,5 @@ class DualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorLi
 
         // check correctness
         assertFalse(estimator.isReady());
-    }
-
-    @Override
-    public void onEstimateStart(final DualAbsoluteQuadricEstimator estimator) {
-        // no action needed
-    }
-
-    @Override
-    public void onEstimateEnd(final DualAbsoluteQuadricEstimator estimator) {
-        // no action needed
-    }
-
-    @Override
-    public void onEstimationProgressChange(final DualAbsoluteQuadricEstimator estimator, final float progress) {
-        // no action needed
     }
 }

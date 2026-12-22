@@ -26,10 +26,63 @@ import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests for {@link PairedViewsSparseReconstructorConfiguration}. */
 class PairedViewsSparseReconstructorConfigurationTest {
 
+    /** Value assigned to the fundamental matrix confidence by its setter test. */
+    private static final double NEW_FUNDAMENTAL_MATRIX_CONFIDENCE = 0.7;
+
+    /** Value assigned to the fundamental matrix max iterations by its setter test. */
+    private static final int NEW_FUNDAMENTAL_MATRIX_MAX_ITERATIONS = 10;
+
+    /** Value assigned to the paired cameras aspect ratio by its setter test. */
+    private static final double NEW_PAIRED_CAMERAS_ASPECT_RATIO = 0.5;
+
+    /** Value assigned to the principal point x by its setter test. */
+    private static final double NEW_PRINCIPAL_POINT_X = 10.0;
+
+    /** Value assigned to the principal point y by its setter test. */
+    private static final double NEW_PRINCIPAL_POINT_Y = 10.0;
+
+    /** Value assigned to the planar homography confidence by its setter test. */
+    private static final double NEW_PLANAR_HOMOGRAPHY_CONFIDENCE = 0.5;
+
+    /** Value assigned to the planar homography max iterations by its setter test. */
+    private static final int NEW_PLANAR_HOMOGRAPHY_MAX_ITERATIONS = 100;
+
+    /** Value assigned to the planar homography threshold by its setter test. */
+    private static final double NEW_PLANAR_HOMOGRAPHY_THRESHOLD = 0.5;
+
+    /** Value of the fundamental matrix confidence of the serialized configuration. */
+    private static final double SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE = 0.9;
+
+    /** Value of the fundamental matrix max iterations of the serialized configuration. */
+    private static final int SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS = 500;
+
+    /** Value of the fundamental matrix threshold of the serialized configuration. */
+    private static final double SERIALIZED_FUNDAMENTAL_MATRIX_THRESHOLD = 0.99;
+
+    /** Value of the paired cameras aspect ratio of the serialized configuration. */
+    private static final double SERIALIZED_PAIRED_CAMERAS_ASPECT_RATIO = 0.8;
+
+    /** Value of the principal point x of the serialized configuration. */
+    private static final double SERIALIZED_PRINCIPAL_POINT_X = 1e-3;
+
+    /** Value of the principal point y of the serialized configuration. */
+    private static final double SERIALIZED_PRINCIPAL_POINT_Y = -1e-3;
+
+    /** Value of the planar homography confidence of the serialized configuration. */
+    private static final double SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE = 0.7;
+
+    /** Value of the planar homography max iterations of the serialized configuration. */
+    private static final int SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS = 200;
+
+    /** Value of the planar homography threshold of the serialized configuration. */
+    private static final double SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD = 1e-2;
+
+    /** Verifies the values set by the constructor without arguments. */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default values
@@ -89,8 +142,9 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.getPlanarHomographyComputeAndKeepResiduals());
     }
 
+    /** Verifies the values of the instance created by the factory method. */
     @Test
-    void testMake() {
+    void make_whenCalled_returnsInstanceWithDefaultValues() {
         final var cfg = PairedViewsSparseReconstructorConfiguration.make();
 
         // check default values
@@ -150,13 +204,23 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.getPlanarHomographyComputeAndKeepResiduals());
     }
 
+    /** Verifies the default value returned by {@code getNonRobustFundamentalMatrixEstimatorMethod}. */
     @Test
-    void testGetSetNonRobustFundamentalMatrixEstimatorMethod() {
+    void getNonRobustFundamentalMatrixEstimatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_NON_ROBUST_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD,
                 cfg.getNonRobustFundamentalMatrixEstimatorMethod());
+    }
+
+    /**
+     * Verifies that {@code setNonRobustFundamentalMatrixEstimatorMethod} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setNonRobustFundamentalMatrixEstimatorMethod_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setNonRobustFundamentalMatrixEstimatorMethod(
@@ -167,13 +231,23 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.getNonRobustFundamentalMatrixEstimatorMethod());
     }
 
+    /** Verifies the default value returned by {@code getRobustFundamentalMatrixEstimatorMethod}. */
     @Test
-    void testGetSetRobustFundamentalMatrixEstimatorMethod() {
+    void getRobustFundamentalMatrixEstimatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_ROBUST_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD,
                 cfg.getRobustFundamentalMatrixEstimatorMethod());
+    }
+
+    /**
+     * Verifies that {@code setRobustFundamentalMatrixEstimatorMethod} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setRobustFundamentalMatrixEstimatorMethod_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setRobustFundamentalMatrixEstimatorMethod(RobustEstimatorMethod.LMEDS));
@@ -182,13 +256,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.LMEDS, cfg.getRobustFundamentalMatrixEstimatorMethod());
     }
 
+    /** Verifies the default value returned by {@code isFundamentalMatrixRefined}. */
     @Test
-    void testIsSetFundamentalMatrixRefined() {
+    void isFundamentalMatrixRefined_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_REFINE_FUNDAMENTAL_MATRIX,
                 cfg.isFundamentalMatrixRefined());
+    }
+
+    /** Verifies that {@code setFundamentalMatrixRefined} returns the same instance and updates the value. */
+    @Test
+    void setFundamentalMatrixRefined_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixRefined(false));
@@ -197,13 +278,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertFalse(cfg.isFundamentalMatrixRefined());
     }
 
+    /** Verifies the default value returned by {@code isFundamentalMatrixCovarianceKept}. */
     @Test
-    void testIsSetFundamentalMatrixCovarianceKept() {
+    void isFundamentalMatrixCovarianceKept_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_KEEP_FUNDAMENTAL_MATRIX_COVARIANCE,
                 cfg.isFundamentalMatrixCovarianceKept());
+    }
+
+    /** Verifies that {@code setFundamentalMatrixCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setFundamentalMatrixCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixCovarianceKept(true));
@@ -212,43 +300,64 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertTrue(cfg.isFundamentalMatrixCovarianceKept());
     }
 
+    /** Verifies the default value returned by {@code getFundamentalMatrixConfidence}. */
     @Test
-    void testGetSetFundamentalMatrixConfidence() {
+    void getFundamentalMatrixConfidence_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_CONFIDENCE,
                 cfg.getFundamentalMatrixConfidence(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setFundamentalMatrixConfidence(0.7));
-
-        // check correctness
-        assertEquals(0.7, cfg.getFundamentalMatrixConfidence(), 0.0);
     }
 
+    /** Verifies that {@code setFundamentalMatrixConfidence} returns the same instance and updates the value. */
     @Test
-    void testGetSetFundamentalMatrixMaxIterations() {
+    void setFundamentalMatrixConfidence_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setFundamentalMatrixConfidence(NEW_FUNDAMENTAL_MATRIX_CONFIDENCE));
+
+        // check correctness
+        assertEquals(NEW_FUNDAMENTAL_MATRIX_CONFIDENCE, cfg.getFundamentalMatrixConfidence(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getFundamentalMatrixMaxIterations}. */
+    @Test
+    void getFundamentalMatrixMaxIterations_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_MAX_ITERATIONS,
                 cfg.getFundamentalMatrixMaxIterations());
-
-        // set new value
-        assertSame(cfg, cfg.setFundamentalMatrixMaxIterations(10));
-
-        // check correctness
-        assertEquals(10, cfg.getFundamentalMatrixMaxIterations());
     }
 
+    /** Verifies that {@code setFundamentalMatrixMaxIterations} returns the same instance and updates the value. */
     @Test
-    void testGetSetFundamentalMatrixThreshold() {
+    void setFundamentalMatrixMaxIterations_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setFundamentalMatrixMaxIterations(NEW_FUNDAMENTAL_MATRIX_MAX_ITERATIONS));
+
+        // check correctness
+        assertEquals(NEW_FUNDAMENTAL_MATRIX_MAX_ITERATIONS, cfg.getFundamentalMatrixMaxIterations());
+    }
+
+    /** Verifies the default value returned by {@code getFundamentalMatrixThreshold}. */
+    @Test
+    void getFundamentalMatrixThreshold_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_THRESHOLD,
                 cfg.getFundamentalMatrixThreshold(), 0.0);
+    }
+
+    /** Verifies that {@code setFundamentalMatrixThreshold} returns the same instance and updates the value. */
+    @Test
+    void setFundamentalMatrixThreshold_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixThreshold(2.0));
@@ -257,13 +366,23 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertEquals(2.0, cfg.getFundamentalMatrixThreshold(), 0.0);
     }
 
+    /** Verifies the default value returned by {@code getFundamentalMatrixComputeAndKeepInliers}. */
     @Test
-    void testGetSetFundamentalMatrixComputeAndKeepInliers() {
+    void getFundamentalMatrixComputeAndKeepInliers_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_COMPUTE_AND_KEEP_INLIERS,
                 cfg.getFundamentalMatrixComputeAndKeepInliers());
+    }
+
+    /**
+     * Verifies that {@code setFundamentalMatrixComputeAndKeepInliers} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setFundamentalMatrixComputeAndKeepInliers_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixComputeAndKeepInliers(false));
@@ -272,13 +391,23 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertFalse(cfg.getFundamentalMatrixComputeAndKeepInliers());
     }
 
+    /** Verifies the default value returned by {@code getFundamentalMatrixComputeAndKeepResiduals}. */
     @Test
-    void testGetSetFundamentalMatrixComputeAndKeepResiduals() {
+    void getFundamentalMatrixComputeAndKeepResiduals_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_FUNDAMENTAL_MATRIX_COMPUTE_AND_KEEP_RESIDUALS,
                 cfg.getFundamentalMatrixComputeAndKeepResiduals());
+    }
+
+    /**
+     * Verifies that {@code setFundamentalMatrixComputeAndKeepResiduals} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setFundamentalMatrixComputeAndKeepResiduals_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setFundamentalMatrixComputeAndKeepResiduals(false));
@@ -287,13 +416,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertFalse(cfg.getFundamentalMatrixComputeAndKeepResiduals());
     }
 
+    /** Verifies the default value returned by {@code getPairedCamerasEstimatorMethod}. */
     @Test
-    void testGetSetPairedCamerasEstimatorMethod() {
+    void getPairedCamerasEstimatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PAIRED_CAMERAS_ESTIMATOR_METHOD,
                 cfg.getPairedCamerasEstimatorMethod());
+    }
+
+    /** Verifies that {@code setPairedCamerasEstimatorMethod} returns the same instance and updates the value. */
+    @Test
+    void setPairedCamerasEstimatorMethod_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPairedCamerasEstimatorMethod(
@@ -303,13 +439,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertEquals(InitialCamerasEstimatorMethod.DUAL_IMAGE_OF_ABSOLUTE_CONIC, cfg.getPairedCamerasEstimatorMethod());
     }
 
+    /** Verifies the default value returned by {@code getDaqUseHomogeneousPointTriangulator}. */
     @Test
-    void testGetSetDaqUseHomogeneousPointTriangulator() {
+    void getDaqUseHomogeneousPointTriangulator_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_DAQ_USE_HOMOGENEOUS_POINT_TRIANGULATOR,
                 cfg.getDaqUseHomogeneousPointTriangulator());
+    }
+
+    /** Verifies that {@code setDaqUseHomogeneousPointTriangulator} returns the same instance and updates the value. */
+    @Test
+    void setDaqUseHomogeneousPointTriangulator_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setDaqUseHomogeneousPointTriangulator(false));
@@ -318,56 +461,84 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertFalse(cfg.getDaqUseHomogeneousPointTriangulator());
     }
 
+    /** Verifies the default value returned by {@code getPairedCamerasAspectRatio}. */
     @Test
-    void testGetSetPairedCamerasAspectRatio() {
+    void getPairedCamerasAspectRatio_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PAIRED_CAMERAS_ASPECT_RATIO,
                 cfg.getPairedCamerasAspectRatio(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPairedCamerasAspectRatio(0.5));
-
-        // check correctness
-        assertEquals(0.5, cfg.getPairedCamerasAspectRatio(), 0.0);
     }
 
+    /** Verifies that {@code setPairedCamerasAspectRatio} returns the same instance and updates the value. */
     @Test
-    void testGetSetPrincipalPointX() {
+    void setPairedCamerasAspectRatio_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPairedCamerasAspectRatio(NEW_PAIRED_CAMERAS_ASPECT_RATIO));
+
+        // check correctness
+        assertEquals(NEW_PAIRED_CAMERAS_ASPECT_RATIO, cfg.getPairedCamerasAspectRatio(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPrincipalPointX}. */
+    @Test
+    void getPrincipalPointX_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(0.0, cfg.getPrincipalPointX(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPrincipalPointX(10.0));
-
-        // check correctness
-        assertEquals(10.0, cfg.getPrincipalPointX(), 0.0);
     }
 
+    /** Verifies that {@code setPrincipalPointX} returns the same instance and updates the value. */
     @Test
-    void testGetSetPrincipalPointY() {
+    void setPrincipalPointX_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPrincipalPointX(NEW_PRINCIPAL_POINT_X));
+
+        // check correctness
+        assertEquals(NEW_PRINCIPAL_POINT_X, cfg.getPrincipalPointX(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPrincipalPointY}. */
+    @Test
+    void getPrincipalPointY_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(0.0, cfg.getPrincipalPointY(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPrincipalPointY(10.0));
-
-        // check correctness
-        assertEquals(10.0, cfg.getPrincipalPointY(), 0.0);
     }
 
+    /** Verifies that {@code setPrincipalPointY} returns the same instance and updates the value. */
     @Test
-    void testGetSetPairedCamerasCorrectorType() {
+    void setPrincipalPointY_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPrincipalPointY(NEW_PRINCIPAL_POINT_Y));
+
+        // check correctness
+        assertEquals(NEW_PRINCIPAL_POINT_Y, cfg.getPrincipalPointY(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPairedCamerasCorrectorType}. */
+    @Test
+    void getPairedCamerasCorrectorType_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PAIRED_CAMERAS_CORRECTOR_TYPE,
                 cfg.getPairedCamerasCorrectorType());
+    }
+
+    /** Verifies that {@code setPairedCamerasCorrectorType} returns the same instance and updates the value. */
+    @Test
+    void setPairedCamerasCorrectorType_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPairedCamerasCorrectorType(CorrectorType.GOLD_STANDARD));
@@ -376,13 +547,23 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertEquals(CorrectorType.GOLD_STANDARD, cfg.getPairedCamerasCorrectorType());
     }
 
+    /** Verifies the default value returned by {@code getPairedCamerasMarkValidTriangulatedPoints}. */
     @Test
-    void testGetSetPairedCamerasMarkValidTriangulatedPoints() {
+    void getPairedCamerasMarkValidTriangulatedPoints_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PAIRED_CAMERAS_MARK_VALID_TRIANGULATED_POINTS,
                 cfg.getPairedCamerasMarkValidTriangulatedPoints());
+    }
+
+    /**
+     * Verifies that {@code setPairedCamerasMarkValidTriangulatedPoints} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setPairedCamerasMarkValidTriangulatedPoints_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPairedCamerasMarkValidTriangulatedPoints(false));
@@ -391,13 +572,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertFalse(cfg.getPairedCamerasMarkValidTriangulatedPoints());
     }
 
+    /** Verifies the default value returned by {@code areIntrinsicParametersKnown}. */
     @Test
-    void testAreSetIntrinsicParametersKnown() {
+    void areIntrinsicParametersKnown_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_KNOWN_INTRINSIC_PARAMETERS,
                 cfg.areIntrinsicParametersKnown());
+    }
+
+    /** Verifies that {@code setIntrinsicParametersKnown} returns the same instance and updates the value. */
+    @Test
+    void setIntrinsicParametersKnown_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setIntrinsicParametersKnown(
@@ -408,13 +596,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.areIntrinsicParametersKnown());
     }
 
+    /** Verifies the default value returned by {@code isGeneralSceneAllowed}. */
     @Test
-    void testIsSetGeneralSceneAllowed() {
+    void isGeneralSceneAllowed_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_ALLOW_GENERAL_SCENE,
                 cfg.isGeneralSceneAllowed());
+    }
+
+    /** Verifies that {@code setGeneralSceneAllowed} returns the same instance and updates the value. */
+    @Test
+    void setGeneralSceneAllowed_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setGeneralSceneAllowed(
@@ -425,13 +620,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.isGeneralSceneAllowed());
     }
 
+    /** Verifies the default value returned by {@code isPlanarSceneAllowed}. */
     @Test
-    void testIsSetPlanarSceneAllowed() {
+    void isPlanarSceneAllowed_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_ALLOW_PLANAR_SCENE,
                 cfg.isPlanarSceneAllowed());
+    }
+
+    /** Verifies that {@code setPlanarSceneAllowed} returns the same instance and updates the value. */
+    @Test
+    void setPlanarSceneAllowed_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarSceneAllowed(
@@ -442,13 +644,22 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.isPlanarSceneAllowed());
     }
 
+    /** Verifies the default value returned by {@code getRobustPlanarHomographyEstimatorMethod}. */
     @Test
-    void testGetSetRobustPlanarHomographyEstimatorMethod() {
+    void getRobustPlanarHomographyEstimatorMethod_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_ROBUST_PLANAR_HOMOGRAPHY_ESTIMATOR_METHOD,
                 cfg.getRobustPlanarHomographyEstimatorMethod());
+    }
+
+    /**
+     * Verifies that {@code setRobustPlanarHomographyEstimatorMethod} returns the same instance and updates the value.
+     */
+    @Test
+    void setRobustPlanarHomographyEstimatorMethod_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setRobustPlanarHomographyEstimatorMethod(RobustEstimatorMethod.RANSAC));
@@ -457,13 +668,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.RANSAC, cfg.getRobustPlanarHomographyEstimatorMethod());
     }
 
+    /** Verifies the default value returned by {@code isPlanarHomographyRefined}. */
     @Test
-    void testIsSetPlanarHomographyRefined() {
+    void isPlanarHomographyRefined_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_REFINE_PLANAR_HOMOGRAPHY,
                 cfg.isPlanarHomographyRefined());
+    }
+
+    /** Verifies that {@code setPlanarHomographyRefined} returns the same instance and updates the value. */
+    @Test
+    void setPlanarHomographyRefined_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarHomographyRefined(
@@ -474,13 +692,20 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.isPlanarHomographyRefined());
     }
 
+    /** Verifies the default value returned by {@code isPlanarHomographyCovarianceKept}. */
     @Test
-    void testIsSetPlanarHomographyCovarianceKept() {
+    void isPlanarHomographyCovarianceKept_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_KEEP_PLANAR_HOMOGRAPHY_COVARIANCE,
                 cfg.isPlanarHomographyCovarianceKept());
+    }
+
+    /** Verifies that {@code setPlanarHomographyCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setPlanarHomographyCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarHomographyCovarianceKept(
@@ -491,58 +716,88 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.isPlanarHomographyCovarianceKept());
     }
 
+    /** Verifies the default value returned by {@code getPlanarHomographyConfidence}. */
     @Test
-    void testGetSetPlanarHomographyConfidence() {
+    void getPlanarHomographyConfidence_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_CONFIDENCE,
                 cfg.getPlanarHomographyConfidence(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPlanarHomographyConfidence(0.5));
-
-        // check correctness
-        assertEquals(0.5, cfg.getPlanarHomographyConfidence(), 0.0);
     }
 
+    /** Verifies that {@code setPlanarHomographyConfidence} returns the same instance and updates the value. */
     @Test
-    void testGetSetPlanarHomographyMaxIterations() {
+    void setPlanarHomographyConfidence_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPlanarHomographyConfidence(NEW_PLANAR_HOMOGRAPHY_CONFIDENCE));
+
+        // check correctness
+        assertEquals(NEW_PLANAR_HOMOGRAPHY_CONFIDENCE, cfg.getPlanarHomographyConfidence(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPlanarHomographyMaxIterations}. */
+    @Test
+    void getPlanarHomographyMaxIterations_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_MAX_ITERATIONS,
                 cfg.getPlanarHomographyMaxIterations());
-
-        // set new value
-        assertSame(cfg, cfg.setPlanarHomographyMaxIterations(100));
-
-        // check correctness
-        assertEquals(100, cfg.getPlanarHomographyMaxIterations());
     }
 
+    /** Verifies that {@code setPlanarHomographyMaxIterations} returns the same instance and updates the value. */
     @Test
-    void testGetSetPlanarHomographyThreshold() {
+    void setPlanarHomographyMaxIterations_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPlanarHomographyMaxIterations(NEW_PLANAR_HOMOGRAPHY_MAX_ITERATIONS));
+
+        // check correctness
+        assertEquals(NEW_PLANAR_HOMOGRAPHY_MAX_ITERATIONS, cfg.getPlanarHomographyMaxIterations());
+    }
+
+    /** Verifies the default value returned by {@code getPlanarHomographyThreshold}. */
+    @Test
+    void getPlanarHomographyThreshold_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_THRESHOLD,
                 cfg.getPlanarHomographyThreshold(), 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setPlanarHomographyThreshold(0.5));
-
-        // check correctness
-        assertEquals(0.5, cfg.getPlanarHomographyThreshold(), 0.0);
     }
 
+    /** Verifies that {@code setPlanarHomographyThreshold} returns the same instance and updates the value. */
     @Test
-    void testGetSetPlanarHomographyComputeAndKeepInliers() {
+    void setPlanarHomographyThreshold_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setPlanarHomographyThreshold(NEW_PLANAR_HOMOGRAPHY_THRESHOLD));
+
+        // check correctness
+        assertEquals(NEW_PLANAR_HOMOGRAPHY_THRESHOLD, cfg.getPlanarHomographyThreshold(), 0.0);
+    }
+
+    /** Verifies the default value returned by {@code getPlanarHomographyComputeAndKeepInliers}. */
+    @Test
+    void getPlanarHomographyComputeAndKeepInliers_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_INLIERS,
                 cfg.getPlanarHomographyComputeAndKeepInliers());
+    }
+
+    /**
+     * Verifies that {@code setPlanarHomographyComputeAndKeepInliers} returns the same instance and updates the value.
+     */
+    @Test
+    void setPlanarHomographyComputeAndKeepInliers_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarHomographyComputeAndKeepInliers(
@@ -553,13 +808,23 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.getPlanarHomographyComputeAndKeepInliers());
     }
 
+    /** Verifies the default value returned by {@code getPlanarHomographyComputeAndKeepResiduals}. */
     @Test
-    void testGetSetPlanarHomographyComputeAndKeepResiduals() {
+    void getPlanarHomographyComputeAndKeepResiduals_whenDefault_returnsDefaultValue() {
         final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(PairedViewsSparseReconstructorConfiguration.DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_RESIDUALS,
                 cfg.getPlanarHomographyComputeAndKeepResiduals());
+    }
+
+    /**
+     * Verifies that {@code setPlanarHomographyComputeAndKeepResiduals} returns the same instance and updates the
+     * value.
+     */
+    @Test
+    void setPlanarHomographyComputeAndKeepResiduals_whenValid_updatesValue() {
+        final var cfg = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
         assertSame(cfg, cfg.setPlanarHomographyComputeAndKeepResiduals(
@@ -570,8 +835,14 @@ class PairedViewsSparseReconstructorConfigurationTest {
                 cfg.getPlanarHomographyComputeAndKeepResiduals());
     }
 
+    /**
+     * Verifies that a configuration with custom values keeps them after being serialized and deserialized.
+     *
+     * @throws IOException if serialization fails.
+     * @throws ClassNotFoundException if deserialization fails.
+     */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void deserialize_whenSerializedWithCustomValues_restoresValues() throws IOException, ClassNotFoundException {
         final var cfg1 = new PairedViewsSparseReconstructorConfiguration();
 
         // set new value
@@ -579,16 +850,16 @@ class PairedViewsSparseReconstructorConfigurationTest {
         cfg1.setRobustFundamentalMatrixEstimatorMethod(RobustEstimatorMethod.RANSAC);
         cfg1.setFundamentalMatrixRefined(false);
         cfg1.setFundamentalMatrixCovarianceKept(true);
-        cfg1.setFundamentalMatrixConfidence(0.9);
-        cfg1.setFundamentalMatrixMaxIterations(500);
-        cfg1.setFundamentalMatrixThreshold(0.99);
+        cfg1.setFundamentalMatrixConfidence(SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE);
+        cfg1.setFundamentalMatrixMaxIterations(SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS);
+        cfg1.setFundamentalMatrixThreshold(SERIALIZED_FUNDAMENTAL_MATRIX_THRESHOLD);
         cfg1.setFundamentalMatrixComputeAndKeepInliers(false);
         cfg1.setFundamentalMatrixComputeAndKeepResiduals(false);
         cfg1.setPairedCamerasEstimatorMethod(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC);
         cfg1.setDaqUseHomogeneousPointTriangulator(false);
-        cfg1.setPairedCamerasAspectRatio(0.8);
-        cfg1.setPrincipalPointX(1e-3);
-        cfg1.setPrincipalPointY(-1e-3);
+        cfg1.setPairedCamerasAspectRatio(SERIALIZED_PAIRED_CAMERAS_ASPECT_RATIO);
+        cfg1.setPrincipalPointX(SERIALIZED_PRINCIPAL_POINT_X);
+        cfg1.setPrincipalPointY(SERIALIZED_PRINCIPAL_POINT_Y);
         cfg1.setPairedCamerasCorrectorType(CorrectorType.GOLD_STANDARD);
         cfg1.setPairedCamerasMarkValidTriangulatedPoints(false);
         cfg1.setIntrinsicParametersKnown(true);
@@ -597,9 +868,9 @@ class PairedViewsSparseReconstructorConfigurationTest {
         cfg1.setRobustPlanarHomographyEstimatorMethod(RobustEstimatorMethod.LMEDS);
         cfg1.setPlanarHomographyRefined(false);
         cfg1.setPlanarHomographyCovarianceKept(true);
-        cfg1.setPlanarHomographyConfidence(0.7);
-        cfg1.setPlanarHomographyMaxIterations(200);
-        cfg1.setPlanarHomographyThreshold(1e-2);
+        cfg1.setPlanarHomographyConfidence(SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE);
+        cfg1.setPlanarHomographyMaxIterations(SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS);
+        cfg1.setPlanarHomographyThreshold(SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD);
         cfg1.setPlanarHomographyComputeAndKeepInliers(false);
         cfg1.setPlanarHomographyComputeAndKeepResiduals(false);
 
@@ -609,16 +880,16 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.RANSAC, cfg1.getRobustFundamentalMatrixEstimatorMethod());
         assertFalse(cfg1.isFundamentalMatrixRefined());
         assertTrue(cfg1.isFundamentalMatrixCovarianceKept());
-        assertEquals(0.9, cfg1.getFundamentalMatrixConfidence(), 0.0);
-        assertEquals(500, cfg1.getFundamentalMatrixMaxIterations());
-        assertEquals(0.99, cfg1.getFundamentalMatrixThreshold(), 0.0);
+        assertEquals(SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE, cfg1.getFundamentalMatrixConfidence(), 0.0);
+        assertEquals(SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS, cfg1.getFundamentalMatrixMaxIterations());
+        assertEquals(SERIALIZED_FUNDAMENTAL_MATRIX_THRESHOLD, cfg1.getFundamentalMatrixThreshold(), 0.0);
         assertFalse(cfg1.getFundamentalMatrixComputeAndKeepInliers());
         assertFalse(cfg1.getFundamentalMatrixComputeAndKeepResiduals());
         assertEquals(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC, cfg1.getPairedCamerasEstimatorMethod());
         assertFalse(cfg1.getDaqUseHomogeneousPointTriangulator());
-        assertEquals(0.8, cfg1.getPairedCamerasAspectRatio(), 0.0);
-        assertEquals(1e-3, cfg1.getPrincipalPointX(), 0.0);
-        assertEquals(-1e-3, cfg1.getPrincipalPointY(), 0.0);
+        assertEquals(SERIALIZED_PAIRED_CAMERAS_ASPECT_RATIO, cfg1.getPairedCamerasAspectRatio(), 0.0);
+        assertEquals(SERIALIZED_PRINCIPAL_POINT_X, cfg1.getPrincipalPointX(), 0.0);
+        assertEquals(SERIALIZED_PRINCIPAL_POINT_Y, cfg1.getPrincipalPointY(), 0.0);
         assertEquals(CorrectorType.GOLD_STANDARD, cfg1.getPairedCamerasCorrectorType());
         assertFalse(cfg1.getPairedCamerasMarkValidTriangulatedPoints());
         assertTrue(cfg1.areIntrinsicParametersKnown());
@@ -627,9 +898,9 @@ class PairedViewsSparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.LMEDS, cfg1.getRobustPlanarHomographyEstimatorMethod());
         assertFalse(cfg1.isPlanarHomographyRefined());
         assertTrue(cfg1.isPlanarHomographyCovarianceKept());
-        assertEquals(0.7, cfg1.getPlanarHomographyConfidence(), 0.0);
-        assertEquals(200, cfg1.getPlanarHomographyMaxIterations());
-        assertEquals(1e-2, cfg1.getPlanarHomographyThreshold(), 0.0);
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE, cfg1.getPlanarHomographyConfidence(), 0.0);
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS, cfg1.getPlanarHomographyMaxIterations());
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD, cfg1.getPlanarHomographyThreshold(), 0.0);
         assertFalse(cfg1.getPlanarHomographyComputeAndKeepInliers());
         assertFalse(cfg1.getPlanarHomographyComputeAndKeepResiduals());
 
