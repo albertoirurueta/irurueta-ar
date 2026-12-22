@@ -135,8 +135,9 @@ unzip -p ~/.m2/repository/com/irurueta/<artifactId>/<version>/<artifactId>-<vers
   the release repository.
 - Their content can change without a version change.
 - A snapshot installed locally from another branch can contain classes that have not been published, and the command
-  above resolves that local copy. Check that a class exists in the published snapshot before depending on it, because
-  otherwise CI does not compile. An empty local repository only gets published artifacts:
+  above resolves that local copy when it is newer than the published one. Check that a class exists in the published
+  snapshot before depending on it, because otherwise CI does not compile. An empty local repository only gets
+  published artifacts; run the `unzip` commands on the jars in that directory instead of `~/.m2/repository`:
 
   ```bash
   mvn -Dmaven.repo.local=<empty directory> dependency:resolve-sources -DincludeGroupIds=com.irurueta
