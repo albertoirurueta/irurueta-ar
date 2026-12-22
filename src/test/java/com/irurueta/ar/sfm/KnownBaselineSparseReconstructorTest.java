@@ -4925,6 +4925,7 @@ class KnownBaselineSparseReconstructorTest {
                     front2 = camera2.isPointInFrontOfCamera(point3D);
                     if (numTry > MAX_TRIES) {
                         failedIter = true;
+                        break;
                     }
                     numTry++;
                 } while (!front1 || !front2);
@@ -4977,6 +4978,7 @@ class KnownBaselineSparseReconstructorTest {
                     front2 = camera2.isPointInFrontOfCamera(point3D);
                     if (numTry > MAX_TRIES) {
                         failedIter = true;
+                        break;
                     }
                     numTry++;
                 } while (!front2);

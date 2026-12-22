@@ -421,9 +421,9 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest {
         final var emptyHomographies = new ArrayList<Transformation2D>();
 
         assertThrows(IllegalArgumentException.class,
-                () -> new PROSACImageOfAbsoluteConicRobustEstimator((List<Transformation2D>) null));
+                () -> new PROSACImageOfAbsoluteConicRobustEstimator((List<Transformation2D>) null, listener));
         assertThrows(IllegalArgumentException.class,
-                () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyHomographies));
+                () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyHomographies, listener));
     }
 
     /**

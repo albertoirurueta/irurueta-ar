@@ -430,9 +430,9 @@ class PROMedSImageOfAbsoluteConicRobustEstimatorTest {
         final var emptyHomographies = new ArrayList<Transformation2D>();
 
         assertThrows(IllegalArgumentException.class,
-                () -> new PROMedSImageOfAbsoluteConicRobustEstimator((List<Transformation2D>) null));
+                () -> new PROMedSImageOfAbsoluteConicRobustEstimator((List<Transformation2D>) null, listener));
         assertThrows(IllegalArgumentException.class,
-                () -> new PROMedSImageOfAbsoluteConicRobustEstimator(emptyHomographies));
+                () -> new PROMedSImageOfAbsoluteConicRobustEstimator(emptyHomographies, listener));
     }
 
     /**

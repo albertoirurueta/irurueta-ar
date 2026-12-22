@@ -437,18 +437,18 @@ class PROMedSRobustSinglePoint3DTriangulatorTest {
                 shortScores, listener));
     }
 
-    /** Checks the default threshold. */
+    /** Checks the default stop threshold. */
     @Test
-    void getThreshold_whenDefault_returnsDefaultValue() {
+    void getStopThreshold_whenDefault_returnsDefaultValue() {
         final var triangulator = new PROMedSRobustSinglePoint3DTriangulator();
 
         assertEquals(PROMedSRobustSinglePoint3DTriangulator.DEFAULT_STOP_THRESHOLD, triangulator.getStopThreshold(),
                 0.0);
     }
 
-    /** A valid threshold is stored. */
+    /** A valid stop threshold is stored. */
     @Test
-    void setThreshold_whenValid_updatesValue() throws LockedException {
+    void setStopThreshold_whenValid_updatesValue() throws LockedException {
         final var triangulator = new PROMedSRobustSinglePoint3DTriangulator();
 
         triangulator.setStopThreshold(NEW_THRESHOLD);
@@ -457,9 +457,9 @@ class PROMedSRobustSinglePoint3DTriangulatorTest {
         assertEquals(NEW_THRESHOLD, triangulator.getStopThreshold(), 0.0);
     }
 
-    /** An invalid threshold is rejected. */
+    /** An invalid stop threshold is rejected. */
     @Test
-    void setThreshold_whenZero_throwsIllegalArgumentException() {
+    void setStopThreshold_whenZero_throwsIllegalArgumentException() {
         final var triangulator = new PROMedSRobustSinglePoint3DTriangulator();
 
         assertThrows(IllegalArgumentException.class, () -> triangulator.setStopThreshold(0.0));
