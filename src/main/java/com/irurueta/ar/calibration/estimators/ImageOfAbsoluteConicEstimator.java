@@ -339,15 +339,14 @@ public abstract class ImageOfAbsoluteConicEstimator extends IntrinsicConstraints
      */
     public static ImageOfAbsoluteConicEstimator create(
             final List<Transformation2D> homographies, final ImageOfAbsoluteConicEstimatorType type) {
-        switch (type) {
-            case WEIGHTED_IAC_ESTIMATOR:
+        return switch (type) {
+            case WEIGHTED_IAC_ESTIMATOR -> {
                 final var weights = new double[homographies.size()];
                 Arrays.fill(weights, 1.0);
-                return new WeightedImageOfAbsoluteConicEstimator(homographies, weights);
-            case LMSE_IAC_ESTIMATOR:
-            default:
-                return new LMSEImageOfAbsoluteConicEstimator(homographies);
-        }
+                yield new WeightedImageOfAbsoluteConicEstimator(homographies, weights);
+            }
+            default -> new LMSEImageOfAbsoluteConicEstimator(homographies);
+        };
     }
 
     /**
@@ -367,15 +366,14 @@ public abstract class ImageOfAbsoluteConicEstimator extends IntrinsicConstraints
     public static ImageOfAbsoluteConicEstimator create(
             final List<Transformation2D> homographies, final ImageOfAbsoluteConicEstimatorListener listener,
             final ImageOfAbsoluteConicEstimatorType type) {
-        switch (type) {
-            case WEIGHTED_IAC_ESTIMATOR:
+        return switch (type) {
+            case WEIGHTED_IAC_ESTIMATOR -> {
                 final var weights = new double[homographies.size()];
                 Arrays.fill(weights, 1.0);
-                return new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
-            case LMSE_IAC_ESTIMATOR:
-            default:
-                return new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
-        }
+                yield new WeightedImageOfAbsoluteConicEstimator(homographies, weights, listener);
+            }
+            default -> new LMSEImageOfAbsoluteConicEstimator(homographies, listener);
+        };
     }
 
     /**

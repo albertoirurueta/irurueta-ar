@@ -33,33 +33,63 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests for {@link SampsonSingleCorrector}. */
 class SampsonSingleCorrectorTest {
 
+    /** Tolerance used to check that a point belongs to an epipolar line. */
     private static final double ABSOLUTE_ERROR = 1e-6;
 
+    /** Minimum error added to a projected point coordinate. */
     private static final double MIN_PROJECTED_ERROR = -1.0;
+
+    /** Maximum error added to a projected point coordinate. */
     private static final double MAX_PROJECTED_ERROR = 1.0;
 
+    /** Minimum random value of coordinates and matrix elements. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /** Maximum random value of coordinates and matrix elements. */
     private static final double MAX_RANDOM_VALUE = 100.0;
+
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 100.0;
+
+    /** Minimum random skewness. */
     private static final double MIN_SKEWNESS = -1.0;
+
+    /** Maximum random skewness. */
     private static final double MAX_SKEWNESS = 1.0;
+
+    /** Minimum random principal point coordinate. */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+
+    /** Maximum random principal point coordinate. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
+
+    /** Minimum random rotation angle, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /** Maximum random rotation angle, in degrees. */
     private static final double MAX_ANGLE_DEGREES = 30.0;
+
+    /** Minimum random separation between camera centers. */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /** Maximum random separation between camera centers. */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /** Maximum number of repetitions of randomized checks. */
     private static final int TIMES = 100;
 
+    /**
+     * Checks the constructor without arguments.
+     */
     @Test
-    void testConstructor() throws WrongSizeException, NotAvailableException, NotReadyException, LockedException,
-            DecomposerException, InvalidFundamentalMatrixException {
-        // test constructor without arguments
-        var corrector = new SampsonSingleCorrector();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var corrector = new SampsonSingleCorrector();
 
         // check default values
         assertNull(corrector.getLeftPoint());
@@ -69,10 +99,16 @@ class SampsonSingleCorrectorTest {
         assertNull(corrector.getLeftCorrectedPoint());
         assertNull(corrector.getRightCorrectedPoint());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
 
-        // test constructor with fundamental matrix
+    /**
+     * Checks the constructor with a fundamental matrix.
+     */
+    @Test
+    void constructor_whenFundamentalMatrix_setsFundamentalMatrix() {
         final var emptyFundamentalMatrix = new FundamentalMatrix();
-        corrector = new SampsonSingleCorrector(emptyFundamentalMatrix);
+
+        final var corrector = new SampsonSingleCorrector(emptyFundamentalMatrix);
 
         // check default values
         assertNull(corrector.getLeftPoint());
@@ -82,11 +118,17 @@ class SampsonSingleCorrectorTest {
         assertNull(corrector.getLeftCorrectedPoint());
         assertNull(corrector.getRightCorrectedPoint());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
 
-        // test constructor with left and right points
+    /**
+     * Checks the constructor with a pair of points.
+     */
+    @Test
+    void constructor_whenPoints_setsPoints() {
         final var leftPoint = Point2D.create();
         final var rightPoint = Point2D.create();
-        corrector = new SampsonSingleCorrector(leftPoint, rightPoint);
+
+        final var corrector = new SampsonSingleCorrector(leftPoint, rightPoint);
 
         // check default values
         assertSame(leftPoint, corrector.getLeftPoint());
@@ -96,37 +138,21 @@ class SampsonSingleCorrectorTest {
         assertNull(corrector.getLeftCorrectedPoint());
         assertNull(corrector.getRightCorrectedPoint());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
 
-        // test constructor with left and right points and a valid fundamental
-        // matrix
-        FundamentalMatrix fundamentalMatrix;
-        int rank;
-        do {
-            var internalMatrix = Matrix.createWithUniformRandomValues(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
-                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+    /**
+     * Checks the constructor with points and a valid fundamental matrix.
+     */
+    @Test
+    void constructor_whenPointsAndValidFundamentalMatrix_isReady()
+            throws WrongSizeException, DecomposerException, InvalidFundamentalMatrixException,
+            com.irurueta.algebra.LockedException, com.irurueta.algebra.NotReadyException,
+            com.irurueta.algebra.NotAvailableException {
+        final var leftPoint = Point2D.create();
+        final var rightPoint = Point2D.create();
+        final var fundamentalMatrix = createRankTwoFundamentalMatrix();
 
-            // ensure that internal matrix has rank 2
-            final var decomposer = new SingularValueDecomposer(internalMatrix);
-            decomposer.decompose();
-
-            // if rank is less than 2 we need to
-            // pick another random matrix
-            rank = decomposer.getRank();
-
-            final var u = decomposer.getU();
-            final var w = decomposer.getW();
-            final var v = decomposer.getV();
-            final var transV = v.transposeAndReturnNew();
-
-            // set last element to 0 to force rank 2
-            w.setElementAt(2, 2, 0.0);
-
-            internalMatrix = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
-
-            fundamentalMatrix = new FundamentalMatrix(internalMatrix);
-        } while (rank < 2);
-
-        corrector = new SampsonSingleCorrector(leftPoint, rightPoint, fundamentalMatrix);
+        final var corrector = new SampsonSingleCorrector(leftPoint, rightPoint, fundamentalMatrix);
 
         // check default values
         assertSame(leftPoint, corrector.getLeftPoint());
@@ -136,10 +162,18 @@ class SampsonSingleCorrectorTest {
         assertNull(corrector.getLeftCorrectedPoint());
         assertNull(corrector.getRightCorrectedPoint());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
 
-        // if we use a fundamental matrix without internal matrix defined, then
-        // corrector is not ready
-        corrector = new SampsonSingleCorrector(leftPoint, rightPoint, emptyFundamentalMatrix);
+    /**
+     * Checks that a fundamental matrix having no internal matrix does not make the corrector ready.
+     */
+    @Test
+    void constructor_whenPointsAndUndefinedFundamentalMatrix_isNotReady() {
+        final var leftPoint = Point2D.create();
+        final var rightPoint = Point2D.create();
+        final var emptyFundamentalMatrix = new FundamentalMatrix();
+
+        final var corrector = new SampsonSingleCorrector(leftPoint, rightPoint, emptyFundamentalMatrix);
 
         // check default values
         assertSame(leftPoint, corrector.getLeftPoint());
@@ -151,14 +185,78 @@ class SampsonSingleCorrectorTest {
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
     }
 
+    /**
+     * Checks that there is no fundamental matrix by default.
+     */
     @Test
-    void testGetSetPointsAndFundamentalMatrix() {
+    void getFundamentalMatrix_whenDefault_returnsNull() {
         final var corrector = new SampsonSingleCorrector();
 
-        // check default values
+        assertNull(corrector.getFundamentalMatrix());
+    }
+
+    /**
+     * Checks that the fundamental matrix can be set.
+     */
+    @Test
+    void setFundamentalMatrix_whenValid_updatesValue() {
+        final var corrector = new SampsonSingleCorrector();
+
+        // set new value
+        final var fundamentalMatrix = new FundamentalMatrix();
+        corrector.setFundamentalMatrix(fundamentalMatrix);
+
+        // check correctness
+        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
+    }
+
+    /**
+     * Checks that there are no points by default.
+     */
+    @Test
+    void getLeftAndRightPoint_whenDefault_returnsNull() {
+        final var corrector = new SampsonSingleCorrector();
+
+        assertNull(corrector.getLeftPoint());
+        assertNull(corrector.getRightPoint());
+    }
+
+    /**
+     * Checks that the points can be set.
+     */
+    @Test
+    void setPoints_whenValid_updatesValue() {
+        final var corrector = new SampsonSingleCorrector();
+
+        // set new values
+        final var leftPoint = Point2D.create();
+        final var rightPoint = Point2D.create();
+
+        corrector.setPoints(leftPoint, rightPoint);
+
+        // check correctness
+        assertSame(leftPoint, corrector.getLeftPoint());
+        assertSame(rightPoint, corrector.getRightPoint());
+    }
+
+    /**
+     * Checks that there are no points nor fundamental matrix by default.
+     */
+    @Test
+    void getPointsAndFundamentalMatrix_whenDefault_returnsNull() {
+        final var corrector = new SampsonSingleCorrector();
+
         assertNull(corrector.getLeftPoint());
         assertNull(corrector.getRightPoint());
         assertNull(corrector.getFundamentalMatrix());
+    }
+
+    /**
+     * Checks that points and fundamental matrix can be set.
+     */
+    @Test
+    void setPointsAndFundamentalMatrix_whenValid_updatesValue() {
+        final var corrector = new SampsonSingleCorrector();
 
         // set new values
         final var leftPoint = Point2D.create();
@@ -173,42 +271,12 @@ class SampsonSingleCorrectorTest {
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
     }
 
+    /**
+     * Checks that correction reduces the projection error of a pair of points.
+     */
     @Test
-    void testGetSetFundamentalMatrix() {
-        final var corrector = new SampsonSingleCorrector();
-
-        // check default value
-        assertNull(corrector.getFundamentalMatrix());
-
-        // set new value
-        final var fundamentalMatrix = new FundamentalMatrix();
-        corrector.setFundamentalMatrix(fundamentalMatrix);
-
-        // check correctness
-        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
-    }
-
-    @Test
-    void testGetSetPoints() {
-        final var corrector = new SampsonSingleCorrector();
-
-        // check default values
-        assertNull(corrector.getLeftPoint());
-        assertNull(corrector.getRightPoint());
-
-        // set new values
-        final var leftPoint = Point2D.create();
-        final var rightPoint = Point2D.create();
-
-        corrector.setPoints(leftPoint, rightPoint);
-
-        // check correctness
-        assertSame(leftPoint, corrector.getLeftPoint());
-        assertSame(rightPoint, corrector.getRightPoint());
-    }
-
-    @Test
-    void testCorrect() throws InvalidPairOfCamerasException, com.irurueta.geometry.estimators.NotReadyException {
+    void correct_whenPointsHaveError_reducesProjectionError()
+            throws InvalidPairOfCamerasException, com.irurueta.geometry.estimators.NotReadyException {
         var numImproved = 0;
         for (var t = 0; t < TIMES; t++) {
             // create intrinsic parameters
@@ -241,7 +309,8 @@ class SampsonSingleCorrectorTest {
                     horizontalPrincipalPoint2, verticalPrincipalPoint2, skewness2);
 
             // camera centers
-            final var cameraCenter1 = new InhomogeneousPoint3D(randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
+            final var cameraCenter1 = new InhomogeneousPoint3D(
+                    randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
                     randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
                     randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE));
             final var cameraCenter2 = new InhomogeneousPoint3D(cameraCenter1.getInhomX() + cameraSeparation,
@@ -324,5 +393,48 @@ class SampsonSingleCorrectorTest {
             break;
         }
         assertTrue(numImproved > 0);
+    }
+
+    /**
+     * Creates a random fundamental matrix having rank 2.
+     *
+     * @return a random valid fundamental matrix.
+     * @throws WrongSizeException if a matrix has a wrong size.
+     * @throws DecomposerException if the singular value decomposition fails.
+     * @throws InvalidFundamentalMatrixException if the matrix is not a valid fundamental matrix.
+     * @throws com.irurueta.algebra.LockedException if the decomposer is locked.
+     * @throws com.irurueta.algebra.NotReadyException if the decomposer is not ready.
+     * @throws com.irurueta.algebra.NotAvailableException if the decomposition is not available.
+     */
+    private static FundamentalMatrix createRankTwoFundamentalMatrix() throws WrongSizeException, DecomposerException,
+            InvalidFundamentalMatrixException, com.irurueta.algebra.LockedException,
+            com.irurueta.algebra.NotReadyException, com.irurueta.algebra.NotAvailableException {
+        FundamentalMatrix fundamentalMatrix;
+        int rank;
+        do {
+            var internalMatrix = Matrix.createWithUniformRandomValues(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
+                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+            // ensure that internal matrix has rank 2
+            final var decomposer = new SingularValueDecomposer(internalMatrix);
+            decomposer.decompose();
+
+            // if rank is less than 2 we need to
+            // pick another random matrix
+            rank = decomposer.getRank();
+
+            final var u = decomposer.getU();
+            final var w = decomposer.getW();
+            final var v = decomposer.getV();
+            final var transV = v.transposeAndReturnNew();
+
+            // set last element to 0 to force rank 2
+            w.setElementAt(2, 2, 0.0);
+
+            internalMatrix = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+
+            fundamentalMatrix = new FundamentalMatrix(internalMatrix);
+        } while (rank < 2);
+        return fundamentalMatrix;
     }
 }

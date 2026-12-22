@@ -407,7 +407,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             }
 
             if (listener != null) {
-                listener.onEstimateEnd(this, result.get(0));
+                listener.onEstimateEnd(this, result.getFirst());
             }
 
         } catch (final InvalidFundamentalMatrixException | AlgebraException | NumericalException
@@ -441,7 +441,7 @@ public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatr
             throw new FundamentalMatrixEstimatorException();
         }
 
-        return list.get(0);
+        return list.getFirst();
     }
 
     /**

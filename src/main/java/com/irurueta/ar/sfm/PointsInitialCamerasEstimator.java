@@ -277,16 +277,6 @@ abstract class PointsInitialCamerasEstimator extends InitialCamerasEstimator {
     }
 
     /**
-     * Indicates whether the fundamental matrix and the matched 2D points on left and right views are available.
-     *
-     * @return true if the fundamental matrix and the points are available, false otherwise.
-     */
-    boolean arePointsAndFundamentalMatrixAvailable() {
-        return fundamentalMatrix != null && leftPoints != null && rightPoints != null
-                && leftPoints.size() == rightPoints.size();
-    }
-
-    /**
      * Estimates cameras.
      *
      * @throws LockedException                         if estimator is locked.
@@ -345,6 +335,16 @@ abstract class PointsInitialCamerasEstimator extends InitialCamerasEstimator {
         } finally {
             locked = false;
         }
+    }
+
+    /**
+     * Indicates whether the fundamental matrix and the matched 2D points on left and right views are available.
+     *
+     * @return true if the fundamental matrix and the points are available, false otherwise.
+     */
+    boolean arePointsAndFundamentalMatrixAvailable() {
+        return fundamentalMatrix != null && leftPoints != null && rightPoints != null
+                && leftPoints.size() == rightPoints.size();
     }
 
     /**

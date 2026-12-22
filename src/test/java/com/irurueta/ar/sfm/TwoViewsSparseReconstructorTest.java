@@ -30,67 +30,135 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests for {@link TwoViewsSparseReconstructor}. */
+@ExtendWith(MockitoExtension.class)
 class TwoViewsSparseReconstructorTest {
 
+    /** Minimum random value for general configurations. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /** Maximum random value for general configurations. */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /** Minimum random value for planar configurations. */
     private static final double MIN_RANDOM_VALUE_PLANAR = -1500.0;
+
+    /** Maximum random value for planar configurations. */
     private static final double MAX_RANDOM_VALUE_PLANAR = 1500.0;
 
+    /** Minimum focal length for essential matrix based tests. */
     private static final double MIN_FOCAL_LENGTH_ESSENTIAL = 750.0;
+
+    /** Maximum focal length for essential matrix based tests. */
     private static final double MAX_FOCAL_LENGTH_ESSENTIAL = 1500.0;
 
+    /** Minimum focal length for DIAC based tests. */
     private static final double MIN_FOCAL_LENGTH_DIAC = 1.0;
+
+    /** Maximum focal length for DIAC based tests. */
     private static final double MAX_FOCAL_LENGTH_DIAC = 100.0;
 
+    /** Minimum principal point coordinate for essential matrix based tests. */
     private static final double MIN_PRINCIPAL_POINT_ESSENTIAL = 100.0;
+
+    /** Maximum principal point coordinate for essential matrix based tests. */
     private static final double MAX_PRINCIPAL_POINT_ESSENTIAL = 400.0;
 
+    /** Minimum principal point coordinate for DIAC based tests. */
     private static final double MIN_PRINCIPAL_POINT_DIAC = 10.0;
+
+    /** Maximum principal point coordinate for DIAC based tests. */
     private static final double MAX_PRINCIPAL_POINT_DIAC = 20.0;
 
+    /** Minimum rotation angle of the second camera, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /** Maximum rotation angle of the second camera, in degrees. */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /** Minimum camera separation for DIAC based tests. */
     private static final double MIN_CAMERA_SEPARATION_DIAC = 5.0;
+
+    /** Maximum camera separation for DIAC based tests. */
     private static final double MAX_CAMERA_SEPARATION_DIAC = 10.0;
 
+    /** Minimum camera separation for essential matrix based tests. */
     private static final double MIN_CAMERA_SEPARATION_ESSENTIAL = 500.0;
+
+    /** Maximum camera separation for essential matrix based tests. */
     private static final double MAX_CAMERA_SEPARATION_ESSENTIAL = 1000.0;
 
+    /** Minimum number of points to reconstruct. */
     private static final int MIN_NUM_POINTS = 25;
+
+    /** Maximum number of points to reconstruct. */
     private static final int MAX_NUM_POINTS = 50;
 
+    /** Minimum random offset of points for essential matrix based tests. */
     private static final double MIN_LAMBDA_ESSENTIAL = -1000.0;
+
+    /** Maximum random offset of points for essential matrix based tests. */
     private static final double MAX_LAMBDA_ESSENTIAL = 1000.0;
 
+    /** Minimum random offset of points for DIAC based tests. */
     private static final double MIN_LAMBDA_DIAC = 100.0;
+
+    /** Maximum random offset of points for DIAC based tests. */
     private static final double MAX_LAMBDA_DIAC = 500.0;
 
+    /** Maximum number of attempts of each randomized test. */
     private static final int TIMES = 500;
+
+    /** Maximum number of tries to find a point in front of both cameras. */
     private static final int MAX_TRIES = 5000;
 
+    /** Tolerance for accurate comparisons. */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /** Tolerance for less accurate comparisons. */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
+    /** Number of views processed by the listener. */
     private int viewCount = 0;
+
+    /** Fundamental matrix received by the listener. */
     private EstimatedFundamentalMatrix estimatedFundamentalMatrix;
+
+    /** First camera received by the listener. */
     private EstimatedCamera estimatedCamera1;
+
+    /** Second camera received by the listener. */
     private EstimatedCamera estimatedCamera2;
+
+    /** Reconstructed points received by the listener. */
     private List<ReconstructedPoint3D> reconstructedPoints;
 
+    /** Whether the listener was notified of the start. */
     private boolean started;
+
+    /** Whether the listener was notified of the finish. */
     private boolean finished;
+
+    /** Whether the listener was notified of a failure. */
     private boolean failed;
+
+    /** Whether the listener was notified of a cancellation. */
     private boolean cancelled;
 
+    /** Listener given to reconstructors that are only constructed. */
+    @Mock
+    private TwoViewsSparseReconstructorListener listener;
+
+    /** Resets the values received by the listeners. */
     @BeforeEach
     void setUp() {
         viewCount = 0;
@@ -100,86 +168,10 @@ class TwoViewsSparseReconstructorTest {
         started = finished = failed = cancelled = false;
     }
 
+    /** Verifies that the constructor taking a listener sets default values. */
     @Test
-    void testConstructor() {
-        final var configuration = new TwoViewsSparseReconstructorConfiguration();
-        final var listener = new TwoViewsSparseReconstructorListener() {
-
-            @Override
-            public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
-                return false;
-            }
-
-            @Override
-            public void onRequestSamplesForCurrentView(
-                    final TwoViewsSparseReconstructor reconstructor, final int viewId, final List<Sample2D> samples) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesAccepted(
-                    final TwoViewsSparseReconstructor reconstructor, final int viewId, final List<Sample2D> samples) {
-                // no action needed
-            }
-
-            @Override
-            public void onSamplesRejected(
-                    final TwoViewsSparseReconstructor reconstructor, final int viewId, final List<Sample2D> samples) {
-                // no action needed
-            }
-
-            @Override
-            public void onRequestMatches(
-                    final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
-                    final List<Sample2D> samples2, final int viewId1, final int viewId2,
-                    final List<MatchedSamples> matches) {
-                // no action needed
-            }
-
-            @Override
-            public void onFundamentalMatrixEstimated(
-                    final TwoViewsSparseReconstructor reconstructor,
-                    final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
-                // no action needed
-            }
-
-            @Override
-            public void onCamerasEstimated(
-                    final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
-                    final EstimatedCamera camera1, final EstimatedCamera camera2) {
-                // no action needed
-            }
-
-            @Override
-            public void onReconstructedPointsEstimated(
-                    final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
-                    final List<ReconstructedPoint3D> points) {
-                // no action needed
-            }
-
-            @Override
-            public void onStart(final TwoViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-
-            @Override
-            public void onFail(final TwoViewsSparseReconstructor reconstructor) {
-                // no action needed
-            }
-        };
-
-        // constructor with listener
-        var reconstructor = new TwoViewsSparseReconstructor(listener);
+    void constructor_whenListener_returnsDefaultValues() {
+        final var reconstructor = new TwoViewsSparseReconstructor(listener);
 
         // check default values
         assertNotNull(reconstructor.getConfiguration());
@@ -193,9 +185,14 @@ class TwoViewsSparseReconstructorTest {
         assertNull(reconstructor.getEstimatedCamera1());
         assertNull(reconstructor.getEstimatedCamera2());
         assertNull(reconstructor.getReconstructedPoints());
+    }
 
-        // constructor with configuration and listener
-        reconstructor = new TwoViewsSparseReconstructor(configuration, listener);
+    /** Verifies that the constructor taking a configuration and a listener sets default values. */
+    @Test
+    void constructor_whenConfigurationAndListener_returnsDefaultValues() {
+        final var configuration = new TwoViewsSparseReconstructorConfiguration();
+
+        final var reconstructor = new TwoViewsSparseReconstructor(configuration, listener);
 
         // check default values
         assertSame(configuration, reconstructor.getConfiguration());
@@ -210,9 +207,11 @@ class TwoViewsSparseReconstructorTest {
         assertNull(reconstructor.getReconstructedPoints());
     }
 
+    /** Verifies that general points are reconstructed using the essential matrix method. */
     @Test
-    void testGeneralPointsEssential() throws InvalidPairOfCamerasException, CameraException, NotReadyException,
-            NotAvailableException, AlgebraException {
+    void start_whenGeneralPointsAndEssentialMatrix_reconstructsPoints()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -344,11 +343,13 @@ class TwoViewsSparseReconstructorTest {
 
             final var listener = new TwoViewsSparseReconstructorListener() {
 
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -376,6 +377,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -383,6 +385,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Ignores rejected samples. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -390,6 +393,7 @@ class TwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -408,6 +412,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -415,6 +420,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -423,6 +429,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -430,21 +437,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -599,9 +610,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that general points are reconstructed using the DIAC method. */
     @Test
-    void testGeneralPointsDIAC() throws InvalidPairOfCamerasException, CameraException, NotReadyException,
-            NotAvailableException, AlgebraException {
+    void start_whenGeneralPointsAndDualImageOfAbsoluteConic_reconstructsPoints()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var configuration = new TwoViewsSparseReconstructorConfiguration();
@@ -744,11 +757,13 @@ class TwoViewsSparseReconstructorTest {
 
             final var listener = new TwoViewsSparseReconstructorListener() {
 
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -776,6 +791,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -783,6 +799,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Ignores rejected samples. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -790,6 +807,7 @@ class TwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -808,6 +826,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -815,6 +834,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -823,6 +843,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -830,21 +851,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1010,9 +1035,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that general points are reconstructed using DAQ and essential matrix with a zero principal point. */
     @Test
-    void testGeneralPointsDAQAndEssentialZeroPrincipalPoint() throws InvalidPairOfCamerasException, CameraException,
-            NotReadyException, NotAvailableException, AlgebraException {
+    void start_whenGeneralPointsDaqAndEssentialMatrixWithZeroPrincipalPoint_reconstructsPoints()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var configuration = new TwoViewsSparseReconstructorConfiguration();
@@ -1155,11 +1182,13 @@ class TwoViewsSparseReconstructorTest {
             }
 
             final var listener = new TwoViewsSparseReconstructorListener() {
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -1187,6 +1216,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -1194,6 +1224,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Ignores rejected samples. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -1201,6 +1232,7 @@ class TwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -1219,6 +1251,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -1226,6 +1259,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1234,6 +1268,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -1241,21 +1276,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1411,9 +1450,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that general points are reconstructed using DAQ and essential matrix. */
     @Test
-    void testGeneralPointsDAQAndEssential() throws InvalidPairOfCamerasException, CameraException, NotReadyException,
-            NotAvailableException, AlgebraException {
+    void start_whenGeneralPointsDaqAndEssentialMatrix_reconstructsPoints()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var configuration = new TwoViewsSparseReconstructorConfiguration();
@@ -1558,11 +1599,13 @@ class TwoViewsSparseReconstructorTest {
             }
 
             final var listener = new TwoViewsSparseReconstructorListener() {
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -1590,6 +1633,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -1597,6 +1641,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Ignores rejected samples. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -1604,6 +1649,7 @@ class TwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -1622,6 +1668,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -1629,6 +1676,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -1637,6 +1685,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -1644,21 +1693,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -1814,9 +1867,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that cameras are estimated from general points using the DAQ method. */
     @Test
-    void testGeneralPointsDAQ() throws InvalidPairOfCamerasException, CameraException, NotReadyException,
-            NotAvailableException, LockedException, RobustEstimatorException, AlgebraException {
+    void start_whenGeneralPointsAndDualAbsoluteQuadric_estimatesCameras()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            LockedException, RobustEstimatorException, AlgebraException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1957,11 +2012,13 @@ class TwoViewsSparseReconstructorTest {
             }
 
             final var listener = new TwoViewsSparseReconstructorListener() {
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -1989,6 +2046,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -1996,6 +2054,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Ignores rejected samples. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -2003,6 +2062,7 @@ class TwoViewsSparseReconstructorTest {
                     // no action needed
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -2021,6 +2081,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -2028,6 +2089,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1,
@@ -2036,6 +2098,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -2043,21 +2106,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -2162,9 +2229,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that planar points are reconstructed using the essential matrix method. */
     @Test
-    void testPlanarPointsEssential() throws InvalidPairOfCamerasException, CameraException, NotReadyException,
-            NotAvailableException, AlgebraException {
+    void start_whenPlanarPointsAndEssentialMatrix_reconstructsPoints()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -2317,11 +2386,13 @@ class TwoViewsSparseReconstructorTest {
 
             final var listener = new TwoViewsSparseReconstructorListener() {
 
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -2349,6 +2420,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -2356,6 +2428,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Counts the rejected view too, so that no further views are requested. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -2363,6 +2436,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -2381,6 +2455,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -2388,6 +2463,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -2396,6 +2472,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -2403,21 +2480,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -2579,9 +2660,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that cameras are estimated from planar points using the DIAC method. */
     @Test
-    void testPlanarPointsDIAC() throws InvalidPairOfCamerasException, CameraException, NotReadyException,
-            NotAvailableException, AlgebraException {
+    void start_whenPlanarPointsAndDualImageOfAbsoluteConic_estimatesCameras()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var configuration = new TwoViewsSparseReconstructorConfiguration();
@@ -2732,11 +2815,13 @@ class TwoViewsSparseReconstructorTest {
 
             final var listener = new TwoViewsSparseReconstructorListener() {
 
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -2764,6 +2849,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -2771,6 +2857,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Counts the rejected view too, so that no further views are requested. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -2778,6 +2865,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -2796,6 +2884,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -2803,6 +2892,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1,
@@ -2811,6 +2901,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -2818,21 +2909,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -2954,9 +3049,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that planar points are reconstructed using DAQ and essential matrix with a zero principal point. */
     @Test
-    void testPlanarPointsDAQAndEssentialZeroPrincipalPoint() throws InvalidPairOfCamerasException, CameraException,
-            NotReadyException, NotAvailableException, AlgebraException {
+    void start_whenPlanarPointsDaqAndEssentialMatrixWithZeroPrincipalPoint_reconstructsPoints()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -3110,11 +3207,13 @@ class TwoViewsSparseReconstructorTest {
 
             final var listener = new TwoViewsSparseReconstructorListener() {
 
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3142,6 +3241,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3149,6 +3249,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Counts the rejected view too, so that no further views are requested. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3156,6 +3257,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -3174,6 +3276,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -3181,6 +3284,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3189,6 +3293,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -3196,21 +3301,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     failed = true;
@@ -3340,9 +3449,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that planar points are reconstructed using DAQ and essential matrix. */
     @Test
-    void testPlanarPointsDAQAndEssential() throws InvalidPairOfCamerasException, CameraException, NotReadyException,
-            NotAvailableException, AlgebraException {
+    void start_whenPlanarPointsDaqAndEssentialMatrix_reconstructsPoints()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -3509,11 +3620,13 @@ class TwoViewsSparseReconstructorTest {
 
             final var listener = new TwoViewsSparseReconstructorListener() {
 
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3541,6 +3654,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3548,6 +3662,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Counts the rejected view too, so that no further views are requested. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3555,6 +3670,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -3573,6 +3689,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -3580,6 +3697,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3588,6 +3706,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -3595,21 +3714,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     TwoViewsSparseReconstructorTest.this.failed = true;
@@ -3737,9 +3860,11 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Verifies that cameras are estimated from planar points using the DAQ method. */
     @Test
-    void testPlanarPointsDAQ() throws InvalidPairOfCamerasException, CameraException, NotReadyException,
-            NotAvailableException, AlgebraException {
+    void start_whenPlanarPointsAndDualAbsoluteQuadric_estimatesCameras()
+            throws InvalidPairOfCamerasException, CameraException, NotReadyException, NotAvailableException,
+            AlgebraException {
 
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -3902,11 +4027,13 @@ class TwoViewsSparseReconstructorTest {
 
             final var listener = new TwoViewsSparseReconstructorListener() {
 
+                /** Requests views until two of them have been accepted. */
                 @Override
                 public boolean hasMoreViewsAvailable(final TwoViewsSparseReconstructor reconstructor) {
                     return viewCount < 2;
                 }
 
+                /** Supplies the projected points of the current view as samples. */
                 @Override
                 public void onRequestSamplesForCurrentView(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3934,6 +4061,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Counts the accepted view. */
                 @Override
                 public void onSamplesAccepted(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3941,6 +4069,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Counts the rejected view too, so that no further views are requested. */
                 @Override
                 public void onSamplesRejected(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId,
@@ -3948,6 +4077,7 @@ class TwoViewsSparseReconstructorTest {
                     viewCount++;
                 }
 
+                /** Matches the samples of both views by their position. */
                 @Override
                 public void onRequestMatches(
                         final TwoViewsSparseReconstructor reconstructor, final List<Sample2D> samples1,
@@ -3966,6 +4096,7 @@ class TwoViewsSparseReconstructorTest {
                     }
                 }
 
+                /** Keeps the estimated fundamental matrix. */
                 @Override
                 public void onFundamentalMatrixEstimated(
                         final TwoViewsSparseReconstructor reconstructor,
@@ -3973,6 +4104,7 @@ class TwoViewsSparseReconstructorTest {
                     TwoViewsSparseReconstructorTest.this.estimatedFundamentalMatrix = estimatedFundamentalMatrix;
                 }
 
+                /** Keeps the estimated cameras. */
                 @Override
                 public void onCamerasEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final int viewId1, final int viewId2,
@@ -3981,6 +4113,7 @@ class TwoViewsSparseReconstructorTest {
                     estimatedCamera2 = camera2;
                 }
 
+                /** Keeps the reconstructed points. */
                 @Override
                 public void onReconstructedPointsEstimated(
                         final TwoViewsSparseReconstructor reconstructor, final List<MatchedSamples> matches,
@@ -3988,21 +4121,25 @@ class TwoViewsSparseReconstructorTest {
                     reconstructedPoints = points;
                 }
 
+                /** Records that reconstruction has started. */
                 @Override
                 public void onStart(final TwoViewsSparseReconstructor reconstructor) {
                     started = true;
                 }
 
+                /** Records that reconstruction has finished. */
                 @Override
                 public void onFinish(final TwoViewsSparseReconstructor reconstructor) {
                     finished = true;
                 }
 
+                /** Records that reconstruction has been cancelled. */
                 @Override
                 public void onCancel(final TwoViewsSparseReconstructor reconstructor) {
                     cancelled = true;
                 }
 
+                /** Records that reconstruction has failed. */
                 @Override
                 public void onFail(final TwoViewsSparseReconstructor reconstructor) {
                     TwoViewsSparseReconstructorTest.this.failed = true;
@@ -4069,6 +4206,7 @@ class TwoViewsSparseReconstructorTest {
         assertTrue(numValid > 0);
     }
 
+    /** Resets the values received by the listeners before a new attempt. */
     private void reset() {
         viewCount = 0;
         estimatedFundamentalMatrix = null;

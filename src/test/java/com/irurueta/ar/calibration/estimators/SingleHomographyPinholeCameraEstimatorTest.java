@@ -28,132 +28,243 @@ import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
-class SingleHomographyPinholeCameraEstimatorTest implements SingleHomographyPinholeCameraEstimatorListener {
+/**
+ * Unit tests for {@link SingleHomographyPinholeCameraEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class SingleHomographyPinholeCameraEstimatorTest {
 
+    /**
+     * Minimum random point coordinate.
+     */
     private static final double MIN_RANDOM_VALUE = -1500.0;
+
+    /**
+     * Maximum random point coordinate.
+     */
     private static final double MAX_RANDOM_VALUE = 1500.0;
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 750.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 1500.0;
 
+    /**
+     * Minimum random rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /**
+     * Maximum random rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum random separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 500.0;
+
+    /**
+     * Maximum random separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 1000.0;
 
+    /**
+     * Minimum random number of points.
+     */
     private static final int MIN_NUM_POINTS = 25;
+
+    /**
+     * Maximum random number of points.
+     */
     private static final int MAX_NUM_POINTS = 50;
 
+    /**
+     * Maximum number of attempts of the estimation test.
+     */
     private static final int TIMES = 50;
+
+    /**
+     * Maximum number of attempts to find a point in front of both cameras.
+     */
     private static final int MAX_TRIES = 5000;
 
+    /**
+     * Tolerance for accurate comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance for fundamental matrix comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
-    private int estimateStart;
-    private int estimateEnd;
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private SingleHomographyPinholeCameraEstimatorListener listener;
 
+    /**
+     * Checks the default values of the empty constructor.
+     */
     @Test
-    void testConstructor() {
-        // test empty constructor
-        var estimator = new SingleHomographyPinholeCameraEstimator();
-
-        // check default value
-        assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getHomography());
-        assertFalse(estimator.isReady());
-        assertNull(estimator.getListener());
-
-        // test constructor with listener
-        estimator = new SingleHomographyPinholeCameraEstimator(this);
-
-        // check default value
-        assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertNull(estimator.getHomography());
-        assertFalse(estimator.isReady());
-        assertSame(this, estimator.getListener());
-
-        // test constructor with homography
-        final var homography = new ProjectiveTransformation2D();
-        estimator = new SingleHomographyPinholeCameraEstimator(homography);
-
-        // check default value
-        assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertSame(homography, estimator.getHomography());
-        assertTrue(estimator.isReady());
-        assertNull(estimator.getListener());
-
-        // test constructor with homography and listener
-        estimator = new SingleHomographyPinholeCameraEstimator(homography, this);
-
-        // check default value
-        assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertSame(homography, estimator.getHomography());
-        assertTrue(estimator.isReady());
-        assertSame(this, estimator.getListener());
-    }
-
-    @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var estimator = new SingleHomographyPinholeCameraEstimator();
 
-        // check default value
         assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getHomography());
+        assertFalse(estimator.isReady());
+        assertNull(estimator.getListener());
+    }
 
-        // set new value
+    /**
+     * Checks the constructor receiving a listener.
+     */
+    @Test
+    void constructor_whenListener_setsListener() {
+        final var estimator = new SingleHomographyPinholeCameraEstimator(listener);
+
+        assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertNull(estimator.getHomography());
+        assertFalse(estimator.isReady());
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Checks the constructor receiving a homography.
+     */
+    @Test
+    void constructor_whenHomography_setsHomography() {
+        final var homography = new ProjectiveTransformation2D();
+        final var estimator = new SingleHomographyPinholeCameraEstimator(homography);
+
+        assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertSame(homography, estimator.getHomography());
+        assertTrue(estimator.isReady());
+        assertNull(estimator.getListener());
+    }
+
+    /**
+     * Checks the constructor receiving a homography and a listener.
+     */
+    @Test
+    void constructor_whenHomographyAndListener_setsBoth() {
+        final var homography = new ProjectiveTransformation2D();
+        final var estimator = new SingleHomographyPinholeCameraEstimator(homography, listener);
+
+        assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertSame(homography, estimator.getHomography());
+        assertTrue(estimator.isReady());
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Checks the default focal distance aspect ratio.
+     */
+    @Test
+    void getFocalDistanceAspectRatio_whenDefault_returnsDefaultValue() {
+        final var estimator = new SingleHomographyPinholeCameraEstimator();
+
+        assertEquals(SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
+
+    /**
+     * Checks that the focal distance aspect ratio can be set to a negative value.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenNegative_updatesValue() throws LockedException {
+        final var estimator = new SingleHomographyPinholeCameraEstimator();
+
         estimator.setFocalDistanceAspectRatio(-SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO);
 
-        // check correctness
         assertEquals(-SingleHomographyPinholeCameraEstimator.DEFAULT_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
     }
 
+    /**
+     * Checks that there is no homography by default.
+     */
     @Test
-    void testGetSetHomographyAndIsReady() throws LockedException {
+    void getHomography_whenDefault_returnsNullAndIsNotReady() {
         final var estimator = new SingleHomographyPinholeCameraEstimator();
 
-        // check default value
         assertNull(estimator.getHomography());
         assertFalse(estimator.isReady());
+    }
 
-        // set new value
+    /**
+     * Checks that setting a homography makes the estimator ready.
+     */
+    @Test
+    void setHomography_whenValid_updatesValueAndBecomesReady() throws LockedException {
+        final var estimator = new SingleHomographyPinholeCameraEstimator();
+
         final var homography = new ProjectiveTransformation2D();
         estimator.setHomography(homography);
 
-        // check correctness
         assertSame(estimator.getHomography(), homography);
         assertTrue(estimator.isReady());
     }
 
+    /**
+     * Checks that there is no listener by default.
+     */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new SingleHomographyPinholeCameraEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Checks that the listener can be set.
+     */
     @Test
-    void testEstimate() throws AlgebraException, GeometryException {
+    void setListener_whenValid_updatesValue() throws LockedException {
+        final var estimator = new SingleHomographyPinholeCameraEstimator();
+
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Checks that a camera is estimated from a single homography, refining the resulting epipolar geometry.
+     */
+    @Test
+    void estimate_whenHomographyOfCoplanarPoints_estimatesCamera() throws AlgebraException, GeometryException {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
+
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -238,7 +349,6 @@ class SingleHomographyPinholeCameraEstimatorTest implements SingleHomographyPinh
             final var numPoints = randomizer.nextInt(MIN_NUM_POINTS, MAX_NUM_POINTS);
 
             HomogeneousPoint3D point3D;
-            Point2D projectedPoint1, projectedPoint2;
             final var projectedPoints1 = new ArrayList<Point2D>();
             final var projectedPoints2 = new ArrayList<Point2D>();
             boolean front1;
@@ -278,11 +388,11 @@ class SingleHomographyPinholeCameraEstimatorTest implements SingleHomographyPinh
                 // at this point 3D point is in front of both cameras
 
                 // project 3D point into both cameras
-                projectedPoint1 = new InhomogeneousPoint2D();
+                final var projectedPoint1 = new InhomogeneousPoint2D();
                 camera1.project(point3D, projectedPoint1);
                 projectedPoints1.add(projectedPoint1);
 
-                projectedPoint2 = new InhomogeneousPoint2D();
+                final var projectedPoint2 = new InhomogeneousPoint2D();
                 camera2.project(point3D, projectedPoint2);
                 projectedPoints2.add(projectedPoint2);
             }
@@ -298,11 +408,11 @@ class SingleHomographyPinholeCameraEstimatorTest implements SingleHomographyPinh
                 continue;
             }
 
-            final var estimator = new SingleHomographyPinholeCameraEstimator(homography, this);
+            final var estimator = new SingleHomographyPinholeCameraEstimator(homography, listener);
 
-            reset();
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
+            clearInvocations(listener);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
 
             final PinholeCamera camera;
             try {
@@ -311,8 +421,8 @@ class SingleHomographyPinholeCameraEstimatorTest implements SingleHomographyPinh
                 continue;
             }
 
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
 
             camera.decompose();
 
@@ -361,23 +471,12 @@ class SingleHomographyPinholeCameraEstimatorTest implements SingleHomographyPinh
         assertTrue(numValid > 0);
     }
 
-    @Override
-    public void onEstimateStart(final SingleHomographyPinholeCameraEstimator estimator) {
-        estimateStart++;
-        checkLocked(estimator);
-    }
-
-    @Override
-    public void onEstimateEnd(final SingleHomographyPinholeCameraEstimator estimator) {
-        estimateEnd++;
-        checkLocked(estimator);
-    }
-
-    private void reset() {
-        estimateStart = estimateEnd = 0;
-    }
-
-    private static void checkLocked(final SingleHomographyPinholeCameraEstimator estimator) {
+    /**
+     * Asserts that the estimator is locked while it is notifying its listener.
+     * 
+     * @param estimator estimator being checked.
+     */
+    private static void assertLocked(final SingleHomographyPinholeCameraEstimator estimator) {
         assertThrows(LockedException.class, () -> estimator.setFocalDistanceAspectRatio(1.0));
         assertThrows(LockedException.class, () -> estimator.setHomography(null));
         assertThrows(LockedException.class, () -> estimator.setListener(null));

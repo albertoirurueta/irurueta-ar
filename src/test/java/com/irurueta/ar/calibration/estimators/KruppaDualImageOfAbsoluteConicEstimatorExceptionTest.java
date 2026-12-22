@@ -19,20 +19,49 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Unit tests for {@link KruppaDualImageOfAbsoluteConicEstimatorException}.
+ */
 class KruppaDualImageOfAbsoluteConicEstimatorExceptionTest {
 
+    /**
+     * Message of the exceptions under test.
+     */
+    private static final String MESSAGE = "message";
+
+    /**
+     * Checks that an exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new KruppaDualImageOfAbsoluteConicEstimatorException();
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new KruppaDualImageOfAbsoluteConicEstimatorException();
         assertNotNull(ex);
+    }
 
-        ex = new KruppaDualImageOfAbsoluteConicEstimatorException("message");
+    /**
+     * Checks that an exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new KruppaDualImageOfAbsoluteConicEstimatorException(MESSAGE);
         assertNotNull(ex);
+    }
 
-        ex = new KruppaDualImageOfAbsoluteConicEstimatorException(new Exception());
+    /**
+     * Checks that an exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new KruppaDualImageOfAbsoluteConicEstimatorException(new Exception());
         assertNotNull(ex);
+    }
 
-        ex = new KruppaDualImageOfAbsoluteConicEstimatorException("message", new Exception());
+    /**
+     * Checks that an exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new KruppaDualImageOfAbsoluteConicEstimatorException(MESSAGE, new Exception());
         assertNotNull(ex);
     }
 }

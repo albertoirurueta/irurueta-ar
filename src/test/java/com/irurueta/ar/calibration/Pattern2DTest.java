@@ -19,16 +19,28 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for {@link Pattern2D}.
+ */
 class Pattern2DTest {
 
+    /**
+     * Checks that a QR pattern is created for its type.
+     */
     @Test
-    void testCreate() {
-        var pattern = Pattern2D.create(Pattern2DType.QR);
+    void create_whenQrType_returnsQrPattern() {
+        final var pattern = Pattern2D.create(Pattern2DType.QR);
 
         assertEquals(Pattern2DType.QR, pattern.getType());
         assertInstanceOf(QRPattern2D.class, pattern);
+    }
 
-        pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+    /**
+     * Checks that a circles pattern is created for its type.
+     */
+    @Test
+    void create_whenCirclesType_returnsCirclesPattern() {
+        final var pattern = Pattern2D.create(Pattern2DType.CIRCLES);
 
         assertEquals(Pattern2DType.CIRCLES, pattern.getType());
         assertInstanceOf(CirclesPattern2D.class, pattern);

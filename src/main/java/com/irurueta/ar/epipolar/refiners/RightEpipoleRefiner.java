@@ -234,6 +234,30 @@ public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefin
     }
 
     /**
+     * Computes the residual between a fundamental matrix and a pair of matched
+     * points.
+     *
+     * @param fundamentalMatrix a fundamental matrix.
+     * @param leftPoint         left 2D point.
+     * @param rightPoint        right 2D point.
+     * @return residual (distance of point to epipolar line).
+     */
+    protected double residual(
+            final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint) {
+        return RefinementSupport.residual(fundamentalMatrix, leftPoint, rightPoint, testLine);
+    }
+
+    /**
+     * Computes total residual among all provided inlier samples.
+     *
+     * @param fundamentalMatrix a fundamental matrix.
+     * @return total residual.
+     */
+    protected double totalResidual(final FundamentalMatrix fundamentalMatrix) {
+        return RefinementSupport.totalResidual(fundamentalMatrix, inliers, samples1, samples2, testLine);
+    }
+
+    /**
      * Refines provided initial right epipole estimation using Levenberg-Marquardt fitting.
      * This method always sets a value into provided result instance regardless
      * of the fact that error has actually improved in LMSE terms or not.
@@ -341,29 +365,5 @@ public abstract class RightEpipoleRefiner extends PairMatchesAndInliersDataRefin
         } else {
             point.setInhomogeneousCoordinates(params[0], params[1]);
         }
-    }
-
-    /**
-     * Computes the residual between a fundamental matrix and a pair of matched
-     * points.
-     *
-     * @param fundamentalMatrix a fundamental matrix.
-     * @param leftPoint         left 2D point.
-     * @param rightPoint        right 2D point.
-     * @return residual (distance of point to epipolar line).
-     */
-    protected double residual(
-            final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint) {
-        return RefinementSupport.residual(fundamentalMatrix, leftPoint, rightPoint, testLine);
-    }
-
-    /**
-     * Computes total residual among all provided inlier samples.
-     *
-     * @param fundamentalMatrix a fundamental matrix.
-     * @return total residual.
-     */
-    protected double totalResidual(final FundamentalMatrix fundamentalMatrix) {
-        return RefinementSupport.totalResidual(fundamentalMatrix, inliers, samples1, samples2, testLine);
     }
 }

@@ -19,20 +19,48 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Tests for {@link EpipolarException}.
+ */
 class EpipolarExceptionTest {
 
+    /**
+     * Checks that the exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new EpipolarException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new EpipolarException();
 
-        ex = new EpipolarException("message");
         assertNotNull(ex);
+    }
 
-        ex = new EpipolarException(new Exception());
+    /**
+     * Checks that the exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new EpipolarException("message");
+
         assertNotNull(ex);
+    }
 
-        ex = new EpipolarException("message", new Exception());
+    /**
+     * Checks that the exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new EpipolarException(new Exception());
+
+        assertNotNull(ex);
+    }
+
+    /**
+     * Checks that the exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new EpipolarException("message", new Exception());
+
         assertNotNull(ex);
     }
 }

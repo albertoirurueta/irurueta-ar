@@ -311,6 +311,53 @@ public class CameraCalibratorSample {
     }
 
     /**
+     * Returns 2D homography estimated from the sampled pattern points
+     * respect to the ideal ones using a single picture.
+     *
+     * @return homography of the sampled pattern points respect to the ideal
+     * ones.
+     */
+    public Transformation2D getHomography() {
+        return homography;
+    }
+
+    /**
+     * Returns estimated camera rotation for this sample. This contains
+     * the amount of rotation respect to the plane formed by the pattern
+     * markers for the picture associated to this sample. This is obtained
+     * once the IAC of the camera is estimated.
+     *
+     * @return estimated camera rotation for this sample.
+     */
+    public Rotation3D getRotation() {
+        return rotation;
+    }
+
+    /**
+     * Returns estimated camera center. This determines the amount of
+     * translation of the camera respect to the plane formed by the pattern
+     * markers. This is obtained once the IAC of the camera is estimated.
+     *
+     * @return estimated camera center.
+     */
+    public Point3D getCameraCenter() {
+        return cameraCenter;
+    }
+
+    /**
+     * Returns estimated camera. Estimated pinhole camera taking into
+     * account estimated intrinsic parameters and amount of rotation and
+     * translation respect to the plane formed by the pattern markers, but
+     * without taking into account any radial distortion introduced by the
+     * lens.
+     *
+     * @return estimated camera.
+     */
+    public PinholeCamera getCamera() {
+        return camera;
+    }
+
+    /**
      * Contains the sampled markers of the pattern but accounting for the
      * distortion effect introduced by the camera lens, so that coordinates
      * are undistorted and follow a pure pinhole camera model.
@@ -339,17 +386,6 @@ public class CameraCalibratorSample {
     }
 
     /**
-     * Returns 2D homography estimated from the sampled pattern points
-     * respect to the ideal ones using a single picture.
-     *
-     * @return homography of the sampled pattern points respect to the ideal
-     * ones.
-     */
-    public Transformation2D getHomography() {
-        return homography;
-    }
-
-    /**
      * Sets 2D homography estimated from the sampled pattern points
      * respect to the ideal ones using a single picture.
      * This method is for internal purposes only, and it is called while
@@ -359,18 +395,6 @@ public class CameraCalibratorSample {
      */
     protected void setHomography(final Transformation2D homography) {
         this.homography = homography;
-    }
-
-    /**
-     * Returns estimated camera rotation for this sample. This contains
-     * the amount of rotation respect to the plane formed by the pattern
-     * markers for the picture associated to this sample. This is obtained
-     * once the IAC of the camera is estimated.
-     *
-     * @return estimated camera rotation for this sample.
-     */
-    public Rotation3D getRotation() {
-        return rotation;
     }
 
     /**
@@ -389,17 +413,6 @@ public class CameraCalibratorSample {
     }
 
     /**
-     * Returns estimated camera center. This determines the amount of
-     * translation of the camera respect to the plane formed by the pattern
-     * markers. This is obtained once the IAC of the camera is estimated.
-     *
-     * @return estimated camera center.
-     */
-    public Point3D getCameraCenter() {
-        return cameraCenter;
-    }
-
-    /**
      * Sets estimated camera center. This determines the amount of translation
      * of the camera respect to the plane formed by the pattern markers. This is
      * obtained once the IAC of the camera is estimated.
@@ -408,19 +421,6 @@ public class CameraCalibratorSample {
      */
     protected void setCameraCenter(final Point3D cameraCenter) {
         this.cameraCenter = cameraCenter;
-    }
-
-    /**
-     * Returns estimated camera. Estimated pinhole camera taking into
-     * account estimated intrinsic parameters and amount of rotation and
-     * translation respect to the plane formed by the pattern markers, but
-     * without taking into account any radial distortion introduced by the
-     * lens.
-     *
-     * @return estimated camera.
-     */
-    public PinholeCamera getCamera() {
-        return camera;
     }
 
     /**

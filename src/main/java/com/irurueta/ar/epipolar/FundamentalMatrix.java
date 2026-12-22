@@ -157,27 +157,6 @@ public class FundamentalMatrix implements Serializable {
     }
 
     /**
-     * Method used internally to set the internal matrix associated to this
-     * instance.
-     * This method makes a copy of provided matrix.
-     *
-     * @param newInternalMatrix matrix to be assigned to this instance.
-     * @throws InvalidFundamentalMatrixException if provided matrix is not 3x3
-     *                                           or does not have rank 2.
-     */
-    private void internalSetInternalMatrix(final Matrix newInternalMatrix) throws InvalidFundamentalMatrixException {
-        if (!isValidInternalMatrix(newInternalMatrix)) {
-            throw new InvalidFundamentalMatrixException();
-        }
-
-        // because provided matrix is valid, we proceed to setting it
-
-        this.internalMatrix = new Matrix(newInternalMatrix);
-        normalized = false;
-        leftEpipole = rightEpipole = null;
-    }
-
-    /**
      * Returns a boolean indicating whether provided matrix is a valid
      * fundamental matrix (i.e. has size 3x3 and rank 2).
      *
@@ -223,79 +202,6 @@ public class FundamentalMatrix implements Serializable {
     }
 
     /**
-     * Internal method to set fundamental matrix from provided a pair of cameras.
-     *
-     * @param leftCamera  camera corresponding to left view.
-     * @param rightCamera camera corresponding to right view.
-     * @throws InvalidPairOfCamerasException if provided cameras do not span a
-     *                                       valid epipolar geometry (i.e. they are planed in a degenerate
-     *                                       configuration).
-     */
-    private void internalSetFromPairOfCameras(final PinholeCamera leftCamera, final PinholeCamera rightCamera)
-            throws InvalidPairOfCamerasException {
-        try {
-            // normalize cameras to increase accuracy of results and fix their
-            // signs if needed
-            leftCamera.normalize();
-            rightCamera.normalize();
-
-            if (!leftCamera.isCameraSignFixed()) {
-                leftCamera.fixCameraSign();
-            }
-            if (!rightCamera.isCameraSignFixed()) {
-                rightCamera.fixCameraSign();
-            }
-
-            // left epipole consists on the projection of right camera center
-            // (C') using left camera P
-            if (!rightCamera.isCameraCenterAvailable()) {
-                // if camera center is not available, we need to decompose such
-                // camera
-                rightCamera.decompose(false, true);
-            }
-
-            final var rightCameraCenter = rightCamera.getCameraCenter();
-            final var lEpipole = leftCamera.project(rightCameraCenter);
-            // normalize to increase accuracy
-            lEpipole.normalize();
-
-            // compute skew matrix of left epipole
-            final var skewLeftEpipoleMatrix = Utils.skewMatrix(lEpipole.asArray());
-            // transSkewLeftEpipoleMatrix = skewLeftEpipoleMatrix
-            skewLeftEpipoleMatrix.transpose();
-
-            // compute transposed of internal left pinhole camera
-            var transLeftCameraMatrix = leftCamera.getInternalMatrix().transposeAndReturnNew();
-
-            // compute transposed of internal right pinhole camera
-            var transRightCameraMatrix = rightCamera.getInternalMatrix().transposeAndReturnNew();
-
-            // compute pseudo-inverse of transposed right pinhole camera
-            var pseudoTransRightCameraMatrix = Utils.pseudoInverse(transRightCameraMatrix);
-
-            // compute pseudoTransRightCameraMatrix * transLeftCameraMatrix *
-            // transSkewLeftEpipoleMatrix
-            transLeftCameraMatrix.multiply(skewLeftEpipoleMatrix);
-            // fundamentalMatrix = pseudoTransRightCameraMatrix
-            pseudoTransRightCameraMatrix.multiply(transLeftCameraMatrix);
-
-            // test that resulting matrix is 3x3 and rank 2, otherwise provided
-            // cameras span a degenerate epipolar geometry and are not valid
-            if (!isValidInternalMatrix(pseudoTransRightCameraMatrix)) {
-                throw new InvalidPairOfCamerasException();
-            }
-
-            internalMatrix = pseudoTransRightCameraMatrix;
-            normalized = false;
-            leftEpipole = rightEpipole = null;
-        } catch (final InvalidPairOfCamerasException e) {
-            throw e;
-        } catch (final AlgebraException | GeometryException e) {
-            throw new InvalidPairOfCamerasException(e);
-        }
-    }
-
-    /**
      * Sets fundamental matrix from provided 2D homography and right epipole.
      *
      * @param homography   2D homography.
@@ -306,43 +212,6 @@ public class FundamentalMatrix implements Serializable {
     public void setFromHomography(final Transformation2D homography, final Point2D newRightEpipole)
             throws InvalidFundamentalMatrixException {
         internalSetFromHomography(homography, newRightEpipole);
-    }
-
-    /**
-     * Internal method to sets fundamental matrix from provided 2D homography
-     * and right epipole.
-     *
-     * @param homography   2D homography.
-     * @param newRightEpipole right epipole.
-     * @throws InvalidFundamentalMatrixException if resulting fundamental matrix
-     *                                           is invalid, typically because of numerical instabilities.
-     */
-    private void internalSetFromHomography(
-            final Transformation2D homography, final Point2D newRightEpipole) throws InvalidFundamentalMatrixException {
-
-        newRightEpipole.normalize();
-
-        Matrix f = null;
-        try {
-            f = Utils.skewMatrix(new double[]{
-                    newRightEpipole.getHomX(),
-                    newRightEpipole.getHomY(),
-                    newRightEpipole.getHomW()
-            });
-
-            f.multiply(homography.asMatrix());
-        } catch (final WrongSizeException ignored) {
-            // never happens
-        }
-
-
-        // test that resulting matrix is 3x3 and rank 2, otherwise provided
-        // matrix is numerically unstable and not valid
-        if (!isValidInternalMatrix(f)) {
-            throw new InvalidFundamentalMatrixException();
-        }
-
-        internalMatrix = f;
     }
 
     /**
@@ -681,5 +550,136 @@ public class FundamentalMatrix implements Serializable {
             throws InvalidFundamentalMatrixException, NotReadyException {
         generateCamerasInArbitraryProjectiveSpace(leftCamera, rightCamera, 0.0,
                 0.0, 0.0, 1.0);
+    }
+
+    /**
+     * Method used internally to set the internal matrix associated to this
+     * instance.
+     * This method makes a copy of provided matrix.
+     *
+     * @param newInternalMatrix matrix to be assigned to this instance.
+     * @throws InvalidFundamentalMatrixException if provided matrix is not 3x3
+     *                                           or does not have rank 2.
+     */
+    private void internalSetInternalMatrix(final Matrix newInternalMatrix) throws InvalidFundamentalMatrixException {
+        if (!isValidInternalMatrix(newInternalMatrix)) {
+            throw new InvalidFundamentalMatrixException();
+        }
+
+        // because provided matrix is valid, we proceed to setting it
+
+        this.internalMatrix = new Matrix(newInternalMatrix);
+        normalized = false;
+        leftEpipole = rightEpipole = null;
+    }
+
+    /**
+     * Internal method to set fundamental matrix from provided a pair of cameras.
+     *
+     * @param leftCamera  camera corresponding to left view.
+     * @param rightCamera camera corresponding to right view.
+     * @throws InvalidPairOfCamerasException if provided cameras do not span a
+     *                                       valid epipolar geometry (i.e. they are planed in a degenerate
+     *                                       configuration).
+     */
+    private void internalSetFromPairOfCameras(final PinholeCamera leftCamera, final PinholeCamera rightCamera)
+            throws InvalidPairOfCamerasException {
+        try {
+            // normalize cameras to increase accuracy of results and fix their
+            // signs if needed
+            leftCamera.normalize();
+            rightCamera.normalize();
+
+            if (!leftCamera.isCameraSignFixed()) {
+                leftCamera.fixCameraSign();
+            }
+            if (!rightCamera.isCameraSignFixed()) {
+                rightCamera.fixCameraSign();
+            }
+
+            // left epipole consists on the projection of right camera center
+            // (C') using left camera P
+            if (!rightCamera.isCameraCenterAvailable()) {
+                // if camera center is not available, we need to decompose such
+                // camera
+                rightCamera.decompose(false, true);
+            }
+
+            final var rightCameraCenter = rightCamera.getCameraCenter();
+            final var lEpipole = leftCamera.project(rightCameraCenter);
+            // normalize to increase accuracy
+            lEpipole.normalize();
+
+            // compute skew matrix of left epipole
+            final var skewLeftEpipoleMatrix = Utils.skewMatrix(lEpipole.asArray());
+            // transSkewLeftEpipoleMatrix = skewLeftEpipoleMatrix
+            skewLeftEpipoleMatrix.transpose();
+
+            // compute transposed of internal left pinhole camera
+            final var transLeftCameraMatrix = leftCamera.getInternalMatrix().transposeAndReturnNew();
+
+            // compute transposed of internal right pinhole camera
+            final var transRightCameraMatrix = rightCamera.getInternalMatrix().transposeAndReturnNew();
+
+            // compute pseudo-inverse of transposed right pinhole camera
+            final var pseudoTransRightCameraMatrix = Utils.pseudoInverse(transRightCameraMatrix);
+
+            // compute pseudoTransRightCameraMatrix * transLeftCameraMatrix *
+            // transSkewLeftEpipoleMatrix
+            transLeftCameraMatrix.multiply(skewLeftEpipoleMatrix);
+            // fundamentalMatrix = pseudoTransRightCameraMatrix
+            pseudoTransRightCameraMatrix.multiply(transLeftCameraMatrix);
+
+            // test that resulting matrix is 3x3 and rank 2, otherwise provided
+            // cameras span a degenerate epipolar geometry and are not valid
+            if (!isValidInternalMatrix(pseudoTransRightCameraMatrix)) {
+                throw new InvalidPairOfCamerasException();
+            }
+
+            internalMatrix = pseudoTransRightCameraMatrix;
+            normalized = false;
+            leftEpipole = rightEpipole = null;
+        } catch (final InvalidPairOfCamerasException e) {
+            throw e;
+        } catch (final AlgebraException | GeometryException e) {
+            throw new InvalidPairOfCamerasException(e);
+        }
+    }
+
+    /**
+     * Internal method to sets fundamental matrix from provided 2D homography
+     * and right epipole.
+     *
+     * @param homography   2D homography.
+     * @param newRightEpipole right epipole.
+     * @throws InvalidFundamentalMatrixException if resulting fundamental matrix
+     *                                           is invalid, typically because of numerical instabilities.
+     */
+    private void internalSetFromHomography(
+            final Transformation2D homography, final Point2D newRightEpipole) throws InvalidFundamentalMatrixException {
+
+        newRightEpipole.normalize();
+
+        Matrix f = null;
+        try {
+            f = Utils.skewMatrix(new double[]{
+                    newRightEpipole.getHomX(),
+                    newRightEpipole.getHomY(),
+                    newRightEpipole.getHomW()
+            });
+
+            f.multiply(homography.asMatrix());
+        } catch (final WrongSizeException ignored) {
+            // never happens
+        }
+
+
+        // test that resulting matrix is 3x3 and rank 2, otherwise provided
+        // matrix is numerically unstable and not valid
+        if (!isValidInternalMatrix(f)) {
+            throw new InvalidFundamentalMatrixException();
+        }
+
+        internalMatrix = f;
     }
 }

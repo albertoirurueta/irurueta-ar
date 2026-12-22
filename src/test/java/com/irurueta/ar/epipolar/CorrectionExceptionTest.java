@@ -19,20 +19,48 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Tests for {@link CorrectionException}.
+ */
 class CorrectionExceptionTest {
 
+    /**
+     * Checks that the exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new CorrectionException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new CorrectionException();
 
-        ex = new CorrectionException("message");
         assertNotNull(ex);
+    }
 
-        ex = new CorrectionException(new Exception());
+    /**
+     * Checks that the exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new CorrectionException("message");
+
         assertNotNull(ex);
+    }
 
-        ex = new CorrectionException("message", new Exception());
+    /**
+     * Checks that the exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new CorrectionException(new Exception());
+
+        assertNotNull(ex);
+    }
+
+    /**
+     * Checks that the exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new CorrectionException("message", new Exception());
+
         assertNotNull(ex);
     }
 }

@@ -34,28 +34,55 @@ import java.util.BitSet;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests {@link EstimatedFundamentalMatrix}.
+ */
 class EstimatedFundamentalMatrixTest {
 
+    /** Minimum random rotation angle, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+    /** Maximum random rotation angle, in degrees. */
     private static final double MAX_ANGLE_DEGREES = 30.0;
 
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /** Minimum random skewness. */
     private static final double MIN_SKEWNESS = -1.0;
+    /** Maximum random skewness. */
     private static final double MAX_SKEWNESS = 1.0;
 
+    /** Minimum random principal point coordinate. */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+    /** Maximum random principal point coordinate. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /** Minimum random separation between camera centers. */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+    /** Maximum random separation between camera centers. */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /** Minimum random camera center coordinate. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+    /** Maximum random camera center coordinate. */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /** Identifier of the first view set on the instance under test. */
+    private static final int NEW_VIEW_ID1 = 5;
+    /** Identifier of the second view set on the instance under test. */
+    private static final int NEW_VIEW_ID2 = 10;
+    /** Quality score set on the instance under test. */
+    private static final double NEW_QUALITY_SCORE = 5.0;
+    /** Quality score of the serialized instance. */
+    private static final double SERIALIZED_QUALITY_SCORE = 0.2;
+
+    /**
+     * Checks the values of a newly created instance.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var efm = new EstimatedFundamentalMatrix();
 
         // check default values
@@ -70,140 +97,215 @@ class EstimatedFundamentalMatrixTest {
         assertNull(efm.getRightSamples());
     }
 
+    /**
+     * Checks the default identifier.
+     */
     @Test
-    void testGetSetId() {
+    void getId_whenDefault_returnsNull() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
         assertNull(efm.getId());
+    }
 
-        // set new value
+    /**
+     * Checks that the identifier can be modified.
+     */
+    @Test
+    void setId_whenValid_updatesValue() {
+        final var efm = new EstimatedFundamentalMatrix();
+
         efm.setId("id");
 
-        // check correctness
         assertEquals("id", efm.getId());
     }
 
+    /**
+     * Checks the default fundamental matrix.
+     */
     @Test
-    void testGetSetFundamentalMatrix() {
+    void getFundamentalMatrix_whenDefault_returnsNull() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
         assertNull(efm.getFundamentalMatrix());
+    }
 
-        // set new value
+    /**
+     * Checks that the fundamental matrix can be modified.
+     */
+    @Test
+    void setFundamentalMatrix_whenValid_updatesValue() {
+        final var efm = new EstimatedFundamentalMatrix();
+
         final var f = new FundamentalMatrix();
         efm.setFundamentalMatrix(f);
 
-        // check correctness
         assertSame(f, efm.getFundamentalMatrix());
     }
 
+    /**
+     * Checks the default quality score.
+     */
     @Test
-    void testGetSetQualityScore() {
+    void getQualityScore_whenDefault_returnsDefaultValue() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
         assertEquals(EstimatedFundamentalMatrix.DEFAULT_QUALITY_SCORE, efm.getQualityScore(), 0.0);
-
-        // set new value
-        efm.setQualityScore(5.0);
-
-        // check correctness
-        assertEquals(5.0, efm.getQualityScore(), 0.0);
     }
 
+    /**
+     * Checks that the quality score can be modified.
+     */
     @Test
-    void testGetSetCovariance() throws WrongSizeException {
+    void setQualityScore_whenValid_updatesValue() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
-        assertNull(efm.getCovariance());
+        efm.setQualityScore(NEW_QUALITY_SCORE);
 
-        // set new value
+        assertEquals(NEW_QUALITY_SCORE, efm.getQualityScore(), 0.0);
+    }
+
+    /**
+     * Checks the default covariance.
+     */
+    @Test
+    void getCovariance_whenDefault_returnsNull() {
+        final var efm = new EstimatedFundamentalMatrix();
+
+        assertNull(efm.getCovariance());
+    }
+
+    /**
+     * Checks that the covariance can be modified.
+     */
+    @Test
+    void setCovariance_whenValid_updatesValue() throws WrongSizeException {
+        final var efm = new EstimatedFundamentalMatrix();
+
         final var cov = new Matrix(9, 9);
         efm.setCovariance(cov);
 
-        // check correctness
         assertSame(cov, efm.getCovariance());
     }
 
+    /**
+     * Checks the default first view identifier.
+     */
     @Test
-    void testGetSetViewId1() {
+    void getViewId1_whenDefault_returnsZero() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
         assertEquals(0, efm.getViewId1());
-
-        // set new value
-        efm.setViewId1(5);
-
-        // check correctness
-        assertEquals(5, efm.getViewId1());
     }
 
+    /**
+     * Checks that the first view identifier can be modified.
+     */
     @Test
-    void testGetSetViewId2() {
+    void setViewId1_whenValid_updatesValue() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
+        efm.setViewId1(NEW_VIEW_ID1);
+
+        assertEquals(NEW_VIEW_ID1, efm.getViewId1());
+    }
+
+    /**
+     * Checks the default second view identifier.
+     */
+    @Test
+    void getViewId2_whenDefault_returnsZero() {
+        final var efm = new EstimatedFundamentalMatrix();
+
         assertEquals(0, efm.getViewId2());
-
-        // set new value
-        efm.setViewId2(10);
-
-        // check correctness
-        assertEquals(10, efm.getViewId2());
     }
 
+    /**
+     * Checks that the second view identifier can be modified.
+     */
     @Test
-    void testGetSetInliers() {
+    void setViewId2_whenValid_updatesValue() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
-        assertNull(efm.getInliers());
+        efm.setViewId2(NEW_VIEW_ID2);
 
-        // set new value
+        assertEquals(NEW_VIEW_ID2, efm.getViewId2());
+    }
+
+    /**
+     * Checks the default inliers.
+     */
+    @Test
+    void getInliers_whenDefault_returnsNull() {
+        final var efm = new EstimatedFundamentalMatrix();
+
+        assertNull(efm.getInliers());
+    }
+
+    /**
+     * Checks that the inliers can be modified.
+     */
+    @Test
+    void setInliers_whenValid_updatesValue() {
+        final var efm = new EstimatedFundamentalMatrix();
+
         final var inliers = new BitSet();
         efm.setInliers(inliers);
 
-        // check correctness
         assertSame(inliers, efm.getInliers());
     }
 
+    /**
+     * Checks the default left view samples.
+     */
     @Test
-    void testGetSetLeftSamples() {
+    void getLeftSamples_whenDefault_returnsNull() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
         assertNull(efm.getLeftSamples());
+    }
 
-        // set new value
+    /**
+     * Checks that the left view samples can be modified.
+     */
+    @Test
+    void setLeftSamples_whenValid_updatesValue() {
+        final var efm = new EstimatedFundamentalMatrix();
+
         final var leftSamples = new ArrayList<Sample2D>();
         efm.setLeftSamples(leftSamples);
 
-        // check correctness
         assertSame(leftSamples, efm.getLeftSamples());
     }
 
+    /**
+     * Checks the default right view samples.
+     */
     @Test
-    void testGetSetRightSamples() {
+    void getRightSamples_whenDefault_returnsNull() {
         final var efm = new EstimatedFundamentalMatrix();
 
-        // check default value
         assertNull(efm.getRightSamples());
+    }
 
-        // set new value
+    /**
+     * Checks that the right view samples can be modified.
+     */
+    @Test
+    void setRightSamples_whenValid_updatesValue() {
+        final var efm = new EstimatedFundamentalMatrix();
+
         final var rightSamples = new ArrayList<Sample2D>();
         efm.setRightSamples(rightSamples);
 
-        // check correctness
         assertSame(rightSamples, efm.getRightSamples());
     }
 
+    /**
+     * Checks that all values survive serialization and deserialization.
+     */
     @Test
-    void testSerializeDeserialize() throws InvalidPairOfCamerasException, WrongSizeException, IOException,
-            ClassNotFoundException, NotAvailableException {
+    void serialize_whenAllValuesSet_preservesValues() throws InvalidPairOfCamerasException, WrongSizeException,
+            IOException, ClassNotFoundException, NotAvailableException {
         final var efm1 = new EstimatedFundamentalMatrix();
 
         // set new values
@@ -253,7 +355,7 @@ class EstimatedFundamentalMatrixTest {
 
         efm1.setId("id");
         efm1.setFundamentalMatrix(fundMatrix);
-        efm1.setQualityScore(0.2);
+        efm1.setQualityScore(SERIALIZED_QUALITY_SCORE);
         final var cov = new Matrix(9, 9);
         efm1.setCovariance(cov);
         efm1.setViewId1(1);
@@ -268,7 +370,7 @@ class EstimatedFundamentalMatrixTest {
         // check
         assertEquals("id", efm1.getId());
         assertSame(fundMatrix, efm1.getFundamentalMatrix());
-        assertEquals(0.2, efm1.getQualityScore(), 0.0);
+        assertEquals(SERIALIZED_QUALITY_SCORE, efm1.getQualityScore(), 0.0);
         assertSame(cov, efm1.getCovariance());
         assertEquals(1, efm1.getViewId1());
         assertEquals(2, efm1.getViewId2());

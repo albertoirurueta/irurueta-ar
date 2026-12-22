@@ -27,71 +27,142 @@ import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
-import com.irurueta.geometry.refiners.Refiner;
 import com.irurueta.geometry.refiners.RefinerException;
 import com.irurueta.geometry.refiners.RefinerListener;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
-class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix> {
+/**
+ * Tests for {@link FundamentalMatrixRefiner}.
+ */
+@ExtendWith(MockitoExtension.class)
+class FundamentalMatrixRefinerTest {
 
+    /**
+     * Minimum number of points.
+     */
     private static final int MIN_POINTS = 100;
+
+    /**
+     * Maximum number of points.
+     */
     private static final int MAX_POINTS = 500;
 
+    /**
+     * Minimum random value.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /**
+     * Maximum random value.
+     */
     private static final double MAX_RANDOM_VALUE = -50.0;
 
+    /**
+     * Minimum focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 110.0;
+
+    /**
+     * Maximum focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 130.0;
 
+    /**
+     * Minimum skewness.
+     */
     private static final double MIN_SKEWNESS = -0.001;
+
+    /**
+     * Maximum skewness.
+     */
     private static final double MAX_SKEWNESS = 0.001;
 
+    /**
+     * Minimum principal point coordinate.
+     */
     private static final double MIN_PRINCIPAL_POINT = 90.0;
+
+    /**
+     * Maximum principal point coordinate.
+     */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /**
+     * Minimum rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = 10.0;
+
+    /**
+     * Maximum rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 15.0;
 
+    /**
+     * Minimum separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 130.0;
+
+    /**
+     * Maximum separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 150.0;
 
+    /**
+     * Percentage of outliers.
+     */
     private static final int PERCENTAGE_OUTLIERS = 20;
 
+    /**
+     * Upper bound of the random percentage used to decide outliers.
+     */
+    private static final int PERCENT_SCALE = 100;
+
+    /**
+     * Standard deviation of the error added to outliers.
+     */
     private static final double STD_ERROR = 10.0;
 
+    /**
+     * Inlier threshold of the robust estimator.
+     */
     private static final double THRESHOLD = 1e-6;
 
+    /**
+     * Maximum number of attempts to obtain a valid result.
+     */
     private static final int TIMES = 100;
 
-    private int mRefineStart;
-    private int mRefineEnd;
+    /**
+     * Listener notified by the refiner under test.
+     */
+    @Mock
+    private RefinerListener<FundamentalMatrix> listener;
 
+    /**
+     * Checks the values set by the empty constructor.
+     */
     @Test
-    void testConstructor() throws LockedException, NotReadyException, RobustEstimatorException {
-        final var estimator = createRobustEstimator();
-        final var fundamentalMatrix = estimator.estimate();
-        final var inliersData = estimator.getInliersData();
-        final var inliers = inliersData.getInliers();
-        final var residuals = inliersData.getResiduals();
-        final var numInliers = inliersData.getNumInliers();
-        final var refinementStandardDeviation = estimator.getThreshold();
-        final var samples1 = estimator.getLeftPoints();
-        final var samples2 = estimator.getRightPoints();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var refiner = new FundamentalMatrixRefiner();
 
-        assertNotNull(fundamentalMatrix);
-        assertNotNull(inliersData);
-
-        // test empty constructor
-        var refiner = new FundamentalMatrixRefiner();
-
-        // check default values
         assertEquals(0.0, refiner.getRefinementStandardDeviation(), 0.0);
         assertNull(refiner.getSamples1());
         assertNull(refiner.getSamples2());
@@ -105,12 +176,30 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
         assertFalse(refiner.isLocked());
         assertNull(refiner.getCovariance());
         assertNull(refiner.getListener());
+    }
 
-        // test non-empty constructor
-        refiner = new FundamentalMatrixRefiner(fundamentalMatrix, true, inliers, residuals, numInliers,
+    /**
+     * Checks the values set by the constructor receiving inliers and residuals.
+     */
+    @Test
+    void constructor_whenInliersAndResiduals_setsProvidedValues()
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        final var estimator = createRobustEstimator();
+        final var fundamentalMatrix = estimator.estimate();
+        final var inliersData = estimator.getInliersData();
+        final var inliers = inliersData.getInliers();
+        final var residuals = inliersData.getResiduals();
+        final var numInliers = inliersData.getNumInliers();
+        final var refinementStandardDeviation = estimator.getThreshold();
+        final var samples1 = estimator.getLeftPoints();
+        final var samples2 = estimator.getRightPoints();
+
+        assertNotNull(fundamentalMatrix);
+        assertNotNull(inliersData);
+
+        final var refiner = new FundamentalMatrixRefiner(fundamentalMatrix, true, inliers, residuals, numInliers,
                 samples1, samples2, refinementStandardDeviation);
 
-        // check default values
         assertEquals(refinementStandardDeviation, refiner.getRefinementStandardDeviation(), 0.0);
         assertSame(samples1, refiner.getSamples1());
         assertSame(samples2, refiner.getSamples2());
@@ -124,12 +213,30 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
         assertFalse(refiner.isLocked());
         assertNull(refiner.getCovariance());
         assertNull(refiner.getListener());
+    }
 
-        // test non-empty constructor with InliersData
-        refiner = new FundamentalMatrixRefiner(fundamentalMatrix, true, inliersData, samples1, samples2,
+    /**
+     * Checks the values set by the constructor receiving inliers data.
+     */
+    @Test
+    void constructor_whenInliersData_setsProvidedValues()
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        final var estimator = createRobustEstimator();
+        final var fundamentalMatrix = estimator.estimate();
+        final var inliersData = estimator.getInliersData();
+        final var inliers = inliersData.getInliers();
+        final var residuals = inliersData.getResiduals();
+        final var numInliers = inliersData.getNumInliers();
+        final var refinementStandardDeviation = estimator.getThreshold();
+        final var samples1 = estimator.getLeftPoints();
+        final var samples2 = estimator.getRightPoints();
+
+        assertNotNull(fundamentalMatrix);
+        assertNotNull(inliersData);
+
+        final var refiner = new FundamentalMatrixRefiner(fundamentalMatrix, true, inliersData, samples1, samples2,
                 refinementStandardDeviation);
 
-        // check default values
         assertEquals(refinementStandardDeviation, refiner.getRefinementStandardDeviation(), 0.0);
         assertSame(samples1, refiner.getSamples1());
         assertSame(samples2, refiner.getSamples2());
@@ -145,72 +252,117 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
         assertNull(refiner.getListener());
     }
 
+    /**
+     * Checks the default listener.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsDefaultValue() {
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
         assertNull(refiner.getListener());
-
-        // set new value
-        refiner.setListener(this);
-
-        // check correctness
-        assertSame(this, refiner.getListener());
     }
 
+    /**
+     * Checks that the listener can be set.
+     */
     @Test
-    void testGetSetRefinementStandardDeviation() throws LockedException {
+    void setListener_whenValid_updatesValue() {
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
-        assertEquals(0.0, refiner.getRefinementStandardDeviation(), 0.0);
+        refiner.setListener(listener);
 
-        // set new value
+        assertSame(listener, refiner.getListener());
+    }
+
+    /**
+     * Checks the default refinement standard deviation.
+     */
+    @Test
+    void getRefinementStandardDeviation_whenDefault_returnsDefaultValue() {
+        final var refiner = new FundamentalMatrixRefiner();
+
+        assertEquals(0.0, refiner.getRefinementStandardDeviation(), 0.0);
+    }
+
+    /**
+     * Checks that the refinement standard deviation can be set.
+     */
+    @Test
+    void setRefinementStandardDeviation_whenValid_updatesValue() throws LockedException {
+        final var refiner = new FundamentalMatrixRefiner();
+
         final var randomizer = new UniformRandomizer();
         final var refinementStandardDeviation = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         refiner.setRefinementStandardDeviation(refinementStandardDeviation);
 
-        // check correctness
         assertEquals(refinementStandardDeviation, refiner.getRefinementStandardDeviation(), 0.0);
     }
 
+    /**
+     * Checks the default samples 1.
+     */
     @Test
-    void testGetSetSamples1() throws LockedException {
+    void getSamples1_whenDefault_returnsDefaultValue() {
+        final var refiner = new FundamentalMatrixRefiner();
+
+        assertNull(refiner.getSamples1());
+    }
+
+    /**
+     * Checks that the samples 1 can be set.
+     */
+    @Test
+    void setSamples1_whenValid_updatesValue() throws LockedException {
         final var estimator = createRobustEstimator();
         final var samples1 = estimator.getLeftPoints();
 
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
-        assertNull(refiner.getSamples1());
-
-        // set new value
         refiner.setSamples1(samples1);
 
-        // check correctness
         assertSame(samples1, refiner.getSamples1());
     }
 
+    /**
+     * Checks the default samples 2.
+     */
     @Test
-    void testGetSetSamples2() throws LockedException {
+    void getSamples2_whenDefault_returnsDefaultValue() {
+        final var refiner = new FundamentalMatrixRefiner();
+
+        assertNull(refiner.getSamples2());
+    }
+
+    /**
+     * Checks that the samples 2 can be set.
+     */
+    @Test
+    void setSamples2_whenValid_updatesValue() throws LockedException {
         final var estimator = createRobustEstimator();
         final var samples2 = estimator.getRightPoints();
 
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
-        assertNull(refiner.getSamples2());
-
-        // set new value
         refiner.setSamples2(samples2);
 
-        // check correctness
         assertSame(samples2, refiner.getSamples2());
     }
 
+    /**
+     * Checks the default inliers.
+     */
     @Test
-    void testGetSetInliers() throws LockedException, NotReadyException, RobustEstimatorException {
+    void getInliers_whenDefault_returnsDefaultValue() {
+        final var refiner = new FundamentalMatrixRefiner();
+
+        assertNull(refiner.getInliers());
+    }
+
+    /**
+     * Checks that the inliers can be set.
+     */
+    @Test
+    void setInliers_whenValid_updatesValue() throws LockedException, NotReadyException, RobustEstimatorException {
         final var estimator = createRobustEstimator();
 
         assertNotNull(estimator.estimate());
@@ -219,18 +371,26 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
 
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
-        assertNull(refiner.getInliers());
-
-        // set new value
         refiner.setInliers(inliers);
 
-        // check correctness
         assertSame(inliers, refiner.getInliers());
     }
 
+    /**
+     * Checks the default residuals.
+     */
     @Test
-    void testGetSetResiduals() throws LockedException, NotReadyException, RobustEstimatorException {
+    void getResiduals_whenDefault_returnsDefaultValue() {
+        final var refiner = new FundamentalMatrixRefiner();
+
+        assertNull(refiner.getResiduals());
+    }
+
+    /**
+     * Checks that the residuals can be set.
+     */
+    @Test
+    void setResiduals_whenValid_updatesValue() throws LockedException, NotReadyException, RobustEstimatorException {
         final var estimator = createRobustEstimator();
 
         assertNotNull(estimator.estimate());
@@ -239,18 +399,26 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
 
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
-        assertNull(refiner.getResiduals());
-
-        // set new value
         refiner.setResiduals(residuals);
 
-        // check correctness
         assertSame(residuals, refiner.getResiduals());
     }
 
+    /**
+     * Checks the default number of inliers.
+     */
     @Test
-    void testGetSetNumInliers() throws LockedException, NotReadyException, RobustEstimatorException {
+    void getNumInliers_whenDefault_returnsDefaultValue() {
+        final var refiner = new FundamentalMatrixRefiner();
+
+        assertEquals(0, refiner.getNumInliers());
+    }
+
+    /**
+     * Checks that the number of inliers can be set.
+     */
+    @Test
+    void setNumInliers_whenValid_updatesValue() throws LockedException, NotReadyException, RobustEstimatorException {
         final var estimator = createRobustEstimator();
 
         assertNotNull(estimator.estimate());
@@ -259,21 +427,26 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
 
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
-        assertEquals(0, refiner.getNumInliers());
-
-        // set new value
         refiner.setNumInliers(numInliers);
 
-        // check correctness
         assertEquals(numInliers, refiner.getNumInliers());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that a zero number of inliers is rejected.
+     */
+    @Test
+    void setNumInliers_whenZero_throwsIllegalArgumentException() {
+        final var refiner = new FundamentalMatrixRefiner();
+
         assertThrows(IllegalArgumentException.class, () -> refiner.setNumInliers(0));
     }
 
+    /**
+     * Checks that inliers data sets inliers, residuals and number of inliers.
+     */
     @Test
-    void testSetInliersData() throws LockedException, NotReadyException, RobustEstimatorException {
+    void setInliersData_whenValid_updatesValues() throws LockedException, NotReadyException, RobustEstimatorException {
         final var estimator = createRobustEstimator();
 
         assertNotNull(estimator.estimate());
@@ -295,38 +468,59 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
         assertEquals(inliersData.getNumInliers(), refiner.getNumInliers());
     }
 
+    /**
+     * Checks the default initial estimation.
+     */
     @Test
-    void testGetSetInitialEstimation() throws LockedException {
+    void getInitialEstimation_whenDefault_returnsDefaultValue() {
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
         assertNull(refiner.getInitialEstimation());
+    }
 
-        // set new value
+    /**
+     * Checks that the initial estimation can be set.
+     */
+    @Test
+    void setInitialEstimation_whenValid_updatesValue() throws LockedException {
+        final var refiner = new FundamentalMatrixRefiner();
+
         final var fundamentalMatrix = new FundamentalMatrix();
         refiner.setInitialEstimation(fundamentalMatrix);
 
-        // check correctness
         assertSame(fundamentalMatrix, refiner.getInitialEstimation());
     }
 
+    /**
+     * Checks the default covariance flag.
+     */
     @Test
-    void testIsSetCovarianceKept() throws LockedException {
+    void isCovarianceKept_whenDefault_returnsDefaultValue() {
         final var refiner = new FundamentalMatrixRefiner();
 
-        // check default value
         assertFalse(refiner.isCovarianceKept());
+    }
 
-        // set new value
+    /**
+     * Checks that the covariance flag can be set.
+     */
+    @Test
+    void setCovarianceKept_whenValid_updatesValue() throws LockedException {
+        final var refiner = new FundamentalMatrixRefiner();
+
         refiner.setCovarianceKept(true);
 
-        // check correctness
         assertTrue(refiner.isCovarianceKept());
     }
 
+    /**
+     * Checks that refinement notifies the listener, locks the refiner and gives repeatable results.
+     */
     @Test
-    void testRefine() throws LockedException, NotReadyException, RobustEstimatorException, RefinerException,
-            NotAvailableException {
+    void refine_whenValidInput_notifiesListenerAndReturnsSameResult() throws LockedException, NotReadyException,
+            RobustEstimatorException, RefinerException, NotAvailableException {
+        stubListenerToCheckLocked();
+
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var estimator = createRobustEstimator();
@@ -339,13 +533,13 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
 
             final var refiner = new FundamentalMatrixRefiner(fundamentalMatrix, true, inliersData,
                     samples1, samples2, refinementStandardDeviation);
-            refiner.setListener(this);
+            refiner.setListener(listener);
 
             final var result1 = new FundamentalMatrix();
 
-            reset();
-            assertEquals(0, mRefineStart);
-            assertEquals(0, mRefineEnd);
+            clearInvocations(listener);
+            verify(listener, never()).onRefineStart(any(), any());
+            verify(listener, never()).onRefineEnd(any(), any(), any(), anyBoolean());
 
             if (!refiner.refine(result1)) {
                 continue;
@@ -353,8 +547,8 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
 
             final var result2 = refiner.refine();
 
-            assertEquals(2, mRefineStart);
-            assertEquals(2, mRefineEnd);
+            verify(listener, times(2)).onRefineStart(eq(refiner), any());
+            verify(listener, times(2)).onRefineEnd(eq(refiner), any(), any(), anyBoolean());
 
             result1.normalize();
             result2.normalize();
@@ -368,7 +562,12 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
         assertTrue(numValid > 0);
     }
 
-
+    /**
+     * Creates a RANSAC estimator for two random cameras, with outliers added to the matched points.
+     *
+     * @return a ready to use estimator.
+     * @throws LockedException if the estimator is locked.
+     */
     private RANSACFundamentalMatrixRobustEstimator createRobustEstimator() throws LockedException {
         // randomly create two pinhole cameras
         final var randomizer = new UniformRandomizer();
@@ -430,7 +629,7 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
 
         final var leftPointsWithError = new ArrayList<Point2D>();
         for (final var leftPoint : leftPoints) {
-            if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+            if (randomizer.nextInt(0, PERCENT_SCALE) < PERCENTAGE_OUTLIERS) {
                 // outlier
                 final var errorX = errorRandomizer.nextDouble();
                 final var errorY = errorRandomizer.nextDouble();
@@ -444,7 +643,7 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
 
         final var rightPointsWithError = new ArrayList<Point2D>();
         for (final var rightPoint : rightPoints) {
-            if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+            if (randomizer.nextInt(0, PERCENT_SCALE) < PERCENTAGE_OUTLIERS) {
                 // outlier
                 final var errorX = errorRandomizer.nextDouble();
                 final var errorY = errorRandomizer.nextDouble();
@@ -467,24 +666,26 @@ class FundamentalMatrixRefinerTest implements RefinerListener<FundamentalMatrix>
         return estimator;
     }
 
-    @Override
-    public void onRefineStart(final Refiner<FundamentalMatrix> refiner, final FundamentalMatrix initialEstimation) {
-        mRefineStart++;
-        checkLocked((FundamentalMatrixRefiner) refiner);
+    /**
+     * Makes the listener check that the refiner is locked on every notification.
+     */
+    private void stubListenerToCheckLocked() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onRefineStart(any(), any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onRefineEnd(any(), any(), any(), anyBoolean());
     }
 
-    @Override
-    public void onRefineEnd(final Refiner<FundamentalMatrix> refiner, final FundamentalMatrix initialEstimation,
-                            final FundamentalMatrix result, final boolean errorDecreased) {
-        mRefineEnd++;
-        checkLocked((FundamentalMatrixRefiner) refiner);
-    }
-
-    private void reset() {
-        mRefineStart = mRefineEnd = 0;
-    }
-
-    private static void checkLocked(final FundamentalMatrixRefiner refiner) {
+    /**
+     * Checks that a refiner is locked and rejects any modification.
+     *
+     * @param refiner refiner to check.
+     */
+    private static void assertLocked(final FundamentalMatrixRefiner refiner) {
         assertTrue(refiner.isLocked());
         assertThrows(LockedException.class, () -> refiner.setInitialEstimation(null));
         assertThrows(LockedException.class, () -> refiner.setCovarianceKept(true));

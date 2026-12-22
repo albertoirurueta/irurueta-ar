@@ -30,140 +30,272 @@ import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
-class PlanarFundamentalMatrixEstimatorTest implements PlanarFundamentalMatrixEstimatorListener {
+    /**
+     * Unit tests for {@link PlanarFundamentalMatrixEstimator}.
+     */
+@ExtendWith(MockitoExtension.class)
+class PlanarFundamentalMatrixEstimatorTest {
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 750.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 1500.0;
 
+    /**
+     * Minimum random rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /**
+     * Maximum random rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum random separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 500.0;
+
+    /**
+     * Maximum random separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 1000.0;
 
+    /**
+     * Minimum number of points to generate.
+     */
     private static final int MIN_NUM_POINTS = 25;
+
+    /**
+     * Maximum number of points to generate.
+     */
     private static final int MAX_NUM_POINTS = 50;
 
+    /**
+     * Minimum random value of generated point coordinates.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /**
+     * Maximum random value of generated point coordinates.
+     */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /**
+     * Minimum random coordinate of points lying on a plane.
+     */
     private static final double MIN_RANDOM_VALUE_PLANAR = -1500.0;
+
+    /**
+     * Maximum random coordinate of points lying on a plane.
+     */
     private static final double MAX_RANDOM_VALUE_PLANAR = 1500.0;
 
+    /**
+     * Number of attempts of the randomized tests.
+     */
     private static final int TIMES = 500;
+
+    /**
+     * Maximum attempts to find a point in front of both cameras.
+     */
     private static final int MAX_TRIES = 5000;
 
+    /**
+     * Threshold of the robust homography estimator.
+     */
     private static final double HOMOGRAPHY_ESTIMATOR_THRESHOLD = 1e-8;
 
+    /**
+     * Tolerance of accurate comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance of slightly coarse comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
 
-    private int mEstimateStart;
-    private int mEstimateEnd;
+    /**
+     * Larger number of solutions a planar scene can have.
+     */
+    private static final int FOUR_SOLUTIONS = 4;
 
+    /**
+     * Listener notified by the estimator under test.
+     */
+    @Mock
+    private PlanarFundamentalMatrixEstimatorListener listener;
+
+    /**
+     * Checks the default values of an estimator built without arguments.
+     */
     @Test
-    void testConstructor() {
-        // empty constructor
-        var estimator = new PlanarFundamentalMatrixEstimator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new PlanarFundamentalMatrixEstimator();
 
-        // check default values
         assertNull(estimator.getHomography());
         assertNull(estimator.getLeftIntrinsics());
         assertNull(estimator.getRightIntrinsics());
         assertNull(estimator.getListener());
         assertFalse(estimator.isLocked());
         assertFalse(estimator.isReady());
+    }
 
-        // constructor with input data
-        final ProjectiveTransformation2D homography = new ProjectiveTransformation2D();
-        final PinholeCameraIntrinsicParameters leftIntrinsics = new PinholeCameraIntrinsicParameters();
-        final PinholeCameraIntrinsicParameters rightIntrinsics = new PinholeCameraIntrinsicParameters();
-        estimator = new PlanarFundamentalMatrixEstimator(homography, leftIntrinsics, rightIntrinsics);
+    /**
+     * Checks that the constructor keeps the homography and intrinsics.
+     */
+    @Test
+    void constructor_whenHomographyAndIntrinsics_setsValues() {
+        final var homography = new ProjectiveTransformation2D();
+        final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var estimator = new PlanarFundamentalMatrixEstimator(homography, leftIntrinsics, rightIntrinsics);
 
-        // check correctness
         assertSame(homography, estimator.getHomography());
         assertSame(leftIntrinsics, estimator.getLeftIntrinsics());
         assertSame(rightIntrinsics, estimator.getRightIntrinsics());
         assertNull(estimator.getListener());
+    }
 
-        // constructor with input data and listener
-        estimator = new PlanarFundamentalMatrixEstimator(homography, leftIntrinsics, rightIntrinsics, this);
+    /**
+     * Checks that the constructor keeps the input data and the listener.
+     */
+    @Test
+    void constructor_whenListener_setsValuesAndListener() {
+        final var homography = new ProjectiveTransformation2D();
+        final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var estimator = new PlanarFundamentalMatrixEstimator(homography, leftIntrinsics, rightIntrinsics,
+                listener);
 
-        // check correctness
         assertSame(homography, estimator.getHomography());
         assertSame(leftIntrinsics, estimator.getLeftIntrinsics());
         assertSame(rightIntrinsics, estimator.getRightIntrinsics());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
     }
 
+    /**
+     * Checks that there is no homography by default.
+     */
     @Test
-    void testGetSetHomography() throws LockedException {
+    void getHomography_whenDefault_returnsNull() {
         final var estimator = new PlanarFundamentalMatrixEstimator();
 
-        // check default value
         assertNull(estimator.getHomography());
+    }
 
-        // set new value
+    /**
+     * Checks that the homography can be set.
+     */
+    @Test
+    void setHomography_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PlanarFundamentalMatrixEstimator();
+
         final var homography = new ProjectiveTransformation2D();
         estimator.setHomography(homography);
 
-        // check correctness
         assertSame(homography, estimator.getHomography());
     }
 
+    /**
+     * Checks that there is no left intrinsic parameters by default.
+     */
     @Test
-    void testGetSetLeftIntrinsics() throws LockedException {
+    void getLeftIntrinsics_whenDefault_returnsNull() {
         final var estimator = new PlanarFundamentalMatrixEstimator();
 
-        // check default value
         assertNull(estimator.getLeftIntrinsics());
+    }
 
-        // set new value
+    /**
+     * Checks that the left intrinsic parameters can be set.
+     */
+    @Test
+    void setLeftIntrinsics_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PlanarFundamentalMatrixEstimator();
+
         final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
         estimator.setLeftIntrinsics(leftIntrinsics);
 
-        // check correctness
         assertSame(leftIntrinsics, estimator.getLeftIntrinsics());
     }
 
+    /**
+     * Checks that there is no right intrinsic parameters by default.
+     */
     @Test
-    void testGetSetRightIntrinsics() throws LockedException {
+    void getRightIntrinsics_whenDefault_returnsNull() {
         final var estimator = new PlanarFundamentalMatrixEstimator();
 
-        // check default value
         assertNull(estimator.getRightIntrinsics());
+    }
 
-        // set new value
+    /**
+     * Checks that the right intrinsic parameters can be set.
+     */
+    @Test
+    void setRightIntrinsics_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PlanarFundamentalMatrixEstimator();
+
         final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
         estimator.setRightIntrinsics(rightIntrinsics);
 
-        // check correctness
         assertSame(rightIntrinsics, estimator.getRightIntrinsics());
     }
 
+    /**
+     * Checks that there is no listener by default.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new PlanarFundamentalMatrixEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Checks that the listener can be set.
+     */
     @Test
-    void testEstimate() throws InvalidPairOfCamerasException, AlgebraException, CameraException, LockedException,
-            NotReadyException, FundamentalMatrixEstimatorException, NotAvailableException {
+    void setListener_whenValid_updatesValue() {
+        final var estimator = new PlanarFundamentalMatrixEstimator();
+
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Estimates the fundamental matrices of a planar scene from its homography.
+     */
+    @Test
+    void estimate_whenPlanarScene_returnsValidFundamentalMatrix()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException, LockedException, NotReadyException,
+            FundamentalMatrixEstimatorException, NotAvailableException {
+        stubLockedAssertions();
+
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -317,7 +449,7 @@ class PlanarFundamentalMatrixEstimatorTest implements PlanarFundamentalMatrixEst
             ((RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)
                     .setComputeAndKeepResidualsEnabled(true);
             homographyEstimator.setResultRefined(false);
-            ProjectiveTransformation2D homography;
+            final ProjectiveTransformation2D homography;
             try {
                 homography = homographyEstimator.estimate();
             } catch (final RobustEstimatorException e) {
@@ -347,11 +479,10 @@ class PlanarFundamentalMatrixEstimatorTest implements PlanarFundamentalMatrixEst
             }
 
             final var estimator = new PlanarFundamentalMatrixEstimator(homography, intrinsic1, intrinsic2,
-                    this);
+                    listener);
 
-            reset();
-            assertEquals(0, mEstimateStart);
-            assertEquals(0, mEstimateEnd);
+            clearInvocations(listener);
+            verifyNoInteractions(listener);
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
 
@@ -360,11 +491,11 @@ class PlanarFundamentalMatrixEstimatorTest implements PlanarFundamentalMatrixEst
             estimator.estimate(result2);
 
             // check correctness
-            assertEquals(2, mEstimateStart);
-            assertEquals(2, mEstimateEnd);
+            verify(listener, times(2)).onEstimateStart(estimator);
+            verify(listener, times(2)).onEstimateEnd(eq(estimator), any());
 
             assertEquals(result1.size(), result2.size());
-            assertTrue(result1.size() == 2 || result1.size() == 4);
+            assertTrue(result1.size() == 2 || result1.size() == FOUR_SOLUTIONS);
 
             var atLeastOneValidFundamentalMatrix = false;
             for (var i = 0; i < result1.size(); i++) {
@@ -387,6 +518,29 @@ class PlanarFundamentalMatrixEstimatorTest implements PlanarFundamentalMatrixEst
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Makes the listener check that the estimator is locked whenever it is notified.
+     */
+    private void stubLockedAssertions() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any(), any());
+    }
+
+    /**
+     * Checks whether two fundamental matrices are equal up to sign.
+     * 
+     * @param fundamentalMatrix1 first matrix, which gets normalized.
+     * @param fundamentalMatrix2 second matrix, which gets normalized.
+     * @return true if both matrices are equal up to scale.
+     * @throws NotAvailableException if a matrix is not available.
+     * @throws NotReadyException if a matrix cannot be normalized.
+     */
     private static boolean areEqualUpToScale(
             final FundamentalMatrix fundamentalMatrix1, final FundamentalMatrix fundamentalMatrix2)
             throws NotAvailableException, NotReadyException {
@@ -403,24 +557,12 @@ class PlanarFundamentalMatrixEstimatorTest implements PlanarFundamentalMatrixEst
                 f1.equals(f2b, PlanarFundamentalMatrixEstimatorTest.ABSOLUTE_ERROR);
     }
 
-    @Override
-    public void onEstimateStart(final PlanarFundamentalMatrixEstimator estimator) {
-        mEstimateStart++;
-        checkLocked(estimator);
-    }
-
-    @Override
-    public void onEstimateEnd(final PlanarFundamentalMatrixEstimator estimator,
-                              final List<FundamentalMatrix> fundamentalMatrices) {
-        mEstimateEnd++;
-        checkLocked(estimator);
-    }
-
-    private void reset() {
-        mEstimateStart = mEstimateEnd = 0;
-    }
-
-    private static void checkLocked(final PlanarFundamentalMatrixEstimator estimator) {
+    /**
+     * Asserts that the estimator is locked and rejects any modification.
+     * 
+     * @param estimator estimator notifying the listener.
+     */
+    private static void assertLocked(final PlanarFundamentalMatrixEstimator estimator) {
         assertTrue(estimator.isLocked());
         assertThrows(LockedException.class, () -> estimator.setHomography(null));
         assertThrows(LockedException.class, () -> estimator.setLeftIntrinsics(null));

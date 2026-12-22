@@ -19,20 +19,48 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Tests for {@link InvalidPairOfCamerasException}.
+ */
 class InvalidPairOfCamerasExceptionTest {
 
+    /**
+     * Checks that the exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new InvalidPairOfCamerasException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new InvalidPairOfCamerasException();
 
-        ex = new InvalidPairOfCamerasException("message");
         assertNotNull(ex);
+    }
 
-        ex = new InvalidPairOfCamerasException(new Exception());
+    /**
+     * Checks that the exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new InvalidPairOfCamerasException("message");
+
         assertNotNull(ex);
+    }
 
-        ex = new InvalidPairOfCamerasException("message", new Exception());
+    /**
+     * Checks that the exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new InvalidPairOfCamerasException(new Exception());
+
+        assertNotNull(ex);
+    }
+
+    /**
+     * Checks that the exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new InvalidPairOfCamerasException("message", new Exception());
+
         assertNotNull(ex);
     }
 }

@@ -44,16 +44,41 @@ import java.util.logging.Logger;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class ErrorOptimizationCameraCalibratorBenchmarkTest {
 
-    private static final Logger LOGGER = Logger.getLogger(ErrorOptimizationCameraCalibratorBenchmarkTest.class.getName());
+    /**
+     * Logger of the benchmark results.
+     */
+    private static final Logger LOGGER =
+            Logger.getLogger(ErrorOptimizationCameraCalibratorBenchmarkTest.class.getName());
 
+    /**
+     * File where results are written.
+     */
     private static final Path OUTPUT = Path.of("target", "benchmark", "error-optimization-calibrator.md");
 
+    /**
+     * Noise of the markers, in pixels.
+     */
     private static final double NOISE = 0.5;
 
+    /**
+     * Number of calibrations of each non-convergence measurement.
+     */
     private static final int NON_CONVERGENCE_RUNS = 100;
+    /**
+     * Number of seeds of each row of the defaults grid.
+     */
     private static final int GRID_SEEDS = 30;
+    /**
+     * Number of views of the defaults grid.
+     */
     private static final int GRID_VIEWS = 20;
+    /**
+     * Maximum iterations tried by the defaults grid.
+     */
     private static final int[] GRID_MAX_ITERS = {1000, 200, 100};
+    /**
+     * Tolerances tried by the defaults grid.
+     */
     private static final double[] GRID_TOLERANCES = {1e-12, 1e-9, 1e-6, 1e-4};
 
     /**
@@ -61,6 +86,9 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
      */
     private static final int CAPPED_ITERS = 3;
 
+    /**
+     * Relative error margin allowed over the reference by the selection rule.
+     */
     private static final double RULE_RELATIVE_MARGIN = 0.01;
 
     /**
@@ -68,44 +96,80 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
      */
     private static final long REPEATED_SEED_OFFSET = 1000L;
 
-    private static final StringBuilder MARKDOWN = new StringBuilder("# ErrorOptimizationCameraCalibrator benchmark\n\n");
+    /**
+     * Simulation seed of the warm-up calibration.
+     */
+    private static final int WARM_UP_SEED = 100;
 
     /**
-     * Outcome of one calibration.
+     * Number of views of the warm-up calibration.
      */
-    private static final class Run {
-        boolean failed;
-        String failure;
-        boolean converged;
-        double totalMs;
-        double fitMs;
-        int passes;
-        int parameters;
-        int markers;
-        double initialError;
-        double fittedError;
-        double initialFocalError;
-        double focalError;
-        double principalPointError;
-        double k1Error;
-        String fitFailure;
+    private static final int WARM_UP_VIEWS = 12;
 
-        double msPerPass() {
-            return passes > 0 ? fitMs / passes : Double.NaN;
-        }
+    /**
+     * Estimator seed of the warm-up calibration.
+     */
+    private static final int WARM_UP_ESTIMATOR_SEED = 100;
+
+    /**
+     * Number of views whose passes are used to extrapolate larger cases.
+     */
+    private static final int EXTRAPOLATION_VIEWS = 100;
+
+    /**
+     * Number of views of the case that is extrapolated.
+     */
+    private static final int CAPPED_VIEWS = 500;
+
+    /**
+     * Attempts to make a non converged calibration converge.
+     */
+    private static final int MAX_RETRIES = 3;
+
+    /**
+     * Decimals of the initial focal length error.
+     */
+    private static final int FOCAL_ERROR_DECIMALS = 3;
+
+    /**
+     * Execution order of the defaults grid, which runs last.
+     */
+    private static final int DEFAULTS_GRID_ORDER = 3;
+
+    /**
+     * Markdown document being built.
+     */
+    private static final StringBuilder MARKDOWN =
+            new StringBuilder("# ErrorOptimizationCameraCalibrator benchmark\n\n");
+
+    /**
+     * Writes the collected tables to the output file.
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    @AfterAll
+    static void writeResults() throws IOException {
+        Files.createDirectories(OUTPUT.getParent());
+        Files.writeString(OUTPUT, MARKDOWN.toString(), StandardCharsets.UTF_8);
+        LOGGER.info("Benchmark results written to " + OUTPUT.toAbsolutePath());
     }
 
+    /**
+     * Measures time and convergence for an increasing number of views.
+     *
+     * @throws Exception if a simulation cannot be built.
+     */
     @Test
     @Order(1)
-    void timeAndConvergenceVsViews() throws Exception {
+    void calibrate_whenViewCountVaries_recordsTimeAndConvergence() throws Exception {
         // warm-up, so that JIT compilation does not distort the first measurement
-        run(100, 12, NOISE, 100, 0, 0.0);
+        run(WARM_UP_SEED, WARM_UP_VIEWS, NOISE, WARM_UP_ESTIMATOR_SEED, 0, 0.0);
 
         final var rows = new ArrayList<String[]>();
         var passes100 = 0;
         for (final var views : new int[]{20, 100}) {
             final var r = run(1, views, NOISE, 1, 0, 0.0);
-            if (views == 100) {
+            if (views == EXTRAPOLATION_VIEWS) {
                 passes100 = r.passes;
             }
             rows.add(timeRow(views, r, "measured"));
@@ -113,9 +177,9 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
 
         // the dense solver makes 500 views too slow to run to convergence: only a few iterations are run and the
         // time of the whole fit is extrapolated from the time per pass and the passes needed with 100 views
-        final var capped = run(1, 500, NOISE, 1, CAPPED_ITERS, 0.0);
+        final var capped = run(1, CAPPED_VIEWS, NOISE, 1, CAPPED_ITERS, 0.0);
         final var extrapolatedMs = capped.msPerPass() * Math.max(passes100, 1);
-        final var row = timeRow(500, capped, String.format(Locale.ROOT,
+        final var row = timeRow(CAPPED_VIEWS, capped, String.format(Locale.ROOT,
                 "EXTRAPOLATED: capped at %d iterations, full fit ~ %.0f ms (time per pass x %d passes of 100 views)",
                 CAPPED_ITERS, extrapolatedMs, passes100));
         rows.add(row);
@@ -127,16 +191,14 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                         "k1 err (%)", "note"}, rows);
     }
 
-    private static String[] timeRow(final int views, final Run r, final String note) {
-        return new String[]{String.valueOf(views), String.valueOf(r.markers), String.valueOf(r.parameters),
-                f(r.totalMs, 0), f(r.fitMs, 0), String.valueOf(r.passes), f(r.msPerPass(), 2),
-                r.failed ? "failed: " + r.failure : String.valueOf(r.converged), f(r.initialError, 4),
-                f(r.fittedError, 4), f(r.focalError, 4), f(r.principalPointError, 4), f(r.k1Error, 4), note};
-    }
-
+    /**
+     * Measures how often the fit does not converge, and why.
+     *
+     * @throws Exception if a simulation cannot be built.
+     */
     @Test
     @Order(2)
-    void nonConvergenceRate() throws Exception {
+    void calibrate_whenSeedsVary_recordsNonConvergenceRate() throws Exception {
         final var summary = new ArrayList<String[]>();
         final var details = new ArrayList<String[]>();
         for (final var views : new int[]{12, 20}) {
@@ -181,7 +243,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                 // same data (same simulation), calibrated again: a seeded calibration gives the same result, so each
                 // attempt uses another estimator seed
                 var converges = false;
-                for (var attempt = 0; attempt < 3 && !converges; attempt++) {
+                for (var attempt = 0; attempt < MAX_RETRIES && !converges; attempt++) {
                     final var retry = run(sim, seed + NON_CONVERGENCE_RUNS * (attempt + 1L), 0, 0.0);
                     outcomes.add(outcome(retry));
                     totalPasses += retry.passes;
@@ -191,7 +253,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                     retryConverges++;
                 }
                 details.add(new String[]{String.valueOf(views), String.valueOf(seed), reason,
-                        f(r.initialFocalError, 3), f(r.initialError, 4), f(r.passes, 0),
+                        f(r.initialFocalError, FOCAL_ERROR_DECIMALS), f(r.initialError, 4), f(r.passes, 0),
                         String.valueOf(converges)});
             }
             summary.add(new String[]{String.valueOf(views), String.valueOf(NON_CONVERGENCE_RUNS),
@@ -210,9 +272,14 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                         "retry converges"}, details);
     }
 
+    /**
+     * Compares tolerances and maximum iterations of the fit.
+     *
+     * @throws Exception if a simulation cannot be built.
+     */
     @Test
-    @Order(3)
-    void defaultsGrid() throws Exception {
+    @Order(DEFAULTS_GRID_ORDER)
+    void calibrate_whenFitSettingsVary_recordsDefaultsGrid() throws Exception {
         final var rows = new ArrayList<String[]>();
         final var stats = new ArrayList<double[]>();
 
@@ -232,8 +299,9 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                 repeated.add(r);
             }
         }
-        final var spreadRow = new String[]{"reference (other estimator seeds)", "", String.valueOf(repeatedNotConverged),
-                f(median(repeated, x -> x.totalMs), 0), f(median(repeated, x -> x.passes), 0),
+        final var spreadRow = new String[]{"reference (other estimator seeds)", "",
+                String.valueOf(repeatedNotConverged), f(median(repeated, x -> x.totalMs), 0),
+                f(median(repeated, x -> x.passes), 0),
                 f(median(repeated, x -> x.focalError), 4), f(median(repeated, x -> x.principalPointError), 4),
                 f(median(repeated, x -> x.k1Error), 4), "spread of the initial estimate only"};
 
@@ -276,7 +344,8 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
             }
         }
         rows.add(spreadRow);
-        table("Defaults grid (" + GRID_VIEWS + " views, " + NOISE + " px noise, " + GRID_SEEDS + " seeds per row, medians)",
+        table("Defaults grid (" + GRID_VIEWS + " views, " + NOISE + " px noise, " + GRID_SEEDS
+                        + " seeds per row, medians)",
                 new String[]{"tolerance", "max iters", "not converged", "median total ms", "median passes",
                         "median f err (%)", "median pp err (px)", "median k1 err (%)", "meets rule"}, rows);
         final var text = winner == null ? "No combination meets the rule."
@@ -286,18 +355,40 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
         MARKDOWN.append(text).append("\n\n");
     }
 
-    @AfterAll
-    static void writeResults() throws IOException {
-        Files.createDirectories(OUTPUT.getParent());
-        Files.writeString(OUTPUT, MARKDOWN.toString(), StandardCharsets.UTF_8);
-        LOGGER.info("Benchmark results written to " + OUTPUT.toAbsolutePath());
+    /**
+     * Builds the row of the time table for one calibration.
+     *
+     * @param views number of views.
+     * @param r outcome of the calibration.
+     * @param note remark about the measurement.
+     * @return cells of the row.
+     */
+    private static String[] timeRow(final int views, final Run r, final String note) {
+        return new String[]{String.valueOf(views), String.valueOf(r.markers), String.valueOf(r.parameters),
+                f(r.totalMs, 0), f(r.fitMs, 0), String.valueOf(r.passes), f(r.msPerPass(), 2),
+                r.failed ? "failed: " + r.failure : String.valueOf(r.converged), f(r.initialError, 4),
+                f(r.fittedError, 4), f(r.focalError, 4), f(r.principalPointError, 4), f(r.k1Error, 4), note};
     }
 
+    /**
+     * Checks whether an error is not above the reference by more than the allowed margin.
+     *
+     * @param value error to check.
+     * @param reference reference error.
+     * @return true if the error meets the rule.
+     */
     private static boolean within(final double value, final double reference) {
         // one-sided: an error lower than the reference always meets the rule
         return value <= reference * (1.0 + RULE_RELATIVE_MARGIN);
     }
 
+    /**
+     * Computes the median of a value over several runs.
+     *
+     * @param runs outcomes of the calibrations.
+     * @param getter value to take from each run.
+     * @return the median, or NaN when there are no runs.
+     */
     private static double median(final List<Run> runs, final ToDoubleFunction<Run> getter) {
         if (runs.isEmpty()) {
             return Double.NaN;
@@ -312,8 +403,17 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     }
 
     /**
-     * Calibrates a simulation created with the given seed, using the given estimator seed for the robust estimators
-     * of the calibrator.
+     * Calibrates a simulation created with the given seed, using the given estimator seed for the robust estimators of
+     * the calibrator.
+     *
+     * @param seed seed of the simulation.
+     * @param views number of views.
+     * @param noise noise of the markers, in pixels.
+     * @param estimatorSeed seed of the robust estimators.
+     * @param maxIters maximum fit iterations, or zero to keep the default.
+     * @param tolerance fit tolerance, or zero to keep the default.
+     * @return outcome of the calibration.
+     * @throws Exception if the simulation cannot be built.
      */
     private static Run run(final long seed, final int views, final double noise, final long estimatorSeed,
                            final int maxIters, final double tolerance) throws Exception {
@@ -321,8 +421,14 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     }
 
     /**
-     * Calibrates a simulation. A max iterations or tolerance of zero keeps the defaults. The seed of the robust
-     * estimators makes the calibration reproducible.
+     * Calibrates a simulation. The seed of the robust estimators makes the calibration reproducible.
+     *
+     * @param sim simulation to calibrate.
+     * @param estimatorSeed seed of the robust estimators.
+     * @param maxIters maximum fit iterations, or zero to keep the default.
+     * @param tolerance fit tolerance, or zero to keep the default.
+     * @return outcome of the calibration.
+     * @throws Exception if the calibrator cannot be configured.
      */
     private static Run run(final CalibrationSimulation sim, final long estimatorSeed, final int maxIters,
                            final double tolerance) throws Exception {
@@ -375,15 +481,32 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     /**
      * Summarizes a run in one number (passes, or -1 when failed, doubled and flagged when converged), so that two
      * executions of the benchmark can be compared.
+     *
+     * @param r outcome of the calibration.
+     * @return the summary number.
      */
     private static int outcome(final Run r) {
         return r.failed ? -1 : 2 * r.passes + (r.converged ? 1 : 0);
     }
 
+    /**
+     * Formats a number with a fixed number of decimals.
+     *
+     * @param value number to format.
+     * @param decimals number of decimals.
+     * @return formatted number.
+     */
     private static String f(final double value, final int decimals) {
         return String.format(Locale.ROOT, "%." + decimals + "f", value);
     }
 
+    /**
+     * Logs a Markdown table and appends it to the output document.
+     *
+     * @param title title of the section.
+     * @param header column names.
+     * @param rows cells of each row.
+     */
     private static void table(final String title, final String[] header, final List<String[]> rows) {
         final var sb = new StringBuilder();
         sb.append("## ").append(title).append("\n\n");
@@ -395,5 +518,94 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
         sb.append("\n");
         LOGGER.info("\n" + sb);
         MARKDOWN.append(sb);
+    }
+
+    /**
+     * Outcome of one calibration.
+     */
+    private static final class Run {
+        /**
+         * Whether the calibration failed.
+         */
+        boolean failed;
+
+        /**
+         * Cause of the failure.
+         */
+        String failure;
+
+        /**
+         * Whether the fit converged.
+         */
+        boolean converged;
+
+        /**
+         * Total calibration time, in milliseconds.
+         */
+        double totalMs;
+
+        /**
+         * Time spent in the fit, in milliseconds.
+         */
+        double fitMs;
+
+        /**
+         * Number of fit passes.
+         */
+        int passes;
+
+        /**
+         * Number of fitted parameters.
+         */
+        int parameters;
+
+        /**
+         * Number of markers of all the views.
+         */
+        int markers;
+
+        /**
+         * Reprojection error before the fit, in pixels.
+         */
+        double initialError;
+
+        /**
+         * Reprojection error after the fit, in pixels.
+         */
+        double fittedError;
+
+        /**
+         * Focal length error of the initial estimate, in pixels.
+         */
+        double initialFocalError;
+
+        /**
+         * Focal length error, as a percentage.
+         */
+        double focalError;
+
+        /**
+         * Principal point error, in pixels.
+         */
+        double principalPointError;
+
+        /**
+         * First distortion coefficient error, as a percentage.
+         */
+        double k1Error;
+
+        /**
+         * Failure message of the fit.
+         */
+        String fitFailure;
+
+        /**
+         * Gets the mean time of a fit pass.
+         *
+         * @return milliseconds per pass, or NaN when there were no passes.
+         */
+        double msPerPass() {
+            return passes > 0 ? fitMs / passes : Double.NaN;
+        }
     }
 }

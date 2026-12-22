@@ -34,33 +34,81 @@ import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for {@link DualImageOfAbsoluteConic}.
+ */
 class DualImageOfAbsoluteConicTest {
 
+    /**
+     * Number of inhomogeneous coordinates of a 3D point.
+     */
     private static final int INHOM_3D_COORDS = 3;
 
+    /**
+     * Minimum value of random parameters.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+    /**
+     * Maximum value of random parameters.
+     */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /**
+     * Minimum random skewness.
+     */
     private static final double MIN_SKEWNESS = -1.0;
+    /**
+     * Maximum random skewness.
+     */
     private static final double MAX_SKEWNESS = 1.0;
 
+    /**
+     * Minimum random principal point coordinate.
+     */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+    /**
+     * Maximum random principal point coordinate.
+     */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /**
+     * Minimum random rotation angle, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -90.0;
+    /**
+     * Maximum random rotation angle, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 90.0;
 
+    /**
+     * Tolerance used to compare values.
+     */
     private static final double ABSOLUTE_ERROR = 1e-8;
 
+    /**
+     * Number of rows of a dual image of absolute conic matrix.
+     */
     private static final int DIAC_ROWS = 3;
+    /**
+     * Number of columns of a dual image of absolute conic matrix.
+     */
     private static final int DIAC_COLS = 3;
 
+    /**
+     * Checks every constructor and the rejection of invalid matrices.
+     */
     @Test
-    void testConstructor() throws InvalidPinholeCameraIntrinsicParametersException, WrongSizeException,
-            NonSymmetricMatrixException {
+    void constructor_whenValidArguments_createsExpectedConic()
+            throws InvalidPinholeCameraIntrinsicParametersException, WrongSizeException, NonSymmetricMatrixException {
         // create intrinsic parameters
         final var randomizer = new UniformRandomizer();
         final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
@@ -128,7 +176,7 @@ class DualImageOfAbsoluteConicTest {
         assertEquals(f, diac.getF(), 0.0);
 
         // test constructor from matrix
-        var m = new Matrix(DIAC_ROWS, DIAC_COLS);
+        final var m = new Matrix(DIAC_ROWS, DIAC_COLS);
         // get random values
         a = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         b = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -175,8 +223,12 @@ class DualImageOfAbsoluteConicTest {
         assertThrows(NonSymmetricMatrixException.class, () -> new DualImageOfAbsoluteConic(wrong2));
     }
 
+    /**
+     * Checks that intrinsic parameters are recovered.
+     */
     @Test
-    void testGetSetIntrinsicParameters() throws InvalidPinholeCameraIntrinsicParametersException {
+    void getIntrinsicParameters_whenCreatedFromIntrinsics_returnsSameValues()
+            throws InvalidPinholeCameraIntrinsicParametersException {
         // create intrinsic parameters
         final var randomizer = new UniformRandomizer();
         final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
@@ -199,8 +251,12 @@ class DualImageOfAbsoluteConicTest {
         assertEquals(intrinsic.getSkewness(), intrinsic2.getSkewness(), ABSOLUTE_ERROR);
     }
 
+    /**
+     * Checks the image of absolute conic obtained from the dual.
+     */
     @Test
-    void testGetConic() throws ConicNotAvailableException, InvalidPinholeCameraIntrinsicParametersException {
+    void getConic_whenCreatedFromIntrinsics_returnsImageOfAbsoluteConic()
+            throws ConicNotAvailableException, InvalidPinholeCameraIntrinsicParametersException {
         // create intrinsic parameters
         final var randomizer = new UniformRandomizer();
         final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
@@ -225,8 +281,11 @@ class DualImageOfAbsoluteConicTest {
         assertEquals(intrinsic.getSkewness(), intrinsic2.getSkewness(), ABSOLUTE_ERROR);
     }
 
+    /**
+     * Checks the copy constructor and the copy method.
+     */
     @Test
-    void testCopyConstructorAndCopy() {
+    void copy_whenCopyConstructorOrCopy_returnsIndependentEqualInstance() {
         final var randomizer = new UniformRandomizer();
         final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -283,8 +342,11 @@ class DualImageOfAbsoluteConicTest {
         assertEquals(originalA + 1.0, copy3.getA(), 0.0);
     }
 
+    /**
+     * Checks copying through a parent class reference.
+     */
     @Test
-    void testCopyThroughParentReference() {
+    void copy_whenInvokedThroughParentReference_keepsType() {
         final var randomizer = new UniformRandomizer();
         final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -293,7 +355,7 @@ class DualImageOfAbsoluteConicTest {
         final var ve = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vf = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
-        final DualConic original = new DualImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
+        final var original = new DualImageOfAbsoluteConic(va, vb, vc, vd, ve, vf);
         final var copy = original.copy();
 
         assertNotSame(original, copy);
@@ -306,8 +368,11 @@ class DualImageOfAbsoluteConicTest {
         assertEquals(original.getF(), copy.getF(), 0.0);
     }
 
+    /**
+     * Checks copying values between instances in both directions.
+     */
     @Test
-    void testCopyFromAndCopyTo() {
+    void copyFrom_whenSameType_copiesAllValues() {
         final var randomizer = new UniformRandomizer();
         final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -347,8 +412,11 @@ class DualImageOfAbsoluteConicTest {
         assertEquals(original.isNormalized(), target.isNormalized());
     }
 
+    /**
+     * Checks that a parent class instance cannot be copied.
+     */
     @Test
-    void testCopyFromParentClass() {
+    void copyFrom_whenParentClassInstance_throwsIllegalArgumentException() {
         final var randomizer = new UniformRandomizer();
         final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -370,8 +438,11 @@ class DualImageOfAbsoluteConicTest {
         assertEquals(vf, instance.getF(), 0.0);
     }
 
+    /**
+     * Checks that serialization preserves the conic.
+     */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void serialize_whenDeserialized_preservesValues() throws IOException, ClassNotFoundException {
 
         // create intrinsic parameters
         final var randomizer = new UniformRandomizer();

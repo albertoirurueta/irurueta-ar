@@ -19,20 +19,74 @@ import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobustEstimatorListener {
+/**
+ * Unit tests for {@link DualAbsoluteQuadricRobustEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class DualAbsoluteQuadricRobustEstimatorTest {
 
+    /**
+     * Aspect ratio set by tests.
+     */
+    private static final double NEW_ASPECT_RATIO = 0.5;
+
+    /**
+     * Determinant threshold set by tests.
+     */
+    private static final double NEW_DETERMINANT_THRESHOLD = 1e-3;
+
+    /**
+     * Progress delta set by tests.
+     */
+    private static final float NEW_PROGRESS_DELTA = 0.1f;
+
+    /**
+     * Confidence set by tests.
+     */
+    private static final double NEW_CONFIDENCE = 0.8;
+
+    /**
+     * Maximum number of iterations set by tests.
+     */
+    private static final int NEW_MAX_ITERATIONS = 100;
+
+    /**
+     * Cameras required when the principal point is at origin and skewness is unknown.
+     */
+    private static final int REQUIRED_CAMERAS_WITH_SKEWNESS = 4;
+
+    /**
+     * Cameras required when the focal distance aspect ratio is unknown.
+     */
+    private static final int REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO = 3;
+
+    /**
+     * Cameras required when skewness and aspect ratio are unknown and singularity is not enforced.
+     */
+    private static final int REQUIRED_CAMERAS_WITHOUT_CONSTRAINTS = 5;
+
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private DualAbsoluteQuadricRobustEstimatorListener listener;
+
+    /**
+     * Checks {@code create} when LMedS method: returns LMedS estimator.
+     */
     @Test
-    void testCreateWithMethod() {
-        // create with LMedS method
-        var estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.LMEDS);
+    void create_whenLMedSMethod_returnsLMedSEstimator() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.LMEDS);
 
-        // check correctness
         assertInstanceOf(LMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -55,11 +109,15 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
+    }
 
-        // create with MSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.MSAC);
+    /**
+     * Checks {@code create} when MSAC method: returns MSAC estimator.
+     */
+    @Test
+    void create_whenMsacMethod_returnsMsacEstimator() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.MSAC);
 
-        // check correctness
         assertInstanceOf(MSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -82,11 +140,15 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.MSAC, estimator.getMethod());
+    }
 
-        // create with PROSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.PROSAC);
+    /**
+     * Checks {@code create} when PROSAC method: returns PROSAC estimator.
+     */
+    @Test
+    void create_whenProsacMethod_returnsProsacEstimator() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.PROSAC);
 
-        // check correctness
         assertInstanceOf(PROSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -109,11 +171,15 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // create with PROMedS method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.PROMEDS);
+    /**
+     * Checks {@code create} when PROMedS method: returns PROMedS estimator.
+     */
+    @Test
+    void create_whenPROMedSMethod_returnsPROMedSEstimator() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.PROMEDS);
 
-        // check correctness
         assertInstanceOf(PROMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -136,11 +202,15 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROMEDS, estimator.getMethod());
+    }
 
-        // create with RANSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.RANSAC);
+    /**
+     * Checks {@code create} when RANSAC method: returns RANSAC estimator.
+     */
+    @Test
+    void create_whenRansacMethod_returnsRansacEstimator() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(RobustEstimatorMethod.RANSAC);
 
-        // check correctness
         assertInstanceOf(RANSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -165,18 +235,19 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertEquals(RobustEstimatorMethod.RANSAC, estimator.getMethod());
     }
 
+    /**
+     * Checks {@code create} when cameras quality scores and LMedS method: returns LMedS estimator.
+     */
     @Test
-    void testCreateWithCamerasQualityScoresAndMethod() {
+    void create_whenCamerasQualityScoresAndLMedSMethod_returnsLMedSEstimator() {
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
         cameras.add(new PinholeCamera());
-
         final var qualityScores = new double[cameras.size()];
 
-        // create with LMedS method
-        var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores, RobustEstimatorMethod.LMEDS);
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores,
+                RobustEstimatorMethod.LMEDS);
 
-        // check correctness
         assertInstanceOf(LMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -199,15 +270,30 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when empty cameras quality scores and LMedS method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasQualityScoresAndLMedSMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), new double[1], RobustEstimatorMethod.LMEDS));
+    }
 
-        // create with MSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores, RobustEstimatorMethod.MSAC);
+    /**
+     * Checks {@code create} when cameras quality scores and MSAC method: returns MSAC estimator.
+     */
+    @Test
+    void create_whenCamerasQualityScoresAndMsacMethod_returnsMsacEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+        final var qualityScores = new double[cameras.size()];
 
-        // check correctness
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores,
+                RobustEstimatorMethod.MSAC);
+
         assertInstanceOf(MSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -230,15 +316,30 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.MSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when empty cameras quality scores and MSAC method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasQualityScoresAndMsacMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), new double[1], RobustEstimatorMethod.MSAC));
+    }
 
-        // create with PROSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores, RobustEstimatorMethod.PROSAC);
+    /**
+     * Checks {@code create} when cameras quality scores and PROSAC method: returns PROSAC estimator.
+     */
+    @Test
+    void create_whenCamerasQualityScoresAndProsacMethod_returnsProsacEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+        final var qualityScores = new double[cameras.size()];
 
-        // check correctness
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores,
+                RobustEstimatorMethod.PROSAC);
+
         assertInstanceOf(PROSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -261,17 +362,43 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when mismatched quality scores and PROSAC method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenMismatchedQualityScoresAndProsacMethod_throwsIllegalArgumentException() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(cameras,
                 new double[1], RobustEstimatorMethod.PROSAC));
+    }
+
+    /**
+     * Checks {@code create} when empty cameras quality scores and PROSAC method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasQualityScoresAndProsacMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), new double[1], RobustEstimatorMethod.PROSAC));
+    }
 
-        // create with PROMedS method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores, RobustEstimatorMethod.PROMEDS);
+    /**
+     * Checks {@code create} when cameras quality scores and PROMedS method: returns PROMedS estimator.
+     */
+    @Test
+    void create_whenCamerasQualityScoresAndPROMedSMethod_returnsPROMedSEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+        final var qualityScores = new double[cameras.size()];
 
-        // check correctness
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores,
+                RobustEstimatorMethod.PROMEDS);
+
         assertInstanceOf(PROMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -294,18 +421,43 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROMEDS, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when mismatched quality scores and PROMedS method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenMismatchedQualityScoresAndPROMedSMethod_throwsIllegalArgumentException() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(cameras,
                 new double[1], RobustEstimatorMethod.PROMEDS));
+    }
+
+    /**
+     * Checks {@code create} when empty cameras quality scores and PROMedS method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasQualityScoresAndPROMedSMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), new double[1], RobustEstimatorMethod.PROMEDS));
+    }
 
-        // create with RANSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(cameras,
+    /**
+     * Checks {@code create} when cameras quality scores and RANSAC method: returns RANSAC estimator.
+     */
+    @Test
+    void create_whenCamerasQualityScoresAndRansacMethod_returnsRansacEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+        final var qualityScores = new double[cameras.size()];
+
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras,
                 qualityScores, RobustEstimatorMethod.RANSAC);
 
-        // check correctness
         assertInstanceOf(RANSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -328,22 +480,28 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.RANSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when empty cameras quality scores and RANSAC method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasQualityScoresAndRansacMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), new double[1], RobustEstimatorMethod.RANSAC));
     }
 
+    /**
+     * Checks {@code create} when cameras and LMedS method: returns LMedS estimator.
+     */
     @Test
-    void testCreateWithCamerasAndMethod() {
+    void create_whenCamerasAndLMedSMethod_returnsLMedSEstimator() {
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
         cameras.add(new PinholeCamera());
 
-        // create with LMedS method
-        var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.LMEDS);
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.LMEDS);
 
-        // check correctness
         assertInstanceOf(LMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -366,15 +524,28 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when empty cameras and LMedS method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasAndLMedSMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), RobustEstimatorMethod.LMEDS));
+    }
 
-        // create with MSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.MSAC);
+    /**
+     * Checks {@code create} when cameras and MSAC method: returns MSAC estimator.
+     */
+    @Test
+    void create_whenCamerasAndMsacMethod_returnsMsacEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
 
-        // check correctness
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.MSAC);
+
         assertInstanceOf(MSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -397,15 +568,28 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.MSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when empty cameras and MSAC method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasAndMsacMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), RobustEstimatorMethod.MSAC));
+    }
 
-        // create with PROSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.PROSAC);
+    /**
+     * Checks {@code create} when cameras and PROSAC method: returns PROSAC estimator.
+     */
+    @Test
+    void create_whenCamerasAndProsacMethod_returnsProsacEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
 
-        // check correctness
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.PROSAC);
+
         assertInstanceOf(PROSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -428,15 +612,28 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when empty cameras and PROSAC method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasAndProsacMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), RobustEstimatorMethod.PROSAC));
+    }
 
-        // create with PROMedS method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.PROMEDS);
+    /**
+     * Checks {@code create} when cameras and PROMedS method: returns PROMedS estimator.
+     */
+    @Test
+    void create_whenCamerasAndPROMedSMethod_returnsPROMedSEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
 
-        // check correctness
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.PROMEDS);
+
         assertInstanceOf(PROMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -459,15 +656,28 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertFalse(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.PROMEDS, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when empty cameras and PROMedS method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasAndPROMedSMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), RobustEstimatorMethod.PROMEDS));
+    }
 
-        // create with RANSAC method
-        estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.RANSAC);
+    /**
+     * Checks {@code create} when cameras and RANSAC method: returns RANSAC estimator.
+     */
+    @Test
+    void create_whenCamerasAndRansacMethod_returnsRansacEstimator() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
 
-        // check correctness
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, RobustEstimatorMethod.RANSAC);
+
         assertInstanceOf(RANSACDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -490,17 +700,24 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.RANSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code create} when empty cameras and RANSAC method: throws illegal argument exception.
+     */
+    @Test
+    void create_whenEmptyCamerasAndRansacMethod_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
                 Collections.emptyList(), RobustEstimatorMethod.RANSAC));
     }
 
+    /**
+     * Checks {@code create} when no arguments: returns LMedS estimator.
+     */
     @Test
-    void testCreateDefaultMethod() {
+    void create_whenNoArguments_returnsLMedSEstimator() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check correctness
         assertInstanceOf(LMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -525,17 +742,18 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
     }
 
+    /**
+     * Checks {@code create} when cameras and quality scores: returns LMedS estimator.
+     */
     @Test
-    void testCreateWithCamerasQualityScoresAndDefaultMethod() {
+    void create_whenCamerasAndQualityScores_returnsLMedSEstimator() {
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
         cameras.add(new PinholeCamera());
-
         final var qualityScores = new double[cameras.size()];
 
-        var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores);
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras, qualityScores);
 
-        // check correctness
         assertInstanceOf(LMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -558,23 +776,19 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(cameras,
-                new double[1], RobustEstimatorMethod.PROSAC));
-        assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
-                Collections.emptyList(), new double[1], RobustEstimatorMethod.PROSAC));
     }
 
+    /**
+     * Checks {@code create} when cameras: returns LMedS estimator.
+     */
     @Test
-    void testCreateWithCamerasAndDefaultMethod() {
+    void create_whenCameras_returnsLMedSEstimator() {
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
         cameras.add(new PinholeCamera());
 
-        var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras);
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create(cameras);
 
-        // check correctness
         assertInstanceOf(LMedSDualAbsoluteQuadricRobustEstimator.class, estimator);
         assertTrue(estimator.isZeroSkewness());
         assertTrue(estimator.isPrincipalPointAtOrigin());
@@ -597,207 +811,366 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.isReady());
         assertNull(estimator.getQualityScores());
         assertEquals(RobustEstimatorMethod.LMEDS, estimator.getMethod());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> DualAbsoluteQuadricRobustEstimator.create(
-                Collections.emptyList(), RobustEstimatorMethod.PROSAC));
     }
 
+    /**
+     * Checks {@code isZeroSkewness} when default: returns true.
+     */
     @Test
-    void testIsSetZeroSkewness() throws LockedException {
+    void isZeroSkewness_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertTrue(estimator.isZeroSkewness());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setZeroSkewness} when valid: updates value.
+     */
+    @Test
+    void setZeroSkewness_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         estimator.setZeroSkewness(false);
 
-        // check correctness
         assertFalse(estimator.isZeroSkewness());
     }
 
+    /**
+     * Checks {@code isPrincipalPointAtOrigin} when default: returns true.
+     */
     @Test
-    void testIsSetPrincipalPointAtOrigin() throws LockedException {
+    void isPrincipalPointAtOrigin_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertTrue(estimator.isPrincipalPointAtOrigin());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setPrincipalPointAtOrigin} when valid: updates value.
+     */
+    @Test
+    void setPrincipalPointAtOrigin_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         estimator.setPrincipalPointAtOrigin(false);
 
-        // check correctness
         assertFalse(estimator.isPrincipalPointAtOrigin());
     }
 
+    /**
+     * Checks {@code isFocalDistanceAspectRatioKnown} when default: returns true.
+     */
     @Test
-    void testIsFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertTrue(estimator.isFocalDistanceAspectRatioKnown());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setFocalDistanceAspectRatioKnown} when valid: updates value.
+     */
+    @Test
+    void setFocalDistanceAspectRatioKnown_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         estimator.setFocalDistanceAspectRatioKnown(false);
 
-        // check correctness
         assertFalse(estimator.isFocalDistanceAspectRatioKnown());
     }
 
+    /**
+     * Checks {@code getFocalDistanceAspectRatio} when default: returns default value.
+     */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void getFocalDistanceAspectRatio_whenDefault_returnsDefaultValue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertEquals(1.0, estimator.getFocalDistanceAspectRatio(), 0.0);
-
-        // set new value
-        estimator.setFocalDistanceAspectRatio(0.5);
-
-        // check correctness
-        assertEquals(0.5, estimator.getFocalDistanceAspectRatio(), 0.0);
     }
 
+    /**
+     * Checks {@code setFocalDistanceAspectRatio} when valid: updates value.
+     */
     @Test
-    void testIsSetSingularityEnforced() throws LockedException {
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
-        assertTrue(estimator.isSingularityEnforced());
+        estimator.setFocalDistanceAspectRatio(NEW_ASPECT_RATIO);
 
-        // set new value
+        assertEquals(NEW_ASPECT_RATIO, estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
+
+    /**
+     * Checks {@code isSingularityEnforced} when default: returns true.
+     */
+    @Test
+    void isSingularityEnforced_whenDefault_returnsTrue() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
+        assertTrue(estimator.isSingularityEnforced());
+    }
+
+    /**
+     * Checks {@code setSingularityEnforced} when valid: updates value.
+     */
+    @Test
+    void setSingularityEnforced_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         estimator.setSingularityEnforced(false);
 
-        // check correctness
         assertFalse(estimator.isSingularityEnforced());
     }
 
+    /**
+     * Checks {@code isEnforcedSingularityValidated} when default: returns true.
+     */
     @Test
-    void testIsSetEnforcedSingularityValidated() throws LockedException {
+    void isEnforcedSingularityValidated_whenDefault_returnsTrue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertTrue(estimator.isEnforcedSingularityValidated());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setEnforcedSingularityValidated} when valid: updates value.
+     */
+    @Test
+    void setEnforcedSingularityValidated_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         estimator.setEnforcedSingularityValidated(false);
 
-        // check correctness
         assertFalse(estimator.isEnforcedSingularityValidated());
     }
 
+    /**
+     * Checks {@code getDeterminantThreshold} when default: returns default value.
+     */
     @Test
-    void testGetSetDeterminantThreshold() throws LockedException {
+    void getDeterminantThreshold_whenDefault_returnsDefaultValue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
-
-        // set new value
-        estimator.setDeterminantThreshold(1e-3);
-
-        // check correctness
-        assertEquals(1e-3, estimator.getDeterminantThreshold(), 0.0);
     }
 
+    /**
+     * Checks {@code setDeterminantThreshold} when valid: updates value.
+     */
     @Test
-    void testGetSetListenerAndIsListenerAvailable() throws LockedException {
+    void setDeterminantThreshold_whenValid_updatesValue() throws LockedException {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
+        estimator.setDeterminantThreshold(NEW_DETERMINANT_THRESHOLD);
+
+        assertEquals(NEW_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(), 0.0);
+    }
+
+    /**
+     * Checks {@code getListener} when default: returns null.
+     */
+    @Test
+    void getListener_whenDefault_returnsNull() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertNull(estimator.getListener());
+    }
+
+    /**
+     * Checks {@code isListenerAvailable} when default: returns false.
+     */
+    @Test
+    void isListenerAvailable_whenDefault_returnsFalse() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertFalse(estimator.isListenerAvailable());
+    }
 
-        // set new value
-        estimator.setListener(this);
+    /**
+     * Checks {@code setListener} when valid: updates listener.
+     */
+    @Test
+    void setListener_whenValid_updatesListener() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check correctness
-        assertSame(this, estimator.getListener());
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
     }
 
+    /**
+     * Checks {@code getProgressDelta} when default: returns default value.
+     */
     @Test
-    void testGetSetProgressDelta() throws LockedException {
+    void getProgressDelta_whenDefault_returnsDefaultValue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
                 0.0);
+    }
 
-        // set new value
-        estimator.setProgressDelta(0.1f);
+    /**
+     * Checks {@code setProgressDelta} when valid: updates value.
+     */
+    @Test
+    void setProgressDelta_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check correctness
-        assertEquals(0.1f, estimator.getProgressDelta(), 0.0);
+        estimator.setProgressDelta(NEW_PROGRESS_DELTA);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
+    }
+
+    /**
+     * Checks {@code setProgressDelta} when negative: throws illegal argument exception.
+     */
+    @Test
+    void setProgressDelta_whenNegative_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(-1.0f));
+    }
+
+    /**
+     * Checks {@code setProgressDelta} when above one: throws illegal argument exception.
+     */
+    @Test
+    void setProgressDelta_whenAboveOne_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(2.0f));
     }
 
+    /**
+     * Checks {@code getConfidence} when default: returns default value.
+     */
     @Test
-    void testGetSetConfidence() throws LockedException {
+    void getConfidence_whenDefault_returnsDefaultValue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
+    }
 
-        // set new value
-        estimator.setConfidence(0.8);
+    /**
+     * Checks {@code setConfidence} when valid: updates value.
+     */
+    @Test
+    void setConfidence_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check correctness
-        assertEquals(0.8, estimator.getConfidence(), 0.0);
+        estimator.setConfidence(NEW_CONFIDENCE);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_CONFIDENCE, estimator.getConfidence(), 0.0);
+    }
+
+    /**
+     * Checks {@code setConfidence} when negative: throws illegal argument exception.
+     */
+    @Test
+    void setConfidence_whenNegative_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(-1.0));
+    }
+
+    /**
+     * Checks {@code setConfidence} when above one: throws illegal argument exception.
+     */
+    @Test
+    void setConfidence_whenAboveOne_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(2.0));
     }
 
+    /**
+     * Checks {@code getMaxIterations} when default: returns default value.
+     */
     @Test
-    void testGetSetMaxIterations() throws LockedException {
+    void getMaxIterations_whenDefault_returnsDefaultValue() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
         assertEquals(DualAbsoluteQuadricRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+    }
 
-        // set new value
-        estimator.setMaxIterations(100);
+    /**
+     * Checks {@code setMaxIterations} when valid: updates value.
+     */
+    @Test
+    void setMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check correctness
-        assertEquals(100, estimator.getMaxIterations());
+        estimator.setMaxIterations(NEW_MAX_ITERATIONS);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_MAX_ITERATIONS, estimator.getMaxIterations());
+    }
+
+    /**
+     * Checks {@code setMaxIterations} when zero: throws illegal argument exception.
+     */
+    @Test
+    void setMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setMaxIterations(0));
     }
 
+    /**
+     * Checks {@code getCameras} when default: returns null.
+     */
     @Test
-    void testGetSetCameras() throws LockedException {
+    void getCameras_whenDefault_returnsNull() {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // initial value
         assertNull(estimator.getCameras());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setCameras} when valid: updates cameras.
+     */
+    @Test
+    void setCameras_whenValid_updatesCameras() throws LockedException {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
         cameras.add(new PinholeCamera());
         estimator.setCameras(cameras);
 
-        // check correctness
         assertSame(cameras, estimator.getCameras());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code setCameras} when null: throws illegal argument exception.
+     */
+    @Test
+    void setCameras_whenNull_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setCameras(null));
+    }
+
+    /**
+     * Checks {@code setCameras} when empty: throws illegal argument exception.
+     */
+    @Test
+    void setCameras_whenEmpty_throwsIllegalArgumentException() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setCameras(Collections.emptyList()));
     }
 
+    /**
+     * Checks {@code getMinNumberOfRequiredCameras} when constraints change: returns expected value.
+     */
     @Test
-    void testGetMinNumberOfRequiredCameras() throws LockedException {
+    void getMinNumberOfRequiredCameras_whenConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
+        // default configuration
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
 
         // disable principal point at origin
@@ -811,34 +1184,37 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         estimator.setZeroSkewness(false);
 
         // check correctness
-        assertEquals(4, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_WITH_SKEWNESS, estimator.getMinNumberOfRequiredCameras());
 
         // disable focal distance aspect ratio known
         estimator.setZeroSkewness(true);
         estimator.setFocalDistanceAspectRatioKnown(false);
 
         // check correctness
-        assertEquals(3, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO, estimator.getMinNumberOfRequiredCameras());
 
         // disable zero skewness and singularity enforcement
         estimator.setZeroSkewness(false);
         estimator.setSingularityEnforced(false);
 
         // check correctness
-        assertEquals(5, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_WITHOUT_CONSTRAINTS, estimator.getMinNumberOfRequiredCameras());
 
         // disable focal distance aspect ratio known and singularity enforcement
         estimator.setZeroSkewness(true);
 
         // check correctness
-        assertEquals(3, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO, estimator.getMinNumberOfRequiredCameras());
     }
 
+    /**
+     * Checks {@code areValidConstraints} when constraints change: returns expected value.
+     */
     @Test
-    void testAreValidConstraints() throws LockedException {
+    void areValidConstraints_whenConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
+        // default configuration
         assertTrue(estimator.areValidConstraints());
 
         // disable principal point at origin
@@ -868,11 +1244,14 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
         assertTrue(estimator.areValidConstraints());
     }
 
+    /**
+     * Checks {@code isReady} when input changes: reflects readiness.
+     */
     @Test
-    void testIsReady() throws LockedException {
+    void isReady_whenInputChanges_reflectsReadiness() throws LockedException {
         final var estimator = DualAbsoluteQuadricRobustEstimator.create();
 
-        // check default value
+        // default configuration
         assertNull(estimator.getCameras());
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
@@ -905,26 +1284,5 @@ class DualAbsoluteQuadricRobustEstimatorTest implements DualAbsoluteQuadricRobus
 
         // check correctness
         assertFalse(estimator.isReady());
-    }
-
-
-    @Override
-    public void onEstimateStart(final DualAbsoluteQuadricRobustEstimator estimator) {
-        // no action needed
-    }
-
-    @Override
-    public void onEstimateEnd(final DualAbsoluteQuadricRobustEstimator estimator) {
-        // no action needed
-    }
-
-    @Override
-    public void onEstimateNextIteration(final DualAbsoluteQuadricRobustEstimator estimator, final int iteration) {
-        // no action needed
-    }
-
-    @Override
-    public void onEstimateProgressChange(final DualAbsoluteQuadricRobustEstimator estimator, final float progress) {
-        // no action needed
     }
 }

@@ -31,45 +31,86 @@ import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
-class SampsonCorrectorTest implements CorrectorListener {
+/** Tests for {@link SampsonCorrector}. */
+@ExtendWith(MockitoExtension.class)
+class SampsonCorrectorTest {
 
+    /** Tolerance used to check that a point belongs to an epipolar line. */
     private static final double ABSOLUTE_ERROR = 1e-6;
 
+    /** Minimum error added to a projected point coordinate. */
     private static final double MIN_PROJECTED_ERROR = -1.0;
+
+    /** Maximum error added to a projected point coordinate. */
     private static final double MAX_PROJECTED_ERROR = 1.0;
 
+    /** Minimum random value of coordinates and matrix elements. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /** Maximum random value of coordinates and matrix elements. */
     private static final double MAX_RANDOM_VALUE = 100.0;
+
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 100.0;
+
+    /** Minimum random skewness. */
     private static final double MIN_SKEWNESS = -1.0;
+
+    /** Maximum random skewness. */
     private static final double MAX_SKEWNESS = 1.0;
+
+    /** Minimum random principal point coordinate. */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+
+    /** Maximum random principal point coordinate. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
+
+    /** Minimum random rotation angle, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /** Maximum random rotation angle, in degrees. */
     private static final double MAX_ANGLE_DEGREES = 30.0;
+
+    /** Minimum random separation between camera centers. */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /** Maximum random separation between camera centers. */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /** Minimum number of random points. */
     private static final int MIN_POINTS = 100;
+
+    /** Maximum number of random points. */
     private static final int MAX_POINTS = 500;
 
+    /** Maximum number of repetitions of randomized checks. */
     private static final int TIMES = 100;
 
-    private int correctStart;
-    private int correctEnd;
-    private int correctProgressChange;
+    /** Progress delta set in tests. */
+    private static final float PROGRESS_DELTA = 0.5f;
 
+    /** Listener notified by the correctors under test. */
+    @Mock
+    private CorrectorListener listener;
+
+    /**
+     * Checks the constructor without arguments.
+     */
     @Test
-    void testConstructor() throws WrongSizeException, NotReadyException, DecomposerException, NotAvailableException,
-            InvalidFundamentalMatrixException, com.irurueta.algebra.LockedException {
-        // test constructor without arguments
-        var corrector = new SampsonCorrector();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var corrector = new SampsonCorrector();
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -82,10 +123,16 @@ class SampsonCorrectorTest implements CorrectorListener {
         assertNull(corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
 
-        // test constructor with fundamental matrix
+    /**
+     * Checks the constructor with a fundamental matrix.
+     */
+    @Test
+    void constructor_whenFundamentalMatrix_setsFundamentalMatrix() {
         final var emptyFundamentalMatrix = new FundamentalMatrix();
-        corrector = new SampsonCorrector(emptyFundamentalMatrix);
+
+        final var corrector = new SampsonCorrector(emptyFundamentalMatrix);
 
         // check correctness
         assertSame(emptyFundamentalMatrix, corrector.getFundamentalMatrix());
@@ -98,12 +145,17 @@ class SampsonCorrectorTest implements CorrectorListener {
         assertNull(corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
 
-        // test constructor with left and right points
+    /**
+     * Checks the constructor with lists of points.
+     */
+    @Test
+    void constructor_whenPoints_setsPoints() {
         final var leftPoints = new ArrayList<Point2D>();
         final var rightPoints = new ArrayList<Point2D>();
 
-        corrector = new SampsonCorrector(leftPoints, rightPoints);
+        final var corrector = new SampsonCorrector(leftPoints, rightPoints);
 
         // check correctness
         assertNull(corrector.getFundamentalMatrix());
@@ -116,173 +168,265 @@ class SampsonCorrectorTest implements CorrectorListener {
         assertNull(corrector.getListener());
         assertFalse(corrector.isReady());
         assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that lists of different sizes are rejected.
+     */
+    @Test
+    void constructor_whenPointSizesDiffer_throwsIllegalArgumentException() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
         final var badPoints = new ArrayList<Point2D>();
         badPoints.add(Point2D.create());
 
         assertThrows(IllegalArgumentException.class, () -> new SampsonCorrector(badPoints, rightPoints));
         assertThrows(IllegalArgumentException.class, () -> new SampsonCorrector(leftPoints, badPoints));
-
-        // test constructor with left and right points and fundamental matrix
-        corrector = new SampsonCorrector(leftPoints, rightPoints, emptyFundamentalMatrix);
-
-        // check correctness
-        assertSame(emptyFundamentalMatrix, corrector.getFundamentalMatrix());
-        assertSame(leftPoints, corrector.getLeftPoints());
-        assertSame(rightPoints, corrector.getRightPoints());
-        assertNull(corrector.getLeftCorrectedPoints());
-        assertNull(corrector.getRightCorrectedPoints());
-        assertFalse(corrector.isLocked());
-        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-        assertNull(corrector.getListener());
-        // fundamental matrix not defined
-        assertFalse(corrector.isReady());
-        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
-
-        // test constructor with left and right points and a valid fundamental
-        // matrix
-        FundamentalMatrix fundamentalMatrix;
-        int rank;
-        do {
-            var internalMatrix = Matrix.createWithUniformRandomValues(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
-                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-
-            // ensure that internal matrix has rank 2
-            final var decomposer = new SingularValueDecomposer(internalMatrix);
-            decomposer.decompose();
-
-            // if rank is less than 2 we need to
-            // pick another random matrix
-            rank = decomposer.getRank();
-
-            final var u = decomposer.getU();
-            final var w = decomposer.getW();
-            final var v = decomposer.getV();
-            final var transV = v.transposeAndReturnNew();
-
-            // set last element to 0 to force rank 2
-            w.setElementAt(2, 2, 0.0);
-
-            internalMatrix = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
-
-            fundamentalMatrix = new FundamentalMatrix(internalMatrix);
-        } while (rank < 2);
-
-        corrector = new SampsonCorrector(leftPoints, rightPoints, fundamentalMatrix);
-
-        // check correctness
-        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
-        assertSame(leftPoints, corrector.getLeftPoints());
-        assertSame(rightPoints, corrector.getRightPoints());
-        assertNull(corrector.getLeftCorrectedPoints());
-        assertNull(corrector.getRightCorrectedPoints());
-        assertFalse(corrector.isLocked());
-        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-        assertNull(corrector.getListener());
-        // fundamental matrix not defined
-        assertTrue(corrector.isReady());
-        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
-
-        final var finalFundamentalMatrix = fundamentalMatrix;
-        assertThrows(IllegalArgumentException.class,
-                () -> new SampsonCorrector(badPoints, rightPoints, finalFundamentalMatrix));
-        assertThrows(IllegalArgumentException.class,
-                () -> new SampsonCorrector(leftPoints, badPoints, finalFundamentalMatrix));
-
-        // test constructor with listener
-        corrector = new SampsonCorrector(this);
-
-        // check correctness
-        assertNull(corrector.getFundamentalMatrix());
-        assertNull(corrector.getLeftPoints());
-        assertNull(corrector.getRightPoints());
-        assertNull(corrector.getLeftCorrectedPoints());
-        assertNull(corrector.getRightCorrectedPoints());
-        assertFalse(corrector.isLocked());
-        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-        assertSame(this, corrector.getListener());
-        assertFalse(corrector.isReady());
-        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
-
-        // test constructor with fundamental matrix and listener
-        corrector = new SampsonCorrector(fundamentalMatrix, this);
-
-        // check correctness
-        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
-        assertNull(corrector.getLeftPoints());
-        assertNull(corrector.getRightPoints());
-        assertNull(corrector.getLeftCorrectedPoints());
-        assertNull(corrector.getRightCorrectedPoints());
-        assertFalse(corrector.isLocked());
-        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-        assertSame(this, corrector.getListener());
-        assertFalse(corrector.isReady());
-        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
-
-        // test constructor with left and right points and listener
-        corrector = new SampsonCorrector(leftPoints, rightPoints, this);
-
-        // check correctness
-        assertNull(corrector.getFundamentalMatrix());
-        assertSame(leftPoints, corrector.getLeftPoints());
-        assertSame(rightPoints, corrector.getRightPoints());
-        assertNull(corrector.getLeftCorrectedPoints());
-        assertNull(corrector.getRightCorrectedPoints());
-        assertFalse(corrector.isLocked());
-        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-        assertSame(this, corrector.getListener());
-        assertFalse(corrector.isReady());
-        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
-
-        assertThrows(IllegalArgumentException.class, () -> new SampsonCorrector(badPoints, rightPoints, this));
-        assertThrows(IllegalArgumentException.class, () -> new SampsonCorrector(leftPoints, badPoints, this));
-
-        // test constructor with left and right points, fundamental matrix
-        // and listener
-        corrector = new SampsonCorrector(leftPoints, rightPoints, emptyFundamentalMatrix, this);
-
-        // check correctness
-        assertSame(emptyFundamentalMatrix, corrector.getFundamentalMatrix());
-        assertSame(leftPoints, corrector.getLeftPoints());
-        assertSame(rightPoints, corrector.getRightPoints());
-        assertNull(corrector.getLeftCorrectedPoints());
-        assertNull(corrector.getRightCorrectedPoints());
-        assertFalse(corrector.isLocked());
-        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-        assertSame(this, corrector.getListener());
-        // fundamental matrix not defined
-        assertFalse(corrector.isReady());
-        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
-
-        // test constructor with left and right points, valid fundamental matrix
-        // and listener
-        corrector = new SampsonCorrector(leftPoints, rightPoints, fundamentalMatrix, this);
-
-        // check correctness
-        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
-        assertSame(leftPoints, corrector.getLeftPoints());
-        assertSame(rightPoints, corrector.getRightPoints());
-        assertNull(corrector.getLeftCorrectedPoints());
-        assertNull(corrector.getRightCorrectedPoints());
-        assertFalse(corrector.isLocked());
-        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-        assertSame(this, corrector.getListener());
-        assertTrue(corrector.isReady());
-        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
-
-        assertThrows(IllegalArgumentException.class,
-                () -> new SampsonCorrector(badPoints, rightPoints, finalFundamentalMatrix, this));
-        assertThrows(IllegalArgumentException.class,
-                () -> new SampsonCorrector(leftPoints, badPoints, finalFundamentalMatrix, this));
     }
 
+    /**
+     * Checks the constructor with points and a fundamental matrix having no internal matrix.
+     */
     @Test
-    void testGetSetFundamentalMatrix() throws LockedException {
+    void constructor_whenPointsAndUndefinedFundamentalMatrix_isNotReady() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        final var emptyFundamentalMatrix = new FundamentalMatrix();
+
+        final var corrector = new SampsonCorrector(leftPoints, rightPoints, emptyFundamentalMatrix);
+
+        // check correctness
+        assertSame(emptyFundamentalMatrix, corrector.getFundamentalMatrix());
+        assertSame(leftPoints, corrector.getLeftPoints());
+        assertSame(rightPoints, corrector.getRightPoints());
+        assertNull(corrector.getLeftCorrectedPoints());
+        assertNull(corrector.getRightCorrectedPoints());
+        assertFalse(corrector.isLocked());
+        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
+        assertNull(corrector.getListener());
+        // fundamental matrix not defined
+        assertFalse(corrector.isReady());
+        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
+
+    /**
+     * Checks the constructor with points and a valid fundamental matrix.
+     */
+    @Test
+    void constructor_whenPointsAndValidFundamentalMatrix_isReady()
+            throws WrongSizeException, DecomposerException, InvalidFundamentalMatrixException,
+            com.irurueta.algebra.LockedException, com.irurueta.algebra.NotReadyException,
+            com.irurueta.algebra.NotAvailableException {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        final var fundamentalMatrix = createRankTwoFundamentalMatrix();
+
+        final var corrector = new SampsonCorrector(leftPoints, rightPoints, fundamentalMatrix);
+
+        // check correctness
+        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
+        assertSame(leftPoints, corrector.getLeftPoints());
+        assertSame(rightPoints, corrector.getRightPoints());
+        assertNull(corrector.getLeftCorrectedPoints());
+        assertNull(corrector.getRightCorrectedPoints());
+        assertFalse(corrector.isLocked());
+        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
+        assertNull(corrector.getListener());
+        // fundamental matrix not defined
+        assertTrue(corrector.isReady());
+        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
+
+    /**
+     * Checks that lists of different sizes are rejected when a fundamental matrix is provided.
+     */
+    @Test
+    void constructor_whenPointSizesDifferWithFundamentalMatrix_throwsIllegalArgumentException()
+            throws WrongSizeException, DecomposerException, InvalidFundamentalMatrixException,
+            com.irurueta.algebra.LockedException, com.irurueta.algebra.NotReadyException,
+            com.irurueta.algebra.NotAvailableException {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        final var badPoints = new ArrayList<Point2D>();
+        badPoints.add(Point2D.create());
+        final var fundamentalMatrix = createRankTwoFundamentalMatrix();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new SampsonCorrector(badPoints, rightPoints, fundamentalMatrix));
+        assertThrows(IllegalArgumentException.class,
+                () -> new SampsonCorrector(leftPoints, badPoints, fundamentalMatrix));
+    }
+
+    /**
+     * Checks the constructor with a listener.
+     */
+    @Test
+    void constructor_whenListener_setsListener() {
+        final var corrector = new SampsonCorrector(listener);
+
+        // check correctness
+        assertNull(corrector.getFundamentalMatrix());
+        assertNull(corrector.getLeftPoints());
+        assertNull(corrector.getRightPoints());
+        assertNull(corrector.getLeftCorrectedPoints());
+        assertNull(corrector.getRightCorrectedPoints());
+        assertFalse(corrector.isLocked());
+        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
+        assertSame(listener, corrector.getListener());
+        assertFalse(corrector.isReady());
+        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
+
+    /**
+     * Checks the constructor with a fundamental matrix and a listener.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndListener_setsValues()
+            throws WrongSizeException, DecomposerException, InvalidFundamentalMatrixException,
+            com.irurueta.algebra.LockedException, com.irurueta.algebra.NotReadyException,
+            com.irurueta.algebra.NotAvailableException {
+        final var fundamentalMatrix = createRankTwoFundamentalMatrix();
+
+        final var corrector = new SampsonCorrector(fundamentalMatrix, listener);
+
+        // check correctness
+        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
+        assertNull(corrector.getLeftPoints());
+        assertNull(corrector.getRightPoints());
+        assertNull(corrector.getLeftCorrectedPoints());
+        assertNull(corrector.getRightCorrectedPoints());
+        assertFalse(corrector.isLocked());
+        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
+        assertSame(listener, corrector.getListener());
+        assertFalse(corrector.isReady());
+        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
+
+    /**
+     * Checks the constructor with points and a listener.
+     */
+    @Test
+    void constructor_whenPointsAndListener_setsValues() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
+        final var corrector = new SampsonCorrector(leftPoints, rightPoints, listener);
+
+        // check correctness
+        assertNull(corrector.getFundamentalMatrix());
+        assertSame(leftPoints, corrector.getLeftPoints());
+        assertSame(rightPoints, corrector.getRightPoints());
+        assertNull(corrector.getLeftCorrectedPoints());
+        assertNull(corrector.getRightCorrectedPoints());
+        assertFalse(corrector.isLocked());
+        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
+        assertSame(listener, corrector.getListener());
+        assertFalse(corrector.isReady());
+        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
+
+    /**
+     * Checks that lists of different sizes are rejected when a listener is provided.
+     */
+    @Test
+    void constructor_whenPointSizesDifferWithListener_throwsIllegalArgumentException() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        final var badPoints = new ArrayList<Point2D>();
+        badPoints.add(Point2D.create());
+
+        assertThrows(IllegalArgumentException.class, () -> new SampsonCorrector(badPoints, rightPoints, listener));
+        assertThrows(IllegalArgumentException.class, () -> new SampsonCorrector(leftPoints, badPoints, listener));
+    }
+
+    /**
+     * Checks the constructor with points, a fundamental matrix having no internal matrix and a listener.
+     */
+    @Test
+    void constructor_whenPointsUndefinedFundamentalMatrixAndListener_isNotReady() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        final var emptyFundamentalMatrix = new FundamentalMatrix();
+
+        final var corrector = new SampsonCorrector(leftPoints, rightPoints, emptyFundamentalMatrix, listener);
+
+        // check correctness
+        assertSame(emptyFundamentalMatrix, corrector.getFundamentalMatrix());
+        assertSame(leftPoints, corrector.getLeftPoints());
+        assertSame(rightPoints, corrector.getRightPoints());
+        assertNull(corrector.getLeftCorrectedPoints());
+        assertNull(corrector.getRightCorrectedPoints());
+        assertFalse(corrector.isLocked());
+        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
+        assertSame(listener, corrector.getListener());
+        // fundamental matrix not defined
+        assertFalse(corrector.isReady());
+        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
+
+    /**
+     * Checks the constructor with points, a valid fundamental matrix and a listener.
+     */
+    @Test
+    void constructor_whenPointsValidFundamentalMatrixAndListener_isReady()
+            throws WrongSizeException, DecomposerException, InvalidFundamentalMatrixException,
+            com.irurueta.algebra.LockedException, com.irurueta.algebra.NotReadyException,
+            com.irurueta.algebra.NotAvailableException {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        final var fundamentalMatrix = createRankTwoFundamentalMatrix();
+
+        final var corrector = new SampsonCorrector(leftPoints, rightPoints, fundamentalMatrix, listener);
+
+        // check correctness
+        assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
+        assertSame(leftPoints, corrector.getLeftPoints());
+        assertSame(rightPoints, corrector.getRightPoints());
+        assertNull(corrector.getLeftCorrectedPoints());
+        assertNull(corrector.getRightCorrectedPoints());
+        assertFalse(corrector.isLocked());
+        assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
+        assertSame(listener, corrector.getListener());
+        assertTrue(corrector.isReady());
+        assertEquals(CorrectorType.SAMPSON_CORRECTOR, corrector.getType());
+    }
+
+    /**
+     * Checks that lists of different sizes are rejected when all arguments are provided.
+     */
+    @Test
+    void constructor_whenPointSizesDifferWithAllArguments_throwsIllegalArgumentException()
+            throws WrongSizeException, DecomposerException, InvalidFundamentalMatrixException,
+            com.irurueta.algebra.LockedException, com.irurueta.algebra.NotReadyException,
+            com.irurueta.algebra.NotAvailableException {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        final var badPoints = new ArrayList<Point2D>();
+        badPoints.add(Point2D.create());
+        final var fundamentalMatrix = createRankTwoFundamentalMatrix();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new SampsonCorrector(badPoints, rightPoints, fundamentalMatrix, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> new SampsonCorrector(leftPoints, badPoints, fundamentalMatrix, listener));
+    }
+
+    /**
+     * Checks that there is no fundamental matrix by default.
+     */
+    @Test
+    void getFundamentalMatrix_whenDefault_returnsNull() throws LockedException {
         final var corrector = new SampsonCorrector();
 
-        // check default value
         assertNull(corrector.getFundamentalMatrix());
+    }
+
+    /**
+     * Checks that the fundamental matrix can be set.
+     */
+    @Test
+    void setFundamentalMatrix_whenValid_updatesValue() throws LockedException {
+        final var corrector = new SampsonCorrector();
 
         // set new value
         final var fundamentalMatrix = new FundamentalMatrix();
@@ -292,13 +436,23 @@ class SampsonCorrectorTest implements CorrectorListener {
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
     }
 
+    /**
+     * Checks that there are no points by default.
+     */
     @Test
-    void testGetSetLeftAndRightPoints() throws LockedException {
+    void getLeftAndRightPoints_whenDefault_returnsNull() throws LockedException {
         final var corrector = new SampsonCorrector();
 
-        // check default values
         assertNull(corrector.getLeftPoints());
         assertNull(corrector.getRightPoints());
+    }
+
+    /**
+     * Checks that the lists of points can be set.
+     */
+    @Test
+    void setLeftAndRightPoints_whenValid_updatesValue() throws LockedException {
+        final var corrector = new SampsonCorrector();
 
         // set new values
         final var leftPoints = new ArrayList<Point2D>();
@@ -309,8 +463,16 @@ class SampsonCorrectorTest implements CorrectorListener {
         // check correctness
         assertSame(leftPoints, corrector.getLeftPoints());
         assertSame(rightPoints, corrector.getRightPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that lists of points having different sizes are rejected.
+     */
+    @Test
+    void setLeftAndRightPoints_whenSizesDiffer_throwsIllegalArgumentException() throws LockedException {
+        final var corrector = new SampsonCorrector();
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
         final var badPoints = new ArrayList<Point2D>();
         badPoints.add(Point2D.create());
 
@@ -318,14 +480,24 @@ class SampsonCorrectorTest implements CorrectorListener {
         assertThrows(IllegalArgumentException.class, () -> corrector.setLeftAndRightPoints(badPoints, rightPoints));
     }
 
+    /**
+     * Checks that there are no points nor fundamental matrix by default.
+     */
     @Test
-    void testGetSetPointsAndFundamentalMatrix() throws LockedException {
+    void getPointsAndFundamentalMatrix_whenDefault_returnsNull() throws LockedException {
         final var corrector = new SampsonCorrector();
 
-        // check default values
         assertNull(corrector.getLeftPoints());
         assertNull(corrector.getRightPoints());
         assertNull(corrector.getFundamentalMatrix());
+    }
+
+    /**
+     * Checks that points and fundamental matrix can be set.
+     */
+    @Test
+    void setPointsAndFundamentalMatrix_whenValid_updatesValue() throws LockedException {
+        final var corrector = new SampsonCorrector();
 
         // set new values
         final var leftPoints = new ArrayList<Point2D>();
@@ -338,8 +510,17 @@ class SampsonCorrectorTest implements CorrectorListener {
         assertSame(leftPoints, corrector.getLeftPoints());
         assertSame(rightPoints, corrector.getRightPoints());
         assertSame(fundamentalMatrix, corrector.getFundamentalMatrix());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that lists of points having different sizes are rejected.
+     */
+    @Test
+    void setPointsAndFundamentalMatrix_whenSizesDiffer_throwsIllegalArgumentException() throws LockedException {
+        final var corrector = new SampsonCorrector();
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        final var fundamentalMatrix = new FundamentalMatrix();
         final var badPoints = new ArrayList<Point2D>();
         badPoints.add(Point2D.create());
 
@@ -349,47 +530,96 @@ class SampsonCorrectorTest implements CorrectorListener {
                 () -> corrector.setPointsAndFundamentalMatrix(leftPoints, badPoints, fundamentalMatrix));
     }
 
+    /**
+     * Checks the default progress delta.
+     */
     @Test
-    void testGetSetProgressDelta() throws LockedException {
+    void getProgressDelta_whenDefault_returnsDefaultValue() throws LockedException {
         final var corrector = new SampsonCorrector();
 
-        // check default values
         assertEquals(Corrector.DEFAULT_PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
-
-        // set new value
-        corrector.setProgressDelta(0.5f);
-
-        // check correctness
-        assertEquals(0.5, corrector.getProgressDelta(), 0.0);
     }
 
+    /**
+     * Checks that the progress delta can be set.
+     */
     @Test
-    void testGetSetListener() throws LockedException {
+    void setProgressDelta_whenValid_updatesValue() throws LockedException {
         final var corrector = new SampsonCorrector();
 
-        // check default values
-        assertNull(corrector.getListener());
-
         // set new value
-        corrector.setListener(this);
+        corrector.setProgressDelta(PROGRESS_DELTA);
 
         // check correctness
-        assertSame(this, corrector.getListener());
+        assertEquals(PROGRESS_DELTA, corrector.getProgressDelta(), 0.0);
     }
 
+    /**
+     * Checks that there is no listener by default.
+     */
     @Test
-    void testAreValidPoints() {
+    void getListener_whenDefault_returnsNull() throws LockedException {
+        final var corrector = new SampsonCorrector();
+
+        assertNull(corrector.getListener());
+    }
+
+    /**
+     * Checks that the listener can be set.
+     */
+    @Test
+    void setListener_whenValid_updatesValue() throws LockedException {
+        final var corrector = new SampsonCorrector();
+
+        // set new value
+        corrector.setListener(listener);
+
+        // check correctness
+        assertSame(listener, corrector.getListener());
+    }
+
+    /**
+     * Checks that missing lists of points are not valid.
+     */
+    @Test
+    void areValidPoints_whenAnyListIsNull_returnsFalse() {
         final var leftPoints = new ArrayList<Point2D>();
         final var rightPoints = new ArrayList<Point2D>();
 
         assertFalse(SampsonCorrector.areValidPoints(null, null));
         assertFalse(SampsonCorrector.areValidPoints(leftPoints, null));
         assertFalse(SampsonCorrector.areValidPoints(null, rightPoints));
+    }
+
+    /**
+     * Checks that two lists of equal size are valid.
+     */
+    @Test
+    void areValidPoints_whenBothListsProvided_returnsTrue() {
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+
         assertTrue(SampsonCorrector.areValidPoints(leftPoints, rightPoints));
     }
 
+    /**
+     * Checks that correction reduces the projection error of points and notifies the listener while locked.
+     */
     @Test
-    void testCorrect() throws com.irurueta.geometry.estimators.NotReadyException, LockedException {
+    void correct_whenPointsHaveError_reducesProjectionError()
+            throws com.irurueta.geometry.estimators.NotReadyException, LockedException {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onCorrectStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onCorrectEnd(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onCorrectProgressChange(any(), anyFloat());
 
         var improved = 0;
         var total = 0;
@@ -424,7 +654,8 @@ class SampsonCorrectorTest implements CorrectorListener {
                     horizontalPrincipalPoint2, verticalPrincipalPoint2, skewness2);
 
             // camera centers
-            final var cameraCenter1 = new InhomogeneousPoint3D(randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
+            final var cameraCenter1 = new InhomogeneousPoint3D(
+                    randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
                     randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
                     randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE));
             final var cameraCenter2 = new InhomogeneousPoint3D(cameraCenter1.getInhomX() + cameraSeparation,
@@ -508,22 +739,20 @@ class SampsonCorrectorTest implements CorrectorListener {
 
             // use corrector to fix points with error
             final var corrector = new SampsonCorrector(wrongLeftPoints, wrongRightPoints, fundamentalMatrix,
-                    this);
+                    listener);
 
             assertTrue(corrector.isReady());
             assertFalse(corrector.isLocked());
-            assertEquals(0, correctStart);
-            assertEquals(0, correctEnd);
-            assertEquals(0, correctProgressChange);
+            verifyNoInteractions(listener);
 
             corrector.correct();
 
             assertTrue(corrector.isReady());
             assertFalse(corrector.isLocked());
-            assertEquals(1, correctStart);
-            assertEquals(1, correctEnd);
-            assertTrue(correctProgressChange > 0);
-            reset();
+            verify(listener).onCorrectStart(corrector);
+            verify(listener).onCorrectEnd(corrector);
+            verify(listener, atLeastOnce()).onCorrectProgressChange(eq(corrector), anyFloat());
+            clearInvocations(listener);
 
             final var correctedLeftPoints = corrector.getLeftCorrectedPoints();
             final var correctedRightPoints = corrector.getRightCorrectedPoints();
@@ -560,36 +789,62 @@ class SampsonCorrectorTest implements CorrectorListener {
         assertTrue(improved > 3 * total / 4);
     }
 
-    @Override
-    public void onCorrectStart(final Corrector corrector) {
-        correctStart++;
-        checkLocked((SampsonCorrector) corrector);
-    }
-
-    @Override
-    public void onCorrectEnd(final Corrector corrector) {
-        correctEnd++;
-        checkLocked((SampsonCorrector) corrector);
-    }
-
-    @Override
-    public void onCorrectProgressChange(final Corrector corrector, final float progress) {
-        correctProgressChange++;
-        checkLocked((SampsonCorrector) corrector);
-    }
-
-    private void reset() {
-        correctStart = correctEnd = correctProgressChange = 0;
-    }
-
-    private void checkLocked(final SampsonCorrector corrector) {
+    /**
+     * Asserts that a corrector is locked and rejects any modification.
+     *
+     * @param corrector corrector to be checked.
+     */
+    private void assertLocked(final SampsonCorrector corrector) {
         assertThrows(LockedException.class, () -> corrector.setFundamentalMatrix(null));
         assertThrows(LockedException.class, () -> corrector.setLeftAndRightPoints(null, null));
-        assertThrows(LockedException.class, () -> corrector.setListener(this));
+        assertThrows(LockedException.class, () -> corrector.setListener(listener));
         assertThrows(LockedException.class,
                 () -> corrector.setPointsAndFundamentalMatrix(null, null, null));
-        assertThrows(LockedException.class, () -> corrector.setProgressDelta(0.5f));
+        assertThrows(LockedException.class, () -> corrector.setProgressDelta(PROGRESS_DELTA));
         assertThrows(LockedException.class, corrector::correct);
         assertTrue(corrector.isLocked());
+    }
+
+    /**
+     * Creates a random fundamental matrix having rank 2.
+     *
+     * @return a random valid fundamental matrix.
+     * @throws WrongSizeException if a matrix has a wrong size.
+     * @throws DecomposerException if the singular value decomposition fails.
+     * @throws InvalidFundamentalMatrixException if the matrix is not a valid fundamental matrix.
+     * @throws com.irurueta.algebra.LockedException if the decomposer is locked.
+     * @throws com.irurueta.algebra.NotReadyException if the decomposer is not ready.
+     * @throws com.irurueta.algebra.NotAvailableException if the decomposition is not available.
+     */
+    private static FundamentalMatrix createRankTwoFundamentalMatrix() throws WrongSizeException, DecomposerException,
+            InvalidFundamentalMatrixException, com.irurueta.algebra.LockedException,
+            com.irurueta.algebra.NotReadyException, com.irurueta.algebra.NotAvailableException {
+        FundamentalMatrix fundamentalMatrix;
+        int rank;
+        do {
+            var internalMatrix = Matrix.createWithUniformRandomValues(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
+                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+
+            // ensure that internal matrix has rank 2
+            final var decomposer = new SingularValueDecomposer(internalMatrix);
+            decomposer.decompose();
+
+            // if rank is less than 2 we need to
+            // pick another random matrix
+            rank = decomposer.getRank();
+
+            final var u = decomposer.getU();
+            final var w = decomposer.getW();
+            final var v = decomposer.getV();
+            final var transV = v.transposeAndReturnNew();
+
+            // set last element to 0 to force rank 2
+            w.setElementAt(2, 2, 0.0);
+
+            internalMatrix = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+
+            fundamentalMatrix = new FundamentalMatrix(internalMatrix);
+        } while (rank < 2);
+        return fundamentalMatrix;
     }
 }

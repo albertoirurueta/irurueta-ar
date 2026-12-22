@@ -29,6 +29,9 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,57 +41,245 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
-class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteConicRobustEstimatorListener {
+/**
+ * Tests for {@link PROSACImageOfAbsoluteConicRobustEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class PROSACImageOfAbsoluteConicRobustEstimatorTest {
 
+    /**
+     * Minimum simulated focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 3.0;
+
+    /**
+     * Maximum simulated focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 10.0;
 
+    /**
+     * Minimum simulated Euler angle, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -10.0;
+
+    /**
+     * Maximum simulated Euler angle, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 10.0;
 
+    /**
+     * Number of inhomogeneous coordinates of a 3D point.
+     */
     private static final int INHOM_3D_COORDS = 3;
 
+    /**
+     * Minimum coordinate of a simulated camera center.
+     */
     private static final double MIN_RANDOM_VALUE = -50.0;
+
+    /**
+     * Maximum coordinate of a simulated camera center.
+     */
     private static final double MAX_RANDOM_VALUE = -10.0;
 
+    /**
+     * Tolerance used to compare the focal lengths of real data.
+     */
     private static final double ABSOLUTE_ERROR = 5e-6;
+
+    /**
+     * Tolerance used to compare estimated values on noisy data.
+     */
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 5e-1;
 
+    /**
+     * Minimum number of simulated homographies.
+     */
     private static final int MIN_NUM_HOMOGRAPHIES = 100;
+
+    /**
+     * Maximum number of simulated homographies.
+     */
     private static final int MAX_NUM_HOMOGRAPHIES = 500;
 
+    /**
+     * Threshold of the estimations on simulated data.
+     */
     private static final double THRESHOLD = 1e-9;
+
+    /**
+     * Threshold of the estimation on real data.
+     */
     private static final double LARGE_THRESHOLD = 1e-8;
 
-    public static final int TIMES = 50;
+    /**
+     * Number of times that simulated estimations are repeated.
+     */
+    private static final int TIMES = 50;
 
-    public static final int PERCENTAGE_OUTLIERS = 20;
+    /**
+     * Percentage of outlier points.
+     */
+    private static final int PERCENTAGE_OUTLIERS = 20;
 
-    public static final double STD_ERROR = 1.0;
+    /**
+     * Upper bound of the random draw used to decide whether a sample is an outlier.
+     */
+    private static final int PERCENTAGE_SCALE = 100;
 
+    /**
+     * Standard deviation of the error added to outlier points.
+     */
+    private static final double STD_ERROR = 1.0;
+
+    /**
+     * Seed used to simulate data.
+     */
     private static final long SIMULATION_SEED = 123456789L;
 
+    /**
+     * Seed used by the estimator.
+     */
     private static final long ESTIMATION_SEED = 987654321L;
 
+    /**
+     * Number of homographies of the seeded estimation.
+     */
     private static final int NUM_SEEDED_HOMOGRAPHIES = 100;
 
+    /**
+     * Standard deviation of the noise added to seeded homographies.
+     */
     private static final double HOMOGRAPHY_NOISE = 1e-3;
 
+    /**
+     * Percentage of outlier homographies of the seeded estimation.
+     */
     private static final int SEEDED_PERCENTAGE_OUTLIERS = 30;
 
-    private int estimateStart;
-    private int estimateEnd;
-    private int estimateNextIteration;
-    private int estimateProgressChange;
+    /**
+     * Minimum factor applied to the horizontal focal length of outliers.
+     */
+    private static final double MIN_OUTLIER_FOCAL_FACTOR = 1.5;
 
-    // point to be reused when computing homographies residuals
+    /**
+     * Maximum factor applied to the horizontal focal length of outliers.
+     */
+    private static final double MAX_OUTLIER_FOCAL_FACTOR = 2.0;
+
+    /**
+     * Number of rows and columns of a homography matrix.
+     */
+    private static final int HOMOGRAPHY_SIZE = 3;
+
+    /**
+     * Column of the camera matrix containing the translation.
+     */
+    private static final int LAST_CAMERA_COLUMN = 3;
+
+    /**
+     * Threshold set by the setter test.
+     */
+    private static final double NEW_THRESHOLD = 1.0;
+
+    /**
+     * Focal distance aspect ratio set by tests.
+     */
+    private static final double NEW_ASPECT_RATIO = 0.5;
+
+    /**
+     * Progress delta set by tests.
+     */
+    private static final float NEW_PROGRESS_DELTA = 0.5f;
+
+    /**
+     * Progress delta below the valid range.
+     */
+    private static final float TOO_SMALL_PROGRESS_DELTA = -1.0f;
+
+    /**
+     * Progress delta above the valid range.
+     */
+    private static final float TOO_LARGE_PROGRESS_DELTA = 2.0f;
+
+    /**
+     * Confidence set by tests.
+     */
+    private static final double NEW_CONFIDENCE = 0.5;
+
+    /**
+     * Confidence below the valid range.
+     */
+    private static final double TOO_SMALL_CONFIDENCE = -1.0;
+
+    /**
+     * Confidence above the valid range.
+     */
+    private static final double TOO_LARGE_CONFIDENCE = 2.0;
+
+    /**
+     * Maximum number of iterations set by tests.
+     */
+    private static final int NEW_MAX_ITERATIONS = 100;
+
+    /**
+     * Seed set by the setter tests.
+     */
+    private static final long NEW_SEED = 1234L;
+
+    /**
+     * Threshold set while the estimator is locked.
+     */
+    private static final double LOCKED_THRESHOLD = 1e-6;
+
+    /**
+     * Failed ratio of the QR pattern must be below this value.
+     */
+    private static final double MAX_QR_FAILED_RATIO = 0.25;
+
+    /**
+     * Succeeded ratio of the QR pattern must reach this value.
+     */
+    private static final double MIN_QR_SUCCEEDED_RATIO = 0.75;
+
+    /**
+     * Failed ratio of the circles pattern must be below this value.
+     */
+    private static final double MAX_CIRCLES_FAILED_RATIO = 0.6;
+
+    /**
+     * Succeeded ratio of the circles pattern must reach this value.
+     */
+    private static final double MIN_CIRCLES_SUCCEEDED_RATIO = 0.4;
+
+    /**
+     * Factor used to express a ratio as a percentage.
+     */
+    private static final double PERCENT = 100.0;
+
+    /**
+     * Point reused when computing homography residuals.
+     */
     private final Point2D testPoint = Point2D.create(CoordinatesType.HOMOGENEOUS_COORDINATES);
 
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private ImageOfAbsoluteConicRobustEstimatorListener listener;
+
+    /**
+     * Checks the default values of an estimator built without parameters.
+     */
     @Test
-    void testConstructor() {
-        // test constructor without parameters
-        var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
         // check default values
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -111,9 +302,14 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertNull(estimator.getQualityScores());
         assertEquals(PROSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // test constructor with listener
-        estimator = new PROSACImageOfAbsoluteConicRobustEstimator(this);
+    /**
+     * Checks the default values of an estimator built with listener.
+     */
+    @Test
+    void constructor_whenListener_setsDefaultValues() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(listener);
 
         // check default values
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -123,7 +319,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
                 estimator.isFocalDistanceAspectRatioKnown());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
@@ -136,12 +332,17 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertNull(estimator.getQualityScores());
         assertEquals(PROSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // test constructor with homographies
+    /**
+     * Checks the default values of an estimator built with homographies.
+     */
+    @Test
+    void constructor_whenHomographies_setsDefaultValues() {
         final var homographies = new ArrayList<Transformation2D>();
         homographies.add(new ProjectiveTransformation2D());
 
-        estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies);
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies);
 
         // check default values
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -164,16 +365,30 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertNull(estimator.getQualityScores());
         assertEquals(RANSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that invalid arguments are rejected by the constructor with homographies.
+     */
+    @Test
+    void constructor_whenInvalidHomographies_throwsIllegalArgumentException() {
         final var emptyHomographies = new ArrayList<Transformation2D>();
+
         assertThrows(IllegalArgumentException.class,
                 () -> new PROSACImageOfAbsoluteConicRobustEstimator((List<Transformation2D>) null));
         assertThrows(IllegalArgumentException.class,
                 () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyHomographies));
+    }
 
-        // test constructor with homographies and listener
-        estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, this);
+    /**
+     * Checks the default values of an estimator built with homographies and listener.
+     */
+    @Test
+    void constructor_whenHomographiesAndListener_setsDefaultValues() {
+        final var homographies = new ArrayList<Transformation2D>();
+        homographies.add(new ProjectiveTransformation2D());
+
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, listener);
 
         // check default values
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -183,7 +398,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
                 estimator.isFocalDistanceAspectRatioKnown());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
@@ -196,16 +411,29 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertNull(estimator.getQualityScores());
         assertEquals(RANSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> new PROSACImageOfAbsoluteConicRobustEstimator((List<Transformation2D>) null));
-        assertThrows(IllegalArgumentException.class,
-                () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyHomographies));
+    /**
+     * Checks that invalid arguments are rejected by the constructor with homographies and listener.
+     */
+    @Test
+    void constructor_whenInvalidHomographiesAndListener_throwsIllegalArgumentException() {
+        final var emptyHomographies = new ArrayList<Transformation2D>();
 
-        // test constructor with quality scores
+        assertThrows(IllegalArgumentException.class,
+                () -> new PROSACImageOfAbsoluteConicRobustEstimator((List<Transformation2D>) null, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyHomographies, listener));
+    }
+
+    /**
+     * Checks the default values of an estimator built with quality scores.
+     */
+    @Test
+    void constructor_whenQualityScores_setsDefaultValues() {
         final var qualityScores = new double[1];
-        estimator = new PROSACImageOfAbsoluteConicRobustEstimator(qualityScores);
+
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(qualityScores);
 
         // check default values
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -228,13 +456,26 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(PROSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // force IllegalArgumentException
+    /**
+     * Checks that invalid arguments are rejected by the constructor with quality scores.
+     */
+    @Test
+    void constructor_whenInvalidQualityScores_throwsIllegalArgumentException() {
         final var emptyScores = new double[0];
-        assertThrows(IllegalArgumentException.class, () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyScores));
 
-        // test constructor with quality scores and listener
-        estimator = new PROSACImageOfAbsoluteConicRobustEstimator(qualityScores, this);
+        assertThrows(IllegalArgumentException.class, () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyScores));
+    }
+
+    /**
+     * Checks the default values of an estimator built with quality scores and listener.
+     */
+    @Test
+    void constructor_whenQualityScoresAndListener_setsDefaultValues() {
+        final var qualityScores = new double[1];
+
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(qualityScores, listener);
 
         // check default values
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -244,7 +485,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
                 estimator.isFocalDistanceAspectRatioKnown());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
@@ -257,13 +498,29 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(PROSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that invalid arguments are rejected by the constructor with quality scores and listener.
+     */
+    @Test
+    void constructor_whenInvalidQualityScoresAndListener_throwsIllegalArgumentException() {
+        final var emptyScores = new double[0];
+
         assertThrows(IllegalArgumentException.class,
-                () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyScores, this));
+                () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyScores, listener));
+    }
 
-        // test constructor with homographies and quality scores
-        estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores);
+    /**
+     * Checks the default values of an estimator built with homographies and quality scores.
+     */
+    @Test
+    void constructor_whenHomographiesAndQualityScores_setsDefaultValues() {
+        final var homographies = new ArrayList<Transformation2D>();
+        homographies.add(new ProjectiveTransformation2D());
+        final var qualityScores = new double[1];
+
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores);
 
         // check default values
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -286,17 +543,37 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(RANSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that invalid arguments are rejected by the constructor with homographies and quality scores.
+     */
+    @Test
+    void constructor_whenInvalidHomographiesAndQualityScores_throwsIllegalArgumentException() {
+        final var homographies = new ArrayList<Transformation2D>();
+        homographies.add(new ProjectiveTransformation2D());
+        final var qualityScores = new double[1];
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        final var emptyScores = new double[0];
+
         assertThrows(IllegalArgumentException.class,
                 () -> new PROSACImageOfAbsoluteConicRobustEstimator(null, qualityScores));
         assertThrows(IllegalArgumentException.class,
                 () -> new PROSACImageOfAbsoluteConicRobustEstimator(emptyHomographies, qualityScores));
         assertThrows(IllegalArgumentException.class,
                 () -> new PROSACImageOfAbsoluteConicRobustEstimator(homographies, emptyScores));
+    }
 
-        // test constructor with homographies, quality scores and listener
-        estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores, this);
+    /**
+     * Checks the default values of an estimator built with homographies, quality scores and listener.
+     */
+    @Test
+    void constructor_whenHomographiesQualityScoresAndListener_setsDefaultValues() {
+        final var homographies = new ArrayList<Transformation2D>();
+        homographies.add(new ProjectiveTransformation2D());
+        final var qualityScores = new double[1];
+
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores, listener);
 
         // check default values
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
@@ -306,7 +583,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
                 estimator.isFocalDistanceAspectRatioKnown());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
         assertFalse(estimator.isLocked());
         assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
@@ -319,198 +596,387 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertSame(qualityScores, estimator.getQualityScores());
         assertEquals(RANSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.PROSAC, estimator.getMethod());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> new PROSACImageOfAbsoluteConicRobustEstimator(
-                null, qualityScores, this));
-        assertThrows(IllegalArgumentException.class, () -> new PROSACImageOfAbsoluteConicRobustEstimator(
-                emptyHomographies, qualityScores, this));
-        assertThrows(IllegalArgumentException.class, () -> new PROSACImageOfAbsoluteConicRobustEstimator(homographies,
-                emptyScores, this));
     }
 
+    /**
+     * Checks that invalid arguments are rejected by the constructor with homographies, quality scores and
+     * listener.
+     */
     @Test
-    void testGetSetThreshold() throws LockedException {
+    void constructor_whenInvalidHomographiesQualityScoresAndListener_throwsIllegalArgumentException() {
+        final var homographies = new ArrayList<Transformation2D>();
+        homographies.add(new ProjectiveTransformation2D());
+        final var qualityScores = new double[1];
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        final var emptyScores = new double[0];
+
+        assertThrows(IllegalArgumentException.class, () -> new PROSACImageOfAbsoluteConicRobustEstimator(
+                null, qualityScores, listener));
+        assertThrows(IllegalArgumentException.class, () -> new PROSACImageOfAbsoluteConicRobustEstimator(
+                emptyHomographies, qualityScores, listener));
+        assertThrows(IllegalArgumentException.class, () -> new PROSACImageOfAbsoluteConicRobustEstimator(homographies,
+                emptyScores, listener));
+    }
+
+    /**
+     * Checks the default threshold.
+     */
+    @Test
+    void getThreshold_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
         assertEquals(PROSACImageOfAbsoluteConicRobustEstimator.DEFAULT_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // set new value
-        estimator.setThreshold(1.0);
+    /**
+     * Checks that a valid threshold is stored.
+     */
+    @Test
+    void setThreshold_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check correctness
-        assertEquals(1.0, estimator.getThreshold(), 0.0);
+        estimator.setThreshold(NEW_THRESHOLD);
+        
+        assertEquals(NEW_THRESHOLD, estimator.getThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that a threshold that is not positive is rejected.
+     */
+    @Test
+    void setThreshold_whenNotPositive_throwsIllegalArgumentException() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setThreshold(0.0));
     }
 
+    /**
+     * Checks the default zero skewness flag.
+     */
     @Test
-    void testIsSetZeroSkewness() throws LockedException {
+    void isZeroSkewness_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+    }
 
-        // set new value
+    /**
+     * Checks that the zero skewness flag is stored.
+     */
+    @Test
+    void setZeroSkewness_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         estimator.setZeroSkewness(!ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS);
-
-        // check correctness
+        
         assertEquals(!ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
     }
 
+    /**
+     * Checks the default principal point at origin flag.
+     */
     @Test
-    void testIsSetPrincipalPointAtOrigin() throws LockedException {
+    void isPrincipalPointAtOrigin_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
+    }
 
-        // set new value
+    /**
+     * Checks that the principal point at origin flag is stored.
+     */
+    @Test
+    void setPrincipalPointAtOrigin_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         estimator.setPrincipalPointAtOrigin(!ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN);
-
-        // check correctness
+        
         assertEquals(!ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
     }
 
+    /**
+     * Checks the default known aspect ratio flag.
+     */
     @Test
-    void testIsSetFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
                 estimator.isFocalDistanceAspectRatioKnown());
+    }
 
-        // set new value
+    /**
+     * Checks that the known aspect ratio flag is stored.
+     */
+    @Test
+    void setFocalDistanceAspectRatioKnown_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         estimator.setFocalDistanceAspectRatioKnown(
                 !ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN);
-
-        // check correctness
+        
         assertEquals(!ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
                 estimator.isFocalDistanceAspectRatioKnown());
     }
 
+    /**
+     * Checks the default focal distance aspect ratio.
+     */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void getFocalDistanceAspectRatio_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
 
-        // set new value
-        estimator.setFocalDistanceAspectRatio(0.5);
+    /**
+     * Checks that a valid focal distance aspect ratio is stored.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check correctness
-        assertEquals(0.5, estimator.getFocalDistanceAspectRatio(), 0.0);
+        estimator.setFocalDistanceAspectRatio(NEW_ASPECT_RATIO);
+        
+        assertEquals(NEW_ASPECT_RATIO, estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that a zero focal distance aspect ratio is rejected.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenZero_throwsIllegalArgumentException() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setFocalDistanceAspectRatio(0.0));
     }
 
+    /**
+     * Checks that there is no listener by default.
+     */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
+    }
+
+    /**
+     * Checks that no listener is available by default.
+     */
+    @Test
+    void isListenerAvailable_whenDefault_returnsFalse() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         assertFalse(estimator.isListenerAvailable());
+    }
 
-        // set new value
-        estimator.setListener(this);
+    /**
+     * Checks that the listener is stored and reported as available.
+     */
+    @Test
+    void setListener_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check correctness
-        assertSame(this, estimator.getListener());
+        estimator.setListener(listener);
+        
+        assertSame(listener, estimator.getListener());
         assertTrue(estimator.isListenerAvailable());
     }
 
+    /**
+     * Checks the default progress delta.
+     */
     @Test
-    void testGetSetProgressDelta() throws LockedException {
+    void getProgressDelta_whenDefault_returnsDefaultValue() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
-        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(),
-                0.0);
-
-        // set new value
-        estimator.setProgressDelta(0.5f);
-
-        // check correctness
-        assertEquals(0.5, estimator.getProgressDelta(), 0.0);
-
-        // force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(-1.0f));
-        assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(2.0f));
+        assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
     }
 
+    /**
+     * Checks that a valid progress delta is stored.
+     */
     @Test
-    void testGetSetConfidence() throws LockedException {
+    void setProgressDelta_whenValid_updatesValue() throws LockedException {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
+        estimator.setProgressDelta(NEW_PROGRESS_DELTA);
+        
+        assertEquals(NEW_PROGRESS_DELTA, estimator.getProgressDelta(), 0.0);
+    }
+
+    /**
+     * Checks that an invalid progress delta is rejected.
+     */
+    @Test
+    void setProgressDelta_whenOutOfRange_throwsIllegalArgumentException() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
+        assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(TOO_SMALL_PROGRESS_DELTA));
+        assertThrows(IllegalArgumentException.class, () -> estimator.setProgressDelta(TOO_LARGE_PROGRESS_DELTA));
+    }
+
+    /**
+     * Checks the default confidence.
+     */
+    @Test
+    void getConfidence_whenDefault_returnsDefaultValue() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_CONFIDENCE, estimator.getConfidence(), 0.0);
-
-        // set new value
-        estimator.setConfidence(0.5);
-
-        // check correctness
-        assertEquals(0.5, estimator.getConfidence(), 0.0);
-
-        // force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(-1.0));
-        assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(2.0));
     }
 
+    /**
+     * Checks that a valid confidence is stored.
+     */
     @Test
-    void testGetSetMaxIterations() throws LockedException {
+    void setConfidence_whenValid_updatesValue() throws LockedException {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
+        estimator.setConfidence(NEW_CONFIDENCE);
+        
+        assertEquals(NEW_CONFIDENCE, estimator.getConfidence(), 0.0);
+    }
+
+    /**
+     * Checks that an invalid confidence is rejected.
+     */
+    @Test
+    void setConfidence_whenOutOfRange_throwsIllegalArgumentException() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
+        assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(TOO_SMALL_CONFIDENCE));
+        assertThrows(IllegalArgumentException.class, () -> estimator.setConfidence(TOO_LARGE_CONFIDENCE));
+    }
+
+    /**
+     * Checks the default maximum number of iterations.
+     */
+    @Test
+    void getMaxIterations_whenDefault_returnsDefaultValue() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_MAX_ITERATIONS, estimator.getMaxIterations());
+    }
 
-        // set new value
-        estimator.setMaxIterations(100);
+    /**
+     * Checks that a valid maximum number of iterations is stored.
+     */
+    @Test
+    void setMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check correctness
-        assertEquals(100, estimator.getMaxIterations());
+        estimator.setMaxIterations(NEW_MAX_ITERATIONS);
+        
+        assertEquals(NEW_MAX_ITERATIONS, estimator.getMaxIterations());
+    }
 
-        // force IllegalArgumentException
+    /**
+     * Checks that an invalid maximum number of iterations is rejected.
+     */
+    @Test
+    void setMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setMaxIterations(0));
     }
 
+    /**
+     * Checks that there is no seed by default.
+     */
     @Test
-    void testGetSetSeed() throws LockedException {
+    void getSeed_whenDefault_returnsNull() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
-        assertNull(estimator.getSeed());
-
-        // set new value
-        estimator.setSeed(1234L);
-
-        // check correctness
-        assertEquals(1234L, estimator.getSeed());
-
-        // set null value
-        estimator.setSeed(null);
-
-        // check correctness
         assertNull(estimator.getSeed());
     }
 
+    /**
+     * Checks that the seed is stored.
+     */
     @Test
-    void testGetSetHomographiesAndIsReady() throws LockedException {
+    void setSeed_whenValid_updatesValue() throws LockedException {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
-        assertNull(estimator.getHomographies());
-        assertFalse(estimator.isReady());
-        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+        estimator.setSeed(NEW_SEED);
+        
+        assertEquals(NEW_SEED, estimator.getSeed());
+    }
 
-        // set new value
+    /**
+     * Checks that a null seed removes a previously set one.
+     */
+    @Test
+    void setSeed_whenNull_clearsValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
+        estimator.setSeed(NEW_SEED);
+        estimator.setSeed(null);
+        
+        assertNull(estimator.getSeed());
+    }
+
+    /**
+     * Checks that there are no homographies by default.
+     */
+    @Test
+    void getHomographies_whenDefault_returnsNull() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
+        assertNull(estimator.getHomographies());
+    }
+
+    /**
+     * Checks that the estimator is not ready by default.
+     */
+    @Test
+    void isReady_whenDefault_returnsFalse() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
+        assertFalse(estimator.isReady());
+    }
+
+    /**
+     * Checks the minimum number of required homographies.
+     */
+    @Test
+    void getMinNumberOfRequiredHomographies_whenDefault_returnsOne() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
+        assertEquals(1, estimator.getMinNumberOfRequiredHomographies());
+    }
+
+    /**
+     * Checks that homographies are stored, which alone does not make the estimator ready.
+     */
+    @Test
+    void setHomographies_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
+        final var randomizer = new UniformRandomizer();
+        final var numHomographies = randomizer.nextInt(MIN_NUM_HOMOGRAPHIES, MAX_NUM_HOMOGRAPHIES);
+        final var homographies = new ArrayList<Transformation2D>();
+        for (var i = 0; i < numHomographies; i++) {
+            homographies.add(new ProjectiveTransformation2D());
+        }
+        
+        estimator.setHomographies(homographies);
+        
+        assertSame(homographies, estimator.getHomographies());
+        assertFalse(estimator.isReady());
+    }
+
+    /**
+     * Checks that the estimator is ready once homographies and quality scores are set.
+     */
+    @Test
+    void setQualityScores_whenHomographiesAreSet_makesEstimatorReady() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         final var randomizer = new UniformRandomizer();
         final var numHomographies = randomizer.nextInt(MIN_NUM_HOMOGRAPHIES, MAX_NUM_HOMOGRAPHIES);
         final var qualityScores = new double[numHomographies];
@@ -518,46 +984,67 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         for (var i = 0; i < numHomographies; i++) {
             homographies.add(new ProjectiveTransformation2D());
         }
-
+        
         estimator.setHomographies(homographies);
-
-        // check correctness
-        assertSame(homographies, estimator.getHomographies());
-        assertFalse(estimator.isReady());
-
-        // if we also set quality scores, then estimator becomes ready
         estimator.setQualityScores(qualityScores);
-
+        
         assertTrue(estimator.isReady());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that null or empty homographies are rejected.
+     */
+    @Test
+    void setHomographies_whenNullOrEmpty_throwsIllegalArgumentException() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         final var emptyHomographies = new ArrayList<Transformation2D>();
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographies(null));
         assertThrows(IllegalArgumentException.class, () -> estimator.setHomographies(emptyHomographies));
     }
 
+    /**
+     * Checks that there are no quality scores by default.
+     */
     @Test
-    void testGetSetQualityScores() throws LockedException {
+    void getQualityScores_whenDefault_returnsNull() {
         final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
 
-        // check default value
         assertNull(estimator.getQualityScores());
+    }
 
-        // set new value
+    /**
+     * Checks that the quality scores are stored.
+     */
+    @Test
+    void setQualityScores_whenValid_updatesValue() throws LockedException {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         final var qualityScores = new double[1];
         estimator.setQualityScores(qualityScores);
-
-        // check correctness
+        
         assertSame(qualityScores, estimator.getQualityScores());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that empty quality scores are rejected.
+     */
+    @Test
+    void setQualityScores_whenEmpty_throwsIllegalArgumentException() {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+
         final var emptyScores = new double[0];
         assertThrows(IllegalArgumentException.class, () -> estimator.setQualityScores(emptyScores));
     }
 
+    /**
+     * Estimates the image of absolute conic from simulated circles patterns.
+     */
     @Test
-    void testEstimateCirclesPattern() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
+    void estimate_whenCirclesPattern_returnsAccurateConic()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
             NotReadyException, RobustEstimatorException {
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -641,7 +1128,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
                 // proportion
                 final var projectedPatternPointsWithError = new ArrayList<Point2D>();
                 for (final var projectedPatternPoint : projectedPatternPoints) {
-                    if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                    if (randomizer.nextInt(0, PERCENTAGE_SCALE) < PERCENTAGE_OUTLIERS) {
                         // outlier sample
                         final var errorX = errorRandomizer.nextDouble();
                         final var errorY = errorRandomizer.nextDouble();
@@ -680,7 +1167,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
 
             // Estimate IAC
             final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores,
-                    this);
+                    listener);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
             estimator.setThreshold(THRESHOLD);
@@ -688,20 +1175,16 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimateNextIteration);
-            assertEquals(0, estimateProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
             assertFalse(estimator.isLocked());
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimateNextIteration > 0);
-            assertTrue(estimateProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -804,8 +1287,8 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertEquals(0.0, avgHorizontalPrincipalPointError, VERY_LARGE_ABSOLUTE_ERROR);
         assertEquals(0.0, avgVerticalPrincipalPointError, VERY_LARGE_ABSOLUTE_ERROR);
 
-        final var msg = "Circles pattern - failed: " + failedRatio * 100.0
-                + "% succeeded: " + succeededRatio * 100.0
+        final var msg = "Circles pattern - failed: " + failedRatio * PERCENT
+                + "% succeeded: " + succeededRatio * PERCENT
                 + "% avg horizontal focal distance error: " + avgHorizontalFocalDistanceError
                 + " avg vertical focal distance error: " + avgVerticalFocalDistanceError
                 + " avg skewness error: " + avgSkewnessError
@@ -823,14 +1306,19 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(PROSACImageOfAbsoluteConicRobustEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.6);
-        assertTrue(succeededRatio >= 0.4);
+        assertTrue(failedRatio < MAX_CIRCLES_FAILED_RATIO);
+        assertTrue(succeededRatio >= MIN_CIRCLES_SUCCEEDED_RATIO);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /**
+     * Estimates the image of absolute conic from simulated QR patterns.
+     */
     @Test
-    void testEstimateQRPattern() throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
+    void estimate_whenQRPattern_returnsAccurateConic()
+            throws InvalidPinholeCameraIntrinsicParametersException, LockedException,
             NotReadyException, RobustEstimatorException {
+        assertLockedOnCallbacks();
 
         var succeededAtLeastOnce = false;
         var failed = 0;
@@ -920,7 +1408,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
                 // markers
                 var avgError = 0.0;
                 for (final var projectedPatternPoint : projectedPatternPoints) {
-                    if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                    if (randomizer.nextInt(0, PERCENTAGE_SCALE) < PERCENTAGE_OUTLIERS) {
                         // outlier sample
                         final var errorX = errorRandomizer.nextDouble();
                         final var errorY = errorRandomizer.nextDouble();
@@ -960,7 +1448,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
 
             // Estimate IAC
             final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores,
-                    this);
+                    listener);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
             estimator.setThreshold(THRESHOLD);
@@ -972,20 +1460,16 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
             // check initial state
             assertFalse(estimator.isLocked());
             assertTrue(estimator.isReady());
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
-            assertEquals(0, estimateNextIteration);
-            assertEquals(0, estimateProgressChange);
+            verifyNoInteractions(listener);
 
             // estimate
             final var iac2 = estimator.estimate();
 
             assertFalse(estimator.isLocked());
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            assertTrue(estimateNextIteration > 0);
-            assertTrue(estimateProgressChange >= 0);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(estimator);
+            verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
+            clearInvocations(listener);
 
             // check that estimated iac corresponds to the initial one (up to
             // scale)
@@ -1088,8 +1572,8 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertEquals(0.0, avgHorizontalPrincipalPointError, VERY_LARGE_ABSOLUTE_ERROR);
         assertEquals(0.0, avgVerticalPrincipalPointError, VERY_LARGE_ABSOLUTE_ERROR);
 
-        final var msg = "QR pattern - failed: " + failedRatio * 100.0
-                + "% succeeded: " + succeededRatio * 100.0
+        final var msg = "QR pattern - failed: " + failedRatio * PERCENT
+                + "% succeeded: " + succeededRatio * PERCENT
                 + "% avg horizontal focal distance error: " + avgHorizontalFocalDistanceError
                 + " avg vertical focal distance error: " + avgVerticalFocalDistanceError
                 + " avg skewness error: " + avgSkewnessError
@@ -1107,14 +1591,19 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
                 + " max vertical principal point error: " + maxVerticalPrincipalPointError;
         Logger.getLogger(PROSACImageOfAbsoluteConicRobustEstimatorTest.class.getName()).log(Level.INFO, msg);
 
-        assertTrue(failedRatio < 0.25);
-        assertTrue(succeededRatio >= 0.75);
+        assertTrue(failedRatio < MAX_QR_FAILED_RATIO);
+        assertTrue(succeededRatio >= MIN_QR_SUCCEEDED_RATIO);
         assertTrue(succeededAtLeastOnce);
     }
 
+    /**
+     * Estimates the intrinsic parameters from data sampled on a real device.
+     */
     @Test
-    void testEstimateRealData() throws CoincidentPointsException, LockedException, NotReadyException,
+    void estimate_whenRealData_returnsValidIntrinsicParameters()
+            throws CoincidentPointsException, LockedException, NotReadyException,
             RobustEstimatorException, InvalidPinholeCameraIntrinsicParametersException {
+        assertLockedOnCallbacks();
         // For a QR pattern, assuming zero skewness, equal focal lengths and
         // principal point at origin on a nexus 5 device
         final var pattern = Pattern2D.create(Pattern2DType.QR);
@@ -1221,7 +1710,7 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         final var qualityScores = new double[]{0.001, 1.0, 0.1, 0.003, 0.002};
 
         // estimate IAC
-        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores, this);
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores, listener);
         estimator.setZeroSkewness(true);
         estimator.setPrincipalPointAtOrigin(true);
         estimator.setFocalDistanceAspectRatioKnown(true);
@@ -1231,20 +1720,15 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         // check initial state
         assertFalse(estimator.isLocked());
         assertTrue(estimator.isReady());
-        assertEquals(0, estimateStart);
-        assertEquals(0, estimateEnd);
-        assertEquals(0, estimateNextIteration);
-        assertEquals(0, estimateProgressChange);
+        verifyNoInteractions(listener);
 
         // estimate
         final var iac = estimator.estimate();
 
         assertFalse(estimator.isLocked());
-        assertEquals(1, estimateStart);
-        assertEquals(1, estimateEnd);
-        assertTrue(estimateNextIteration > 0);
-        assertTrue(estimateProgressChange >= 0);
-        reset();
+        verify(listener).onEstimateStart(estimator);
+        verify(listener).onEstimateEnd(estimator);
+        verify(listener, atLeastOnce()).onEstimateNextIteration(eq(estimator), anyInt());
 
         // obtain intrinsic parameters
         final var intrinsic = iac.getIntrinsicParameters();
@@ -1267,20 +1751,24 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         Logger.getLogger(PROSACImageOfAbsoluteConicRobustEstimatorTest.class.getName()).log(Level.INFO, msg);
     }
 
+    /**
+     * Checks that two estimations using the same seed are exactly the same.
+     */
     @Test
-    void testEstimateWithSeed() throws AlgebraException, InvalidPinholeCameraIntrinsicParametersException,
+    void estimate_whenSameSeed_returnsSameResult()
+            throws AlgebraException, InvalidPinholeCameraIntrinsicParametersException,
             LockedException, NotReadyException, RobustEstimatorException {
+        assertLockedOnCallbacks();
         final var qualityScores = new double[NUM_SEEDED_HOMOGRAPHIES];
         final var homographies = createSeededHomographies(new Random(SIMULATION_SEED), qualityScores);
 
         // without a seed estimations might differ, with the same seed they must be exactly the same
         final var iac1 = estimateWithSeed(homographies, qualityScores);
-        final var iterations1 = estimateNextIteration;
-        reset();
+        final var iterations1 = countNextIterations();
+        clearInvocations(listener);
 
         final var iac2 = estimateWithSeed(homographies, qualityScores);
-        final var iterations2 = estimateNextIteration;
-        reset();
+        final var iterations2 = countNextIterations();
 
         assertTrue(iterations1 > 0);
         assertEquals(iterations1, iterations2);
@@ -1292,10 +1780,20 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         assertEquals(iac1.getF(), iac2.getF(), 0.0);
     }
 
+    /**
+     * Estimates the image of absolute conic with a fixed estimator seed.
+     *
+     * @param homographies input homographies.
+     * @param qualityScores quality score of each homography.
+     * @return estimated conic.
+     * @throws LockedException if the estimator is locked.
+     * @throws NotReadyException if the estimator is not ready.
+     * @throws RobustEstimatorException if estimation fails.
+     */
     private ImageOfAbsoluteConic estimateWithSeed(
             final List<Transformation2D> homographies, final double[] qualityScores)
             throws LockedException, NotReadyException, RobustEstimatorException {
-        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores, this);
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores, listener);
         estimator.setZeroSkewness(true);
         // principal point is estimated too, so minimal samples have more than one homography
         estimator.setPrincipalPointAtOrigin(false);
@@ -1305,6 +1803,15 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         return estimator.estimate();
     }
 
+    /**
+     * Simulates homographies containing outliers.
+     *
+     * @param random source of randomness.
+     * @param qualityScores array filled with a random quality score per homography.
+     * @return simulated homographies.
+     * @throws AlgebraException if a matrix operation fails.
+     * @throws InvalidPinholeCameraIntrinsicParametersException if intrinsic parameters are invalid.
+     */
     private static List<Transformation2D> createSeededHomographies(final Random random, final double[] qualityScores)
             throws AlgebraException, InvalidPinholeCameraIntrinsicParametersException {
         final var randomizer = new UniformRandomizer(random);
@@ -1325,26 +1832,28 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
             final var cameraCenter = new InhomogeneousPoint3D(cameraCenterArray);
 
             // outliers are generated by a camera having different (non-square) focal distances
-            final var outlier = randomizer.nextInt(0, 100) < SEEDED_PERCENTAGE_OUTLIERS;
+            final var outlier = randomizer.nextInt(0, PERCENTAGE_SCALE) < SEEDED_PERCENTAGE_OUTLIERS;
             final PinholeCameraIntrinsicParameters cameraIntrinsic;
             if (outlier) {
                 cameraIntrinsic = new PinholeCameraIntrinsicParameters(
-                        focalLength * randomizer.nextDouble(1.5, 2.0), focalLength, 0.0, 0.0, 0.0);
+                        focalLength * randomizer.nextDouble(MIN_OUTLIER_FOCAL_FACTOR, MAX_OUTLIER_FOCAL_FACTOR),
+                        focalLength, 0.0, 0.0, 0.0);
             } else {
                 cameraIntrinsic = intrinsic;
             }
-                qualityScores[i] = randomizer.nextDouble();
+            qualityScores[i] = randomizer.nextDouble();
 
             final var camera = new PinholeCamera(cameraIntrinsic, rotation, cameraCenter);
             camera.normalize();
 
             // homography of the plane Z = 0 is made of the 1st, 2nd and 4th columns of the camera matrix
             final var cameraMatrix = camera.getInternalMatrix();
-            final var homographyMatrix = new Matrix(3, 3);
-            for (var row = 0; row < 3; row++) {
+            final var homographyMatrix = new Matrix(HOMOGRAPHY_SIZE, HOMOGRAPHY_SIZE);
+            for (var row = 0; row < HOMOGRAPHY_SIZE; row++) {
                 homographyMatrix.setElementAt(row, 0, cameraMatrix.getElementAt(row, 0) + noiseRandomizer.nextDouble());
                 homographyMatrix.setElementAt(row, 1, cameraMatrix.getElementAt(row, 1) + noiseRandomizer.nextDouble());
-                homographyMatrix.setElementAt(row, 2, cameraMatrix.getElementAt(row, 3) + noiseRandomizer.nextDouble());
+                homographyMatrix.setElementAt(row, 2, cameraMatrix.getElementAt(row, LAST_CAMERA_COLUMN) +
+                        noiseRandomizer.nextDouble());
             }
             homographies.add(new ProjectiveTransformation2D(homographyMatrix));
         }
@@ -1352,36 +1861,62 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         return homographies;
     }
 
-    @Override
-    public void onEstimateStart(final ImageOfAbsoluteConicRobustEstimator estimator) {
-        estimateStart++;
-        testLocked((PROSACImageOfAbsoluteConicRobustEstimator) estimator);
+    /**
+     * Makes every listener callback check that the estimator is locked while it is running.
+     */
+    private void assertLockedOnCallbacks() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateNextIteration(any(), anyInt());
+        // progress might not be notified when estimation finishes in very few iterations
+        lenient().doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateProgressChange(any(), anyFloat());
     }
 
-    @Override
-    public void onEstimateEnd(final ImageOfAbsoluteConicRobustEstimator estimator) {
-        estimateEnd++;
-        testLocked((PROSACImageOfAbsoluteConicRobustEstimator) estimator);
+    /**
+     * Counts the iterations notified to the listener since its invocations were last cleared.
+     *
+     * @return number of notified iterations.
+     */
+    private long countNextIterations() {
+        return mockingDetails(listener).getInvocations().stream()
+                .filter(invocation -> "onEstimateNextIteration".equals(invocation.getMethod().getName()))
+                .count();
     }
 
-    @Override
-    public void onEstimateNextIteration(final ImageOfAbsoluteConicRobustEstimator estimator, final int iteration) {
-        estimateNextIteration++;
-        testLocked((PROSACImageOfAbsoluteConicRobustEstimator) estimator);
-    }
-
-    @Override
-    public void onEstimateProgressChange(final ImageOfAbsoluteConicRobustEstimator estimator, final float progress) {
-        estimateProgressChange++;
-        testLocked((PROSACImageOfAbsoluteConicRobustEstimator) estimator);
-    }
-
+    /**
+     * Computes the distance between a transformed point and its expected position.
+     *
+     * @param homography homography to evaluate.
+     * @param inputPoint point to transform.
+     * @param outputPoint expected point.
+     * @return distance.
+     */
     private double homographyResidual(
             final ProjectiveTransformation2D homography, final Point2D inputPoint, final Point2D outputPoint) {
         homography.transform(inputPoint, testPoint);
         return outputPoint.distanceTo(testPoint);
     }
 
+    /**
+     * Computes the average residual of a homography.
+     *
+     * @param homography homography to evaluate.
+     * @param inputPoints points to transform.
+     * @param outputPoints expected points.
+     * @return average distance.
+     */
     private double avgHomographyResidual(final ProjectiveTransformation2D homography, final List<Point2D> inputPoints,
                                          final List<Point2D> outputPoints) {
         final var size = inputPoints.size();
@@ -1393,19 +1928,20 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest implements ImageOfAbsoluteCo
         return avg / (double) size;
     }
 
-    private void reset() {
-        estimateStart = estimateEnd = estimateNextIteration = estimateProgressChange = 0;
-    }
-
-    private void testLocked(final PROSACImageOfAbsoluteConicRobustEstimator estimator) {
-        assertThrows(LockedException.class, () -> estimator.setConfidence(0.5));
+    /**
+     * Checks that a locked estimator rejects every modification.
+     *
+     * @param estimator estimator to check.
+     */
+    private void assertLocked(final PROSACImageOfAbsoluteConicRobustEstimator estimator) {
+        assertThrows(LockedException.class, () -> estimator.setConfidence(NEW_CONFIDENCE));
         assertThrows(LockedException.class, () -> estimator.setHomographies(null));
-        assertThrows(LockedException.class, () -> estimator.setListener(this));
-        assertThrows(LockedException.class, () -> estimator.setMaxIterations(100));
+        assertThrows(LockedException.class, () -> estimator.setListener(listener));
+        assertThrows(LockedException.class, () -> estimator.setMaxIterations(NEW_MAX_ITERATIONS));
         assertThrows(LockedException.class, () -> estimator.setPrincipalPointAtOrigin(true));
-        assertThrows(LockedException.class, () -> estimator.setProgressDelta(0.5f));
+        assertThrows(LockedException.class, () -> estimator.setProgressDelta(NEW_PROGRESS_DELTA));
         assertThrows(LockedException.class, () -> estimator.setSeed(1L));
-        assertThrows(LockedException.class, () -> estimator.setThreshold(1e-6));
+        assertThrows(LockedException.class, () -> estimator.setThreshold(LOCKED_THRESHOLD));
         assertThrows(LockedException.class, () -> estimator.setZeroSkewness(true));
         assertThrows(LockedException.class, () -> estimator.setQualityScores(null));
         assertThrows(LockedException.class, estimator::estimate);

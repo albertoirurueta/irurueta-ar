@@ -27,10 +27,42 @@ import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests for {@link KnownBaselineTwoViewsSparseReconstructorConfiguration}. */
 class KnownBaselineTwoViewsSparseReconstructorConfigurationTest {
 
+    /** Value assigned to the baseline by its setter test. */
+    private static final double NEW_BASELINE = 15.0;
+
+    /** Value of the fundamental matrix confidence of the serialized configuration. */
+    private static final double SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE = 0.8;
+
+    /** Value of the fundamental matrix max iterations of the serialized configuration. */
+    private static final int SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS = 500;
+
+    /** Value of the initial cameras aspect ratio of the serialized configuration. */
+    private static final double SERIALIZED_INITIAL_CAMERAS_ASPECT_RATIO = 0.9;
+
+    /** Value of the principal point x of the serialized configuration. */
+    private static final double SERIALIZED_PRINCIPAL_POINT_X = 0.1;
+
+    /** Value of the principal point y of the serialized configuration. */
+    private static final double SERIALIZED_PRINCIPAL_POINT_Y = -0.1;
+
+    /** Value of the planar homography confidence of the serialized configuration. */
+    private static final double SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE = 0.8;
+
+    /** Value of the planar homography max iterations of the serialized configuration. */
+    private static final int SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS = 500;
+
+    /** Value of the planar homography threshold of the serialized configuration. */
+    private static final double SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD = 1e-3;
+
+    /** Value of the baseline of the serialized configuration. */
+    private static final double SERIALIZED_BASELINE = 0.5;
+
+    /** Verifies the values set by the constructor without arguments. */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var cfg = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
 
         // check default values
@@ -90,8 +122,9 @@ class KnownBaselineTwoViewsSparseReconstructorConfigurationTest {
                 0.0);
     }
 
+    /** Verifies the values of the instance created by the factory method. */
     @Test
-    void testMake() {
+    void make_whenCalled_returnsInstanceWithDefaultValues() {
         final var cfg = KnownBaselineTwoViewsSparseReconstructorConfiguration.make();
 
         // check default values
@@ -151,23 +184,36 @@ class KnownBaselineTwoViewsSparseReconstructorConfigurationTest {
                 0.0);
     }
 
+    /** Verifies the default value returned by {@code getBaseline}. */
     @Test
-    void testGetSetBaseline() {
+    void getBaseline_whenDefault_returnsDefaultValue() {
         final var cfg = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
 
         // check default value
         assertEquals(KnownBaselineTwoViewsSparseReconstructorConfiguration.DEFAULT_BASELINE, cfg.getBaseline(),
                 0.0);
-
-        // set new value
-        assertSame(cfg, cfg.setBaseline(15.0));
-
-        // check correctness
-        assertEquals(15.0, cfg.getBaseline(), 0.0);
     }
 
+    /** Verifies that {@code setBaseline} returns the same instance and updates the value. */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void setBaseline_whenValid_updatesValue() {
+        final var cfg = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setBaseline(NEW_BASELINE));
+
+        // check correctness
+        assertEquals(NEW_BASELINE, cfg.getBaseline(), 0.0);
+    }
+
+    /**
+     * Verifies that a configuration with custom values keeps them after being serialized and deserialized.
+     *
+     * @throws IOException if serialization fails.
+     * @throws ClassNotFoundException if deserialization fails.
+     */
+    @Test
+    void deserialize_whenSerializedWithCustomValues_restoresValues() throws IOException, ClassNotFoundException {
         final var cfg1 = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
 
         // set new values
@@ -175,16 +221,16 @@ class KnownBaselineTwoViewsSparseReconstructorConfigurationTest {
         cfg1.setRobustFundamentalMatrixEstimatorMethod(RobustEstimatorMethod.RANSAC);
         cfg1.setFundamentalMatrixRefined(true);
         cfg1.setFundamentalMatrixCovarianceKept(true);
-        cfg1.setFundamentalMatrixConfidence(0.8);
-        cfg1.setFundamentalMatrixMaxIterations(500);
+        cfg1.setFundamentalMatrixConfidence(SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE);
+        cfg1.setFundamentalMatrixMaxIterations(SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS);
         cfg1.setFundamentalMatrixThreshold(1.0);
         cfg1.setFundamentalMatrixComputeAndKeepInliers(false);
         cfg1.setFundamentalMatrixComputeAndKeepResiduals(false);
         cfg1.setInitialCamerasEstimatorMethod(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC);
         cfg1.setDaqUseHomogeneousPointTriangulator(false);
-        cfg1.setInitialCamerasAspectRatio(0.9);
-        cfg1.setPrincipalPointX(0.1);
-        cfg1.setPrincipalPointY(-0.1);
+        cfg1.setInitialCamerasAspectRatio(SERIALIZED_INITIAL_CAMERAS_ASPECT_RATIO);
+        cfg1.setPrincipalPointX(SERIALIZED_PRINCIPAL_POINT_X);
+        cfg1.setPrincipalPointY(SERIALIZED_PRINCIPAL_POINT_Y);
         cfg1.setInitialCamerasCorrectorType(CorrectorType.GOLD_STANDARD);
         cfg1.setInitialCamerasMarkValidTriangulatedPoints(false);
         final var intrinsic1a = new PinholeCameraIntrinsicParameters();
@@ -196,13 +242,13 @@ class KnownBaselineTwoViewsSparseReconstructorConfigurationTest {
         cfg1.setRobustPlanarHomographyEstimatorMethod(RobustEstimatorMethod.RANSAC);
         cfg1.setPlanarHomographyRefined(false);
         cfg1.setPlanarHomographyCovarianceKept(true);
-        cfg1.setPlanarHomographyConfidence(0.8);
-        cfg1.setPlanarHomographyMaxIterations(500);
-        cfg1.setPlanarHomographyThreshold(1e-3);
+        cfg1.setPlanarHomographyConfidence(SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE);
+        cfg1.setPlanarHomographyMaxIterations(SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS);
+        cfg1.setPlanarHomographyThreshold(SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD);
         cfg1.setPlanarHomographyComputeAndKeepInliers(false);
         cfg1.setPlanarHomographyComputeAndKeepResiduals(false);
         cfg1.setPlanarHomographyComputeAndKeepResiduals(false);
-        cfg1.setBaseline(0.5);
+        cfg1.setBaseline(SERIALIZED_BASELINE);
 
         // check
         assertEquals(FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM,
@@ -210,16 +256,16 @@ class KnownBaselineTwoViewsSparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.RANSAC, cfg1.getRobustFundamentalMatrixEstimatorMethod());
         assertTrue(cfg1.isFundamentalMatrixRefined());
         assertTrue(cfg1.isFundamentalMatrixCovarianceKept());
-        assertEquals(0.8, cfg1.getFundamentalMatrixConfidence(), 0.0);
-        assertEquals(500, cfg1.getFundamentalMatrixMaxIterations());
+        assertEquals(SERIALIZED_FUNDAMENTAL_MATRIX_CONFIDENCE, cfg1.getFundamentalMatrixConfidence(), 0.0);
+        assertEquals(SERIALIZED_FUNDAMENTAL_MATRIX_MAX_ITERATIONS, cfg1.getFundamentalMatrixMaxIterations());
         assertEquals(1.0, cfg1.getFundamentalMatrixThreshold(), 0.0);
         assertFalse(cfg1.getFundamentalMatrixComputeAndKeepInliers());
         assertFalse(cfg1.getFundamentalMatrixComputeAndKeepResiduals());
         assertEquals(InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC, cfg1.getInitialCamerasEstimatorMethod());
         assertFalse(cfg1.getDaqUseHomogeneousPointTriangulator());
-        assertEquals(0.9, cfg1.getInitialCamerasAspectRatio(), 0.0);
-        assertEquals(0.1, cfg1.getPrincipalPointX(), 0.0);
-        assertEquals(-0.1, cfg1.getPrincipalPointY(), 0.0);
+        assertEquals(SERIALIZED_INITIAL_CAMERAS_ASPECT_RATIO, cfg1.getInitialCamerasAspectRatio(), 0.0);
+        assertEquals(SERIALIZED_PRINCIPAL_POINT_X, cfg1.getPrincipalPointX(), 0.0);
+        assertEquals(SERIALIZED_PRINCIPAL_POINT_Y, cfg1.getPrincipalPointY(), 0.0);
         assertFalse(cfg1.getInitialCamerasMarkValidTriangulatedPoints());
         assertSame(intrinsic1a, cfg1.getInitialIntrinsic1());
         assertSame(intrinsic1b, cfg1.getInitialIntrinsic2());
@@ -228,13 +274,13 @@ class KnownBaselineTwoViewsSparseReconstructorConfigurationTest {
         assertEquals(RobustEstimatorMethod.RANSAC, cfg1.getRobustPlanarHomographyEstimatorMethod());
         assertFalse(cfg1.isPlanarHomographyRefined());
         assertTrue(cfg1.isPlanarHomographyCovarianceKept());
-        assertEquals(0.8, cfg1.getPlanarHomographyConfidence(), 0.0);
-        assertEquals(500, cfg1.getPlanarHomographyMaxIterations());
-        assertEquals(1e-3, cfg1.getPlanarHomographyThreshold(), 0.0);
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_CONFIDENCE, cfg1.getPlanarHomographyConfidence(), 0.0);
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_MAX_ITERATIONS, cfg1.getPlanarHomographyMaxIterations());
+        assertEquals(SERIALIZED_PLANAR_HOMOGRAPHY_THRESHOLD, cfg1.getPlanarHomographyThreshold(), 0.0);
         assertFalse(cfg1.getPlanarHomographyComputeAndKeepInliers());
         assertFalse(cfg1.getPlanarHomographyComputeAndKeepResiduals());
         assertFalse(cfg1.getPlanarHomographyComputeAndKeepResiduals());
-        assertEquals(0.5, cfg1.getBaseline(), 0.0);
+        assertEquals(SERIALIZED_BASELINE, cfg1.getBaseline(), 0.0);
 
         // serialize and deserialize
         final var bytes = SerializationHelper.serialize(cfg1);

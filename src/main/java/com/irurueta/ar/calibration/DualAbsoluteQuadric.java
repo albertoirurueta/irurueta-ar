@@ -496,6 +496,27 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
     }
 
     /**
+     * Sets provided plane at infinity at an arbitrary projective stratum while
+     * keeping current dual image of absolute conic.
+     *
+     * @param planeAtInfinity plane at infinity to be set.
+     */
+    public final void setPlaneAtInfinity(final Plane planeAtInfinity) {
+        final var diac = getDualImageOfAbsoluteConic();
+        setDualImageOfAbsoluteConicAndPlaneAtInfinity(diac, planeAtInfinity);
+    }
+
+    /**
+     * Makes a copy of this instance.
+     *
+     * @return a copy of this instance.
+     */
+    @Override
+    public DualAbsoluteQuadric copy() {
+        return new DualAbsoluteQuadric(this);
+    }
+
+    /**
      * Indicates whether all provided values are finite (neither NaN nor infinite).
      *
      * @param values values to be checked.
@@ -527,26 +548,5 @@ public class DualAbsoluteQuadric extends DualQuadric implements Serializable {
         for (var i = 0; i < polyParams.length; i++) {
             polyParams[i] /= max;
         }
-    }
-
-    /**
-     * Sets provided plane at infinity at an arbitrary projective stratum while
-     * keeping current dual image of absolute conic.
-     *
-     * @param planeAtInfinity plane at infinity to be set.
-     */
-    public final void setPlaneAtInfinity(final Plane planeAtInfinity) {
-        final var diac = getDualImageOfAbsoluteConic();
-        setDualImageOfAbsoluteConicAndPlaneAtInfinity(diac, planeAtInfinity);
-    }
-
-    /**
-     * Makes a copy of this instance.
-     *
-     * @return a copy of this instance.
-     */
-    @Override
-    public DualAbsoluteQuadric copy() {
-        return new DualAbsoluteQuadric(this);
     }
 }

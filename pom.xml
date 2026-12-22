@@ -41,6 +41,18 @@
             <scope>test</scope>
         </dependency>
         <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <version>${mockito.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-junit-jupiter</artifactId>
+            <version>${mockito.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>com.irurueta</groupId>
             <artifactId>irurueta-statistics</artifactId>
             <version>1.4.2</version>
@@ -90,6 +102,10 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
+        <mockito.version>5.25.0</mockito.version>
+        <!-- Set by the JaCoCo prepare-agent goal. Declared empty so that Surefire's @{argLine} also resolves
+             when JaCoCo does not run (for example with -Djacoco.skip). -->
+        <argLine></argLine>
         <github.global.server>github</github.global.server>
         <github.global.oauth2Token>${env.GITHUB_OAUTH_TOKEN}</github.global.oauth2Token>
         <sonar.organization>albertoirurueta-github</sonar.organization>
@@ -162,10 +178,28 @@
     <build>
         <plugins>
             <!-- unit tests plugins -->
+            <!-- exposes the path of each dependency as a property, used to load Mockito as a Java agent -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.8.1</version>
+                <executions>
+                    <execution>
+                        <id>mockito-agent-properties</id>
+                        <phase>initialize</phase>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.4</version>
+                <configuration>
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -209,6 +243,21 @@
                 <configuration>
                     <configLocation>checkstyle.xml</configLocation>
                 </configuration>
+                <executions>
+                    <!-- report-only check of the test sources: mvn checkstyle:checkstyle@checkstyle-test -->
+                    <execution>
+                        <id>checkstyle-test</id>
+                        <configuration>
+                            <configLocation>checkstyle-test.xml</configLocation>
+                            <sourceDirectories>
+                                <sourceDirectory>${project.build.testSourceDirectory}</sourceDirectory>
+                            </sourceDirectories>
+                            <includeTestSourceDirectory>false</includeTestSourceDirectory>
+                            <outputFile>${project.build.directory}/checkstyle-test-result.xml</outputFile>
+                            <failOnViolation>false</failOnViolation>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

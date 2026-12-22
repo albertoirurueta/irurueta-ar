@@ -280,6 +280,16 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
     }
 
     /**
+     * Returns the camera calibrator method used by this instance.
+     *
+     * @return the camera calibrator method.
+     */
+    @Override
+    public CameraCalibratorMethod getMethod() {
+        return CameraCalibratorMethod.ALTERNATING_CALIBRATOR;
+    }
+
+    /**
      * Estimates radial distortion using estimated intrinsic parameters among
      * all samples to estimate their camera poses to find non-distorted points
      * and compare them with the sampled ones.
@@ -380,16 +390,6 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
         }
 
         return avgError;
-    }
-
-    /**
-     * Returns the camera calibrator method used by this instance.
-     *
-     * @return the camera calibrator method.
-     */
-    @Override
-    public CameraCalibratorMethod getMethod() {
-        return CameraCalibratorMethod.ALTERNATING_CALIBRATOR;
     }
 
     /**

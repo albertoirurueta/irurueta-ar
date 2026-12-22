@@ -40,3 +40,66 @@ private boolean fit(...) throws com.irurueta.numerical.NotReadyException { ... }
 
 Otherwise Javadoc fails with `error: exception not thrown: ...`. More generally, every `@throws` tag must
 name an exception the method actually declares, on private methods too.
+
+## Code conventions
+
+`src/main/java` and `src/test/java` follow the Java conventions of `.claude/skills/iru-java-code-one-task/reference/`
+(`mandatory-rules.md`, `code-style.md`, `class-member-ordering.md`, `testing.md`, `javadoc.md`). In short:
+
+- **Member order**: constants, fields, constructors, methods, nested types, each from public to private. Overloads
+  stay together, at the position of the most visible one. Checkstyle does **not** check the visibility order of
+  methods, so check it by hand.
+- **Locals**: `final var`, with a type witness where needed (`final var progress = invocation.<Float>getArgument(1)`).
+  Keep the explicit type only when there is no initialiser, the value is `null`, it is a lambda or method reference
+  target, a supertype is required, or the numeric width matters. Reassigned locals are plain `var`.
+- **Parameters** are `final`.
+- `switch` uses the arrow form, as a `switch` expression when it yields a value.
+- Use `getFirst()`/`getLast()` for the first and last element. `get(i)` stays where the access is positional.
+- No `System.out`/`System.err`.
+
+In test sources:
+
+- Test methods are named `methodBeingTested_whenCondition_expectedResult` (`constructor_…` for constructors), with
+  one behaviour per test.
+- Every test type, method, field and constant has Javadoc, and magic numbers are named constants.
+- Callback listeners are Mockito mocks, verified with `verify(...)`. The `*SparseReconstructorListener`
+  implementations that supply the views and samples to reconstruct are test inputs and stay real classes.
+- Every public non-interface type of `src/main` has its own `*Test` class. Enum tests assert `values()` and
+  `valueOf(...)`; abstract classes are tested through a `CALLS_REAL_METHODS` mock.
+- JUnit assertions only, never AssertJ.
+
+### Mockito agent
+
+Surefire loads Mockito as a Java agent, so that Mockito does not attach itself at runtime:
+
+```xml
+<argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine>
+```
+
+`${org.mockito:mockito-core:jar}` is set by the `properties` goal of `maven-dependency-plugin` at `initialize`, and
+`@{argLine}` is the property that JaCoCo's `prepare-agent` fills. Keep the empty `<argLine></argLine>` property in
+`pom.xml`, so that `@{argLine}` also resolves when JaCoCo does not run.
+
+### Test Checkstyle
+
+`checkstyle-test.xml` checks `src/test/java`. It is report-only: the build succeeds whatever it finds, so read the
+findings in `target/checkstyle-test-result.xml`.
+
+```bash
+mvn checkstyle:checkstyle@checkstyle-test
+```
+
+`mvn checkstyle:checkstyle` checks `src/main/java` with `checkstyle.xml`.
+
+### Baselines (2026-12-22)
+
+Changes should not make these worse:
+
+- Tests: 3004 run, 0 failures, 3 skipped (the opt-in benchmark).
+- Coverage: line 93.751% (8656/9233), branch 84.861% (2231/2629). Randomised tests make it vary by a few tenths of a
+  point between runs.
+- Checkstyle (main and test), PMD, CPD and SpotBugs: 0 findings.
+
+```bash
+mvn clean compile checkstyle:checkstyle pmd:pmd pmd:cpd spotbugs:spotbugs
+```

@@ -19,20 +19,48 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Tests {@link StructureFromMotionException}.
+ */
 class StructureFromMotionExceptionTest {
 
+    /**
+     * Checks construction without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new StructureFromMotionException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new StructureFromMotionException();
 
-        ex = new StructureFromMotionException("message");
         assertNotNull(ex);
+    }
 
-        ex = new StructureFromMotionException(new Exception());
+    /**
+     * Checks construction with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new StructureFromMotionException("message");
+
         assertNotNull(ex);
+    }
 
-        ex = new StructureFromMotionException("message", new Exception());
+    /**
+     * Checks construction with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new StructureFromMotionException(new Exception());
+
+        assertNotNull(ex);
+    }
+
+    /**
+     * Checks construction with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new StructureFromMotionException("message", new Exception());
+
         assertNotNull(ex);
     }
 }

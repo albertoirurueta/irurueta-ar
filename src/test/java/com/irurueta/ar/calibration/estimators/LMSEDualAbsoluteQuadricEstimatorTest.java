@@ -26,39 +26,127 @@ import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 
-class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimatorListener {
+/**
+ * Unit tests for {@link LMSEDualAbsoluteQuadricEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class LMSEDualAbsoluteQuadricEstimatorTest {
 
+    /**
+     * Minimum random aspect ratio.
+     */
     private static final double MIN_ASPECT_RATIO = 0.5;
+
+    /**
+     * Maximum random aspect ratio.
+     */
     private static final double MAX_ASPECT_RATIO = 2.0;
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /**
+     * Minimum random skewness.
+     */
     private static final double MIN_SKEWNESS = -1e-3;
+
+    /**
+     * Maximum random skewness.
+     */
     private static final double MAX_SKEWNESS = 1e-3;
 
+    /**
+     * Minimum random value.
+     */
     private static final double MIN_RANDOM_VALUE = -10.0;
+
+    /**
+     * Maximum random value.
+     */
     private static final double MAX_RANDOM_VALUE = 10.0;
 
+    /**
+     * Minimum random angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = 0.0;
+
+    /**
+     * Maximum random angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 90.0;
 
+    /**
+     * Tolerance of accurate comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance of coarse comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
+    /**
+     * Number of attempts of the randomized tests.
+     */
     private static final int TIMES = 1000;
 
-    @Test
-    void testConstructor() {
-        // empty constructor
-        var estimator = new LMSEDualAbsoluteQuadricEstimator();
+    /**
+     * Number of cameras used to check projections.
+     */
+    private static final int PROJECTION_CAMERAS = 12;
 
-        // check default values
+    /**
+     * Determinant threshold set by tests.
+     */
+    private static final double NEW_DETERMINANT_THRESHOLD = 1e-3;
+
+    /**
+     * Cameras required when the principal point is at origin and skewness is unknown.
+     */
+    private static final int REQUIRED_CAMERAS_WITH_SKEWNESS = 4;
+
+    /**
+     * Cameras required when the focal distance aspect ratio is unknown.
+     */
+    private static final int REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO = 3;
+
+    /**
+     * Cameras required when skewness and aspect ratio are unknown and singularity is not enforced.
+     */
+    private static final int REQUIRED_CAMERAS_WITHOUT_CONSTRAINTS = 5;
+
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private DualAbsoluteQuadricEstimatorListener listener;
+
+    /**
+     * Checks {@code constructor} when no arguments: sets default values.
+     */
+    @Test
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         assertNull(estimator.getCameras());
         assertFalse(estimator.isLocked());
         assertFalse(estimator.isReady());
@@ -75,15 +163,19 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
                 0.0);
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
+    }
 
-        // constructor with listener
-        estimator = new LMSEDualAbsoluteQuadricEstimator(this);
+    /**
+     * Checks {@code constructor} when listener: sets listener and default values.
+     */
+    @Test
+    void constructor_whenListener_setsListenerAndDefaultValues() {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator(listener);
 
-        // check default values
         assertNull(estimator.getCameras());
         assertFalse(estimator.isLocked());
         assertFalse(estimator.isReady());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
         assertFalse(estimator.isLMSESolutionAllowed());
         assertTrue(estimator.isZeroSkewness());
@@ -96,14 +188,19 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
                 0.0);
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
+    }
 
-        // constructor with cameras
+    /**
+     * Checks {@code constructor} when cameras: sets cameras and default values.
+     */
+    @Test
+    void constructor_whenCameras_setsCamerasAndDefaultValues() {
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
         cameras.add(new PinholeCamera());
-        estimator = new LMSEDualAbsoluteQuadricEstimator(cameras);
 
-        // check default values
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator(cameras);
+
         assertSame(cameras, estimator.getCameras());
         assertFalse(estimator.isLocked());
         assertTrue(estimator.isReady());
@@ -120,15 +217,23 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
                 0.0);
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
         assertTrue(estimator.areValidConstraints());
+    }
 
-        // constructor with cameras and listener
-        estimator = new LMSEDualAbsoluteQuadricEstimator(cameras, this);
+    /**
+     * Checks {@code constructor} when cameras and listener: sets cameras listener and default values.
+     */
+    @Test
+    void constructor_whenCamerasAndListener_setsCamerasListenerAndDefaultValues() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
 
-        // check default values
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator(cameras, listener);
+
         assertSame(cameras, estimator.getCameras());
         assertFalse(estimator.isLocked());
         assertTrue(estimator.isReady());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertEquals(DualAbsoluteQuadricEstimatorType.LMSE_DUAL_ABSOLUTE_QUADRIC_ESTIMATOR, estimator.getType());
         assertFalse(estimator.isLMSESolutionAllowed());
         assertTrue(estimator.isZeroSkewness());
@@ -143,133 +248,222 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(estimator.areValidConstraints());
     }
 
+    /**
+     * Checks {@code isZeroSkewness} when default: returns true.
+     */
     @Test
-    void testIsSetZeroSkewness() throws LockedException {
+    void isZeroSkewness_whenDefault_returnsTrue() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertTrue(estimator.isZeroSkewness());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setZeroSkewness} when valid: updates value.
+     */
+    @Test
+    void setZeroSkewness_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         estimator.setZeroSkewness(false);
 
-        // check correctness
         assertFalse(estimator.isZeroSkewness());
     }
 
+    /**
+     * Checks {@code isPrincipalPointAtOrigin} when default: returns true.
+     */
     @Test
-    void testIsSetPrincipalPointAtOrigin() throws LockedException {
+    void isPrincipalPointAtOrigin_whenDefault_returnsTrue() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertTrue(estimator.isPrincipalPointAtOrigin());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setPrincipalPointAtOrigin} when valid: updates value.
+     */
+    @Test
+    void setPrincipalPointAtOrigin_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         estimator.setPrincipalPointAtOrigin(false);
 
-        // check correctness
         assertFalse(estimator.isPrincipalPointAtOrigin());
     }
 
+    /**
+     * Checks {@code isFocalDistanceAspectRatioKnown} when default: returns true.
+     */
     @Test
-    void testIsSetFocalDistanceAspectRatioKnown() throws LockedException {
+    void isFocalDistanceAspectRatioKnown_whenDefault_returnsTrue() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertTrue(estimator.isFocalDistanceAspectRatioKnown());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setFocalDistanceAspectRatioKnown} when valid: updates value.
+     */
+    @Test
+    void setFocalDistanceAspectRatioKnown_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         estimator.setFocalDistanceAspectRatioKnown(false);
 
-        // check correctness
         assertFalse(estimator.isFocalDistanceAspectRatioKnown());
     }
 
+    /**
+     * Checks {@code getFocalDistanceAspectRatio} when default: returns default value.
+     */
     @Test
-    void testGetSetFocalDistanceAspectRatio() throws LockedException {
+    void getFocalDistanceAspectRatio_whenDefault_returnsDefaultValue() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
                 estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
+
+    /**
+     * Checks {@code setFocalDistanceAspectRatio} when valid: updates value.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
         final var randomizer = new UniformRandomizer();
         final var aspectRatio = randomizer.nextDouble(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO);
         estimator.setFocalDistanceAspectRatio(aspectRatio);
 
-        // check correctness
         assertEquals(aspectRatio, estimator.getFocalDistanceAspectRatio(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code setFocalDistanceAspectRatio} when zero: throws illegal argument exception.
+     */
+    @Test
+    void setFocalDistanceAspectRatio_whenZero_throwsIllegalArgumentException() {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setFocalDistanceAspectRatio(0.0));
     }
 
+    /**
+     * Checks {@code isSingularityEnforced} when default: returns true.
+     */
     @Test
-    void testIsSetSingularityEnforced() throws LockedException {
+    void isSingularityEnforced_whenDefault_returnsTrue() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertTrue(estimator.isSingularityEnforced());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setSingularityEnforced} when valid: updates value.
+     */
+    @Test
+    void setSingularityEnforced_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         estimator.setSingularityEnforced(false);
 
-        // check correctness
         assertFalse(estimator.isSingularityEnforced());
     }
 
+    /**
+     * Checks {@code isEnforcedSingularityValidated} when default: returns true.
+     */
     @Test
-    void testIsSetEnforcedSingularityValidated() throws LockedException {
+    void isEnforcedSingularityValidated_whenDefault_returnsTrue() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertTrue(estimator.isEnforcedSingularityValidated());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setEnforcedSingularityValidated} when valid: updates value.
+     */
+    @Test
+    void setEnforcedSingularityValidated_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         estimator.setEnforcedSingularityValidated(false);
 
-        // check correctness
         assertFalse(estimator.isEnforcedSingularityValidated());
     }
 
+    /**
+     * Checks {@code getDeterminantThreshold} when default: returns default value.
+     */
     @Test
-    void testGetSetDeterminantThreshold() throws LockedException {
+    void getDeterminantThreshold_whenDefault_returnsDefaultValue() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertEquals(DualAbsoluteQuadricEstimator.DEFAULT_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(),
                 0.0);
+    }
 
-        // set new value
-        estimator.setDeterminantThreshold(1e-3);
+    /**
+     * Checks {@code setDeterminantThreshold} when valid: updates value.
+     */
+    @Test
+    void setDeterminantThreshold_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check correctness
-        assertEquals(1e-3, estimator.getDeterminantThreshold(), 0.0);
+        estimator.setDeterminantThreshold(NEW_DETERMINANT_THRESHOLD);
 
-        // Force IllegalArgumentException
+        assertEquals(NEW_DETERMINANT_THRESHOLD, estimator.getDeterminantThreshold(), 0.0);
+    }
+
+    /**
+     * Checks {@code setDeterminantThreshold} when negative: throws illegal argument exception.
+     */
+    @Test
+    void setDeterminantThreshold_whenNegative_throwsIllegalArgumentException() {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setDeterminantThreshold(-1.0));
     }
 
+    /**
+     * Checks {@code getListener} when default: returns null.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Checks {@code setListener} when valid: updates listener.
+     */
     @Test
-    void testGetSetCameras() throws LockedException {
+    void setListener_whenValid_updatesListener() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Checks {@code getCameras} when default: returns null.
+     */
+    @Test
+    void getCameras_whenDefault_returnsNull() {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         assertNull(estimator.getCameras());
+    }
+
+    /**
+     * Checks {@code setCameras} when valid: updates cameras.
+     */
+    @Test
+    void setCameras_whenValid_updatesCameras() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
         final var cameras = new ArrayList<PinholeCamera>();
         cameras.add(new PinholeCamera());
@@ -277,19 +471,34 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
 
         estimator.setCameras(cameras);
 
-        // check correctness
         assertSame(cameras, estimator.getCameras());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks {@code setCameras} when empty: throws illegal argument exception.
+     */
+    @Test
+    void setCameras_whenEmpty_throwsIllegalArgumentException() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+
+        estimator.setCameras(cameras);
         cameras.clear();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setCameras(cameras));
     }
 
+    /**
+     * Checks {@code getMinNumberOfRequiredCameras} when constraints change: returns expected value.
+     */
     @Test
-    void testGetMinNumberOfRequiredCameras() throws LockedException {
+    void getMinNumberOfRequiredCameras_whenConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
+        // default configuration
         assertEquals(2, estimator.getMinNumberOfRequiredCameras());
 
         // disable principal point at origin
@@ -303,34 +512,37 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         estimator.setZeroSkewness(false);
 
         // check correctness
-        assertEquals(4, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_WITH_SKEWNESS, estimator.getMinNumberOfRequiredCameras());
 
         // disable focal distance aspect ratio known
         estimator.setZeroSkewness(true);
         estimator.setFocalDistanceAspectRatioKnown(false);
 
         // check correctness
-        assertEquals(3, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO, estimator.getMinNumberOfRequiredCameras());
 
         // disable zero skewness and singularity enforcement
         estimator.setZeroSkewness(false);
         estimator.setSingularityEnforced(false);
 
         // check correctness
-        assertEquals(5, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_WITHOUT_CONSTRAINTS, estimator.getMinNumberOfRequiredCameras());
 
         // disable focal distance aspect ratio known and singularity enforcement
         estimator.setZeroSkewness(true);
 
         // check correctness
-        assertEquals(3, estimator.getMinNumberOfRequiredCameras());
+        assertEquals(REQUIRED_CAMERAS_UNKNOWN_ASPECT_RATIO, estimator.getMinNumberOfRequiredCameras());
     }
 
+    /**
+     * Checks {@code areValidConstraints} when constraints change: returns expected value.
+     */
     @Test
-    void testAreValidConstraints() throws LockedException {
+    void areValidConstraints_whenConstraintsChange_returnsExpectedValue() throws LockedException {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
+        // default configuration
         assertTrue(estimator.areValidConstraints());
 
         // disable principal point at origin
@@ -360,11 +572,14 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(estimator.areValidConstraints());
     }
 
+    /**
+     * Checks {@code isReady} when input changes: reflects readiness.
+     */
     @Test
-    void testIsReady() throws LockedException {
+    void isReady_whenInputChanges_reflectsReadiness() throws LockedException {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
+        // default configuration
         assertNull(estimator.getCameras());
         assertTrue(estimator.areValidConstraints());
         assertFalse(estimator.isReady());
@@ -398,23 +613,35 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertFalse(estimator.isReady());
     }
 
+    /**
+     * Checks {@code isLMSESolutionAllowed} when default: returns false.
+     */
     @Test
-    void testIsSetLMSESolutionAllowed() throws LockedException {
+    void isLMSESolutionAllowed_whenDefault_returnsFalse() {
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
 
-        // check default value
         assertFalse(estimator.isLMSESolutionAllowed());
+    }
 
-        // set new value
+    /**
+     * Checks {@code setLMSESolutionAllowed} when valid: updates value.
+     */
+    @Test
+    void setLMSESolutionAllowed_whenValid_updatesValue() throws LockedException {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator();
+
         estimator.setLMSESolutionAllowed(true);
 
-        // check correctness
         assertTrue(estimator.isLMSESolutionAllowed());
     }
 
+    /**
+     * Checks that projecting the dual absolute quadric gives the same dual image of the absolute conic.
+     */
     @Test
-    void testProject() throws InvalidPinholeCameraIntrinsicParametersException, AlgebraException,
-            NonSymmetricMatrixException, InvalidTransformationException {
+    void project_whenProjectiveStratum_preservesDualImageOfAbsoluteConic()
+            throws InvalidPinholeCameraIntrinsicParametersException, AlgebraException, NonSymmetricMatrixException,
+            InvalidTransformationException {
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
             // projecting DAQ with cameras results in the same DIAC for all
@@ -447,7 +674,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             double z;
             Quaternion q;
             InhomogeneousPoint3D cameraCenter;
-            for (var i = 0; i < 12; i++) {
+            for (var i = 0; i < PROJECTION_CAMERAS; i++) {
                 roll = Math.toRadians(randomizer.nextDouble(2.0 * MIN_ANGLE_DEGREES, 2.0 * MAX_ANGLE_DEGREES));
                 pitch = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
                 yaw = Math.toRadians(randomizer.nextDouble(2.0 * MIN_ANGLE_DEGREES, 2.0 * MAX_ANGLE_DEGREES));
@@ -553,14 +780,15 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: disabled
-    // zero skewness
-    // principal point at origin
-    // focal distance aspect ratio known (1.0)
-    // singularity not enforced
+    /**
+     * Checks estimation with: LMSE: disabled, zero skewness, principal point at origin, focal distance aspect
+     * ratio known (1.0), singularity not enforced.
+     */
     @Test
-    void testEstimate1() throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
+    void estimate_whenNoLmseZeroSkewnessKnownAspectRatioAndSingularityNotEnforced_estimatesQuadric()
+            throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
             NotAvailableException, CameraException {
+        stubLockedAssertions();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -612,7 +840,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -677,10 +905,12 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
                 // metric stratum
                 Point3D previousEstimatedMetricCenter = null;
                 Point3D previousMetricCenter = null;
-                Point3D estimatedMetricCenter, metricCenter;
+                Point3D estimatedMetricCenter;
+                Point3D metricCenter;
                 Rotation3D previousEstimatedMetricRotation = null;
                 Rotation3D previousMetricRotation = null;
-                Rotation3D estimatedMetricRotation, metricRotation;
+                Rotation3D estimatedMetricRotation;
+                Rotation3D metricRotation;
                 double distanceEstimatedCenter;
                 double distanceCenter;
                 var previousScale = 1.0;
@@ -737,13 +967,13 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
                         distanceCenter = previousMetricCenter.distanceTo(metricCenter);
                         scale = distanceEstimatedCenter / distanceCenter;
 
-                        Rotation3D diffEstimatedRotation = estimatedMetricRotation.combineAndReturnNew(
+                        final var diffEstimatedRotation = estimatedMetricRotation.combineAndReturnNew(
                                 previousEstimatedMetricRotation.inverseRotationAndReturnNew());
-                        Rotation3D diffRotation = metricRotation.combineAndReturnNew(
+                        final var diffRotation = metricRotation.combineAndReturnNew(
                                 previousMetricRotation.inverseRotationAndReturnNew());
 
-                        var rot1 = diffEstimatedRotation.asInhomogeneousMatrix();
-                        var rot2 = diffRotation.asInhomogeneousMatrix();
+                        final var rot1 = diffEstimatedRotation.asInhomogeneousMatrix();
+                        final var rot2 = diffRotation.asInhomogeneousMatrix();
                         assertTrue(rot1.equals(rot2, LARGE_ABSOLUTE_ERROR));
                     }
 
@@ -775,14 +1005,15 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: disabled
-    // zero skewness
-    // principal point at origin
-    // focal distance aspect ratio known (1.0)
-    // singularity enforced
+    /**
+     * Checks estimation with: LMSE: disabled, zero skewness, principal point at origin, focal distance aspect
+     * ratio known (1.0), singularity enforced.
+     */
     @Test
-    void testEstimate2() throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
+    void estimate_whenNoLmseZeroSkewnessKnownAspectRatioAndSingularityEnforced_estimatesQuadric()
+            throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
             NotAvailableException, CameraException {
+        stubLockedAssertions();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -793,8 +1024,8 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
             final var verticalFocalLength = aspectRatio * horizontalFocalLength;
             final var skewness = 0.0;
-            var horizontalPrincipalPoint = 0.0;
-            var verticalPrincipalPoint = 0.0;
+            final var horizontalPrincipalPoint = 0.0;
+            final var verticalPrincipalPoint = 0.0;
 
             final var metricIntrinsic = new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
                     horizontalPrincipalPoint, verticalPrincipalPoint, skewness);
@@ -805,7 +1036,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
 
             // generate random projective transformation to transform ground
             // truth cameras
-            var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
+            final var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
                     ProjectiveTransformation3D.HOM_COORDS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
             // ensure last element is not zero
             t.setElementAt(ProjectiveTransformation3D.HOM_COORDS - 1,
@@ -834,7 +1065,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -997,14 +1228,15 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: disabled
-    // arbitrary skewness
-    // principal point at origin
-    // focal distance aspect ratio known (1.0)
-    // singularity not enforced
+    /**
+     * Checks estimation with: LMSE: disabled, arbitrary skewness, principal point at origin, focal distance
+     * aspect ratio known (1.0), singularity not enforced.
+     */
     @Test
-    void testEstimate3() throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
+    void estimate_whenNoLmseSkewnessKnownAspectRatioAndSingularityNotEnforced_estimatesQuadric()
+            throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
             NotAvailableException, CameraException {
+        stubLockedAssertions();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -1056,7 +1288,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(false);
             estimator.setPrincipalPointAtOrigin(true);
@@ -1121,7 +1353,8 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
                 // metric stratum
                 Point3D previousEstimatedMetricCenter = null;
                 Point3D previousMetricCenter = null;
-                Point3D estimatedMetricCenter, metricCenter;
+                Point3D estimatedMetricCenter;
+                Point3D metricCenter;
                 Rotation3D previousEstimatedMetricRotation = null;
                 Rotation3D previousMetricRotation = null;
                 Rotation3D estimatedMetricRotation;
@@ -1233,7 +1466,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
 
                 numSucceeded++;
 
-            } catch (DualAbsoluteQuadricEstimatorException ignore) {
+            } catch (final DualAbsoluteQuadricEstimatorException ignore) {
                 // no action needed
             }
 
@@ -1248,14 +1481,15 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: disabled
-    // arbitrary skewness
-    // principal point at origin
-    // focal distance aspect ratio known (1.0)
-    // singularity enforced
+    /**
+     * Checks estimation with: LMSE: disabled, arbitrary skewness, principal point at origin, focal distance
+     * aspect ratio known (1.0), singularity enforced.
+     */
     @Test
-    void testEstimate4() throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
+    void estimate_whenNoLmseSkewnessKnownAspectRatioAndSingularityEnforced_estimatesQuadric()
+            throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
             NotAvailableException, CameraException {
+        stubLockedAssertions();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -1307,7 +1541,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(false);
             estimator.setPrincipalPointAtOrigin(true);
@@ -1473,14 +1707,15 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: disabled
-    // zero skewness
-    // principal point at origin
-    // arbitrary focal distance aspect ratio
-    // singularity not enforced
+    /**
+     * Checks estimation with: LMSE: disabled, zero skewness, principal point at origin, arbitrary focal
+     * distance aspect ratio, singularity not enforced.
+     */
     @Test
-    void testEstimate5() throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
+    void estimate_whenNoLmseZeroSkewnessUnknownAspectRatioAndSingularityNotEnforced_estimatesQuadric()
+            throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
             NotAvailableException, CameraException {
+        stubLockedAssertions();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -1488,8 +1723,8 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
 
             // create ground truth intrinsic parameters
             final var aspectRatio = randomizer.nextDouble(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO);
-            var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
-            var verticalFocalLength = aspectRatio * horizontalFocalLength;
+            final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
+            final var verticalFocalLength = aspectRatio * horizontalFocalLength;
             final var skewness = 0.0;
             final var horizontalPrincipalPoint = 0.0;
             final var verticalPrincipalPoint = 0.0;
@@ -1503,7 +1738,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
 
             // generate random projective transformation to transform ground
             // truth cameras
-            var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
+            final var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
                     ProjectiveTransformation3D.HOM_COORDS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
             // ensure last element is not zero
             t.setElementAt(ProjectiveTransformation3D.HOM_COORDS - 1,
@@ -1532,7 +1767,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setLMSESolutionAllowed(false);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -1715,13 +1950,13 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: disabled
-    // zero skewness
-    // principal point at origin
-    // arbitrary focal distance aspect ratio
-    // singularity enforced
+    /**
+     * Checks estimation with: LMSE: disabled, zero skewness, principal point at origin, arbitrary focal
+     * distance aspect ratio, singularity enforced.
+     */
     @Test
-    void testEstimate6() throws LockedException, AlgebraException, InvalidTransformationException {
+    void estimate_whenNoLmseZeroSkewnessUnknownAspectRatioAndSingularityEnforced_throwsNotReadyException()
+            throws LockedException, AlgebraException, InvalidTransformationException {
 
         final var randomizer = new UniformRandomizer();
 
@@ -1764,7 +1999,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         final var projectiveCameras = new ArrayList<PinholeCamera>();
 
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-        estimator.setListener(this);
+        estimator.setListener(listener);
         estimator.setLMSESolutionAllowed(false);
         estimator.setZeroSkewness(true);
         estimator.setPrincipalPointAtOrigin(true);
@@ -1799,14 +2034,15 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
-    // LMSE: enabled
-    // zero skewness
-    // principal point at origin
-    // focal distance aspect ratio known (1.0)
-    // singularity not enforced
+    /**
+     * Checks estimation with: LMSE: enabled, zero skewness, principal point at origin, focal distance aspect
+     * ratio known (1.0), singularity not enforced.
+     */
     @Test
-    void testEstimate7() throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
+    void estimate_whenLmseZeroSkewnessKnownAspectRatioAndSingularityNotEnforced_estimatesQuadric()
+            throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
             NotAvailableException, CameraException {
+        stubLockedAssertions();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -1816,9 +2052,9 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var aspectRatio = 1.0;
             final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
             final var verticalFocalLength = aspectRatio * horizontalFocalLength;
-            var skewness = 0.0;
-            var horizontalPrincipalPoint = 0.0;
-            var verticalPrincipalPoint = 0.0;
+            final var skewness = 0.0;
+            final var horizontalPrincipalPoint = 0.0;
+            final var verticalPrincipalPoint = 0.0;
 
             final var metricIntrinsic = new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
                     horizontalPrincipalPoint, verticalPrincipalPoint, skewness);
@@ -1858,7 +2094,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -2026,13 +2262,13 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: enabled
-    // zero skewness
-    // principal point at origin
-    // focal distance aspect ratio known (1.0)
-    // singularity enforced
+    /**
+     * Checks estimation with: LMSE: enabled, zero skewness, principal point at origin, focal distance aspect
+     * ratio known (1.0), singularity enforced.
+     */
     @Test
-    void testEstimate8() throws LockedException, AlgebraException, InvalidTransformationException {
+    void estimate_whenLmseZeroSkewnessKnownAspectRatioAndSingularityEnforced_throwsNotReadyException()
+            throws LockedException, AlgebraException, InvalidTransformationException {
 
         final var randomizer = new UniformRandomizer();
 
@@ -2040,16 +2276,16 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         final var aspectRatio = 1.0;
         final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
         final var verticalFocalLength = aspectRatio * horizontalFocalLength;
-        var skewness = 0.0;
-        var horizontalPrincipalPoint = 0.0;
-        var verticalPrincipalPoint = 0.0;
+        final var skewness = 0.0;
+        final var horizontalPrincipalPoint = 0.0;
+        final var verticalPrincipalPoint = 0.0;
 
         final var metricIntrinsic = new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
                 horizontalPrincipalPoint, verticalPrincipalPoint, skewness);
 
         // generate random projective transformation to transform ground
         // truth cameras
-        var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
+        final var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
                 ProjectiveTransformation3D.HOM_COORDS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         // ensure last element is not zero
         t.setElementAt(ProjectiveTransformation3D.HOM_COORDS - 1,
@@ -2075,7 +2311,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         final var projectiveCameras = new ArrayList<PinholeCamera>();
 
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-        estimator.setListener(this);
+        estimator.setListener(listener);
         estimator.setLMSESolutionAllowed(true);
         estimator.setZeroSkewness(true);
         estimator.setPrincipalPointAtOrigin(true);
@@ -2110,14 +2346,15 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
-    // LMSE: enabled
-    // arbitrary skewness
-    // principal point at origin
-    // focal distance aspect ratio known (1.0)
-    // singularity not enforced
+    /**
+     * Checks estimation with: LMSE: enabled, arbitrary skewness, principal point at origin, focal distance
+     * aspect ratio known (1.0), singularity not enforced.
+     */
     @Test
-    void testEstimate9() throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
+    void estimate_whenLmseSkewnessKnownAspectRatioAndSingularityNotEnforced_estimatesQuadric()
+            throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
             NotAvailableException, CameraException {
+        stubLockedAssertions();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -2169,7 +2406,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(false);
             estimator.setPrincipalPointAtOrigin(true);
@@ -2358,13 +2595,13 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: enabled
-    // arbitrary skewness
-    // principal point at origin
-    // focal distance aspect ratio known (1.0)
-    // singularity enforced
+    /**
+     * Checks estimation with: LMSE: enabled, arbitrary skewness, principal point at origin, focal distance
+     * aspect ratio known (1.0), singularity enforced.
+     */
     @Test
-    void testEstimate10() throws LockedException, AlgebraException, InvalidTransformationException {
+    void estimate_whenLmseSkewnessKnownAspectRatioAndSingularityEnforced_throwsNotReadyException()
+            throws LockedException, AlgebraException, InvalidTransformationException {
 
         final var randomizer = new UniformRandomizer();
 
@@ -2381,7 +2618,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
 
         // generate random projective transformation to transform ground
         // truth cameras
-        var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
+        final var t = Matrix.createWithUniformRandomValues(ProjectiveTransformation3D.HOM_COORDS,
                 ProjectiveTransformation3D.HOM_COORDS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         // ensure last element is not zero
         t.setElementAt(ProjectiveTransformation3D.HOM_COORDS - 1, ProjectiveTransformation3D.HOM_COORDS - 1,
@@ -2407,7 +2644,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         final var projectiveCameras = new ArrayList<PinholeCamera>();
 
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-        estimator.setListener(this);
+        estimator.setListener(listener);
         estimator.setLMSESolutionAllowed(true);
         estimator.setZeroSkewness(false);
         estimator.setPrincipalPointAtOrigin(true);
@@ -2442,14 +2679,15 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
-    // LMSE: enabled
-    // zero skewness
-    // principal point at origin
-    // arbitrary focal distance aspect ratio
-    // singularity not enforced
+    /**
+     * Checks estimation with: LMSE: enabled, zero skewness, principal point at origin, arbitrary focal
+     * distance aspect ratio, singularity not enforced.
+     */
     @Test
-    void testEstimate11() throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
+    void estimate_whenLmseZeroSkewnessUnknownAspectRatioAndSingularityNotEnforced_estimatesQuadric()
+            throws LockedException, AlgebraException, NotReadyException, InvalidTransformationException,
             NotAvailableException, CameraException {
+        stubLockedAssertions();
 
         var numSucceeded = 0;
         for (var times = 0; times < TIMES; times++) {
@@ -2501,7 +2739,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
             final var projectiveCameras = new ArrayList<PinholeCamera>();
 
             final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-            estimator.setListener(this);
+            estimator.setListener(listener);
             estimator.setLMSESolutionAllowed(true);
             estimator.setZeroSkewness(true);
             estimator.setPrincipalPointAtOrigin(true);
@@ -2666,13 +2904,13 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertTrue(numSucceeded > 0);
     }
 
-    // LMSE: enabled
-    // zero skewness
-    // principal point at origin
-    // arbitrary focal distance aspect ratio
-    // singularity enforced
+    /**
+     * Checks estimation with: LMSE: enabled, zero skewness, principal point at origin, arbitrary focal
+     * distance aspect ratio, singularity enforced.
+     */
     @Test
-    void testEstimate12() throws LockedException, AlgebraException, InvalidTransformationException {
+    void estimate_whenLmseZeroSkewnessUnknownAspectRatioAndSingularityEnforced_throwsNotReadyException()
+            throws LockedException, AlgebraException, InvalidTransformationException {
 
         final var randomizer = new UniformRandomizer();
 
@@ -2715,7 +2953,7 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         final var projectiveCameras = new ArrayList<PinholeCamera>();
 
         final var estimator = new LMSEDualAbsoluteQuadricEstimator();
-        estimator.setListener(this);
+        estimator.setListener(listener);
         estimator.setLMSESolutionAllowed(true);
         estimator.setZeroSkewness(true);
         estimator.setPrincipalPointAtOrigin(true);
@@ -2750,22 +2988,31 @@ class LMSEDualAbsoluteQuadricEstimatorTest implements DualAbsoluteQuadricEstimat
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
-    @Override
-    public void onEstimateStart(final DualAbsoluteQuadricEstimator estimator) {
-        checkLocked(estimator);
+    /**
+     * Makes the listener check that the estimator is locked whenever it is notified.
+     */
+    private void stubLockedAssertions() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
+        // lenient because these estimators never report progress
+        lenient().doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimationProgressChange(any(), anyFloat());
     }
 
-    @Override
-    public void onEstimateEnd(final DualAbsoluteQuadricEstimator estimator) {
-        checkLocked(estimator);
-    }
-
-    @Override
-    public void onEstimationProgressChange(final DualAbsoluteQuadricEstimator estimator, final float progress) {
-        checkLocked(estimator);
-    }
-
-    private static void checkLocked(final DualAbsoluteQuadricEstimator estimator) {
+    /**
+     * Asserts that the estimator is locked and rejects any modification.
+     *
+     * @param estimator estimator notifying the listener.
+     */
+    private static void assertLocked(final DualAbsoluteQuadricEstimator estimator) {
         assertTrue(estimator.isLocked());
 
         final var lmseEstimator = (LMSEDualAbsoluteQuadricEstimator) estimator;

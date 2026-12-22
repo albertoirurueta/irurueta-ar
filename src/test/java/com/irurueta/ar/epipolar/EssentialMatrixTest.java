@@ -33,93 +33,130 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests {@link EssentialMatrix}. */
 class EssentialMatrixTest {
 
+    /** Number of rows of an essential matrix. */
     private static final int ESSENTIAL_MATRIX_ROWS = 3;
+
+    /** Number of columns of an essential matrix. */
     private static final int ESSENTIAL_MATRIX_COLS = 3;
 
+    /** Tolerance used in comparisons. */
     private static final double ABSOLUTE_ERROR = 1e-6;
 
+    /** Minimum random value of matrix elements and coordinates. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /** Maximum random value of matrix elements and coordinates. */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 100.0;
+
+    /** Minimum random skewness. */
     private static final double MIN_SKEWNESS = -1.0;
+
+    /** Maximum random skewness. */
     private static final double MAX_SKEWNESS = 1.0;
+
+    /** Minimum random principal point coordinate. */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+
+    /** Maximum random principal point coordinate. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
+
+    /** Minimum random Euler angle in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /** Maximum random Euler angle in degrees. */
     private static final double MAX_ANGLE_DEGREES = 30.0;
 
+    /** Minimum random separation between camera centers. */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /** Maximum random separation between camera centers. */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /** Number of attempts of randomized tests. */
     private static final int TIMES = 100;
 
+    /** Unit singular value. */
+    private static final double UNIT_SINGULAR_VALUE = 1.0;
+
+    /** Singular value equal to one and a half. */
+    private static final double MIDDLE_SINGULAR_VALUE = 1.5;
+
+    /** Singular value equal to two. */
+    private static final double SECOND_SINGULAR_VALUE = 2.0;
+
+    /** Singular value equal to three. */
+    private static final double THIRD_SINGULAR_VALUE = 3.0;
+
+    /** Threshold too small to accept different singular values. */
+    private static final double SMALL_THRESHOLD = 0.2;
+
+    /**
+     * Checks that an empty instance has no internal matrix.
+     */
     @Test
-    void testEmptyConstructor() {
+    void constructor_whenEmpty_internalMatrixIsNotAvailable() {
         final var essentialMatrix = new EssentialMatrix();
 
         assertFalse(essentialMatrix.isInternalMatrixAvailable());
         assertThrows(NotAvailableException.class, essentialMatrix::getInternalMatrix);
     }
 
+    /**
+     * Checks that a rank 2 matrix with equal non-zero singular values is accepted.
+     */
     @Test
-    void testConstructorWithInternalMatrix() throws WrongSizeException, NotReadyException, LockedException,
-            DecomposerException, com.irurueta.algebra.NotAvailableException, InvalidEssentialMatrixException,
-            NotAvailableException {
-        final var internalMatrix1 = Matrix.createWithUniformRandomValues(
-                ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
-                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-        var decomposer = new SingularValueDecomposer(internalMatrix1);
-        decomposer.decompose();
+    void constructor_whenValidInternalMatrix_setsInternalMatrix() throws WrongSizeException, NotReadyException,
+            LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException,
+            InvalidEssentialMatrixException, NotAvailableException {
+        final var internalMatrix2 = createEssentialInternalMatrix();
 
-        var u = decomposer.getU();
-        var w = decomposer.getW();
-        var v = decomposer.getV();
-        var transV = v.transposeAndReturnNew();
+        final var essentialMatrix = new EssentialMatrix(internalMatrix2);
 
-        // Set last singular value to zero to enforce rank 2, and set equal
-        // singular values for non-zero ones
-        w.setElementAt(0, 0, 1.0);
-        w.setElementAt(1, 1, 1.0);
-        w.setElementAt(2, 2, 0.0);
-
-        final var internalMatrix2 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
-
-        EssentialMatrix essentialMatrix = new EssentialMatrix(internalMatrix2);
         assertTrue(essentialMatrix.isInternalMatrixAvailable());
         assertEquals(essentialMatrix.getInternalMatrix(), internalMatrix2);
+    }
 
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrix(internalMatrix2,
-                -1.0));
+    /**
+     * Checks that a negative threshold is rejected when providing an internal matrix.
+     */
+    @Test
+    void constructor_whenInternalMatrixAndNegativeThreshold_throwsIllegalArgumentException() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
+        final var internalMatrix2 = createEssentialInternalMatrix();
 
-        // Force InvalidEssentialMatrixException
-        final var internalMatrix3 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
-                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-        decomposer = new SingularValueDecomposer(internalMatrix3);
-        decomposer.decompose();
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrix(internalMatrix2, -1.0));
+    }
 
-        u = decomposer.getU();
-        w = decomposer.getW();
-        v = decomposer.getV();
-        transV = v.transposeAndReturnNew();
-
+    /**
+     * Checks that a matrix with different singular values is rejected.
+     */
+    @Test
+    void constructor_whenDifferentSingularValues_throwsInvalidEssentialMatrixException() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
         // set non equal singular values
-        w.setElementAt(0, 0, 1.0);
-        w.setElementAt(1, 1, 2.0);
-        w.setElementAt(2, 2, 3.0);
+        final var internalMatrix4 = createMatrixWithSingularValues(UNIT_SINGULAR_VALUE, SECOND_SINGULAR_VALUE,
+                THIRD_SINGULAR_VALUE);
 
-        final var internalMatrix4 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
         assertThrows(InvalidEssentialMatrixException.class, () -> new EssentialMatrix(internalMatrix4));
     }
 
+    /**
+     * Checks that the matrix built from two cameras equals, up to scale, the fundamental matrix of the cameras
+     * normalized by their intrinsic parameters.
+     */
     @Test
-    void testConstructorWithTwoPinholeCameras() throws InvalidPairOfCamerasException, WrongSizeException,
-            RankDeficientMatrixException, DecomposerException, com.irurueta.geometry.estimators.NotReadyException,
-            NotAvailableException {
+    void constructor_whenTwoCameras_matchesNormalizedFundamentalMatrix() throws InvalidPairOfCamerasException,
+            WrongSizeException, RankDeficientMatrixException, DecomposerException,
+            com.irurueta.geometry.estimators.NotReadyException, NotAvailableException {
         final var randomizer = new UniformRandomizer();
         final var alphaEuler1 = 0.0;
         final var betaEuler1 = 0.0;
@@ -162,7 +199,7 @@ class EssentialMatrixTest {
         final var camera2 = new PinholeCamera(intrinsic2, rotation2, cameraCenter2);
 
         // estimate essential matrix using provided cameras
-        var essentialMatrix = new EssentialMatrix(camera1, camera2);
+        final var essentialMatrix = new EssentialMatrix(camera1, camera2);
 
         // now normalize cameras by their intrinsic parameters and compute
         // their fundamental matrix
@@ -198,14 +235,25 @@ class EssentialMatrixTest {
             previousScale = currentScale;
         }
         assertEquals(0.0, previousScale - currentScale, ABSOLUTE_ERROR);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> new EssentialMatrix(camera1, camera2, -1.0));
     }
 
+    /**
+     * Checks that a negative threshold is rejected when providing two cameras.
+     */
     @Test
-    void testConstructorWithTranslationAndRotation() throws InvalidRotationAndTranslationException,
+    void constructor_whenTwoCamerasAndNegativeThreshold_throwsIllegalArgumentException() {
+        final var cameras = createRandomCameras();
+        final var camera1 = cameras[0];
+        final var camera2 = cameras[1];
+
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrix(camera1, camera2, -1.0));
+    }
+
+    /**
+     * Checks the matrix built from a rotation and a translation.
+     */
+    @Test
+    void constructor_whenRotationAndTranslation_setsEssentialMatrix() throws InvalidRotationAndTranslationException,
             NotAvailableException, NotReadyException, LockedException, DecomposerException,
             com.irurueta.algebra.NotAvailableException, WrongSizeException, InvalidRotationMatrixException {
         var numValid = 0;
@@ -222,7 +270,7 @@ class EssentialMatrixTest {
 
             final var rotation = new MatrixRotation3D(alphaEuler, betaEuler, gammaEuler);
 
-            var essentialMatrix = new EssentialMatrix(rotation, translation);
+            final var essentialMatrix = new EssentialMatrix(rotation, translation);
 
             final var internalEssentialMatrix = essentialMatrix.getInternalMatrix();
 
@@ -270,19 +318,30 @@ class EssentialMatrixTest {
             if (valid) {
                 numValid++;
             }
-
-            // Force IllegalArgumentException
-            assertThrows(IllegalArgumentException.class, () -> new EssentialMatrix(rotation, translation,
-                    -1.0));
         }
 
         assertTrue(numValid > TIMES / 4);
     }
 
+    /**
+     * Checks that a negative threshold is rejected when providing a rotation and a translation.
+     */
     @Test
-    void testConstructorWithRotationAndCameraCenter() throws InvalidRotationAndTranslationException,
-            InvalidEssentialMatrixException, NotAvailableException, WrongSizeException {
+    void constructor_whenRotationTranslationAndNegativeThreshold_throwsIllegalArgumentException() {
+        final var randomizer = new UniformRandomizer();
+        final var rotation = createRandomRotation(randomizer);
+        final var cameraSeparation = randomizer.nextDouble(MIN_CAMERA_SEPARATION, MAX_CAMERA_SEPARATION);
+        final var translation = new HomogeneousPoint2D(cameraSeparation, cameraSeparation, cameraSeparation);
 
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrix(rotation, translation, -1.0));
+    }
+
+    /**
+     * Checks the matrix built from a rotation and a camera center.
+     */
+    @Test
+    void constructor_whenRotationAndCameraCenter_setsEssentialMatrix() throws InvalidRotationAndTranslationException,
+            InvalidEssentialMatrixException, NotAvailableException, WrongSizeException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -296,7 +355,7 @@ class EssentialMatrixTest {
             final var center = new InhomogeneousPoint3D(cameraSeparation, cameraSeparation, cameraSeparation);
 
             // build essential matrix using provided rotation and center
-            var essentialMatrix = new EssentialMatrix(rotation, center);
+            final var essentialMatrix = new EssentialMatrix(rotation, center);
 
             // compute possible rotations and translations
             essentialMatrix.computePossibleRotationAndTranslations();
@@ -377,19 +436,30 @@ class EssentialMatrixTest {
                     && (Math.abs(scaleY - scaleZ) < ABSOLUTE_ERROR) && (Math.abs(scaleZ - scaleX) < ABSOLUTE_ERROR);
 
             assertTrue(valid1 || valid2 || valid3 || valid4);
-
-            // Force IllegalArgumentException
-            assertThrows(IllegalArgumentException.class,
-                    () -> new EssentialMatrix(rotation, center, -1.0));
         }
         assertTrue(numValid > TIMES / 4);
     }
 
+    /**
+     * Checks that a negative threshold is rejected when providing a rotation and a camera center.
+     */
     @Test
-    void testConstructorWithFundamentalMatrixAndIntrinsicParameters() throws WrongSizeException, NotReadyException,
-            LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException,
-            InvalidFundamentalMatrixException, InvalidPairOfIntrinsicParametersException, NotAvailableException {
+    void constructor_whenRotationCameraCenterAndNegativeThreshold_throwsIllegalArgumentException() {
+        final var randomizer = new UniformRandomizer();
+        final var rotation = createRandomRotation(randomizer);
+        final var cameraSeparation = randomizer.nextDouble(MIN_CAMERA_SEPARATION, MAX_CAMERA_SEPARATION);
+        final var center = new InhomogeneousPoint3D(cameraSeparation, cameraSeparation, cameraSeparation);
 
+        assertThrows(IllegalArgumentException.class, () -> new EssentialMatrix(rotation, center, -1.0));
+    }
+
+    /**
+     * Checks the matrix built from a fundamental matrix and the intrinsic parameters of both cameras.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndIntrinsics_setsEssentialMatrix() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException,
+            InvalidFundamentalMatrixException, InvalidPairOfIntrinsicParametersException, NotAvailableException {
         final var a = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
                 MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
@@ -455,94 +525,87 @@ class EssentialMatrixTest {
             previousScale = currentScale;
         }
         assertEquals(0.0, currentScale - firstScale, ABSOLUTE_ERROR);
+    
     }
 
+    /**
+     * Checks that the internal matrix is not available by default.
+     */
     @Test
-    void testSetInternalMatrix() throws WrongSizeException, NotReadyException, LockedException, DecomposerException,
-            com.irurueta.algebra.NotAvailableException, InvalidEssentialMatrixException, NotAvailableException {
-
+    void getInternalMatrix_whenDefault_throwsNotAvailableException() {
         final var essentialMatrix1 = new EssentialMatrix();
 
         assertFalse(essentialMatrix1.isInternalMatrixAvailable());
 
         // Force NotAvailableException
         assertThrows(NotAvailableException.class, essentialMatrix1::getInternalMatrix);
+    }
 
-        final var internalMatrix1 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
-                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-        var decomposer = new SingularValueDecomposer(internalMatrix1);
-        decomposer.decompose();
-
-        var u = decomposer.getU();
-        var w = decomposer.getW();
-        var v = decomposer.getV();
-        var transV = v.transposeAndReturnNew();
-
-        // Set last singular value to zero to enforce rank 2
-        w.setElementAt(0, 0, 1.0);
-        w.setElementAt(1, 1, 1.0);
-        w.setElementAt(2, 2, 0.0);
-
-        final var internalMatrix2 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+    /**
+     * Checks that a valid internal matrix is set.
+     */
+    @Test
+    void setInternalMatrix_whenValid_updatesValue() throws WrongSizeException, NotReadyException, LockedException,
+            DecomposerException, com.irurueta.algebra.NotAvailableException, InvalidEssentialMatrixException,
+            NotAvailableException {
+        final var essentialMatrix1 = new EssentialMatrix();
+        final var internalMatrix2 = createEssentialInternalMatrix();
 
         essentialMatrix1.setInternalMatrix(internalMatrix2);
 
         assertTrue(essentialMatrix1.isInternalMatrixAvailable());
         assertEquals(internalMatrix2, essentialMatrix1.getInternalMatrix());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> essentialMatrix1.setInternalMatrix(internalMatrix2,
-                -1.0));
-
-        // Force InvalidEssentialMatrixException by setting wrong rank
-        final var essentialMatrix2 = new EssentialMatrix();
-        final var internalMatrix3 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
-                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-
-        decomposer = new SingularValueDecomposer(internalMatrix3);
-        decomposer.decompose();
-
-        u = decomposer.getU();
-        w = decomposer.getW();
-        v = decomposer.getV();
-        transV = v.transposeAndReturnNew();
-
-        // Enforce wrong rank
-        w.setElementAt(0, 0, 1.0);
-        w.setElementAt(1, 1, 2.0);
-        w.setElementAt(2, 2, 3.0);
-
-        final var internalMatrix4 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
-        assertThrows(InvalidEssentialMatrixException.class, () -> essentialMatrix2.setInternalMatrix(internalMatrix4));
-
-        // Force InvalidEssentialMatrixException by setting wrong singular
-        // values
-        final var essentialMatrix3 = new EssentialMatrix();
-        final var internalMatrix5 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
-                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-
-        decomposer = new SingularValueDecomposer(internalMatrix5);
-        decomposer.decompose();
-
-        u = decomposer.getU();
-        w = decomposer.getW();
-        v = decomposer.getV();
-        transV = v.transposeAndReturnNew();
-
-        // Enforce wrong rank
-        w.setElementAt(0, 0, 1.5);
-        w.setElementAt(1, 1, 1.0);
-        w.setElementAt(2, 2, 0.0);
-
-        final var internalMatrix6 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
-        assertThrows(InvalidEssentialMatrixException.class, () -> essentialMatrix3.setInternalMatrix(internalMatrix6));
     }
 
+    /**
+     * Checks that a negative threshold is rejected when setting an internal matrix.
+     */
     @Test
-    void testSetFromPairOfCameras() throws InvalidPairOfCamerasException, WrongSizeException,
-            RankDeficientMatrixException, DecomposerException, com.irurueta.geometry.estimators.NotReadyException,
-            NotAvailableException {
+    void setInternalMatrix_whenNegativeThreshold_throwsIllegalArgumentException() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
+        final var essentialMatrix1 = new EssentialMatrix();
+        final var internalMatrix2 = createEssentialInternalMatrix();
 
+        assertThrows(IllegalArgumentException.class,
+                () -> essentialMatrix1.setInternalMatrix(internalMatrix2, -1.0));
+    }
+
+    /**
+     * Checks that setting a matrix of rank 3 is rejected.
+     */
+    @Test
+    void setInternalMatrix_whenWrongRank_throwsInvalidEssentialMatrixException() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
+        final var essentialMatrix2 = new EssentialMatrix();
+        // Enforce wrong rank
+        final var internalMatrix4 = createMatrixWithSingularValues(UNIT_SINGULAR_VALUE, SECOND_SINGULAR_VALUE,
+                THIRD_SINGULAR_VALUE);
+
+        assertThrows(InvalidEssentialMatrixException.class,
+                () -> essentialMatrix2.setInternalMatrix(internalMatrix4));
+    }
+
+    /**
+     * Checks that setting a rank 2 matrix with different non-zero singular values is rejected.
+     */
+    @Test
+    void setInternalMatrix_whenDifferentSingularValues_throwsInvalidEssentialMatrixException() throws
+            WrongSizeException, NotReadyException, LockedException, DecomposerException,
+            com.irurueta.algebra.NotAvailableException {
+        final var essentialMatrix3 = new EssentialMatrix();
+        final var internalMatrix6 = createMatrixWithSingularValues(MIDDLE_SINGULAR_VALUE, UNIT_SINGULAR_VALUE, 0.0);
+
+        assertThrows(InvalidEssentialMatrixException.class,
+                () -> essentialMatrix3.setInternalMatrix(internalMatrix6));
+    }
+
+    /**
+     * Checks the matrix set from two cameras.
+     */
+    @Test
+    void setFromPairOfCameras_whenTwoCameras_matchesNormalizedFundamentalMatrix() throws InvalidPairOfCamerasException,
+            WrongSizeException, RankDeficientMatrixException, DecomposerException,
+            com.irurueta.geometry.estimators.NotReadyException, NotAvailableException {
         final var randomizer = new UniformRandomizer();
         final var alphaEuler1 = 0.0;
         final var betaEuler1 = 0.0;
@@ -620,17 +683,15 @@ class EssentialMatrixTest {
             previousScale = currentScale;
         }
         assertEquals(0.0, currentScale - firstScale, ABSOLUTE_ERROR);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> essentialMatrix.setFromPairOfCameras(camera1, camera2, -1.0));
     }
 
+    /**
+     * Checks the matrix set from two cameras created from their internal matrices only.
+     */
     @Test
-    void testSetFromPairOfCamerasAndIntrinsicsNotAvailable() throws InvalidPairOfCamerasException, WrongSizeException,
-            RankDeficientMatrixException, DecomposerException, com.irurueta.geometry.estimators.NotReadyException,
-            NotAvailableException {
-
+    void setFromPairOfCameras_whenIntrinsicsNotAvailable_matchesNormalizedFundamentalMatrix() throws
+            InvalidPairOfCamerasException, WrongSizeException, RankDeficientMatrixException, DecomposerException,
+            com.irurueta.geometry.estimators.NotReadyException, NotAvailableException {
         final var randomizer = new UniformRandomizer();
         final var alphaEuler1 = 0.0;
         final var betaEuler1 = 0.0;
@@ -711,17 +772,15 @@ class EssentialMatrixTest {
             previousScale = currentScale;
         }
         assertEquals(0.0, currentScale - firstScale, ABSOLUTE_ERROR);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> essentialMatrix.setFromPairOfCameras(camera1, camera2, -1.0));
     }
 
+    /**
+     * Checks the matrix set from two cameras whose sign has been fixed.
+     */
     @Test
-    void testSetFromPairOfCamerasAndCameraSignFixed() throws InvalidPairOfCamerasException, WrongSizeException,
-            RankDeficientMatrixException, DecomposerException, com.irurueta.geometry.estimators.NotReadyException,
-            NotAvailableException, CameraException {
-
+    void setFromPairOfCameras_whenCameraSignFixed_matchesNormalizedFundamentalMatrix() throws
+            InvalidPairOfCamerasException, WrongSizeException, RankDeficientMatrixException, DecomposerException,
+            com.irurueta.geometry.estimators.NotReadyException, NotAvailableException, CameraException {
         final var randomizer = new UniformRandomizer();
         final var alphaEuler1 = 0.0;
         final var betaEuler1 = 0.0;
@@ -801,15 +860,42 @@ class EssentialMatrixTest {
             previousScale = currentScale;
         }
         assertEquals(0.0, currentScale - firstScale, ABSOLUTE_ERROR);
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that a negative threshold is rejected, both for a new matrix and for matrices previously set from
+     * cameras with and without intrinsic parameters or with fixed sign.
+     */
+    @Test
+    void setFromPairOfCameras_whenNegativeThreshold_throwsIllegalArgumentException() throws
+            InvalidPairOfCamerasException, com.irurueta.geometry.estimators.NotReadyException, CameraException,
+            WrongSizeException {
+        final var cameras = createRandomCameras();
+        final var camera1 = cameras[0];
+        final var camera2 = cameras[1];
+        final var essentialMatrix = new EssentialMatrix();
+
+        essentialMatrix.setFromPairOfCameras(camera1, camera2);
+        assertThrows(IllegalArgumentException.class,
+                () -> essentialMatrix.setFromPairOfCameras(camera1, camera2, -1.0));
+
+        essentialMatrix.setFromPairOfCameras(new PinholeCamera(camera1.getInternalMatrix()),
+                new PinholeCamera(camera2.getInternalMatrix()));
+        assertThrows(IllegalArgumentException.class,
+                () -> essentialMatrix.setFromPairOfCameras(camera1, camera2, -1.0));
+
+        camera1.fixCameraSign();
+        camera2.fixCameraSign();
+        essentialMatrix.setFromPairOfCameras(camera1, camera2);
         assertThrows(IllegalArgumentException.class,
                 () -> essentialMatrix.setFromPairOfCameras(camera1, camera2, -1.0));
     }
 
+    /**
+     * Checks that cameras with NaN elements are rejected.
+     */
     @Test
-    void testSetFromPairOfCamerasWhenNumericallyUnstable() throws WrongSizeException {
-
+    void setFromPairOfCameras_whenNumericallyUnstable_throwsInvalidPairOfCamerasException() throws WrongSizeException {
         final var matrix1 = new Matrix(PinholeCamera.PINHOLE_CAMERA_MATRIX_ROWS,
                 PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS);
         final var matrix2 = new Matrix(PinholeCamera.PINHOLE_CAMERA_MATRIX_ROWS,
@@ -824,13 +910,16 @@ class EssentialMatrixTest {
 
         // set from a pair of cameras
         assertThrows(InvalidPairOfCamerasException.class, () -> essentialMatrix.setFromPairOfCameras(camera1, camera2));
+    
     }
 
+    /**
+     * Checks the matrix set from a rotation and a translation.
+     */
     @Test
-    void testSetFromRotationAndTranslation() throws InvalidRotationAndTranslationException, NotAvailableException,
-            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException,
-            WrongSizeException, InvalidRotationMatrixException {
-
+    void setFromRotationAndTranslation_whenValid_setsEssentialMatrix() throws InvalidRotationAndTranslationException,
+            NotAvailableException, NotReadyException, LockedException, DecomposerException,
+            com.irurueta.algebra.NotAvailableException, WrongSizeException, InvalidRotationMatrixException {
         var numValid = 0;
         for (var t = 0; t < 2 * TIMES; t++) {
 
@@ -899,10 +988,6 @@ class EssentialMatrixTest {
                 numValid++;
             }
 
-            // Force IllegalArgumentException
-            assertThrows(IllegalArgumentException.class, () -> essentialMatrix.setFromRotationAndTranslation(rotation,
-                    translation, -1.0));
-
             if (numValid > 2 * TIMES / 4) {
                 break;
             }
@@ -911,9 +996,26 @@ class EssentialMatrixTest {
         assertTrue(numValid > 2 * TIMES / 4);
     }
 
+    /**
+     * Checks that a negative threshold is rejected when setting a rotation and a translation.
+     */
     @Test
-    void testSetFromRotationAndTranslationInvalid() {
+    void setFromRotationAndTranslation_whenNegativeThreshold_throwsIllegalArgumentException() {
+        final var randomizer = new UniformRandomizer();
+        final var cameraSeparation = randomizer.nextDouble(MIN_CAMERA_SEPARATION, MAX_CAMERA_SEPARATION);
+        final var rotation = createRandomRotation(randomizer);
+        final var translation = new HomogeneousPoint2D(cameraSeparation, cameraSeparation, cameraSeparation);
+        final var essentialMatrix = new EssentialMatrix();
 
+        assertThrows(IllegalArgumentException.class,
+                () -> essentialMatrix.setFromRotationAndTranslation(rotation, translation, -1.0));
+    }
+
+    /**
+     * Checks that a translation with NaN coordinates is rejected.
+     */
+    @Test
+    void setFromRotationAndTranslation_whenNotANumberTranslation_throwsInvalidRotationAndTranslationException() {
         final var randomizer = new UniformRandomizer();
 
         final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -929,13 +1031,16 @@ class EssentialMatrixTest {
         // set from rotation and translation
         assertThrows(InvalidRotationAndTranslationException.class,
                 () -> essentialMatrix.setFromRotationAndTranslation(rotation, translation));
+    
     }
 
+    /**
+     * Checks the matrix set from a fundamental matrix and the intrinsic parameters of both cameras.
+     */
     @Test
-    void testSetFromFundamentalMatrixAndIntrinsics() throws WrongSizeException, NotReadyException, LockedException,
-            DecomposerException, com.irurueta.algebra.NotAvailableException, InvalidFundamentalMatrixException,
-            InvalidPairOfIntrinsicParametersException, NotAvailableException {
-
+    void setFromFundamentalMatrixAndIntrinsics_whenValid_setsEssentialMatrix() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException,
+            InvalidFundamentalMatrixException, InvalidPairOfIntrinsicParametersException, NotAvailableException {
         final var a = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
                 MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var decomposer = new SingularValueDecomposer(a);
@@ -1005,11 +1110,14 @@ class EssentialMatrixTest {
             previousScale = currentScale;
         }
         assertEquals(0.0, currentScale - firstScale, ABSOLUTE_ERROR);
+    
     }
 
+    /**
+     * Checks that a fundamental matrix without internal matrix is rejected.
+     */
     @Test
-    void testSetFromFundamentalMatrixAndIntrinsicsInvalid() {
-
+    void setFromFundamentalMatrixAndIntrinsics_whenNoInternalMatrix_throwsInvalidPairOfIntrinsicParametersException() {
         // create intrinsic parameters
         final var randomizer = new UniformRandomizer();
         final var horizontalFocalLength1 = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
@@ -1037,13 +1145,16 @@ class EssentialMatrixTest {
         // set from fundamental matrix and intrinsics
         assertThrows(InvalidPairOfIntrinsicParametersException.class,
                 () -> essentialMatrix.setFromFundamentalMatrixAndIntrinsics(fundamentalMatrix, intrinsic1, intrinsic2));
+    
     }
 
+    /**
+     * Checks that the fundamental matrix is recovered using the same intrinsic parameters.
+     */
     @Test
-    void testToFundamentalMatrix() throws EpipolarException, com.irurueta.geometry.estimators.NotReadyException,
-            NotAvailableException, WrongSizeException, NotReadyException, LockedException, DecomposerException,
-            com.irurueta.algebra.NotAvailableException {
-
+    void toFundamentalMatrix_whenValid_returnsOriginalFundamentalMatrix() throws EpipolarException,
+            com.irurueta.geometry.estimators.NotReadyException, NotAvailableException, WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var a = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
@@ -1098,12 +1209,16 @@ class EssentialMatrixTest {
         }
 
         assertTrue(numValid > 0);
+    
     }
 
+    /**
+     * Checks that intrinsic parameters with NaN values are rejected.
+     */
     @Test
-    void testToFundamentalMatrixInvalid() throws EpipolarException, WrongSizeException, NotReadyException,
-            LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
-
+    void toFundamentalMatrix_whenNotANumberIntrinsics_throwsEpipolarException() throws EpipolarException,
+            WrongSizeException, NotReadyException, LockedException, DecomposerException,
+            com.irurueta.algebra.NotAvailableException {
         final var a = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
                 MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var decomposer = new SingularValueDecomposer(a);
@@ -1128,10 +1243,14 @@ class EssentialMatrixTest {
         final var essential = new EssentialMatrix(fundamentalMatrix1, intrinsic1, intrinsic2);
 
         assertThrows(EpipolarException.class, () -> essential.toFundamentalMatrix(intrinsic1, intrinsic2));
+    
     }
 
+    /**
+     * Checks the matrix set from a rotation and a camera center.
+     */
     @Test
-    void testSetFromRotationAndCameraCenter() throws InvalidRotationAndTranslationException,
+    void setFromRotationAndCameraCenter_whenValid_setsEssentialMatrix() throws InvalidRotationAndTranslationException,
             InvalidEssentialMatrixException, NotAvailableException, WrongSizeException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
@@ -1229,16 +1348,30 @@ class EssentialMatrixTest {
                     && (Math.abs(scaleY - scaleZ) < ABSOLUTE_ERROR) && (Math.abs(scaleZ - scaleX) < ABSOLUTE_ERROR);
 
             assertTrue(valid1 || valid2 || valid3 || valid4);
-
-            // Force IllegalArgumentException
-            assertThrows(IllegalArgumentException.class,
-                    () -> essentialMatrix.setFromRotationAndCameraCenter(rotation, center, -1.0));
         }
         assertTrue(numValid > TIMES / 4);
     }
 
+    /**
+     * Checks that a negative threshold is rejected when setting a rotation and a camera center.
+     */
     @Test
-    void testSetFromRotationAndCameraCenterInvalid() {
+    void setFromRotationAndCameraCenter_whenNegativeThreshold_throwsIllegalArgumentException() {
+        final var randomizer = new UniformRandomizer();
+        final var rotation = createRandomRotation(randomizer);
+        final var cameraSeparation = randomizer.nextDouble(MIN_CAMERA_SEPARATION, MAX_CAMERA_SEPARATION);
+        final var center = new InhomogeneousPoint3D(cameraSeparation, cameraSeparation, cameraSeparation);
+        final var essentialMatrix = new EssentialMatrix();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> essentialMatrix.setFromRotationAndCameraCenter(rotation, center, -1.0));
+    }
+
+    /**
+     * Checks that a camera center with NaN coordinates is rejected.
+     */
+    @Test
+    void setFromRotationAndCameraCenter_whenNotANumberCenter_throwsInvalidRotationAndTranslationException() {
         final var randomizer = new UniformRandomizer();
         final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
         final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
@@ -1252,12 +1385,17 @@ class EssentialMatrixTest {
         // set from rotation and camera center
         assertThrows(InvalidRotationAndTranslationException.class,
                 () -> essentialMatrix.setFromRotationAndCameraCenter(rotation, center));
+    
     }
 
+    /**
+     * Checks the possible rotations and translations, both for a matrix built from a motion and for one built
+     * from a pair of cameras.
+     */
     @Test
-    void testComputePossibleRotationsAndTranslations() throws InvalidRotationAndTranslationException,
-            InvalidEssentialMatrixException, NotAvailableException, InvalidPairOfIntrinsicParametersException,
-            WrongSizeException {
+    void computePossibleRotationAndTranslations_whenAvailableMatrix_computesRotationsAndTranslations() throws
+            InvalidRotationAndTranslationException, InvalidEssentialMatrixException, NotAvailableException,
+            InvalidPairOfIntrinsicParametersException, WrongSizeException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             // Create rotation and translation
@@ -1419,106 +1557,120 @@ class EssentialMatrixTest {
             assertTrue(valid1 || valid2 || valid3 || valid4);
         }
         assertTrue(numValid > TIMES / 4);
+    }
 
-        // Force InvalidEssentialMatrixException
+    /**
+     * Checks that possible solutions cannot be computed without an internal matrix.
+     */
+    @Test
+    void computePossibleRotationAndTranslations_whenNoInternalMatrix_throwsInvalidEssentialMatrixException() {
         final var essentialMatrix = new EssentialMatrix();
+
         assertThrows(InvalidEssentialMatrixException.class, essentialMatrix::computePossibleRotationAndTranslations);
     }
 
+    /**
+     * Checks that a matrix of rank 3 is not valid.
+     */
     @Test
-    void testIsValidInternalMatrix() throws WrongSizeException, NotReadyException, LockedException, DecomposerException,
-            com.irurueta.algebra.NotAvailableException {
-
-        // testing invalid essential matrix with rank different of 2
-        final var internalMatrix1 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
-                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-        var decomposer = new SingularValueDecomposer(internalMatrix1);
-        decomposer.decompose();
-
-        var u = decomposer.getU();
-        var w = decomposer.getW();
-        var v = decomposer.getV();
-        var transV = v.transposeAndReturnNew();
-
+    void isValidInternalMatrix_whenRankThree_returnsFalse() throws WrongSizeException, NotReadyException,
+            LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
         // set all singular values to non-zero to enforce rank 3
-        w.setElementAt(0, 0, 1.0);
-        w.setElementAt(1, 1, 1.0);
-        w.setElementAt(2, 2, 3.0);
-
-        final var internalMatrix2 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+        final var internalMatrix2 = createMatrixWithSingularValues(UNIT_SINGULAR_VALUE, UNIT_SINGULAR_VALUE,
+                THIRD_SINGULAR_VALUE);
 
         assertFalse(EssentialMatrix.isValidInternalMatrix(internalMatrix2));
+    }
 
-        // testing invalid essential matrix with more than 3 columns and rows
+    /**
+     * Checks that a matrix with 4 rows is not valid.
+     */
+    @Test
+    void isValidInternalMatrix_whenTooManyRows_returnsFalse() throws WrongSizeException {
         final var internalMatrix3 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS + 1,
                 ESSENTIAL_MATRIX_COLS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
         assertFalse(EssentialMatrix.isValidInternalMatrix(internalMatrix3));
+    }
 
+    /**
+     * Checks that a matrix with 4 columns is not valid.
+     */
+    @Test
+    void isValidInternalMatrix_whenTooManyColumns_returnsFalse() throws WrongSizeException {
         final var internalMatrix4 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS,
                 ESSENTIAL_MATRIX_COLS + 1, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
         assertFalse(EssentialMatrix.isValidInternalMatrix(internalMatrix4));
+    }
 
-        // testing invalid essential matrix with different singular values
-        final var internalMatrix5 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
-                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-        decomposer = new SingularValueDecomposer(internalMatrix5);
-        decomposer.decompose();
-
-        u = decomposer.getU();
-        w = decomposer.getW();
-        v = decomposer.getV();
-        transV = v.transposeAndReturnNew();
-
+    /**
+     * Checks that different non-zero singular values are not accepted with the default or a small threshold.
+     */
+    @Test
+    void isValidInternalMatrix_whenDifferentSingularValues_returnsFalse() throws WrongSizeException, NotReadyException,
+            LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
         // set last singular value to zero to enforce rank 2, but set
         // different non-zero singular values
-        w.setElementAt(0, 0, 1.0);
-        w.setElementAt(1, 1, 1.5);
-        w.setElementAt(2, 2, 0.0);
-
-        final var internalMatrix6 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+        final var internalMatrix6 = createMatrixWithSingularValues(UNIT_SINGULAR_VALUE, MIDDLE_SINGULAR_VALUE, 0.0);
 
         assertFalse(EssentialMatrix.isValidInternalMatrix(internalMatrix6));
-        assertFalse(EssentialMatrix.isValidInternalMatrix(internalMatrix6, 0.2));
+        assertFalse(EssentialMatrix.isValidInternalMatrix(internalMatrix6, SMALL_THRESHOLD));
+    }
+
+    /**
+     * Checks that a large enough threshold accepts different singular values.
+     */
+    @Test
+    void isValidInternalMatrix_whenDifferentSingularValuesAndLargeThreshold_returnsTrue() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
+        final var internalMatrix6 = createMatrixWithSingularValues(UNIT_SINGULAR_VALUE, MIDDLE_SINGULAR_VALUE,
+                0.0);
 
         // setting a large enough threshold makes it valid
         assertTrue(EssentialMatrix.isValidInternalMatrix(internalMatrix6, 0.5 + ABSOLUTE_ERROR));
+    }
 
-        // testing a valid essential matrix
-        final var internalMatrix7 = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
-                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-        decomposer = new SingularValueDecomposer(internalMatrix7);
-        decomposer.decompose();
-
-        u = decomposer.getU();
-        w = decomposer.getW();
-        v = decomposer.getV();
-        transV = v.transposeAndReturnNew();
-
-        // set last singular value to zero to enforce rank 2
-        w.setElementAt(0, 0, 1.0);
-        w.setElementAt(1, 1, 1.0);
-        w.setElementAt(2, 2, 0.0);
-
-        final var internalMatrix8 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+    /**
+     * Checks that a rank 2 matrix with equal singular values is valid.
+     */
+    @Test
+    void isValidInternalMatrix_whenRankTwoAndEqualSingularValues_returnsTrue() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
+        final var internalMatrix8 = createEssentialInternalMatrix();
 
         assertTrue(EssentialMatrix.isValidInternalMatrix(internalMatrix8));
+    }
 
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> EssentialMatrix.isValidInternalMatrix(internalMatrix8,
-                -1.0));
+    /**
+     * Checks that a negative threshold is rejected.
+     */
+    @Test
+    void isValidInternalMatrix_whenNegativeThreshold_throwsIllegalArgumentException() throws WrongSizeException,
+            NotReadyException, LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
+        final var internalMatrix8 = createEssentialInternalMatrix();
 
-        // Test for matrix with numerical instabilities
+        assertThrows(IllegalArgumentException.class,
+                () -> EssentialMatrix.isValidInternalMatrix(internalMatrix8, -1.0));
+    }
+
+    /**
+     * Checks that a numerically unstable matrix is not valid.
+     */
+    @Test
+    void isValidInternalMatrix_whenNotANumberElements_returnsFalse() throws WrongSizeException {
         final var internalMatrix9 = new Matrix(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS);
         Arrays.fill(internalMatrix9.getBuffer(), Double.NaN);
 
         assertFalse(EssentialMatrix.isValidInternalMatrix(internalMatrix9));
     }
 
+    /**
+     * Checks that serialization preserves the matrix and its possible rotations and translations.
+     */
     @Test
-    void testSerializeDeserialize() throws InvalidPairOfCamerasException, IOException, ClassNotFoundException,
-            InvalidEssentialMatrixException, NotAvailableException {
+    void serialize_whenDeserialized_preservesEssentialMatrix() throws InvalidPairOfCamerasException, IOException,
+            ClassNotFoundException, InvalidEssentialMatrixException, NotAvailableException {
         final var randomizer = new UniformRandomizer();
         final var alphaEuler1 = 0.0;
         final var betaEuler1 = 0.0;
@@ -1576,5 +1728,110 @@ class EssentialMatrixTest {
         assertEquals(essentialMatrix1.getSecondPossibleTranslation(), essentialMatrix2.getSecondPossibleTranslation());
         assertEquals(essentialMatrix1.arePossibleRotationsAndTranslationsAvailable(),
                 essentialMatrix2.arePossibleRotationsAndTranslationsAvailable());
+    
+    }
+
+    /**
+     * Creates a random rank 2 matrix whose two non-zero singular values are equal, which is a valid essential
+     * internal matrix.
+     *
+     * @return a valid essential internal matrix.
+     * @throws WrongSizeException                          never happens.
+     * @throws NotReadyException                           never happens.
+     * @throws LockedException                             never happens.
+     * @throws DecomposerException                         if decomposition fails.
+     * @throws com.irurueta.algebra.NotAvailableException never happens.
+     */
+    private static Matrix createEssentialInternalMatrix() throws WrongSizeException, NotReadyException,
+            LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
+        return createMatrixWithSingularValues(UNIT_SINGULAR_VALUE, UNIT_SINGULAR_VALUE, 0.0);
+    }
+
+    /**
+     * Creates a random 3x3 matrix having the provided singular values.
+     *
+     * @param first  first singular value.
+     * @param second second singular value.
+     * @param third  third singular value.
+     * @return a matrix with the provided singular values.
+     * @throws WrongSizeException                          never happens.
+     * @throws NotReadyException                           never happens.
+     * @throws LockedException                             never happens.
+     * @throws DecomposerException                         if decomposition fails.
+     * @throws com.irurueta.algebra.NotAvailableException never happens.
+     */
+    private static Matrix createMatrixWithSingularValues(final double first, final double second,
+            final double third) throws WrongSizeException, NotReadyException, LockedException, DecomposerException,
+            com.irurueta.algebra.NotAvailableException {
+        final var a = Matrix.createWithUniformRandomValues(ESSENTIAL_MATRIX_ROWS, ESSENTIAL_MATRIX_COLS,
+                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var decomposer = new SingularValueDecomposer(a);
+        decomposer.decompose();
+
+        final var u = decomposer.getU();
+        final var w = decomposer.getW();
+        final var v = decomposer.getV();
+        final var transV = v.transposeAndReturnNew();
+
+        w.setElementAt(0, 0, first);
+        w.setElementAt(1, 1, second);
+        w.setElementAt(2, 2, third);
+
+        return u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+    }
+
+    /**
+     * Creates a random rotation.
+     *
+     * @param randomizer generator of the Euler angles.
+     * @return a random rotation.
+     */
+    private static MatrixRotation3D createRandomRotation(final UniformRandomizer randomizer) {
+        final var alphaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
+        final var betaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
+        final var gammaEuler = Math.toRadians(randomizer.nextDouble(MIN_ANGLE_DEGREES, MAX_ANGLE_DEGREES));
+        return new MatrixRotation3D(alphaEuler, betaEuler, gammaEuler);
+    }
+
+    /**
+     * Creates two random pinhole cameras separated from each other.
+     *
+     * @return an array containing both cameras.
+     */
+    private static PinholeCamera[] createRandomCameras() {
+        final var randomizer = new UniformRandomizer();
+        final var rotation1 = new MatrixRotation3D(0.0, 0.0, 0.0);
+        final var rotation2 = createRandomRotation(randomizer);
+
+        final var intrinsic1 = createRandomIntrinsicParameters(randomizer);
+        final var intrinsic2 = createRandomIntrinsicParameters(randomizer);
+
+        final var cameraSeparation = randomizer.nextDouble(MIN_CAMERA_SEPARATION, MAX_CAMERA_SEPARATION);
+
+        final var center1 = new InhomogeneousPoint3D(randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
+                randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE),
+                randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE));
+        final var center2 = new InhomogeneousPoint3D(center1.getInhomX() + cameraSeparation,
+                center1.getInhomY() + cameraSeparation, center1.getInhomZ() + cameraSeparation);
+
+        return new PinholeCamera[]{new PinholeCamera(intrinsic1, rotation1, center1),
+                new PinholeCamera(intrinsic2, rotation2, center2)};
+    }
+
+    /**
+     * Creates random intrinsic parameters.
+     *
+     * @param randomizer generator of the parameters.
+     * @return random intrinsic parameters.
+     */
+    private static PinholeCameraIntrinsicParameters createRandomIntrinsicParameters(
+            final UniformRandomizer randomizer) {
+        final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
+        final var verticalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);
+        final var skewness = randomizer.nextDouble(MIN_SKEWNESS, MAX_SKEWNESS);
+        final var horizontalPrincipalPoint = randomizer.nextDouble(MIN_PRINCIPAL_POINT, MAX_PRINCIPAL_POINT);
+        final var verticalPrincipalPoint = randomizer.nextDouble(MIN_PRINCIPAL_POINT, MAX_PRINCIPAL_POINT);
+        return new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
+                horizontalPrincipalPoint, verticalPrincipalPoint, skewness);
     }
 }

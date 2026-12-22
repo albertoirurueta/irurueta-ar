@@ -31,45 +31,124 @@ import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformat
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
-class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
-        PlanarBestFundamentalMatrixEstimatorAndReconstructorListener {
+/**
+ * Tests {@link PlanarBestFundamentalMatrixEstimatorAndReconstructor}.
+ */
+@ExtendWith(MockitoExtension.class)
+class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest {
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 750.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 1500.0;
 
+    /**
+     * Minimum random camera rotation, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /**
+     * Maximum random camera rotation, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = -15.0;
 
+    /**
+     * Minimum random separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 500.0;
+
+    /**
+     * Maximum random separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 1000.0;
 
+    /**
+     * Minimum number of random points.
+     */
     private static final int MIN_NUM_POINTS = 25;
+
+    /**
+     * Maximum number of random points.
+     */
     private static final int MAX_NUM_POINTS = 50;
 
+    /**
+     * Minimum random point coordinate.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /**
+     * Maximum random point coordinate.
+     */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /**
+     * Minimum random coordinate of points in the plane.
+     */
     private static final double MIN_RANDOM_VALUE_PLANAR = -1500.0;
+
+    /**
+     * Maximum random coordinate of points in the plane.
+     */
     private static final double MAX_RANDOM_VALUE_PLANAR = 1500.0;
 
+    /**
+     * Maximum number of attempts of the reconstruction test.
+     */
     private static final int TIMES = 500;
+
+    /**
+     * Maximum attempts to draw a point in front of both cameras.
+     */
     private static final int MAX_TRIES = 5000;
 
+    /**
+     * Tolerance of numerical comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Relaxed tolerance of numerical comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
 
-    private int estimateStart;
-    private int estimateEnd;
+    /**
+     * Homography confidence set by the tests.
+     */
+    private static final double HOMOGRAPHY_CONFIDENCE = 0.5;
 
+    /**
+     * Homography maximum number of iterations set by the tests.
+     */
+    private static final int HOMOGRAPHY_MAX_ITERATIONS = 10;
+
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private PlanarBestFundamentalMatrixEstimatorAndReconstructorListener listener;
+
+    /**
+     * The empty constructor sets default values.
+     */
     @Test
-    void testConstructor() {
-        // empty constructor
-        var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
         // check default values
         assertNull(er.getLeftPoints());
@@ -93,24 +172,19 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertNull(er.getValidTriangulatedPoints());
         assertNull(er.getEstimatedLeftCamera());
         assertNull(er.getEstimatedRightCamera());
+    }
 
-        // constructor with points and intrinsics
-        final var leftPoints = new ArrayList<Point2D>();
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
-
-        final var rightPoints = new ArrayList<Point2D>();
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
-
+    /**
+     * The constructor with points and intrinsics keeps them.
+     */
+    @Test
+    void constructor_whenPointsAndIntrinsicsAreGiven_setsExpectedValues() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
         final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
         final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
 
-        er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor(leftPoints, rightPoints, leftIntrinsics,
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor(leftPoints, rightPoints, leftIntrinsics,
                 rightIntrinsics);
 
         // check correctness
@@ -135,8 +209,18 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertNull(er.getValidTriangulatedPoints());
         assertNull(er.getEstimatedLeftCamera());
         assertNull(er.getEstimatedRightCamera());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * The constructor with points and intrinsics rejects too few points.
+     */
+    @Test
+    void constructor_whenTooFewPoints_throwsIllegalArgumentException() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+        final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
+
         final var wrong = new ArrayList<Point2D>();
         assertThrows(IllegalArgumentException.class, () -> new PlanarBestFundamentalMatrixEstimatorAndReconstructor(
                 wrong, rightPoints, leftIntrinsics, rightIntrinsics));
@@ -144,10 +228,20 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
                 leftPoints, wrong, leftIntrinsics, rightIntrinsics));
         assertThrows(IllegalArgumentException.class, () -> new PlanarBestFundamentalMatrixEstimatorAndReconstructor(
                 wrong, wrong, leftIntrinsics, rightIntrinsics));
+    }
 
-        // constructor with points, intrinsics and listener
-        er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor(leftPoints, rightPoints, leftIntrinsics,
-                rightIntrinsics, this);
+    /**
+     * The constructor with a listener keeps points, intrinsics and listener.
+     */
+    @Test
+    void constructor_whenPointsIntrinsicsAndListenerAreGiven_setsExpectedValues() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+        final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
+
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor(leftPoints, rightPoints, leftIntrinsics,
+                rightIntrinsics, listener);
 
         // check correctness
         assertSame(leftPoints, er.getLeftPoints());
@@ -163,7 +257,7 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertNull(er.getHomographyCovariance());
         assertEquals(er.getHomographyEstimator().getMethod(), er.getHomographyMethod());
         assertNotNull(er.getQualityScores());
-        assertSame(this, er.getListener());
+        assertSame(listener, er.getListener());
         assertFalse(er.isLocked());
         assertTrue(er.isReady());
         assertNull(er.getFundamentalMatrix());
@@ -171,66 +265,102 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertNull(er.getValidTriangulatedPoints());
         assertNull(er.getEstimatedLeftCamera());
         assertNull(er.getEstimatedRightCamera());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> new PlanarBestFundamentalMatrixEstimatorAndReconstructor(
-                wrong, rightPoints, leftIntrinsics, rightIntrinsics, this));
-        assertThrows(IllegalArgumentException.class, () -> new PlanarBestFundamentalMatrixEstimatorAndReconstructor(
-                leftPoints, wrong, leftIntrinsics, rightIntrinsics, this));
-        assertThrows(IllegalArgumentException.class, () -> new PlanarBestFundamentalMatrixEstimatorAndReconstructor(
-                wrong, wrong, leftIntrinsics, rightIntrinsics, this));
     }
 
+    /**
+     * The constructor with a listener rejects too few points.
+     */
     @Test
-    void testGetSetLeftPoints() throws LockedException {
+    void constructor_whenTooFewPointsAndListenerIsGiven_throwsIllegalArgumentException() {
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+        final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
+        final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
+
+        final var wrong = new ArrayList<Point2D>();
+        assertThrows(IllegalArgumentException.class, () -> new PlanarBestFundamentalMatrixEstimatorAndReconstructor(
+                wrong, rightPoints, leftIntrinsics, rightIntrinsics, listener));
+        assertThrows(IllegalArgumentException.class, () -> new PlanarBestFundamentalMatrixEstimatorAndReconstructor(
+                leftPoints, wrong, leftIntrinsics, rightIntrinsics, listener));
+        assertThrows(IllegalArgumentException.class, () -> new PlanarBestFundamentalMatrixEstimatorAndReconstructor(
+                wrong, wrong, leftIntrinsics, rightIntrinsics, listener));
+    }
+
+    /**
+     * There are no left points by default.
+     */
+    @Test
+    void getLeftPoints_whenDefault_returnsNull() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check default value
         assertNull(er.getLeftPoints());
+    }
 
-        // set new value
-        final var leftPoints = new ArrayList<Point2D>();
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
+    /**
+     * Setting enough left points keeps them.
+     */
+    @Test
+    void setLeftPoints_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
+        final var leftPoints = createPoints();
 
         er.setLeftPoints(leftPoints);
 
-        // check correctness
         assertSame(leftPoints, er.getLeftPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Too few left points are rejected.
+     */
+    @Test
+    void setLeftPoints_whenTooFewPoints_throwsIllegalArgumentException() {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
         final var wrong = new ArrayList<Point2D>();
         assertThrows(IllegalArgumentException.class, () -> er.setLeftPoints(wrong));
     }
 
+    /**
+     * There are no right points by default.
+     */
     @Test
-    void testGetSetRightPoints() throws LockedException {
+    void getRightPoints_whenDefault_returnsNull() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check default value
         assertNull(er.getRightPoints());
+    }
 
-        // set new value
-        final var rightPoints = new ArrayList<Point2D>();
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
+    /**
+     * Setting enough right points keeps them.
+     */
+    @Test
+    void setRightPoints_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
+        final var rightPoints = createPoints();
 
         er.setRightPoints(rightPoints);
 
-        // check correctness
         assertSame(rightPoints, er.getRightPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Too few right points are rejected.
+     */
+    @Test
+    void setRightPoints_whenTooFewPoints_throwsIllegalArgumentException() {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
         final var wrong = new ArrayList<Point2D>();
         assertThrows(IllegalArgumentException.class, () -> er.setRightPoints(wrong));
     }
 
+    /**
+     * Setting both lists of points updates the homography estimator too.
+     */
     @Test
-    void testSetLeftAndRightPoints() throws LockedException {
+    void setLeftAndRightPoints_whenValid_updatesValues() throws LockedException {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
         // check default values
@@ -238,17 +368,8 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertNull(er.getRightPoints());
 
         // set new value
-        final var leftPoints = new ArrayList<Point2D>();
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
-        leftPoints.add(Point2D.create());
-
-        final var rightPoints = new ArrayList<Point2D>();
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
-        rightPoints.add(Point2D.create());
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
 
         er.setLeftAndRightPoints(leftPoints, rightPoints);
 
@@ -257,8 +378,18 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertSame(rightPoints, er.getRightPoints());
         assertSame(leftPoints, er.getHomographyEstimator().getInputPoints());
         assertSame(rightPoints, er.getHomographyEstimator().getOutputPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Too few points or lists of different sizes are rejected.
+     */
+    @Test
+    void setLeftAndRightPoints_whenInvalidPoints_throwsIllegalArgumentException() {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
+        final var leftPoints = createPoints();
+        final var rightPoints = createPoints();
+
         final var wrong = new ArrayList<Point2D>();
         assertThrows(IllegalArgumentException.class, () -> er.setLeftAndRightPoints(wrong, rightPoints));
         assertThrows(IllegalArgumentException.class, () -> er.setLeftAndRightPoints(leftPoints, wrong));
@@ -268,136 +399,219 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertThrows(IllegalArgumentException.class, () -> er.setLeftAndRightPoints(leftPoints, rightPoints));
     }
 
+    /**
+     * There are no left intrinsics by default.
+     */
     @Test
-    void testGetSetLeftIntrinsics() throws LockedException {
+    void getLeftIntrinsics_whenDefault_returnsNull() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // initial value
         assertNull(er.getLeftIntrinsics());
+    }
 
-        // set new value
+    /**
+     * Setting the left intrinsics keeps them.
+     */
+    @Test
+    void setLeftIntrinsics_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
         final var leftIntrinsics = new PinholeCameraIntrinsicParameters();
         er.setLeftIntrinsics(leftIntrinsics);
 
-        // check correctness
         assertSame(leftIntrinsics, er.getLeftIntrinsics());
     }
 
+    /**
+     * There are no right intrinsics by default.
+     */
     @Test
-    void testGetSetRightIntrinsics() throws LockedException {
+    void getRightIntrinsics_whenDefault_returnsNull() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // initial value
         assertNull(er.getRightIntrinsics());
+    }
 
-        // set new value
+    /**
+     * Setting the right intrinsics keeps them.
+     */
+    @Test
+    void setRightIntrinsics_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
         final var rightIntrinsics = new PinholeCameraIntrinsicParameters();
         er.setRightIntrinsics(rightIntrinsics);
 
-        // check correctness
         assertSame(rightIntrinsics, er.getRightIntrinsics());
     }
 
+    /**
+     * There is a homography estimator by default.
+     */
     @Test
-    void testGetSetHomographyEstimator() throws LockedException {
+    void getHomographyEstimator_whenDefault_returnsNotNull() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // initial value
         assertNotNull(er.getHomographyEstimator());
+    }
 
-        // set new value
+    /**
+     * Setting a homography estimator keeps it.
+     */
+    @Test
+    void setHomographyEstimator_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
         final var homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create();
         er.setHomographyEstimator(homographyEstimator);
 
-        // check correctness
         assertSame(homographyEstimator, er.getHomographyEstimator());
+    }
 
-        // Force NullPointerException
+    /**
+     * A null homography estimator is rejected.
+     */
+    @Test
+    void setHomographyEstimator_whenNull_throwsNullPointerException() {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
         assertThrows(NullPointerException.class, () -> er.setHomographyEstimator(null));
     }
 
+    /**
+     * The corrector type has a default value.
+     */
     @Test
-    void testGetSetEssentialCameraEstimatorCorrectorType() throws LockedException {
+    void getEssentialCameraEstimatorCorrectorType_whenDefault_returnsDefaultValue() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check initial value
         assertEquals(Corrector.DEFAULT_TYPE, er.getEssentialCameraEstimatorCorrectorType());
+    }
 
-        // set new value
+    /**
+     * Setting the corrector type keeps it.
+     */
+    @Test
+    void setEssentialCameraEstimatorCorrectorType_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
         er.setEssentialCameraEstimatorCorrectorType(CorrectorType.GOLD_STANDARD);
 
-        // check correctness
         assertEquals(CorrectorType.GOLD_STANDARD, er.getEssentialCameraEstimatorCorrectorType());
     }
 
+    /**
+     * The confidence is the one of the homography estimator by default.
+     */
     @Test
-    void testGetSetHomographyConfidence() throws LockedException {
+    void getHomographyConfidence_whenDefault_returnsEstimatorValue() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check default value
         assertEquals(er.getHomographyEstimator().getConfidence(), er.getHomographyConfidence(), 0.0);
-
-        // set new value
-        er.setHomographyConfidence(0.5);
-
-        // check correctness
-        assertEquals(0.5, er.getHomographyConfidence(), 0.0);
-        assertEquals(0.5, er.getHomographyEstimator().getConfidence(), 0.0);
     }
 
+    /**
+     * Setting the confidence updates the homography estimator.
+     */
     @Test
-    void testGetSetHomographyMaxIterations() throws LockedException {
+    void setHomographyConfidence_whenValid_updatesValue() throws LockedException {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check default value
+        er.setHomographyConfidence(HOMOGRAPHY_CONFIDENCE);
+
+        assertEquals(HOMOGRAPHY_CONFIDENCE, er.getHomographyConfidence(), 0.0);
+        assertEquals(HOMOGRAPHY_CONFIDENCE, er.getHomographyEstimator().getConfidence(), 0.0);
+    }
+
+    /**
+     * The maximum iterations are the ones of the homography estimator by default.
+     */
+    @Test
+    void getHomographyMaxIterations_whenDefault_returnsEstimatorValue() {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
         assertEquals(er.getHomographyEstimator().getMaxIterations(), er.getHomographyMaxIterations());
-
-        // set new value
-        er.setHomographyMaxIterations(10);
-
-        // check correctness
-        assertEquals(10, er.getHomographyMaxIterations());
-        assertEquals(10, er.getHomographyEstimator().getMaxIterations());
     }
 
+    /**
+     * Setting the maximum iterations updates the homography estimator.
+     */
     @Test
-    void testIsSetHomographyRefined() throws LockedException {
+    void setHomographyMaxIterations_whenValid_updatesValue() throws LockedException {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check default value
-        final var refined = er.isHomographyRefined();
-        assertEquals(er.getHomographyEstimator().isResultRefined(), er.isHomographyRefined());
+        er.setHomographyMaxIterations(HOMOGRAPHY_MAX_ITERATIONS);
 
-        // set new value
+        assertEquals(HOMOGRAPHY_MAX_ITERATIONS, er.getHomographyMaxIterations());
+        assertEquals(HOMOGRAPHY_MAX_ITERATIONS, er.getHomographyEstimator().getMaxIterations());
+    }
+
+    /**
+     * The refinement flag is the one of the homography estimator by default.
+     */
+    @Test
+    void isHomographyRefined_whenDefault_returnsEstimatorValue() {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
+        assertEquals(er.getHomographyEstimator().isResultRefined(), er.isHomographyRefined());
+    }
+
+    /**
+     * Setting the refinement flag updates the homography estimator.
+     */
+    @Test
+    void setHomographyRefined_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
+        final var refined = er.isHomographyRefined();
+
         er.setHomographyRefined(!refined);
 
-        // check correctness
         assertEquals(!refined, er.isHomographyRefined());
         assertEquals(!refined, er.getHomographyEstimator().isResultRefined());
     }
 
+    /**
+     * The covariance flag is the one of the homography estimator by default.
+     */
     @Test
-    void testIsSetHomographyCovarianceKept() throws LockedException {
+    void isHomographyCovarianceKept_whenDefault_returnsEstimatorValue() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check default value
-        final var covarianceKept = er.isHomographyCovarianceKept();
         assertEquals(er.getHomographyEstimator().isCovarianceKept(), er.isHomographyCovarianceKept());
+    }
 
-        // set new value
+    /**
+     * Setting the covariance flag updates the homography estimator.
+     */
+    @Test
+    void setHomographyCovarianceKept_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
+        final var covarianceKept = er.isHomographyCovarianceKept();
+
         er.setHomographyCovarianceKept(!covarianceKept);
 
-        // check correctness
         assertEquals(!covarianceKept, er.isHomographyCovarianceKept());
         assertEquals(!covarianceKept, er.getHomographyEstimator().isCovarianceKept());
     }
 
+    /**
+     * There are no quality scores by default.
+     */
     @Test
-    void testGetSetQualityScores() throws LockedException {
+    void getQualityScores_whenDefault_returnsNull() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check default value
         assertNull(er.getQualityScores());
+    }
+
+    /**
+     * Setting quality scores on a PROSAC estimator keeps them.
+     */
+    @Test
+    void setQualityScores_whenValid_updatesValue() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
         // set new estimator
         final var homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(
@@ -411,29 +625,61 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
 
         // check correctness
         assertSame(qualityScores, er.getQualityScores());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Too few quality scores are rejected.
+     */
+    @Test
+    void setQualityScores_whenTooFewScores_throwsIllegalArgumentException() throws LockedException {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
+        final var homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(
+                RobustEstimatorMethod.PROSAC);
+        er.setHomographyEstimator(homographyEstimator);
+
         final var wrong = new double[1];
         assertThrows(IllegalArgumentException.class, () -> er.setQualityScores(wrong));
     }
 
+    /**
+     * There is no listener by default.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsNull() {
         final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
 
-        // check default value
         assertNull(er.getListener());
-
-        // set new value
-        er.setListener(this);
-
-        // check correctness
-        assertSame(this, er.getListener());
     }
 
+    /**
+     * Setting a listener keeps it.
+     */
     @Test
-    void testEstimateAndReconstruct() throws InvalidPairOfCamerasException, AlgebraException, CameraException,
-            LockedException, NotReadyException, NotAvailableException {
+    void setListener_whenValid_updatesValue() {
+        final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();
+
+        er.setListener(listener);
+
+        assertSame(listener, er.getListener());
+    }
+
+    /**
+     * A planar scene is reconstructed and the listener is notified while the instance is locked.
+     */
+    @Test
+    void estimateAndReconstruct_whenPlanarScene_reconstructsPointsAndNotifiesListener()
+            throws InvalidPairOfCamerasException, AlgebraException, CameraException, LockedException,
+            NotReadyException, NotAvailableException {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any());
+
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -580,11 +826,11 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
             }
 
             final var er = new PlanarBestFundamentalMatrixEstimatorAndReconstructor(projectedPoints1, projectedPoints2,
-                    intrinsic1, intrinsic2, this);
+                    intrinsic1, intrinsic2, listener);
 
-            reset();
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
+            clearInvocations(listener);
+            verify(listener, never()).onEstimateStart(any());
+            verify(listener, never()).onEstimateEnd(any());
             assertFalse(er.isLocked());
             assertTrue(er.isReady());
 
@@ -595,8 +841,8 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
             }
 
             // check correctness
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
+            verify(listener).onEstimateStart(er);
+            verify(listener).onEstimateEnd(er);
             assertFalse(er.isLocked());
 
             // check correctness of homography
@@ -654,18 +900,15 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertTrue(numValid > 0);
     }
 
-    @Override
-    public void onEstimateStart(final PlanarBestFundamentalMatrixEstimatorAndReconstructor estimatorAndReconstructor) {
-        estimateStart++;
-        checkLocked(estimatorAndReconstructor);
-    }
-
-    @Override
-    public void onEstimateEnd(final PlanarBestFundamentalMatrixEstimatorAndReconstructor estimatorAndReconstructor) {
-        estimateEnd++;
-        checkLocked(estimatorAndReconstructor);
-    }
-
+    /**
+     * Checks whether two fundamental matrices are equal up to scale.
+     *
+     * @param fundamentalMatrix1 first matrix, which gets normalized.
+     * @param fundamentalMatrix2 second matrix, which gets normalized.
+     * @return true if both matrices are equal up to sign once normalized.
+     * @throws NotAvailableException if a matrix is not available.
+     * @throws NotReadyException     if a matrix cannot be normalized.
+     */
     private static boolean areEqualUpToScale(
             final FundamentalMatrix fundamentalMatrix1, final FundamentalMatrix fundamentalMatrix2)
             throws NotAvailableException, NotReadyException {
@@ -681,11 +924,27 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         return f1.equals(f2a, ABSOLUTE_ERROR) || f1.equals(f2b, ABSOLUTE_ERROR);
     }
 
-    private void reset() {
-        estimateStart = estimateEnd = 0;
+    /**
+     * Creates the minimum amount of points accepted by the estimator.
+     *
+     * @return new list of points.
+     */
+    private static ArrayList<Point2D> createPoints() {
+        final var points = new ArrayList<Point2D>();
+        points.add(Point2D.create());
+        points.add(Point2D.create());
+        points.add(Point2D.create());
+        points.add(Point2D.create());
+        return points;
     }
 
-    private static void checkLocked(final PlanarBestFundamentalMatrixEstimatorAndReconstructor estimatorAndReconstructor) {
+    /**
+     * Checks that the instance is locked and rejects any change.
+     *
+     * @param estimatorAndReconstructor instance running an estimation.
+     */
+    private static void assertLocked(
+            final PlanarBestFundamentalMatrixEstimatorAndReconstructor estimatorAndReconstructor) {
         assertThrows(LockedException.class, () -> estimatorAndReconstructor.setLeftPoints(null));
         assertThrows(LockedException.class, () -> estimatorAndReconstructor.setRightPoints(null));
         assertThrows(LockedException.class,
@@ -695,8 +954,10 @@ class PlanarBestFundamentalMatrixEstimatorAndReconstructorTest implements
         assertThrows(LockedException.class, () -> estimatorAndReconstructor.setHomographyEstimator(null));
         assertThrows(LockedException.class,
                 () -> estimatorAndReconstructor.setEssentialCameraEstimatorCorrectorType(null));
-        assertThrows(LockedException.class, () -> estimatorAndReconstructor.setHomographyConfidence(0.5));
-        assertThrows(LockedException.class, () -> estimatorAndReconstructor.setHomographyMaxIterations(10));
+        assertThrows(LockedException.class,
+                () -> estimatorAndReconstructor.setHomographyConfidence(HOMOGRAPHY_CONFIDENCE));
+        assertThrows(LockedException.class,
+                () -> estimatorAndReconstructor.setHomographyMaxIterations(HOMOGRAPHY_MAX_ITERATIONS));
         assertThrows(LockedException.class, () -> estimatorAndReconstructor.setHomographyRefined(true));
         assertThrows(LockedException.class, () -> estimatorAndReconstructor.setHomographyCovarianceKept(true));
         assertThrows(LockedException.class, () -> estimatorAndReconstructor.setQualityScores(null));

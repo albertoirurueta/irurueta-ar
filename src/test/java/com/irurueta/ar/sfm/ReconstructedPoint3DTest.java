@@ -24,11 +24,23 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
+/**
+ * Tests {@link ReconstructedPoint3D}.
+ */
 class ReconstructedPoint3DTest {
 
+    /** Quality score set on the instances under test. */
+    private static final double NEW_QUALITY_SCORE = 5.0;
+
+    /**
+     * Checks the values of a newly created instance.
+     */
     @Test
-    void testConstructor() {
+    void constructor_whenNoArguments_setsDefaultValues() {
         final var rp = new ReconstructedPoint3D();
 
         // check default values
@@ -39,88 +51,131 @@ class ReconstructedPoint3DTest {
         assertNull(rp.getColorData());
     }
 
+    /**
+     * Checks the default identifier.
+     */
     @Test
-    void testGetSetId() {
+    void getId_whenDefault_returnsNull() {
         final var rp = new ReconstructedPoint3D();
 
-        // check default value
         assertNull(rp.getId());
+    }
 
-        // set new value
+    /**
+     * Checks that the identifier can be modified.
+     */
+    @Test
+    void setId_whenValid_updatesValue() {
+        final var rp = new ReconstructedPoint3D();
+
         rp.setId("id");
 
-        // check correctness
         assertEquals("id", rp.getId());
     }
 
+    /**
+     * Checks the default point.
+     */
     @Test
-    void testGetSetPoint() {
+    void getPoint_whenDefault_returnsNull() {
         final var rp = new ReconstructedPoint3D();
 
-        // check default value
         assertNull(rp.getPoint());
+    }
 
-        // set new value
+    /**
+     * Checks that the point can be modified.
+     */
+    @Test
+    void setPoint_whenValid_updatesValue() {
+        final var rp = new ReconstructedPoint3D();
+
         final var p = Point3D.create();
         rp.setPoint(p);
 
-        // check correctness
         assertSame(p, rp.getPoint());
     }
 
+    /**
+     * Checks the default quality score.
+     */
     @Test
-    void testGetSetQualityScore() {
+    void getQualityScore_whenDefault_returnsDefaultValue() {
         final var rp = new ReconstructedPoint3D();
 
-        // check default value
         assertEquals(ReconstructedPoint3D.DEFAULT_QUALITY_SCORE, rp.getQualityScore(), 0.0);
-
-        // set new value
-        rp.setQualityScore(5.0);
-
-        // check correctness
-        assertEquals(5.0, rp.getQualityScore(), 0.0);
     }
 
+    /**
+     * Checks that the quality score can be modified.
+     */
     @Test
-    void testGetSetCovariance() throws WrongSizeException {
+    void setQualityScore_whenValid_updatesValue() {
         final var rp = new ReconstructedPoint3D();
 
-        // check default value
-        assertNull(rp.getCovariance());
+        rp.setQualityScore(NEW_QUALITY_SCORE);
 
-        // set new value
+        assertEquals(NEW_QUALITY_SCORE, rp.getQualityScore(), 0.0);
+    }
+
+    /**
+     * Checks the default covariance.
+     */
+    @Test
+    void getCovariance_whenDefault_returnsNull() {
+        final var rp = new ReconstructedPoint3D();
+
+        assertNull(rp.getCovariance());
+    }
+
+    /**
+     * Checks that the covariance can be modified.
+     */
+    @Test
+    void setCovariance_whenValid_updatesValue() throws WrongSizeException {
+        final var rp = new ReconstructedPoint3D();
+
         final var cov = new Matrix(3, 3);
         rp.setCovariance(cov);
 
-        // check correctness
         assertSame(cov, rp.getCovariance());
     }
 
+    /**
+     * Checks the default color data.
+     */
     @Test
-    void testGetSetColorData() {
+    void getColorData_whenDefault_returnsNull() {
         final var rp = new ReconstructedPoint3D();
 
-        // check default value
         assertNull(rp.getColorData());
+    }
 
-        // set new value
-        final var data = new CustomPointColorData();
+    /**
+     * Checks that the color data can be modified.
+     */
+    @Test
+    void setColorData_whenValid_updatesValue() {
+        final var rp = new ReconstructedPoint3D();
+
+        final var data = createPointColorData();
         rp.setColorData(data);
 
-        // check correctness
         assertSame(data, rp.getColorData());
     }
 
+    /**
+     * Checks that all values survive serialization and deserialization.
+     */
     @Test
-    void testSerializeDeserialize() throws WrongSizeException, IOException, ClassNotFoundException {
+    void serialize_whenAllValuesSet_preservesValues() throws WrongSizeException, IOException, ClassNotFoundException {
         final var rp1 = new ReconstructedPoint3D();
 
         // set values
         rp1.setId("id");
         final var p = Point3D.create();
         rp1.setPoint(p);
-        rp1.setQualityScore(5.0);
+        rp1.setQualityScore(NEW_QUALITY_SCORE);
         final var cov = new Matrix(3, 3);
         rp1.setCovariance(cov);
         final var data = new CustomPointColorData();
@@ -129,7 +184,7 @@ class ReconstructedPoint3DTest {
         // check
         assertEquals("id", rp1.getId());
         assertSame(p, rp1.getPoint());
-        assertEquals(5.0, rp1.getQualityScore(), 0.0);
+        assertEquals(NEW_QUALITY_SCORE, rp1.getQualityScore(), 0.0);
         assertSame(cov, rp1.getCovariance());
 
         // serialize and deserialize
@@ -143,8 +198,26 @@ class ReconstructedPoint3DTest {
         assertEquals(rp1.getCovariance(), rp2.getCovariance());
     }
 
-    public static class CustomPointColorData extends PointColorData {
+    /**
+     * Creates a color data mock that runs the real constructor and concrete methods.
+     *
+     * @return a new color data mock.
+     */
+    private static PointColorData createPointColorData() {
+        return mock(PointColorData.class, withSettings().useConstructor().defaultAnswer(CALLS_REAL_METHODS));
+    }
 
+    /**
+     * Serializable color data. A Mockito mock is not reliably serializable, so serialization tests use this subclass.
+     */
+    private static final class CustomPointColorData extends PointColorData {
+
+        /**
+         * Does nothing, since averaging is not exercised by these tests.
+         *
+         * @param other  color data to be averaged with this instance.
+         * @param result instance where the average would be stored.
+         */
         @Override
         public void average(final PointColorData other, final PointColorData result) {
             // no action needed

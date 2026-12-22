@@ -35,33 +35,95 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Tests for {@link DualAbsoluteQuadric}.
+ */
 class DualAbsoluteQuadricTest {
 
+    /**
+     * Minimum value of random parameters.
+     */
     private static final double MIN_RANDOM_VALUE = -10.0;
+    /**
+     * Maximum value of random parameters.
+     */
     private static final double MAX_RANDOM_VALUE = 10.0;
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /**
+     * Minimum random skewness.
+     */
     private static final double MIN_SKEWNESS = -1.0;
+    /**
+     * Maximum random skewness.
+     */
     private static final double MAX_SKEWNESS = 1.0;
 
+    /**
+     * Minimum random principal point coordinate.
+     */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+    /**
+     * Maximum random principal point coordinate.
+     */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /**
+     * Tolerance used to compare values.
+     */
     private static final double ABSOLUTE_ERROR = 1e-8;
+    /**
+     * Large tolerance used to compare values.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-6;
 
+    /**
+     * Number of rows of an image of absolute conic matrix.
+     */
     private static final int IAC_ROWS = 3;
+    /**
+     * Number of columns of an image of absolute conic matrix.
+     */
     private static final int IAC_COLS = 3;
 
+    /**
+     * Number of rows of a dual absolute quadric matrix.
+     */
     private static final int DAQ_ROWS = 4;
+    /**
+     * Number of columns of a dual absolute quadric matrix.
+     */
     private static final int DAQ_COLS = 4;
 
+    /**
+     * Number of repetitions of randomized tests.
+     */
     private static final int TIMES = 1000;
 
+    /**
+     * Index of the last row and column of a dual absolute quadric matrix.
+     */
+    private static final int DAQ_LAST_INDEX = 3;
+
+    /**
+     * Expected D coefficient of the plane obtained from a first degree polynomial.
+     */
+    private static final double FIRST_DEGREE_PLANE_D = 0.5;
+
+    /**
+     * Checks every constructor.
+     */
     @Test
-    void testConstructor() throws AlgebraException, InvalidTransformationException {
+    void constructor_whenValidArguments_createsExpectedQuadric()
+            throws AlgebraException, InvalidTransformationException {
         var succeeded = 0;
 
         try {
@@ -88,16 +150,16 @@ class DualAbsoluteQuadricTest {
 
             // test constructor from parameters
             final var randomizer = new UniformRandomizer();
-            final double a = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double b = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double c = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double d = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double e = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double f = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double g = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double h = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double i = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            final double j = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var a = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var b = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var c = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var d = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var e = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var f = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var g = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var h = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var i = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+            final var j = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
             daq = new DualAbsoluteQuadric(a, b, c, d, e, f, g, h, i, j);
 
@@ -141,9 +203,9 @@ class DualAbsoluteQuadricTest {
 
             var daqMatrix = new Matrix(DAQ_ROWS, DAQ_COLS);
             daqMatrix.setSubmatrix(0, 0, 2, 2, diacMatrix);
-            daqMatrix.setSubmatrix(0, 3, 2, 3,
+            daqMatrix.setSubmatrix(0, DAQ_LAST_INDEX, 2, DAQ_LAST_INDEX,
                     diacMatrix.multiplyAndReturnNew(planeAtInfinityDirectorVector).multiplyByScalarAndReturnNew(-1.0));
-            daqMatrix.setSubmatrix(3, 0, 3, 2,
+            daqMatrix.setSubmatrix(DAQ_LAST_INDEX, 0, DAQ_LAST_INDEX, 2,
                     diacMatrix.multiplyAndReturnNew(planeAtInfinityDirectorVector).multiplyByScalarAndReturnNew(-1.0)
                             .transposeAndReturnNew());
             daqMatrix.setElementAt(3, 3,
@@ -182,9 +244,9 @@ class DualAbsoluteQuadricTest {
             daqMatrix2 = daq.asMatrix();
 
             daqMatrix = Matrix.identity(DAQ_ROWS, DAQ_COLS);
-            daqMatrix.setSubmatrix(0, 3, 2, 3,
+            daqMatrix.setSubmatrix(0, DAQ_LAST_INDEX, 2, DAQ_LAST_INDEX,
                     planeAtInfinityDirectorVector.multiplyByScalarAndReturnNew(-1.0));
-            daqMatrix.setSubmatrix(3, 0, 3, 2,
+            daqMatrix.setSubmatrix(DAQ_LAST_INDEX, 0, DAQ_LAST_INDEX, 2,
                     planeAtInfinityDirectorVector.multiplyByScalarAndReturnNew(-1.0).transposeAndReturnNew());
             daqMatrix.setElementAt(3, 3, planeAtInfinityDirectorVector.transposeAndReturnNew()
                     .multiplyAndReturnNew(planeAtInfinityDirectorVector).getElementAtIndex(0));
@@ -210,7 +272,7 @@ class DualAbsoluteQuadricTest {
         daq.normalize();
 
         // check correctness
-        var daqMatrix = Matrix.identity(4, 4);
+        var daqMatrix = Matrix.identity(DAQ_ROWS, DAQ_COLS);
         daqMatrix.setElementAt(3, 3, 0.0);
         daqMatrix.multiplyByScalar(1.0 / Utils.normF(daqMatrix));
 
@@ -218,14 +280,14 @@ class DualAbsoluteQuadricTest {
         assertTrue(daqMatrix2.equals(daqMatrix, ABSOLUTE_ERROR));
 
         // test with random transformation
-        var t = Matrix.createWithUniformRandomValues(4, 4, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var t = Matrix.createWithUniformRandomValues(DAQ_ROWS, DAQ_COLS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         transformation = new ProjectiveTransformation3D(t);
 
         daq = new DualAbsoluteQuadric(transformation);
         daq.normalize();
 
         // check correctness
-        var i = Matrix.identity(4, 4);
+        final var i = Matrix.identity(DAQ_ROWS, DAQ_COLS);
         i.setElementAt(3, 3, 0.0);
         daqMatrix = t.multiplyAndReturnNew(i).multiplyAndReturnNew(t.transposeAndReturnNew());
         daqMatrix.multiplyByScalar(1.0 / Utils.normF(daqMatrix));
@@ -234,48 +296,63 @@ class DualAbsoluteQuadricTest {
         assertTrue(daqMatrix2.equals(daqMatrix, ABSOLUTE_ERROR));
     }
 
+    /**
+     * Checks that the default transformation generates the default quadric.
+     */
     @Test
-    void testGetSetMetricToProjectiveTransformation() throws InvalidTransformationException, AlgebraException {
+    void getMetricToProjectiveTransformation_whenDefault_returnsDefaultValue()
+            throws InvalidTransformationException, AlgebraException {
         final var daq = new DualAbsoluteQuadric();
 
         // check initial value
-        var transformation = daq.getMetricToProjectiveTransformation();
+        final var transformation = daq.getMetricToProjectiveTransformation();
         transformation.normalize();
 
         daq.normalize();
-        var daqMatrix = daq.asMatrix();
+        final var daqMatrix = daq.asMatrix();
 
-        var t = transformation.asMatrix();
-        final var ident = Matrix.identity(4, 4);
+        final var t = transformation.asMatrix();
+        final var ident = Matrix.identity(DAQ_ROWS, DAQ_COLS);
         ident.setElementAt(3, 3, 0.0);
 
-        var daqMatrix2 = t.multiplyAndReturnNew(ident).multiplyAndReturnNew(t.transposeAndReturnNew());
+        final var daqMatrix2 = t.multiplyAndReturnNew(ident).multiplyAndReturnNew(t.transposeAndReturnNew());
         daqMatrix2.multiplyByScalar(1.0 / Utils.normF(daqMatrix2));
 
         assertTrue(daqMatrix.equals(daqMatrix2, ABSOLUTE_ERROR));
+    }
+
+    /**
+     * Checks that a new transformation updates the quadric.
+     */
+    @Test
+    void setMetricToProjectiveTransformation_whenValid_updatesValue()
+            throws InvalidTransformationException, AlgebraException {
+        final var daq = new DualAbsoluteQuadric();
+        final var ident = Matrix.identity(DAQ_ROWS, DAQ_COLS);
+        ident.setElementAt(3, 3, 0.0);
 
         // set random transformation (from an orthonormal matrix)
 
-        final var m = Matrix.createWithUniformRandomValues(4, 4, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        final var m = Matrix.createWithUniformRandomValues(DAQ_ROWS, DAQ_COLS, MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         m.setElementAt(3, 3, 1.0);
         final var decomposer = new SingularValueDecomposer(m);
         decomposer.decompose();
-        t = decomposer.getU();
+        final var t = decomposer.getU();
 
         final var w = decomposer.getSingularValues();
-        for (var i = 0; i < 3; i++) {
+        for (var i = 0; i < DAQ_LAST_INDEX; i++) {
             final var scalar = Math.sqrt(w[i]);
-            for (var j = 0; j < 4; j++) {
+            for (var j = 0; j < DAQ_ROWS; j++) {
                 t.setElementAt(j, i, scalar * t.getElementAt(j, i));
             }
         }
 
-        transformation = new ProjectiveTransformation3D(t);
+        final var transformation = new ProjectiveTransformation3D(t);
 
         daq.setMetricToProjectiveTransformation(transformation);
         daq.normalize();
 
-        daqMatrix = daq.asMatrix();
+        final var daqMatrix = daq.asMatrix();
 
         // check correctness
         final var transformation2 = daq.getMetricToProjectiveTransformation();
@@ -288,7 +365,7 @@ class DualAbsoluteQuadricTest {
         final var t2 = transformation2.asMatrix();
         final var t3 = transformation3.asMatrix();
 
-        daqMatrix2 = t2.multiplyAndReturnNew(ident).multiplyAndReturnNew(t2.transposeAndReturnNew());
+        final var daqMatrix2 = t2.multiplyAndReturnNew(ident).multiplyAndReturnNew(t2.transposeAndReturnNew());
         daqMatrix2.multiplyByScalar(1.0 / Utils.normF(daqMatrix2));
 
         final var daqMatrix3 = t3.multiplyAndReturnNew(ident).multiplyAndReturnNew(t3.transposeAndReturnNew());
@@ -298,8 +375,11 @@ class DualAbsoluteQuadricTest {
         assertTrue(daqMatrix.equals(daqMatrix3, ABSOLUTE_ERROR));
     }
 
+    /**
+     * Checks that the plane is recovered when it is close to the origin.
+     */
     @Test
-    void testGetPlaneAtInfinityWhenPlaneIsCloseToTheOrigin() throws InvalidPlaneAtInfinityException {
+    void getPlaneAtInfinity_whenPlaneIsCloseToTheOrigin_returnsPlane() throws InvalidPlaneAtInfinityException {
         final var diac = new DualImageOfAbsoluteConic(new PinholeCameraIntrinsicParameters(
                 22.7, 41.0, 75.0, 3.0, 0.5));
         diac.normalize();
@@ -314,8 +394,11 @@ class DualAbsoluteQuadricTest {
         }
     }
 
+    /**
+     * Checks that a non singular quadric is rejected.
+     */
     @Test
-    void testGetPlaneAtInfinityWhenQuadricIsNotValid() {
+    void getPlaneAtInfinity_whenQuadricIsNotValid_throwsInvalidPlaneAtInfinityException() {
         final var diac = new DualImageOfAbsoluteConic(new PinholeCameraIntrinsicParameters(
                 22.7, 41.0, 75.0, 3.0, 0.5));
         diac.normalize();
@@ -330,8 +413,11 @@ class DualAbsoluteQuadricTest {
         }
     }
 
+    /**
+     * Checks that a non singular quadric with large plane coefficients is rejected.
+     */
     @Test
-    void testGetPlaneAtInfinityWhenQuadricWithLargePlaneIsNotValid() {
+    void getPlaneAtInfinity_whenQuadricWithLargePlaneIsNotValid_throwsInvalidPlaneAtInfinityException() {
         // the plane is not tangent to the quadric for any of these values of j. When the plane coefficients are
         // large, j becomes negligible compared with the other parameters, but it does not make the quadric valid
         for (final var j : new double[]{1e-9, 1e-3, 1.0}) {
@@ -341,8 +427,11 @@ class DualAbsoluteQuadricTest {
         }
     }
 
+    /**
+     * Checks the plane obtained from a first degree polynomial.
+     */
     @Test
-    void testGetPlaneAtInfinityWhenPolynomialIsFirstDegree() throws InvalidPlaneAtInfinityException {
+    void getPlaneAtInfinity_whenPolynomialIsFirstDegree_returnsPlane() throws InvalidPlaneAtInfinityException {
         // j is zero, so the plane is obtained from a first degree polynomial, as before scaling was introduced
         final var daq = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0);
 
@@ -351,11 +440,14 @@ class DualAbsoluteQuadricTest {
         assertEquals(-1.0, planeAtInfinity.getA(), 0.0);
         assertEquals(0.0, planeAtInfinity.getB(), 0.0);
         assertEquals(0.0, planeAtInfinity.getC(), 0.0);
-        assertEquals(0.5, planeAtInfinity.getD(), 0.0);
+        assertEquals(FIRST_DEGREE_PLANE_D, planeAtInfinity.getD(), 0.0);
     }
 
+    /**
+     * Checks that non finite parameters are rejected.
+     */
     @Test
-    void testGetPlaneAtInfinityWhenParametersAreNotFinite() {
+    void getPlaneAtInfinity_whenParametersAreNotFinite_throwsInvalidPlaneAtInfinityException() {
         for (final var value : new double[]{Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
             final var withG = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, value, 0.0, 0.0, 1.0);
             final var withJ = new DualAbsoluteQuadric(1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, value);
@@ -365,8 +457,11 @@ class DualAbsoluteQuadricTest {
         }
     }
 
+    /**
+     * Checks setting both the conic and the plane at infinity.
+     */
     @Test
-    void testSetDualImageOfAbsoluteConicAndPlaneAtInfinity() throws AlgebraException {
+    void setDualImageOfAbsoluteConicAndPlaneAtInfinity_whenValid_updatesQuadric() throws AlgebraException {
         var succeeded = 0;
 
         try {
@@ -405,9 +500,9 @@ class DualAbsoluteQuadricTest {
 
             final var daqMatrix = new Matrix(DAQ_ROWS, DAQ_COLS);
             daqMatrix.setSubmatrix(0, 0, 2, 2, diacMatrix);
-            daqMatrix.setSubmatrix(0, 3, 2, 3,
+            daqMatrix.setSubmatrix(0, DAQ_LAST_INDEX, 2, DAQ_LAST_INDEX,
                     diacMatrix.multiplyAndReturnNew(planeAtInfinityDirectorVector).multiplyByScalarAndReturnNew(-1.0));
-            daqMatrix.setSubmatrix(3, 0, 3, 2,
+            daqMatrix.setSubmatrix(DAQ_LAST_INDEX, 0, DAQ_LAST_INDEX, 2,
                     diacMatrix.multiplyAndReturnNew(planeAtInfinityDirectorVector).multiplyByScalarAndReturnNew(-1.0)
                             .transposeAndReturnNew());
             daqMatrix.setElementAt(3, 3, planeAtInfinityDirectorVector.transposeAndReturnNew().
@@ -431,8 +526,11 @@ class DualAbsoluteQuadricTest {
         assertTrue(succeeded > 0);
     }
 
+    /**
+     * Checks setting the dual image of absolute conic.
+     */
     @Test
-    void testGetSetDualImageOfAbsoluteConic() throws AlgebraException {
+    void setDualImageOfAbsoluteConic_whenValid_updatesValue() throws AlgebraException {
         var succeeded = 0;
 
         try {
@@ -476,8 +574,11 @@ class DualAbsoluteQuadricTest {
         assertTrue(succeeded > 0);
     }
 
+    /**
+     * Checks setting the plane at infinity.
+     */
     @Test
-    void testGetSetPlaneAtInfinity() throws AlgebraException {
+    void setPlaneAtInfinity_whenValid_updatesValue() throws AlgebraException {
         var succeeded = 0;
 
         try {
@@ -504,9 +605,9 @@ class DualAbsoluteQuadricTest {
                 planeAtInfinityDirectorVector.multiplyByScalar(1.0 / planeAtInfinity.getD());
 
                 final var daqMatrix = Matrix.identity(DAQ_ROWS, DAQ_COLS);
-                daqMatrix.setSubmatrix(0, 3, 2, 3,
+                daqMatrix.setSubmatrix(0, DAQ_LAST_INDEX, 2, DAQ_LAST_INDEX,
                         planeAtInfinityDirectorVector.multiplyByScalarAndReturnNew(-1.0));
-                daqMatrix.setSubmatrix(3, 0, 3, 2,
+                daqMatrix.setSubmatrix(DAQ_LAST_INDEX, 0, DAQ_LAST_INDEX, 2,
                         planeAtInfinityDirectorVector.multiplyByScalarAndReturnNew(-1.0).transposeAndReturnNew());
                 daqMatrix.setElementAt(3, 3, planeAtInfinityDirectorVector.transposeAndReturnNew()
                         .multiplyAndReturnNew(planeAtInfinityDirectorVector).getElementAtIndex(0));
@@ -531,8 +632,11 @@ class DualAbsoluteQuadricTest {
         assertTrue(succeeded > 0);
     }
 
+    /**
+     * Checks that the quadric is singular.
+     */
     @Test
-    void testDeterminant() throws AlgebraException {
+    void determinant_whenBuiltFromConicAndPlane_isZero() throws AlgebraException {
         // check that the Dual Absolute Quadric always is singular (determinant
         // is zero)
         final var randomizer = new UniformRandomizer();
@@ -566,8 +670,11 @@ class DualAbsoluteQuadricTest {
         assertEquals(0.0, det, ABSOLUTE_ERROR);
     }
 
+    /**
+     * Checks the copy constructor and the copy method.
+     */
     @Test
-    void testCopyConstructorAndCopy() {
+    void copy_whenCopyConstructorOrCopy_returnsIndependentEqualInstance() {
         final var randomizer = new UniformRandomizer();
         final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -640,8 +747,11 @@ class DualAbsoluteQuadricTest {
         assertEquals(originalA + 1.0, copy3.getA(), 0.0);
     }
 
+    /**
+     * Checks copying through a parent class reference.
+     */
     @Test
-    void testCopyThroughParentReference() {
+    void copy_whenInvokedThroughParentReference_keepsType() {
         final var randomizer = new UniformRandomizer();
         final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -654,7 +764,7 @@ class DualAbsoluteQuadricTest {
         final var vi = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vj = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
 
-        final DualQuadric original = new DualAbsoluteQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
+        final var original = new DualAbsoluteQuadric(va, vb, vc, vd, ve, vf, vg, vh, vi, vj);
         final var copy = original.copy();
 
         assertNotSame(original, copy);
@@ -671,8 +781,11 @@ class DualAbsoluteQuadricTest {
         assertEquals(original.getJ(), copy.getJ(), 0.0);
     }
 
+    /**
+     * Checks copying values between instances in both directions.
+     */
     @Test
-    void testCopyFromAndCopyTo() {
+    void copyFrom_whenSameType_copiesAllValues() {
         final var randomizer = new UniformRandomizer();
         final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -724,8 +837,11 @@ class DualAbsoluteQuadricTest {
         assertEquals(original.isNormalized(), target.isNormalized());
     }
 
+    /**
+     * Checks that a parent class instance cannot be copied.
+     */
     @Test
-    void testCopyFromParentClass() {
+    void copyFrom_whenParentClassInstance_throwsIllegalArgumentException() {
         final var randomizer = new UniformRandomizer();
         final var va = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         final var vb = randomizer.nextDouble(MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
@@ -755,8 +871,11 @@ class DualAbsoluteQuadricTest {
         assertEquals(vj, instance.getJ(), 0.0);
     }
 
+    /**
+     * Checks that serialization preserves the quadric.
+     */
     @Test
-    void testSerializeDeserialize() throws IOException, ClassNotFoundException {
+    void serialize_whenDeserialized_preservesValues() throws IOException, ClassNotFoundException {
         // create from DIAC and plane at infinity
         final var randomizer = new UniformRandomizer();
         final var horizontalFocalLength = randomizer.nextDouble(MIN_FOCAL_LENGTH, MAX_FOCAL_LENGTH);

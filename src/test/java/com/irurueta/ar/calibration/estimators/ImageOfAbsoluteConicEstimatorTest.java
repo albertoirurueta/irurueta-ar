@@ -18,19 +18,33 @@ package com.irurueta.ar.calibration.estimators;
 import com.irurueta.geometry.ProjectiveTransformation2D;
 import com.irurueta.geometry.Transformation2D;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Tests for the factory methods of {@link ImageOfAbsoluteConicEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
 class ImageOfAbsoluteConicEstimatorTest {
 
-    @Test
-    void testCreate() {
-        // test without parameters
-        var estimator = ImageOfAbsoluteConicEstimator.create();
+    /**
+     * Listener assigned to the estimators under test.
+     */
+    @Mock
+    private ImageOfAbsoluteConicEstimatorListener listener;
 
-        // check correctness
+    /**
+     * Checks the estimator created without arguments.
+     */
+    @Test
+    void create_whenNoArguments_returnsDefaultEstimator() {
+        final var estimator = ImageOfAbsoluteConicEstimator.create();
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
@@ -45,29 +59,14 @@ class ImageOfAbsoluteConicEstimatorTest {
         assertFalse(estimator.isReady());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ESTIMATOR_TYPE, estimator.getType());
         assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
+    }
 
-        // test with listener
-        final var listener = new ImageOfAbsoluteConicEstimatorListener() {
-
-            @Override
-            public void onEstimateStart(final ImageOfAbsoluteConicEstimator estimator) {
-                // no action needed
-            }
-
-            @Override
-            public void onEstimateEnd(final ImageOfAbsoluteConicEstimator estimator) {
-                // no action needed
-            }
-
-            @Override
-            public void onEstimationProgressChange(
-                    final ImageOfAbsoluteConicEstimator estimator, final float progress) {
-                // no action needed
-            }
-        };
-        estimator = ImageOfAbsoluteConicEstimator.create(listener);
-
-        // check correctness
+    /**
+     * Checks the estimator created with a listener.
+     */
+    @Test
+    void create_whenListener_returnsDefaultEstimatorWithListener() {
+        final var estimator = ImageOfAbsoluteConicEstimator.create(listener);
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
                 estimator.isPrincipalPointAtOrigin());
@@ -82,230 +81,318 @@ class ImageOfAbsoluteConicEstimatorTest {
         assertFalse(estimator.isReady());
         assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ESTIMATOR_TYPE, estimator.getType());
         assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
+    }
 
-        // test with homographies
+    /**
+     * Checks the estimator created with homographies.
+     */
+    @Test
+    void create_whenHomographies_returnsReadyEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicEstimator.create(homographies);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertNull(estimator.getListener());
+        assertSame(homographies, estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertTrue(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ESTIMATOR_TYPE, estimator.getType());
+        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+    }
+
+    /**
+     * Checks that empty homographies are rejected.
+     */
+    @Test
+    void create_whenEmptyHomographies_throwsIllegalArgumentException() {
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies));
+    }
+
+    /**
+     * Checks the estimator created with homographies and a listener.
+     */
+    @Test
+    void create_whenHomographiesAndListener_returnsReadyEstimatorWithListener() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicEstimator.create(homographies, listener);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertSame(listener, estimator.getListener());
+        assertSame(homographies, estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertTrue(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ESTIMATOR_TYPE, estimator.getType());
+        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks that empty homographies are rejected.
+     */
+    @Test
+    void create_whenEmptyHomographiesAndListener_throwsIllegalArgumentException() {
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        assertThrows(IllegalArgumentException.class,
+                () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies, listener));
+    }
+
+    /**
+     * Checks the estimator created with the LMSE type.
+     */
+    @Test
+    void create_whenLmseType_returnsLmseEstimator() {
+        final var estimator = ImageOfAbsoluteConicEstimator.create(
+                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertNull(estimator.getListener());
+        assertNull(estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertFalse(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
+        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the estimator created with the weighted type.
+     */
+    @Test
+    void create_whenWeightedType_returnsWeightedEstimator() {
+        final var estimator = ImageOfAbsoluteConicEstimator.create(
+                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertNull(estimator.getListener());
+        assertNull(estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertFalse(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR, estimator.getType());
+        assertInstanceOf(WeightedImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the LMSE estimator created with a listener.
+     */
+    @Test
+    void create_whenListenerAndLmseType_returnsLmseEstimatorWithListener() {
+        final var estimator = ImageOfAbsoluteConicEstimator.create(listener,
+                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertSame(listener, estimator.getListener());
+        assertNull(estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertFalse(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
+        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the weighted estimator created with a listener.
+     */
+    @Test
+    void create_whenListenerAndWeightedType_returnsWeightedEstimatorWithListener() {
+        final var estimator = ImageOfAbsoluteConicEstimator.create(listener,
+                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertSame(listener, estimator.getListener());
+        assertNull(estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertFalse(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR, estimator.getType());
+        assertInstanceOf(WeightedImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks the LMSE estimator created with homographies.
+     */
+    @Test
+    void create_whenHomographiesAndLmseType_returnsReadyLmseEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicEstimator.create(homographies,
+                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertNull(estimator.getListener());
+        assertSame(homographies, estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertTrue(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
+        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks that empty homographies are rejected.
+     */
+    @Test
+    void create_whenEmptyHomographiesAndLmseType_throwsIllegalArgumentException() {
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
+                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR));
+    }
+
+    /**
+     * Checks the weighted estimator created with homographies.
+     */
+    @Test
+    void create_whenHomographiesAndWeightedType_returnsReadyWeightedEstimator() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicEstimator.create(homographies,
+                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertNull(estimator.getListener());
+        assertSame(homographies, estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertTrue(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR, estimator.getType());
+        assertInstanceOf(WeightedImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks that empty homographies are rejected.
+     */
+    @Test
+    void create_whenEmptyHomographiesAndWeightedType_throwsIllegalArgumentException() {
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
+                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR));
+    }
+
+    /**
+     * Checks the LMSE estimator created with homographies and a listener.
+     */
+    @Test
+    void create_whenHomographiesListenerAndLmseType_returnsReadyLmseEstimatorWithListener() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicEstimator.create(homographies, listener,
+                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertSame(listener, estimator.getListener());
+        assertSame(homographies, estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertTrue(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
+        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks that empty homographies are rejected.
+     */
+    @Test
+    void create_whenEmptyHomographiesListenerAndLmseType_throwsIllegalArgumentException() {
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
+                listener, ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR));
+    }
+
+    /**
+     * Checks the weighted estimator created with homographies and a listener.
+     */
+    @Test
+    void create_whenHomographiesListenerAndWeightedType_returnsReadyWeightedEstimatorWithListener() {
+        final var homographies = createHomographies();
+
+        final var estimator = ImageOfAbsoluteConicEstimator.create(homographies, listener,
+                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR);
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
+                estimator.isPrincipalPointAtOrigin());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
+                estimator.isFocalDistanceAspectRatioKnown());
+        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
+                estimator.getFocalDistanceAspectRatio(), 0.0);
+        assertFalse(estimator.isLocked());
+        assertSame(listener, estimator.getListener());
+        assertSame(homographies, estimator.getHomographies());
+        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
+        assertTrue(estimator.isReady());
+        assertEquals(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR, estimator.getType());
+        assertInstanceOf(WeightedImageOfAbsoluteConicEstimator.class, estimator);
+    }
+
+    /**
+     * Checks that empty homographies are rejected.
+     */
+    @Test
+    void create_whenEmptyHomographiesListenerAndWeightedType_throwsIllegalArgumentException() {
+        final var emptyHomographies = new ArrayList<Transformation2D>();
+        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
+                listener, ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR));
+    }
+
+    /**
+     * Creates the homographies used to instantiate ready estimators.
+     *
+     * @return a list of identity homographies.
+     */
+    private static List<Transformation2D> createHomographies() {
         final var homographies = new ArrayList<Transformation2D>();
         homographies.add(new ProjectiveTransformation2D());
         homographies.add(new ProjectiveTransformation2D());
         homographies.add(new ProjectiveTransformation2D());
-
-        estimator = ImageOfAbsoluteConicEstimator.create(homographies);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertNull(estimator.getListener());
-        assertSame(homographies, estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertTrue(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ESTIMATOR_TYPE, estimator.getType());
-        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
-
-        // Force IllegalArgumentException
-        final var emptyHomographies = new ArrayList<Transformation2D>();
-        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies));
-
-        // test with homographies and listener
-        estimator = ImageOfAbsoluteConicEstimator.create(homographies, listener);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertSame(listener, estimator.getListener());
-        assertSame(homographies, estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertTrue(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ESTIMATOR_TYPE, estimator.getType());
-        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies, listener));
-
-        // test with LMSE type
-        estimator = ImageOfAbsoluteConicEstimator.create(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertNull(estimator.getListener());
-        assertNull(estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertFalse(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
-        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
-
-        // test with Weighted type
-        estimator = ImageOfAbsoluteConicEstimator.create(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertNull(estimator.getListener());
-        assertNull(estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertFalse(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR, estimator.getType());
-        assertInstanceOf(WeightedImageOfAbsoluteConicEstimator.class, estimator);
-
-        // test with LMSE type and listener
-        estimator = ImageOfAbsoluteConicEstimator.create(listener,
-                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertSame(listener, estimator.getListener());
-        assertNull(estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertFalse(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
-        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
-
-        // test with weighted type and listener
-        estimator = ImageOfAbsoluteConicEstimator.create(listener,
-                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertSame(listener, estimator.getListener());
-        assertNull(estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertFalse(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR, estimator.getType());
-        assertInstanceOf(WeightedImageOfAbsoluteConicEstimator.class, estimator);
-
-        // test with LMSE type and homographies
-        estimator = ImageOfAbsoluteConicEstimator.create(homographies,
-                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertNull(estimator.getListener());
-        assertSame(homographies, estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertTrue(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
-        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
-                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR));
-
-        // test with weighted type and homographies
-        estimator = ImageOfAbsoluteConicEstimator.create(homographies,
-                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertNull(estimator.getListener());
-        assertSame(homographies, estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertTrue(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR, estimator.getType());
-        assertInstanceOf(WeightedImageOfAbsoluteConicEstimator.class, estimator);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
-                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR));
-
-        // test with LMSE type, homographies and listener
-        estimator = ImageOfAbsoluteConicEstimator.create(homographies, listener,
-                ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertSame(listener, estimator.getListener());
-        assertSame(homographies, estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertTrue(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR, estimator.getType());
-        assertInstanceOf(LMSEImageOfAbsoluteConicEstimator.class, estimator);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
-                listener, ImageOfAbsoluteConicEstimatorType.LMSE_IAC_ESTIMATOR));
-
-        // test with weighted type, homographies and listener
-        estimator = ImageOfAbsoluteConicEstimator.create(homographies, listener,
-                ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR);
-
-        // check correctness
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_ZERO_SKEWNESS, estimator.isZeroSkewness());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_PRINCIPAL_POINT_AT_ORIGIN,
-                estimator.isPrincipalPointAtOrigin());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO_KNOWN,
-                estimator.isFocalDistanceAspectRatioKnown());
-        assertEquals(ImageOfAbsoluteConicEstimator.DEFAULT_FOCAL_DISTANCE_ASPECT_RATIO,
-                estimator.getFocalDistanceAspectRatio(), 0.0);
-        assertFalse(estimator.isLocked());
-        assertSame(listener, estimator.getListener());
-        assertSame(homographies, estimator.getHomographies());
-        assertTrue(estimator.getMinNumberOfRequiredHomographies() > 0);
-        assertTrue(estimator.isReady());
-        assertEquals(ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR, estimator.getType());
-        assertInstanceOf(WeightedImageOfAbsoluteConicEstimator.class, estimator);
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
-                listener, ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR));
+        return homographies;
     }
 }

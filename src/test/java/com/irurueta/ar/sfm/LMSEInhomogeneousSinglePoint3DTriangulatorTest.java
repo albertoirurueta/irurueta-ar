@@ -24,45 +24,77 @@ import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.stubbing.Answer;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
-class LMSEInhomogeneousSinglePoint3DTriangulatorTest implements SinglePoint3DTriangulatorListener {
+/** Unit tests of {@link LMSEInhomogeneousSinglePoint3DTriangulator}. */
+@ExtendWith(MockitoExtension.class)
+class LMSEInhomogeneousSinglePoint3DTriangulatorTest {
 
+    /** Minimum number of simulated views. */
     private static final int MIN_VIEWS = 2;
+
+    /** Maximum number of simulated views. */
     private static final int MAX_VIEWS = 20;
 
+    /** Minimum inhomogeneous coordinate of the simulated 3D point. */
     private static final double MIN_RANDOM_VALUE = 100.0;
+
+    /** Maximum inhomogeneous coordinate of the simulated 3D point. */
     private static final double MAX_RANDOM_VALUE = 500.0;
 
+    /** Tolerance of the triangulated point. */
     private static final double ABSOLUTE_ERROR = 1e-6;
 
+    /** Minimum focal length of the simulated cameras. */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /** Maximum focal length of the simulated cameras. */
     private static final double MAX_FOCAL_LENGTH = 10.0;
 
+    /** Minimum skewness of the simulated cameras. */
     private static final double MIN_SKEWNESS = -0.001;
+
+    /** Maximum skewness of the simulated cameras. */
     private static final double MAX_SKEWNESS = 0.001;
 
+    /** Minimum principal point coordinate of the simulated cameras. */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+
+    /** Maximum principal point coordinate of the simulated cameras. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /** Minimum Euler angle of the simulated cameras, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -10.0;
+
+    /** Maximum Euler angle of the simulated cameras, in degrees. */
     private static final double MAX_ANGLE_DEGREES = 10.0;
 
+    /** Minimum separation between consecutive camera centers on each axis. */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /** Maximum separation between consecutive camera centers on each axis. */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /** Maximum number of repetitions of the triangulation. */
     private static final int TIMES = 100;
 
-    private int triangulateStart;
-    private int triangulateEnd;
+    /** Listener notified by the triangulators under test. */
+    @Mock
+    private SinglePoint3DTriangulatorListener listener;
 
+    /** Constructor without arguments sets default values. */
     @Test
-    void testConstructor() {
-        // test constructor without arguments
-        var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
 
         // check correctness
         assertEquals(LMSEInhomogeneousSinglePoint3DTriangulator.DEFAULT_ALLOW_LMSE_SOLUTION,
@@ -73,17 +105,15 @@ class LMSEInhomogeneousSinglePoint3DTriangulatorTest implements SinglePoint3DTri
         assertFalse(triangulator.isLocked());
         assertFalse(triangulator.isReady());
         assertNull(triangulator.getListener());
+    }
 
-        // test constructor with points and cameras
-        final var points = new ArrayList<Point2D>();
-        points.add(Point2D.create());
-        points.add(Point2D.create());
+    /** Constructor with points and cameras stores the provided values. */
+    @Test
+    void constructor_whenPointsAndCamerasProvided_setsValues() {
+        final var points = createPoints();
+        final var cameras = createCameras();
 
-        final var cameras = new ArrayList<PinholeCamera>();
-        cameras.add(new PinholeCamera());
-        cameras.add(new PinholeCamera());
-
-        triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator(points, cameras);
+        final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator(points, cameras);
 
         // check correctness
         assertEquals(LMSEInhomogeneousSinglePoint3DTriangulator.DEFAULT_ALLOW_LMSE_SOLUTION,
@@ -94,8 +124,48 @@ class LMSEInhomogeneousSinglePoint3DTriangulatorTest implements SinglePoint3DTri
         assertFalse(triangulator.isLocked());
         assertTrue(triangulator.isReady());
         assertNull(triangulator.getListener());
+    }
 
-        // force IllegalArgumentException
+    /** Constructor with a listener stores the provided values. */
+    @Test
+    void constructor_whenListenerProvided_setsListener() {
+        final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator(listener);
+
+        // check correctness
+        assertEquals(LMSEInhomogeneousSinglePoint3DTriangulator.DEFAULT_ALLOW_LMSE_SOLUTION,
+                triangulator.isLMSESolutionAllowed());
+        assertEquals(Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR, triangulator.getType());
+        assertNull(triangulator.getPoints2D());
+        assertNull(triangulator.getCameras());
+        assertFalse(triangulator.isLocked());
+        assertFalse(triangulator.isReady());
+        assertSame(listener, triangulator.getListener());
+    }
+
+    /** Constructor with points, cameras and a listener stores the provided values. */
+    @Test
+    void constructor_whenPointsCamerasAndListenerProvided_setsValues() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+
+        final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator(points, cameras, listener);
+
+        // check correctness
+        assertEquals(LMSEInhomogeneousSinglePoint3DTriangulator.DEFAULT_ALLOW_LMSE_SOLUTION,
+                triangulator.isLMSESolutionAllowed());
+        assertEquals(Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR, triangulator.getType());
+        assertSame(points, triangulator.getPoints2D());
+        assertSame(cameras, triangulator.getCameras());
+        assertFalse(triangulator.isLocked());
+        assertTrue(triangulator.isReady());
+        assertSame(listener, triangulator.getListener());
+    }
+
+    /** Constructor with points and cameras rejects invalid arguments. */
+    @Test
+    void constructor_whenInvalidArgumentsWithPointsAndCameras_throwsIllegalArgumentException() {
+        final var points = createPoints();
+        final var cameras = createCameras();
         final var emptyPoints = new ArrayList<Point2D>();
         final var emptyCameras = new ArrayList<PinholeCamera>();
 
@@ -105,51 +175,22 @@ class LMSEInhomogeneousSinglePoint3DTriangulatorTest implements SinglePoint3DTri
                 () -> new LMSEInhomogeneousSinglePoint3DTriangulator(points, emptyCameras));
         assertThrows(IllegalArgumentException.class,
                 () -> new LMSEInhomogeneousSinglePoint3DTriangulator(emptyPoints, emptyCameras));
-
-        // test constructor with listener
-        triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator(this);
-
-        // check correctness
-        assertEquals(LMSEInhomogeneousSinglePoint3DTriangulator.DEFAULT_ALLOW_LMSE_SOLUTION,
-                triangulator.isLMSESolutionAllowed());
-        assertEquals(Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR, triangulator.getType());
-        assertNull(triangulator.getPoints2D());
-        assertNull(triangulator.getCameras());
-        assertFalse(triangulator.isLocked());
-        assertFalse(triangulator.isReady());
-        assertSame(this, triangulator.getListener());
-
-        // test constructor with points, cameras and listener
-        triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator(points, cameras, this);
-
-        // check correctness
-        assertEquals(LMSEInhomogeneousSinglePoint3DTriangulator.DEFAULT_ALLOW_LMSE_SOLUTION,
-                triangulator.isLMSESolutionAllowed());
-        assertEquals(Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR, triangulator.getType());
-        assertSame(points, triangulator.getPoints2D());
-        assertSame(cameras, triangulator.getCameras());
-        assertFalse(triangulator.isLocked());
-        assertTrue(triangulator.isReady());
-        assertSame(this, triangulator.getListener());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> new LMSEInhomogeneousSinglePoint3DTriangulator(emptyPoints, cameras));
-        assertThrows(IllegalArgumentException.class,
-                () -> new LMSEInhomogeneousSinglePoint3DTriangulator(points, emptyCameras));
-        assertThrows(IllegalArgumentException.class,
-                () -> new LMSEInhomogeneousSinglePoint3DTriangulator(emptyPoints, emptyCameras));
     }
 
+    /** Checks the default LMSE solution flag. */
     @Test
-    void testIsSetLMSeSolutionAllowed() throws LockedException {
+    void isLMSESolutionAllowed_whenDefault_returnsDefaultValue() {
         final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
 
-        // check default value
         assertEquals(LMSEInhomogeneousSinglePoint3DTriangulator.DEFAULT_ALLOW_LMSE_SOLUTION,
                 triangulator.isLMSESolutionAllowed());
+    }
 
-        // set new value
+    /** A valid LMSE solution flag is stored. */
+    @Test
+    void setLMSESolutionAllowed_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
+
         triangulator.setLMSESolutionAllowed(!LMSEInhomogeneousSinglePoint3DTriangulator.DEFAULT_ALLOW_LMSE_SOLUTION);
 
         // check correctness
@@ -157,53 +198,70 @@ class LMSEInhomogeneousSinglePoint3DTriangulatorTest implements SinglePoint3DTri
                 triangulator.isLMSESolutionAllowed());
     }
 
+    /** Checks the default pair of points and cameras. */
     @Test
-    void testGetSetPointsAndCameras() throws LockedException {
+    void getPointsAndCameras_whenDefault_returnsDefaultValue() {
         final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
 
-        // check default values
         assertNull(triangulator.getPoints2D());
         assertNull(triangulator.getCameras());
+    }
 
-        // set new value
-        final var points = new ArrayList<Point2D>();
-        points.add(Point2D.create());
-        points.add(Point2D.create());
+    /** A valid pair of points and cameras is stored. */
+    @Test
+    void setPointsAndCameras_whenValid_updatesValue() throws LockedException {
+        final var points = createPoints();
+        final var cameras = createCameras();
 
-        final var cameras = new ArrayList<PinholeCamera>();
-        cameras.add(new PinholeCamera());
-        cameras.add(new PinholeCamera());
+        final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
 
         triangulator.setPointsAndCameras(points, cameras);
 
         // check correctness
         assertSame(points, triangulator.getPoints2D());
         assertSame(cameras, triangulator.getCameras());
+    }
 
-        // Force IllegalArgumentException
+    /** An invalid pair of points and cameras is rejected. */
+    @Test
+    void setPointsAndCameras_whenInvalid_throwsIllegalArgumentException() {
+        final var points = createPoints();
+        final var cameras = createCameras();
         final var emptyPoints = new ArrayList<Point2D>();
         final var emptyCameras = new ArrayList<PinholeCamera>();
+
+        final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
+
         assertThrows(IllegalArgumentException.class, () -> triangulator.setPointsAndCameras(emptyPoints, cameras));
         assertThrows(IllegalArgumentException.class, () -> triangulator.setPointsAndCameras(points, emptyCameras));
         assertThrows(IllegalArgumentException.class, () -> triangulator.setPointsAndCameras(emptyPoints, emptyCameras));
     }
 
+    /** Checks the default listener. */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsDefaultValue() {
         final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
 
-        // check default value
         assertNull(triangulator.getListener());
-
-        // set new value
-        triangulator.setListener(this);
-
-        // check correctness
-        assertSame(this, triangulator.getListener());
     }
 
+    /** A valid listener is stored. */
     @Test
-    void testTriangulate() throws LockedException, NotReadyException, Point3DTriangulationException {
+    void setListener_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator();
+
+        triangulator.setListener(listener);
+
+        // check correctness
+        assertSame(listener, triangulator.getListener());
+    }
+
+    /** The triangulated point matches the simulated one and the listener is notified. */
+    @Test
+    void triangulate_whenViewsAreExact_returnsExpectedPoint()
+            throws LockedException, NotReadyException, Point3DTriangulationException {
+        stubLockedAssertions();
+
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -256,22 +314,21 @@ class LMSEInhomogeneousSinglePoint3DTriangulatorTest implements SinglePoint3DTri
             }
 
             // create triangulator
-            final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator(points2D, cameras, this);
+            final var triangulator = new LMSEInhomogeneousSinglePoint3DTriangulator(points2D, cameras, listener);
 
             // check default values
             assertTrue(triangulator.isReady());
             assertFalse(triangulator.isLocked());
-            assertEquals(0, triangulateStart);
-            assertEquals(0, triangulateEnd);
+            verifyNoInteractions(listener);
 
             final var triangulated = triangulator.triangulate();
 
             // check correctness
             assertTrue(triangulator.isReady());
             assertFalse(triangulator.isLocked());
-            assertEquals(1, triangulateStart);
-            assertEquals(1, triangulateEnd);
-            reset();
+            verify(listener).onTriangulateStart(triangulator);
+            verify(listener).onTriangulateEnd(triangulator);
+            clearInvocations(listener);
 
             if (point3D.distanceTo(triangulated) > ABSOLUTE_ERROR) {
                 continue;
@@ -285,25 +342,48 @@ class LMSEInhomogeneousSinglePoint3DTriangulatorTest implements SinglePoint3DTri
         assertTrue(numValid > 0);
     }
 
-    @Override
-    public void onTriangulateStart(final SinglePoint3DTriangulator triangulator) {
-        triangulateStart++;
-        checkLocked((LMSEInhomogeneousSinglePoint3DTriangulator) triangulator);
+    /**
+     * Creates a list of two points.
+     *
+     * @return list of points.
+     */
+    private static ArrayList<Point2D> createPoints() {
+        final var points = new ArrayList<Point2D>();
+        points.add(Point2D.create());
+        points.add(Point2D.create());
+        return points;
     }
 
-    @Override
-    public void onTriangulateEnd(final SinglePoint3DTriangulator triangulator) {
-        triangulateEnd++;
-        checkLocked((LMSEInhomogeneousSinglePoint3DTriangulator) triangulator);
+    /**
+     * Creates a list of two cameras.
+     *
+     * @return list of cameras.
+     */
+    private static ArrayList<PinholeCamera> createCameras() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+        return cameras;
     }
 
-    private void reset() {
-        triangulateStart = triangulateEnd = 0;
+    /** Makes every listener notification check that the triangulator is locked. */
+    private void stubLockedAssertions() {
+        final Answer<Void> answer = invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        };
+        doAnswer(answer).when(listener).onTriangulateStart(any());
+        doAnswer(answer).when(listener).onTriangulateEnd(any());
     }
 
-    private void checkLocked(final LMSEInhomogeneousSinglePoint3DTriangulator triangulator) {
+    /**
+     * Checks that a running triangulator cannot be modified nor run again.
+     *
+     * @param triangulator triangulator notifying the listener.
+     */
+    private void assertLocked(final LMSEInhomogeneousSinglePoint3DTriangulator triangulator) {
         assertThrows(LockedException.class, () -> triangulator.setLMSESolutionAllowed(true));
-        assertThrows(LockedException.class, () -> triangulator.setListener(this));
+        assertThrows(LockedException.class, () -> triangulator.setListener(listener));
         assertThrows(LockedException.class, () -> triangulator.setPointsAndCameras(null, null));
         assertThrows(LockedException.class, triangulator::triangulate);
         assertTrue(triangulator.isLocked());

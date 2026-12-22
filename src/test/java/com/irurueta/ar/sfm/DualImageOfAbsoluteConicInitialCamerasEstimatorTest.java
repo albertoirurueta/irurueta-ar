@@ -29,42 +29,126 @@ import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
 import com.irurueta.geometry.*;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.BitSet;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 
-class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCamerasEstimatorListener {
+/**
+ * Tests for {@link DualImageOfAbsoluteConicInitialCamerasEstimator}.
+ */
+@ExtendWith(MockitoExtension.class)
+class DualImageOfAbsoluteConicInitialCamerasEstimatorTest {
 
+    /**
+     * Minimum random focal length in pixels.
+     */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /**
+     * Maximum random focal length in pixels.
+     */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /**
+     * Minimum random Euler angle of the second camera, in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES_KRUPPA = -90.0;
+
+    /**
+     * Maximum random Euler angle of the second camera, in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES_KRUPPA = -30.0;
 
+    /**
+     * Minimum random principal point coordinate in pixels.
+     */
     private static final double MIN_PRINCIPAL_POINT = 10.0;
+
+    /**
+     * Maximum random principal point coordinate in pixels.
+     */
     private static final double MAX_PRINCIPAL_POINT = 20.0;
 
+    /**
+     * Minimum random separation between camera centers on each axis.
+     */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /**
+     * Maximum random separation between camera centers on each axis.
+     */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /**
+     * Tolerance used to compare estimated values.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Relaxed tolerance used to compare estimated values.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
+
+    /**
+     * Most relaxed tolerance used to compare estimated values.
+     */
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 1e-3;
 
+    /**
+     * Minimum random number of matched points.
+     */
     private static final int MIN_POINTS = 50;
+
+    /**
+     * Maximum random number of matched points.
+     */
     private static final int MAX_POINTS = 100;
 
+    /**
+     * Minimum random distance along a principal axis to generate 3D points.
+     */
     private static final double MIN_LAMBDA = 100.0;
+
+    /**
+     * Maximum random distance along a principal axis to generate 3D points.
+     */
     private static final double MAX_LAMBDA = 500.0;
 
+    /**
+     * Maximum number of attempts of the randomized tests.
+     */
     private static final int TIMES = 50;
+
+    /**
+     * Maximum number of attempts to generate a point in front of both cameras.
+     */
     private static final int MAX_TRIES = 2000;
 
+    /**
+     * Number of rows and columns of an inhomogeneous rotation matrix.
+     */
+    private static final int ROTATION_MATRIX_SIZE = 3;
+
+    /**
+     * Listener notified by the estimators under test.
+     */
+    @Mock
+    private InitialCamerasEstimatorListener listener;
+
+    /**
+     * Checks default values of an estimator built without arguments.
+     */
     @Test
-    void testConstructor() {
-        var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
+    void constructor_whenNoArguments_returnsDefaultValues() {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
@@ -83,9 +167,15 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
+    /**
+     * Checks values of an estimator built with a fundamental matrix.
+     */
+    @Test
+    void constructor_whenFundamentalMatrix_setsFundamentalMatrix() {
         final var fundamentalMatrix = new FundamentalMatrix();
-        estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix);
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
@@ -104,12 +194,18 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
+    /**
+     * Checks values of an estimator built with matched points.
+     */
+    @Test
+    void constructor_whenPoints_setsPoints() {
         final var leftPoints = new ArrayList<Point2D>();
         leftPoints.add(Point2D.create());
         final var rightPoints = new ArrayList<Point2D>();
         rightPoints.add(Point2D.create());
-        estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(leftPoints, rightPoints);
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(leftPoints, rightPoints);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
@@ -128,14 +224,37 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
+
+    /**
+     * Checks that building an estimator with a null list of points fails.
+     */
+    @Test
+    void constructor_whenPointsAreNull_throwsIllegalArgumentException() {
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
+        final var rightPoints = new ArrayList<Point2D>();
+        rightPoints.add(Point2D.create());
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class,
                 () -> new DualImageOfAbsoluteConicInitialCamerasEstimator(leftPoints, null));
         assertThrows(IllegalArgumentException.class,
                 () -> new DualImageOfAbsoluteConicInitialCamerasEstimator(null, rightPoints));
+    }
 
-        estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, leftPoints, rightPoints);
+    /**
+     * Checks that an estimator built with a fundamental matrix and matched points is ready.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndPoints_setsValuesAndIsReady() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
+        final var rightPoints = new ArrayList<Point2D>();
+        rightPoints.add(Point2D.create());
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, leftPoints,
+                rightPoints);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
@@ -154,18 +273,36 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
+
+    /**
+     * Checks that building an estimator with a fundamental matrix and a null list of points fails.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndNullPoints_throwsIllegalArgumentException() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
+        final var rightPoints = new ArrayList<Point2D>();
+        rightPoints.add(Point2D.create());
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class, () -> new DualImageOfAbsoluteConicInitialCamerasEstimator(
                 fundamentalMatrix, leftPoints, null));
         assertThrows(IllegalArgumentException.class, () -> new DualImageOfAbsoluteConicInitialCamerasEstimator(
                 fundamentalMatrix, null, rightPoints));
+    }
 
-        estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(this);
+    /**
+     * Checks values of an estimator built with a listener.
+     */
+    @Test
+    void constructor_whenListener_setsListener() {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(listener);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -180,12 +317,19 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, this);
+    /**
+     * Checks values of an estimator built with a fundamental matrix and a listener.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixAndListener_setsValues() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, listener);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -200,12 +344,22 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
 
-        estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(leftPoints, rightPoints, this);
+    /**
+     * Checks values of an estimator built with matched points and a listener.
+     */
+    @Test
+    void constructor_whenPointsAndListener_setsValues() {
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
+        final var rightPoints = new ArrayList<Point2D>();
+        rightPoints.add(Point2D.create());
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(leftPoints, rightPoints, listener);
 
         // check default values
         assertNull(estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -220,19 +374,41 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
+
+    /**
+     * Checks that building an estimator with a null list of points and a listener fails.
+     */
+    @Test
+    void constructor_whenNullPointsAndListener_throwsIllegalArgumentException() {
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
+        final var rightPoints = new ArrayList<Point2D>();
+        rightPoints.add(Point2D.create());
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class, () -> new DualImageOfAbsoluteConicInitialCamerasEstimator(
-                leftPoints, null, this));
+                leftPoints, null, listener));
         assertThrows(IllegalArgumentException.class, () -> new DualImageOfAbsoluteConicInitialCamerasEstimator(
-                null, rightPoints, this));
+                null, rightPoints, listener));
+    }
 
-        estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, leftPoints, rightPoints,
-                this);
+    /**
+     * Checks that an estimator built with a fundamental matrix, matched points and a listener is ready.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixPointsAndListener_setsValuesAndIsReady() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
+        final var rightPoints = new ArrayList<Point2D>();
+        rightPoints.add(Point2D.create());
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, leftPoints,
+                rightPoints, listener);
 
         // check default values
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
-        assertSame(this, estimator.getListener());
+        assertSame(listener, estimator.getListener());
         assertFalse(estimator.isLocked());
         assertNull(estimator.getEstimatedLeftCamera());
         assertNull(estimator.getEstimatedRightCamera());
@@ -247,20 +423,43 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
         assertNull(estimator.getTriangulatedPoints());
         assertNull(estimator.getValidTriangulatedPoints());
+    }
+
+    /**
+     * Checks that building an estimator with a fundamental matrix, a listener and a null list of points fails.
+     */
+    @Test
+    void constructor_whenFundamentalMatrixNullPointsAndListener_throwsIllegalArgumentException() {
+        final var fundamentalMatrix = new FundamentalMatrix();
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
+        final var rightPoints = new ArrayList<Point2D>();
+        rightPoints.add(Point2D.create());
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class, () -> new DualImageOfAbsoluteConicInitialCamerasEstimator(
-                fundamentalMatrix, leftPoints, null, this));
+                fundamentalMatrix, leftPoints, null, listener));
         assertThrows(IllegalArgumentException.class, () -> new DualImageOfAbsoluteConicInitialCamerasEstimator(
-                fundamentalMatrix, null, rightPoints, this));
+                fundamentalMatrix, null, rightPoints, listener));
     }
 
+    /**
+     * Checks that no fundamental matrix is set by default.
+     */
     @Test
-    void testGetSetFundamentalMatrix() throws com.irurueta.geometry.estimators.LockedException {
+    void getFundamentalMatrix_whenDefault_returnsNull() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertNull(estimator.getFundamentalMatrix());
+    }
+
+    /**
+     * Checks that the fundamental matrix can be set.
+     */
+    @Test
+    void setFundamentalMatrix_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         final var fundamentalMatrix = new FundamentalMatrix();
@@ -270,26 +469,48 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertSame(fundamentalMatrix, estimator.getFundamentalMatrix());
     }
 
+    /**
+     * Checks that no listener is set by default.
+     */
     @Test
-    void testGetSetListener() {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Checks that the listener can be set.
+     */
     @Test
-    void testGetSetAspectRatio() throws com.irurueta.geometry.estimators.LockedException {
+    void setListener_whenValid_updatesValue() {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
+
+        // set new value
+        estimator.setListener(listener);
+
+        // check correctness
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Checks the default aspect ratio.
+     */
+    @Test
+    void getAspectRatio_whenDefault_returnsDefaultValue() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertEquals(1.0, estimator.getAspectRatio(), 0.0);
+    }
+
+    /**
+     * Checks that the aspect ratio can be set.
+     */
+    @Test
+    void setAspectRatio_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         estimator.setAspectRatio(-1.0);
@@ -298,12 +519,23 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertEquals(-1.0, estimator.getAspectRatio(), 0.0);
     }
 
+    /**
+     * Checks the default principal point X coordinate.
+     */
     @Test
-    void testGetSetPrincipalPointX() throws com.irurueta.geometry.estimators.LockedException {
+    void getPrincipalPointX_whenDefault_returnsDefaultValue() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertEquals(0.0, estimator.getPrincipalPointX(), 0.0);
+    }
+
+    /**
+     * Checks that the principal point X coordinate can be set.
+     */
+    @Test
+    void setPrincipalPointX_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         final var randomizer = new UniformRandomizer();
@@ -314,12 +546,23 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertEquals(principalPointX, estimator.getPrincipalPointX(), 0.0);
     }
 
+    /**
+     * Checks the default principal point Y coordinate.
+     */
     @Test
-    void testGetSetPrincipalPointY() throws com.irurueta.geometry.estimators.LockedException {
+    void getPrincipalPointY_whenDefault_returnsDefaultValue() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertEquals(0.0, estimator.getPrincipalPointY(), 0.0);
+    }
+
+    /**
+     * Checks that the principal point Y coordinate can be set.
+     */
+    @Test
+    void setPrincipalPointY_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         final var randomizer = new UniformRandomizer();
@@ -330,8 +573,11 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertEquals(principalPointY, estimator.getPrincipalPointY(), 0.0);
     }
 
+    /**
+     * Checks that both principal point coordinates can be set at once.
+     */
     @Test
-    void testGetSetPrincipalPoint() throws com.irurueta.geometry.estimators.LockedException {
+    void setPrincipalPoint_whenValid_updatesValues() throws com.irurueta.geometry.estimators.LockedException {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
@@ -349,12 +595,23 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertEquals(principalPointY, estimator.getPrincipalPointY(), 0.0);
     }
 
+    /**
+     * Checks that no left points are set by default.
+     */
     @Test
-    void testGetSetLeftPoints() throws com.irurueta.geometry.estimators.LockedException {
+    void getLeftPoints_whenDefault_returnsNull() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertNull(estimator.getLeftPoints());
+    }
+
+    /**
+     * Checks that the left points can be set.
+     */
+    @Test
+    void setLeftPoints_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         final var leftPoints = new ArrayList<Point2D>();
@@ -364,12 +621,23 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertSame(leftPoints, estimator.getLeftPoints());
     }
 
+    /**
+     * Checks that no right points are set by default.
+     */
     @Test
-    void testGetSetRightPoints() throws com.irurueta.geometry.estimators.LockedException {
+    void getRightPoints_whenDefault_returnsNull() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertNull(estimator.getRightPoints());
+    }
+
+    /**
+     * Checks that the right points can be set.
+     */
+    @Test
+    void setRightPoints_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         final var rightPoints = new ArrayList<Point2D>();
@@ -379,8 +647,11 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertSame(rightPoints, estimator.getRightPoints());
     }
 
+    /**
+     * Checks that both lists of points can be set at once.
+     */
     @Test
-    void testSetLeftAndRightPoints() throws com.irurueta.geometry.estimators.LockedException {
+    void setLeftAndRightPoints_whenValid_updatesValues() throws com.irurueta.geometry.estimators.LockedException {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default values
@@ -397,21 +668,56 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         // check correctness
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
+    }
+
+    /**
+     * Checks that setting a null list of points fails.
+     */
+    @Test
+    void setLeftAndRightPoints_whenPointsAreNull_throwsIllegalArgumentException() {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
+
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
+        final var rightPoints = new ArrayList<Point2D>();
+        rightPoints.add(Point2D.create());
 
         // Force IllegalArgumentException
         assertThrows(IllegalArgumentException.class, () -> estimator.setLeftAndRightPoints(leftPoints, null));
         assertThrows(IllegalArgumentException.class, () -> estimator.setLeftAndRightPoints(null, rightPoints));
+    }
+
+    /**
+     * Checks that setting lists of points having different sizes fails.
+     */
+    @Test
+    void setLeftAndRightPoints_whenSizesDiffer_throwsIllegalArgumentException() {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
+
+        final var leftPoints = new ArrayList<Point2D>();
+        leftPoints.add(Point2D.create());
 
         final var wrongPoints = new ArrayList<Point2D>();
         assertThrows(IllegalArgumentException.class, () -> estimator.setLeftAndRightPoints(leftPoints, wrongPoints));
     }
 
+    /**
+     * Checks the default corrector type.
+     */
     @Test
-    void testGetSetCorrectorType() throws com.irurueta.geometry.estimators.LockedException {
+    void getCorrectorType_whenDefault_returnsDefaultValue() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertEquals(Corrector.DEFAULT_TYPE, estimator.getCorrectorType());
+    }
+
+    /**
+     * Checks that the corrector type can be set.
+     */
+    @Test
+    void setCorrectorType_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         estimator.setCorrectorType(CorrectorType.GOLD_STANDARD);
@@ -420,13 +726,24 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertEquals(CorrectorType.GOLD_STANDARD, estimator.getCorrectorType());
     }
 
+    /**
+     * Checks whether points are triangulated by default.
+     */
     @Test
-    void testAreSetPointsTriangulated() throws com.irurueta.geometry.estimators.LockedException {
+    void arePointsTriangulated_whenDefault_returnsDefaultValue() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertEquals(DualImageOfAbsoluteConicInitialCamerasEstimator.DEFAULT_TRIANGULATE_POINTS,
                 estimator.arePointsTriangulated());
+    }
+
+    /**
+     * Checks that triangulation of points can be changed.
+     */
+    @Test
+    void setPointsTriangulated_whenValid_updatesValue() throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         estimator.setPointsTriangulated(!DualImageOfAbsoluteConicInitialCamerasEstimator.DEFAULT_TRIANGULATE_POINTS);
@@ -436,13 +753,25 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.arePointsTriangulated());
     }
 
+    /**
+     * Checks whether valid triangulated points are marked by default.
+     */
     @Test
-    void testAreValidTriangulatedPointsMarked() throws com.irurueta.geometry.estimators.LockedException {
+    void areValidTriangulatedPointsMarked_whenDefault_returnsDefaultValue() {
         final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // check default value
         assertEquals(DualImageOfAbsoluteConicInitialCamerasEstimator.DEFAULT_MARK_VALID_TRIANGULATED_POINTS,
                 estimator.areValidTriangulatedPointsMarked());
+    }
+
+    /**
+     * Checks that marking of valid triangulated points can be changed.
+     */
+    @Test
+    void setValidTriangulatedPointsMarked_whenValid_updatesValue()
+            throws com.irurueta.geometry.estimators.LockedException {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
 
         // set new value
         estimator.setValidTriangulatedPointsMarked(
@@ -453,11 +782,30 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 estimator.areValidTriangulatedPointsMarked());
     }
 
+    /**
+     * Checks that metric cameras are recovered from exact matched points, and that the estimator is locked while
+     * the listener is notified.
+     */
     @Test
-    void testEstimate() throws InvalidPairOfCamerasException, com.irurueta.geometry.estimators.LockedException,
+    void estimate_whenExactMatchedPoints_recoversCameras()
+            throws InvalidPairOfCamerasException, com.irurueta.geometry.estimators.LockedException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidPinholeCameraIntrinsicParametersException,
             CameraException, InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             InvalidFundamentalMatrixException, AlgebraException {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onFinish(any(), any(), any());
+        // failures are not expected, but the lock must still be held if one is notified
+        lenient().doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onFail(any(), any());
+
         var numValidTimes = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -618,8 +966,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
                 continue;
             }
 
-            var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, leftPoints,
-                    rightPoints, this);
+            final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, leftPoints,
+                    rightPoints, listener);
             estimator.setPrincipalPointX(principalPointX);
             estimator.setPrincipalPointY(principalPointY);
             estimator.setPointsTriangulated(true);
@@ -664,7 +1012,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -833,21 +1182,30 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
             }
             assertTrue(camera2Matrix.equals(camera2cMatrix, LARGE_ABSOLUTE_ERROR));
 
-            // force NotReadyException
-            estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
-
-            assertFalse(estimator.isReady());
-
-            assertThrows(com.irurueta.geometry.estimators.NotReadyException.class, estimator::estimate);
-
             break;
         }
 
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Checks that estimating without the required data fails.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDIAC1() throws InvalidPairOfCamerasException, CameraException,
+    void estimate_whenNotReady_throwsNotReadyException() {
+        final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator();
+
+        assertFalse(estimator.isReady());
+
+        assertThrows(com.irurueta.geometry.estimators.NotReadyException.class, estimator::estimate);
+    }
+
+    /**
+     * Checks that initial metric cameras are recovered using only principal points and matched points.
+     */
+    @Test
+    void generateInitialMetricCamerasUsingDIAC_whenOnlyRequiredArguments_recoversCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException,
             com.irurueta.geometry.estimators.LockedException, InvalidPinholeCameraIntrinsicParametersException {
@@ -893,7 +1251,7 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
             diacEstimator.setFocalDistanceAspectRatioKnown(true);
             diacEstimator.setFocalDistanceAspectRatio(aspectRatio);
 
-            DualImageOfAbsoluteConic diac;
+            final DualImageOfAbsoluteConic diac;
             try {
                 diac = diacEstimator.estimate();
             } catch (final KruppaDualImageOfAbsoluteConicEstimatorException e) {
@@ -1045,7 +1403,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -1208,8 +1567,12 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Checks that initial metric cameras are recovered using a gold standard corrector.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDIAC2() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasUsingDIAC_whenGoldStandardCorrector_recoversCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException,
             com.irurueta.geometry.estimators.LockedException, InvalidPinholeCameraIntrinsicParametersException {
@@ -1257,7 +1620,7 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
             diacEstimator.setFocalDistanceAspectRatioKnown(true);
             diacEstimator.setFocalDistanceAspectRatio(aspectRatio);
 
-            DualImageOfAbsoluteConic diac;
+            final DualImageOfAbsoluteConic diac;
             try {
                 diac = diacEstimator.estimate();
             } catch (final KruppaDualImageOfAbsoluteConicEstimatorException e) {
@@ -1408,7 +1771,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -1570,8 +1934,12 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Checks that initial metric cameras are recovered keeping the triangulated points.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDIAC3() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasUsingDIAC_whenTriangulatedPointsRequested_recoversCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException,
             com.irurueta.geometry.estimators.LockedException, InvalidPinholeCameraIntrinsicParametersException {
@@ -1772,7 +2140,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -1949,8 +2318,13 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Checks that initial metric cameras are recovered using a Sampson corrector and keeping the triangulated
+     * points.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDIAC4() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasUsingDIAC_whenSampsonCorrectorAndTriangulatedPoints_recoversCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException,
             com.irurueta.geometry.estimators.LockedException, InvalidPinholeCameraIntrinsicParametersException {
@@ -2150,7 +2524,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -2326,8 +2701,12 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Checks that initial metric cameras are recovered providing the aspect ratio.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDIAC5() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasUsingDIAC_whenAspectRatioProvided_recoversCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException,
             com.irurueta.geometry.estimators.LockedException, InvalidPinholeCameraIntrinsicParametersException {
@@ -2516,7 +2895,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -2669,8 +3049,12 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertTrue(numValidTimes2 > 0);
     }
 
+    /**
+     * Checks that initial metric cameras are recovered providing the aspect ratio and a gold standard corrector.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDIAC6() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasUsingDIAC_whenAspectRatioAndGoldStandardCorrector_recoversCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException,
             com.irurueta.geometry.estimators.LockedException, InvalidPinholeCameraIntrinsicParametersException {
@@ -2719,7 +3103,7 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
             final DualImageOfAbsoluteConic diac;
             try {
                 diac = diacEstimator.estimate();
-            } catch (KruppaDualImageOfAbsoluteConicEstimatorException e) {
+            } catch (final KruppaDualImageOfAbsoluteConicEstimatorException e) {
                 continue;
             }
             final var intrinsic2 = diac.getIntrinsicParameters();
@@ -2869,7 +3253,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -3018,8 +3403,13 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Checks that initial metric cameras are recovered providing the aspect ratio and keeping the triangulated
+     * points.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDIAC7() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasUsingDIAC_whenAspectRatioAndTriangulatedPoints_recoversCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException,
             com.irurueta.geometry.estimators.LockedException, InvalidPinholeCameraIntrinsicParametersException {
@@ -3211,7 +3601,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -3376,8 +3767,13 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertTrue(numValidTimes > 0);
     }
 
+    /**
+     * Checks that initial metric cameras are recovered providing the aspect ratio, using a Sampson corrector and
+     * keeping the triangulated points.
+     */
     @Test
-    void testGenerateInitialMetricCamerasUsingDIAC8() throws InvalidPairOfCamerasException, CameraException,
+    void generateInitialMetricCamerasUsingDIAC_whenAspectRatioSampsonAndTriangulatedPoints_recoversCameras()
+            throws InvalidPairOfCamerasException, CameraException,
             InitialCamerasEstimationFailedException, com.irurueta.geometry.NotAvailableException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException, AlgebraException,
             com.irurueta.geometry.estimators.LockedException, InvalidPinholeCameraIntrinsicParametersException {
@@ -3569,7 +3965,8 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
 
             final var diffRotation = rotation2b.combineAndReturnNew(rotation1b.inverseRotationAndReturnNew());
 
-            assertTrue(rotation1b.asInhomogeneousMatrix().equals(Matrix.identity(3, 3), ABSOLUTE_ERROR));
+            assertTrue(rotation1b.asInhomogeneousMatrix().equals(
+                    Matrix.identity(ROTATION_MATRIX_SIZE, ROTATION_MATRIX_SIZE), ABSOLUTE_ERROR));
             assertTrue(rotation2.asInhomogeneousMatrix().equals(diffRotation.asInhomogeneousMatrix(), ABSOLUTE_ERROR));
 
             assertNotNull(center1b);
@@ -3743,23 +4140,12 @@ class DualImageOfAbsoluteConicInitialCamerasEstimatorTest implements InitialCame
         assertTrue(numValidTimes > 0);
     }
 
-    @Override
-    public void onStart(final InitialCamerasEstimator estimator) {
-        checkLocked((DualImageOfAbsoluteConicInitialCamerasEstimator) estimator);
-    }
-
-    @Override
-    public void onFinish(final InitialCamerasEstimator estimator, final PinholeCamera estimatedLeftCamera,
-                         final PinholeCamera estimatedRightCamera) {
-        checkLocked((DualImageOfAbsoluteConicInitialCamerasEstimator) estimator);
-    }
-
-    @Override
-    public void onFail(final InitialCamerasEstimator estimator, final InitialCamerasEstimationFailedException e) {
-        checkLocked((DualImageOfAbsoluteConicInitialCamerasEstimator) estimator);
-    }
-
-    private static void checkLocked(final DualImageOfAbsoluteConicInitialCamerasEstimator estimator) {
+    /**
+     * Checks that the estimator rejects any modification or new estimation because it is locked.
+     *
+     * @param estimator estimator to be checked.
+     */
+    private static void assertLocked(final DualImageOfAbsoluteConicInitialCamerasEstimator estimator) {
         assertThrows(com.irurueta.geometry.estimators.LockedException.class, estimator::estimate);
         assertThrows(com.irurueta.geometry.estimators.LockedException.class, () -> estimator.setAspectRatio(-1.0));
         assertThrows(com.irurueta.geometry.estimators.LockedException.class, () -> estimator.setPrincipalPointX(0.0));

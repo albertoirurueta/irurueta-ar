@@ -290,7 +290,7 @@ final class ImageOfAbsoluteConicSolver {
             // b11 * (h11 * h12 + h21 * h22 / sqrAspectRatio) + b33 * h31 * h32 = 0
             // b11 = -b33 * h31 * h32 / (h11 * h12 + h21 * h22 / sqrAspectRatio)
             final var h = new Matrix(ProjectiveTransformation2D.HOM_COORDS, ProjectiveTransformation2D.HOM_COORDS);
-            homographies.get(0).asMatrix(h);
+            homographies.getFirst().asMatrix(h);
             final var t = new ProjectiveTransformation2D(h);
             t.normalize();
             final var e = elementsOf(h);

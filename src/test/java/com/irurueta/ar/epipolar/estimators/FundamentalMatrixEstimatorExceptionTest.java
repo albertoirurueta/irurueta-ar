@@ -19,20 +19,48 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+    /**
+     * Unit tests for {@link FundamentalMatrixEstimatorException}.
+     */
 class FundamentalMatrixEstimatorExceptionTest {
 
+    /**
+     * Checks that the exception can be built without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new FundamentalMatrixEstimatorException();
-        assertNotNull(ex);
+    void constructor_whenNoArguments_createsException() {
+        final var ex = new FundamentalMatrixEstimatorException();
 
-        ex = new FundamentalMatrixEstimatorException("message");
         assertNotNull(ex);
+    }
 
-        ex = new FundamentalMatrixEstimatorException(new Exception());
+    /**
+     * Checks that the exception can be built with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsException() {
+        final var ex = new FundamentalMatrixEstimatorException("message");
+
         assertNotNull(ex);
+    }
 
-        ex = new FundamentalMatrixEstimatorException("message", new Exception());
+    /**
+     * Checks that the exception can be built with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsException() {
+        final var ex = new FundamentalMatrixEstimatorException(new Exception());
+
+        assertNotNull(ex);
+    }
+
+    /**
+     * Checks that the exception can be built with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsException() {
+        final var ex = new FundamentalMatrixEstimatorException("message", new Exception());
+
         assertNotNull(ex);
     }
 }

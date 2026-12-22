@@ -27,58 +27,108 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.stubbing.Answer;
 
 import java.util.ArrayList;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
-class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTriangulatorListener {
+/** Unit tests of {@link MSACRobustSinglePoint3DTriangulator}. */
+@ExtendWith(MockitoExtension.class)
+class MSACRobustSinglePoint3DTriangulatorTest {
 
+    /** Minimum number of simulated views. */
     private static final int MIN_VIEWS = 100;
+
+    /** Maximum number of simulated views. */
     private static final int MAX_VIEWS = 500;
 
+    /** Minimum inhomogeneous coordinate of the simulated 3D point. */
     private static final double MIN_RANDOM_VALUE = 100.0;
+
+    /** Maximum inhomogeneous coordinate of the simulated 3D point. */
     private static final double MAX_RANDOM_VALUE = 500.0;
 
+    /** Tolerance of the triangulated point. */
     private static final double ABSOLUTE_ERROR = 5e-5;
 
+    /** Minimum focal length of the simulated cameras. */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /** Maximum focal length of the simulated cameras. */
     private static final double MAX_FOCAL_LENGTH = 10.0;
 
+    /** Minimum skewness of the simulated cameras. */
     private static final double MIN_SKEWNESS = -0.001;
+
+    /** Maximum skewness of the simulated cameras. */
     private static final double MAX_SKEWNESS = 0.001;
 
+    /** Minimum principal point coordinate of the simulated cameras. */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+
+    /** Maximum principal point coordinate of the simulated cameras. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /** Minimum Euler angle of the simulated cameras, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -10.0;
+
+    /** Maximum Euler angle of the simulated cameras, in degrees. */
     private static final double MAX_ANGLE_DEGREES = 10.0;
 
+    /** Minimum separation between consecutive camera centers on each axis. */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /** Maximum separation between consecutive camera centers on each axis. */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /** Percentage of views whose projected point is an outlier. */
     private static final double PERCENTAGE_OUTLIERS = 20;
 
+    /** Standard deviation of the error added to outliers. */
     private static final double STD_ERROR = 10.0;
 
+    /** Threshold of the robust estimator. */
     private static final double THRESHOLD = 1e-8;
 
+    /** Maximum number of repetitions of the triangulation. */
     private static final int TIMES = 100;
 
+    /** Seeds of the robust estimator used to check reproducibility. */
     private static final long[] SEEDS = {1234L, 5L, 987654321L, 42L, 777L};
 
+    /** Seed of the random generator of the simulated data. */
     private static final long SEED_DATA = 5678L;
 
-    private int triangulateStart;
-    private int triangulateEnd;
-    private int triangulateNextIteration;
-    private int triangulateProgressChange;
+    /** Threshold set on the triangulator. */
+    private static final double NEW_THRESHOLD = 0.5;
 
+    /** Progress delta set on the triangulator. */
+    private static final float NEW_PROGRESS_DELTA = 0.5f;
+
+    /** Confidence set on the triangulator. */
+    private static final double NEW_CONFIDENCE = 0.5;
+
+    /** Seed set on the triangulator. */
+    private static final long SEED = 1234L;
+
+    /** Upper bound of a random percentage. */
+    private static final int PERCENTAGE_SCALE = 100;
+
+    /** Listener notified by the triangulators under test. */
+    @Mock
+    private RobustSinglePoint3DTriangulatorListener listener;
+
+    /** Constructor without arguments sets default values. */
     @Test
-    void testConstructor() {
-        // test constructor without arguments
-        var triangulator = new MSACRobustSinglePoint3DTriangulator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
         // check correctness
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_THRESHOLD, triangulator.getThreshold(), 0.0);
@@ -96,14 +146,17 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
         assertNull(triangulator.getCameras());
         assertNull(triangulator.getQualityScores());
         assertFalse(triangulator.isReady());
+    }
 
-        // test constructor with listener
-        triangulator = new MSACRobustSinglePoint3DTriangulator(this);
+    /** Constructor with a listener stores the provided values. */
+    @Test
+    void constructor_whenListenerProvided_setsListener() {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator(listener);
 
         // check correctness
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_THRESHOLD, triangulator.getThreshold(), 0.0);
         assertEquals(RobustEstimatorMethod.MSAC, triangulator.getMethod());
-        assertSame(this, triangulator.getListener());
+        assertSame(listener, triangulator.getListener());
         assertTrue(triangulator.isListenerAvailable());
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_USE_HOMOGENEOUS_SOLUTION,
                 triangulator.isUseHomogeneousSolution());
@@ -116,17 +169,15 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
         assertNull(triangulator.getCameras());
         assertNull(triangulator.getQualityScores());
         assertFalse(triangulator.isReady());
+    }
 
-        // test constructor with points and cameras
-        final var points = new ArrayList<Point2D>();
-        points.add(Point2D.create());
-        points.add(Point2D.create());
+    /** Constructor with points and cameras stores the provided values. */
+    @Test
+    void constructor_whenPointsAndCamerasProvided_setsValues() {
+        final var points = createPoints();
+        final var cameras = createCameras();
 
-        final var cameras = new ArrayList<PinholeCamera>();
-        cameras.add(new PinholeCamera());
-        cameras.add(new PinholeCamera());
-
-        triangulator = new MSACRobustSinglePoint3DTriangulator(points, cameras);
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator(points, cameras);
 
         // check correctness
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_THRESHOLD, triangulator.getThreshold(), 0.0);
@@ -144,8 +195,39 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
         assertSame(cameras, triangulator.getCameras());
         assertNull(triangulator.getQualityScores());
         assertTrue(triangulator.isReady());
+    }
 
-        // Force IllegalArgumentException
+    /** Constructor with points, cameras and a listener stores the provided values. */
+    @Test
+    void constructor_whenPointsCamerasAndListenerProvided_setsValues() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator(points, cameras, listener);
+
+        // check correctness
+        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_THRESHOLD, triangulator.getThreshold(), 0.0);
+        assertEquals(RobustEstimatorMethod.MSAC, triangulator.getMethod());
+        assertSame(listener, triangulator.getListener());
+        assertTrue(triangulator.isListenerAvailable());
+        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_USE_HOMOGENEOUS_SOLUTION,
+                triangulator.isUseHomogeneousSolution());
+        assertFalse(triangulator.isLocked());
+        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_PROGRESS_DELTA, triangulator.getProgressDelta(),
+                0.0);
+        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_CONFIDENCE, triangulator.getConfidence(), 0.0);
+        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_MAX_ITERATIONS, triangulator.getMaxIterations());
+        assertSame(points, triangulator.getPoints2D());
+        assertSame(cameras, triangulator.getCameras());
+        assertNull(triangulator.getQualityScores());
+        assertTrue(triangulator.isReady());
+    }
+
+    /** Constructor with points and cameras rejects invalid arguments. */
+    @Test
+    void constructor_whenInvalidArgumentsWithPointsAndCameras_throwsIllegalArgumentException() {
+        final var points = createPoints();
+        final var cameras = createCameras();
         final var emptyPoints = new ArrayList<Point2D>();
         final var emptyCameras = new ArrayList<PinholeCamera>();
 
@@ -155,78 +237,86 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
                 () -> new MSACRobustSinglePoint3DTriangulator(points, emptyCameras));
         assertThrows(IllegalArgumentException.class,
                 () -> new MSACRobustSinglePoint3DTriangulator(emptyPoints, emptyCameras));
-
-        // test constructor with points, cameras and listener
-        triangulator = new MSACRobustSinglePoint3DTriangulator(points, cameras, this);
-
-        // check correctness
-        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_THRESHOLD, triangulator.getThreshold(), 0.0);
-        assertEquals(RobustEstimatorMethod.MSAC, triangulator.getMethod());
-        assertSame(this, triangulator.getListener());
-        assertTrue(triangulator.isListenerAvailable());
-        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_USE_HOMOGENEOUS_SOLUTION,
-                triangulator.isUseHomogeneousSolution());
-        assertFalse(triangulator.isLocked());
-        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_PROGRESS_DELTA, triangulator.getProgressDelta(),
-                0.0);
-        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_CONFIDENCE, triangulator.getConfidence(), 0.0);
-        assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_MAX_ITERATIONS, triangulator.getMaxIterations());
-        assertSame(points, triangulator.getPoints2D());
-        assertSame(cameras, triangulator.getCameras());
-        assertNull(triangulator.getQualityScores());
-        assertTrue(triangulator.isReady());
-
-        // Force IllegalArgumentException
-        assertThrows(IllegalArgumentException.class,
-                () -> new MSACRobustSinglePoint3DTriangulator(emptyPoints, cameras, this));
-        assertThrows(IllegalArgumentException.class,
-                () -> new MSACRobustSinglePoint3DTriangulator(points, emptyCameras, this));
-        assertThrows(IllegalArgumentException.class,
-                () -> new MSACRobustSinglePoint3DTriangulator(emptyPoints, emptyCameras, this));
     }
 
+    /** Constructor with points, cameras and a listener rejects invalid arguments. */
     @Test
-    void testGetSetThreshold() throws LockedException {
+    void constructor_whenInvalidArgumentsWithPointsCamerasAndListener_throwsIllegalArgumentException() {
+        final var points = createPoints();
+        final var cameras = createCameras();
+        final var emptyPoints = new ArrayList<Point2D>();
+        final var emptyCameras = new ArrayList<PinholeCamera>();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new MSACRobustSinglePoint3DTriangulator(emptyPoints, cameras, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> new MSACRobustSinglePoint3DTriangulator(points, emptyCameras, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> new MSACRobustSinglePoint3DTriangulator(emptyPoints, emptyCameras, listener));
+    }
+
+    /** Checks the default threshold. */
+    @Test
+    void getThreshold_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default value
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_THRESHOLD, triangulator.getThreshold(), 0.0);
+    }
 
-        // set new value
-        triangulator.setThreshold(0.5);
+    /** A valid threshold is stored. */
+    @Test
+    void setThreshold_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
+        triangulator.setThreshold(NEW_THRESHOLD);
 
         // check correctness
-        assertEquals(0.5, triangulator.getThreshold(), 0.0);
+        assertEquals(NEW_THRESHOLD, triangulator.getThreshold(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /** An invalid threshold is rejected. */
+    @Test
+    void setThreshold_whenZero_throwsIllegalArgumentException() {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         assertThrows(IllegalArgumentException.class, () -> triangulator.setThreshold(0.0));
     }
 
+    /** Checks the default listener. */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default value
         assertNull(triangulator.getListener());
         assertFalse(triangulator.isListenerAvailable());
+    }
 
-        // set new value
-        triangulator.setListener(this);
+    /** A valid listener is stored. */
+    @Test
+    void setListener_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
+        triangulator.setListener(listener);
 
         // check correctness
-        assertSame(this, triangulator.getListener());
+        assertSame(listener, triangulator.getListener());
         assertTrue(triangulator.isListenerAvailable());
     }
 
+    /** Checks the default homogeneous solution flag. */
     @Test
-    void testIsSetUseHomogeneousSolution() throws LockedException {
+    void isUseHomogeneousSolution_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default value
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_USE_HOMOGENEOUS_SOLUTION,
                 triangulator.isUseHomogeneousSolution());
+    }
 
-        // set new value
+    /** A valid homogeneous solution flag is stored. */
+    @Test
+    void setUseHomogeneousSolution_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         triangulator.setUseHomogeneousSolution(!MSACRobustSinglePoint3DTriangulator.DEFAULT_USE_HOMOGENEOUS_SOLUTION);
 
         // check correctness
@@ -234,77 +324,121 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
                 triangulator.isUseHomogeneousSolution());
     }
 
+    /** Checks the default progress delta. */
     @Test
-    void testGetSetProgressDelta() throws LockedException {
+    void getProgressDelta_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default value
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_PROGRESS_DELTA, triangulator.getProgressDelta(),
                 0.0);
+    }
 
-        // set new value
-        triangulator.setProgressDelta(0.5f);
+    /** A valid progress delta is stored. */
+    @Test
+    void setProgressDelta_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
+        triangulator.setProgressDelta(NEW_PROGRESS_DELTA);
 
         // check correctness
-        assertEquals(0.5, triangulator.getProgressDelta(), 0.0);
+        assertEquals(NEW_PROGRESS_DELTA, triangulator.getProgressDelta(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /** A negative progress delta is rejected. */
+    @Test
+    void setProgressDelta_whenNegative_throwsIllegalArgumentException() {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         assertThrows(IllegalArgumentException.class, () -> triangulator.setProgressDelta(-1.0f));
+    }
+
+    /** A progress delta greater than one is rejected. */
+    @Test
+    void setProgressDelta_whenGreaterThanOne_throwsIllegalArgumentException() {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         assertThrows(IllegalArgumentException.class, () -> triangulator.setProgressDelta(2.0f));
     }
 
+    /** Checks the default confidence. */
     @Test
-    void testGetSetConfidence() throws LockedException {
+    void getConfidence_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default value
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_CONFIDENCE, triangulator.getConfidence(), 0.0);
+    }
 
-        // set new value
-        triangulator.setConfidence(0.5);
+    /** A valid confidence is stored. */
+    @Test
+    void setConfidence_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
+        triangulator.setConfidence(NEW_CONFIDENCE);
 
         // check correctness
-        assertEquals(0.5, triangulator.getConfidence(), 0.0);
+        assertEquals(NEW_CONFIDENCE, triangulator.getConfidence(), 0.0);
+    }
 
-        // Force IllegalArgumentException
+    /** A negative confidence is rejected. */
+    @Test
+    void setConfidence_whenNegative_throwsIllegalArgumentException() {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         assertThrows(IllegalArgumentException.class, () -> triangulator.setConfidence(-1.0));
+    }
+
+    /** A confidence greater than one is rejected. */
+    @Test
+    void setConfidence_whenGreaterThanOne_throwsIllegalArgumentException() {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         assertThrows(IllegalArgumentException.class, () -> triangulator.setConfidence(2.0));
     }
 
+    /** Checks the default maximum number of iterations. */
     @Test
-    void testGetSetMaxIterations() throws LockedException {
+    void getMaxIterations_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default value
         assertEquals(MSACRobustSinglePoint3DTriangulator.DEFAULT_MAX_ITERATIONS, triangulator.getMaxIterations());
+    }
 
-        // set new value
+    /** A valid maximum number of iterations is stored. */
+    @Test
+    void setMaxIterations_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         triangulator.setMaxIterations(1);
 
         // check correctness
         assertEquals(1, triangulator.getMaxIterations());
+    }
 
-        // Force IllegalArgumentException
+    /** An invalid maximum number of iterations is rejected. */
+    @Test
+    void setMaxIterations_whenZero_throwsIllegalArgumentException() {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         assertThrows(IllegalArgumentException.class, () -> triangulator.setMaxIterations(0));
     }
 
+    /** Checks the default pair of points and cameras. */
     @Test
-    void testGetSetPointsAndCamerasAndIsReady() throws LockedException {
+    void getPointsAndCameras_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default values
         assertNull(triangulator.getPoints2D());
         assertNull(triangulator.getCameras());
         assertFalse(triangulator.isReady());
+    }
 
-        // set new values
-        final var points = new ArrayList<Point2D>();
-        points.add(Point2D.create());
-        points.add(Point2D.create());
+    /** A valid pair of points and cameras is stored. */
+    @Test
+    void setPointsAndCameras_whenValid_updatesValue() throws LockedException {
+        final var points = createPoints();
+        final var cameras = createCameras();
 
-        final var cameras = new ArrayList<PinholeCamera>();
-        cameras.add(new PinholeCamera());
-        cameras.add(new PinholeCamera());
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
         triangulator.setPointsAndCameras(points, cameras);
 
@@ -312,53 +446,81 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
         assertSame(points, triangulator.getPoints2D());
         assertSame(cameras, triangulator.getCameras());
         assertTrue(triangulator.isReady());
+    }
 
-        // Force IllegalArgumentException
+    /** An invalid pair of points and cameras is rejected. */
+    @Test
+    void setPointsAndCameras_whenInvalid_throwsIllegalArgumentException() {
+        final var points = createPoints();
+        final var cameras = createCameras();
         final var emptyPoints = new ArrayList<Point2D>();
         final var emptyCameras = new ArrayList<PinholeCamera>();
+
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
         assertThrows(IllegalArgumentException.class, () -> triangulator.setPointsAndCameras(emptyPoints, cameras));
         assertThrows(IllegalArgumentException.class, () -> triangulator.setPointsAndCameras(points, emptyCameras));
         assertThrows(IllegalArgumentException.class, () -> triangulator.setPointsAndCameras(emptyPoints, emptyCameras));
     }
 
+    /** Checks the default quality scores array. */
     @Test
-    void testGetSetQualityScores() throws LockedException {
+    void getQualityScores_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default value
         assertNull(triangulator.getQualityScores());
+    }
 
-        // set new value
+    /** Provided quality scores are ignored. */
+    @Test
+    void setQualityScores_whenValid_ignoresValue() throws LockedException {
         final var qualityScores = new double[2];
+
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
         triangulator.setQualityScores(qualityScores);
 
         // check correctness
         assertNull(triangulator.getQualityScores());
     }
 
+    /** Checks the default seed. */
     @Test
-    void testGetSetSeed() throws LockedException {
+    void getSeed_whenDefault_returnsDefaultValue() {
         final var triangulator = new MSACRobustSinglePoint3DTriangulator();
 
-        // check default value
         assertNull(triangulator.getSeed());
+    }
 
-        // set new value
-        triangulator.setSeed(1234L);
+    /** A provided seed is stored. */
+    @Test
+    void setSeed_whenValid_updatesValue() throws LockedException {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
+        triangulator.setSeed(SEED);
 
         // check correctness
-        assertEquals(1234L, triangulator.getSeed());
+        assertEquals(SEED, triangulator.getSeed());
+    }
 
-        // set null again
+    /** A null seed removes the previous one. */
+    @Test
+    void setSeed_whenNull_removesSeed() throws LockedException {
+        final var triangulator = new MSACRobustSinglePoint3DTriangulator();
+
+        triangulator.setSeed(SEED);
         triangulator.setSeed(null);
 
         // check correctness
         assertNull(triangulator.getSeed());
     }
 
+    /** Two triangulations using the same seed return exactly the same result. */
     @Test
-    void testTriangulateWithSeed() throws LockedException, NotReadyException, RobustEstimatorException {
+    void triangulate_whenSameSeed_returnsSameResult()
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        stubLockedAssertions();
+
         // data is generated using a fixed random generator so that the only source of
         // non-determinism in the triangulator is the seed of its inner robust estimator
         final var random = new Random(SEED_DATA);
@@ -398,7 +560,7 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
             final var camera = new PinholeCamera(intrinsic, rotation, cameraCenter);
             final var point2D = camera.project(point3D);
 
-            if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+            if (randomizer.nextInt(0, PERCENTAGE_SCALE) < PERCENTAGE_OUTLIERS) {
                 // outlier
                 final var errorX = errorRandomizer.nextDouble();
                 final var errorY = errorRandomizer.nextDouble();
@@ -413,19 +575,19 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
 
         // triangulate twice using the same seed, for several different seeds
         for (final var seed : SEEDS) {
-            final var triangulator1 = new MSACRobustSinglePoint3DTriangulator(points2D, cameras, this);
+            final var triangulator1 = new MSACRobustSinglePoint3DTriangulator(points2D, cameras, listener);
             triangulator1.setThreshold(THRESHOLD);
             triangulator1.setSeed(seed);
             final var triangulated1 = triangulator1.triangulate();
-            final var iterations1 = triangulateNextIteration;
-            reset();
+            final var iterations1 = countIterations();
+            clearInvocations(listener);
 
-            final var triangulator2 = new MSACRobustSinglePoint3DTriangulator(points2D, cameras, this);
+            final var triangulator2 = new MSACRobustSinglePoint3DTriangulator(points2D, cameras, listener);
             triangulator2.setThreshold(THRESHOLD);
             triangulator2.setSeed(seed);
             final var triangulated2 = triangulator2.triangulate();
-            final var iterations2 = triangulateNextIteration;
-            reset();
+            final var iterations2 = countIterations();
+            clearInvocations(listener);
 
             // results must be exactly equal
             assertEquals(seed, triangulator1.getSeed());
@@ -438,8 +600,12 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
         }
     }
 
+    /** The triangulated point matches the simulated one and the listener is notified. */
     @Test
-    void testTriangulate() throws LockedException, NotReadyException, RobustEstimatorException {
+    void triangulate_whenViewsContainOutliers_returnsExpectedPoint()
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        stubLockedAssertions();
+
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -488,7 +654,7 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
                 // project 3D point using camera
                 final var point2D = camera.project(point3D);
 
-                if (randomizer.nextInt(0, 100) < PERCENTAGE_OUTLIERS) {
+                if (randomizer.nextInt(0, PERCENTAGE_SCALE) < PERCENTAGE_OUTLIERS) {
                     final var errorX = errorRandomizer.nextDouble();
                     final var errorY = errorRandomizer.nextDouble();
                     final var inhomX = point2D.getInhomX();
@@ -502,27 +668,24 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
             }
 
             // create triangulator
-            final var triangulator = new MSACRobustSinglePoint3DTriangulator(points2D, cameras, this);
+            final var triangulator = new MSACRobustSinglePoint3DTriangulator(points2D, cameras, listener);
             triangulator.setThreshold(THRESHOLD);
 
             // check default values
             assertTrue(triangulator.isReady());
             assertFalse(triangulator.isLocked());
-            assertEquals(0, triangulateStart);
-            assertEquals(0, triangulateEnd);
-            assertEquals(0, triangulateNextIteration);
-            assertEquals(0, triangulateProgressChange);
+            verifyNoInteractions(listener);
 
             final var triangulated = triangulator.triangulate();
 
             // check correctness
             assertTrue(triangulator.isReady());
             assertFalse(triangulator.isLocked());
-            assertEquals(1, triangulateStart);
-            assertEquals(1, triangulateEnd);
-            assertTrue(triangulateNextIteration > 0);
-            assertTrue(triangulateProgressChange >= 0);
-            reset();
+            verify(listener).onTriangulateStart(triangulator);
+            verify(listener).onTriangulateEnd(triangulator);
+            verify(listener, atLeastOnce()).onTriangulateNextIteration(eq(triangulator), anyInt());
+            verify(listener, atLeast(0)).onTriangulateProgressChange(eq(triangulator), anyFloat());
+            clearInvocations(listener);
 
             if (point3D.distanceTo(triangulated) > ABSOLUTE_ERROR) {
                 continue;
@@ -536,39 +699,64 @@ class MSACRobustSinglePoint3DTriangulatorTest implements RobustSinglePoint3DTria
         assertTrue(numValid > 0);
     }
 
-    @Override
-    public void onTriangulateStart(final RobustSinglePoint3DTriangulator triangulator) {
-        triangulateStart++;
-        checkLocked((MSACRobustSinglePoint3DTriangulator) triangulator);
+    /**
+     * Creates a list of two points.
+     *
+     * @return list of points.
+     */
+    private static ArrayList<Point2D> createPoints() {
+        final var points = new ArrayList<Point2D>();
+        points.add(Point2D.create());
+        points.add(Point2D.create());
+        return points;
     }
 
-    @Override
-    public void onTriangulateEnd(final RobustSinglePoint3DTriangulator triangulator) {
-        triangulateEnd++;
-        checkLocked((MSACRobustSinglePoint3DTriangulator) triangulator);
+    /**
+     * Creates a list of two cameras.
+     *
+     * @return list of cameras.
+     */
+    private static ArrayList<PinholeCamera> createCameras() {
+        final var cameras = new ArrayList<PinholeCamera>();
+        cameras.add(new PinholeCamera());
+        cameras.add(new PinholeCamera());
+        return cameras;
     }
 
-    @Override
-    public void onTriangulateNextIteration(final RobustSinglePoint3DTriangulator triangulator, final int iteration) {
-        triangulateNextIteration++;
-        checkLocked((MSACRobustSinglePoint3DTriangulator) triangulator);
+    /** Makes every listener notification check that the triangulator is locked. */
+    private void stubLockedAssertions() {
+        final Answer<Void> answer = invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        };
+        doAnswer(answer).when(listener).onTriangulateStart(any());
+        doAnswer(answer).when(listener).onTriangulateEnd(any());
+        doAnswer(answer).when(listener).onTriangulateNextIteration(any(), anyInt());
+        // progress might not be notified, depending on the number of iterations
+        lenient().doAnswer(answer).when(listener).onTriangulateProgressChange(any(), anyFloat());
     }
 
-    @Override
-    public void onTriangulateProgressChange(final RobustSinglePoint3DTriangulator triangulator, final float progress) {
-        triangulateProgressChange++;
-        checkLocked((MSACRobustSinglePoint3DTriangulator) triangulator);
+    /**
+     * Counts the iterations notified to the listener since its invocations were last cleared.
+     *
+     * @return number of notified iterations.
+     */
+    private long countIterations() {
+        return mockingDetails(listener).getInvocations().stream()
+                .filter(invocation -> "onTriangulateNextIteration".equals(invocation.getMethod().getName()))
+                .count();
     }
 
-    private void reset() {
-        triangulateStart = triangulateEnd = triangulateNextIteration = triangulateProgressChange = 0;
-    }
-
-    private void checkLocked(final MSACRobustSinglePoint3DTriangulator triangulator) {
-        assertThrows(LockedException.class, () -> triangulator.setThreshold(0.5));
-        assertThrows(LockedException.class, () -> triangulator.setListener(this));
-        assertThrows(LockedException.class, () -> triangulator.setProgressDelta(0.5f));
-        assertThrows(LockedException.class, () -> triangulator.setConfidence(0.5));
+    /**
+     * Checks that a running triangulator cannot be modified nor run again.
+     *
+     * @param triangulator triangulator notifying the listener.
+     */
+    private void assertLocked(final MSACRobustSinglePoint3DTriangulator triangulator) {
+        assertThrows(LockedException.class, () -> triangulator.setThreshold(NEW_THRESHOLD));
+        assertThrows(LockedException.class, () -> triangulator.setListener(listener));
+        assertThrows(LockedException.class, () -> triangulator.setProgressDelta(NEW_PROGRESS_DELTA));
+        assertThrows(LockedException.class, () -> triangulator.setConfidence(NEW_CONFIDENCE));
         assertThrows(LockedException.class, () -> triangulator.setMaxIterations(1));
         assertThrows(LockedException.class, () -> triangulator.setSeed(1L));
         assertThrows(LockedException.class, () -> triangulator.setPointsAndCameras(null, null));

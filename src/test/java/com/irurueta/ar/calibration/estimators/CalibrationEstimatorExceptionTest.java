@@ -19,21 +19,49 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+/**
+ * Unit tests for {@link CalibrationEstimatorException}.
+ */
 class CalibrationEstimatorExceptionTest {
 
+    /**
+     * Message of the exceptions under test.
+     */
+    private static final String MESSAGE = "message";
+
+    /**
+     * Checks that an exception can be created without arguments.
+     */
     @Test
-    void testConstructor() {
-        var ex = new CalibrationEstimatorException();
+    void constructor_whenNoArguments_createsInstance() {
+        final var ex = new CalibrationEstimatorException();
         assertNotNull(ex);
+    }
 
-        ex = new CalibrationEstimatorException("message");
+    /**
+     * Checks that an exception can be created with a message.
+     */
+    @Test
+    void constructor_whenMessage_createsInstance() {
+        final var ex = new CalibrationEstimatorException(MESSAGE);
         assertNotNull(ex);
+    }
 
-        ex = new CalibrationEstimatorException(new Exception());
+    /**
+     * Checks that an exception can be created with a cause.
+     */
+    @Test
+    void constructor_whenCause_createsInstance() {
+        final var ex = new CalibrationEstimatorException(new Exception());
         assertNotNull(ex);
+    }
 
-        ex = new CalibrationEstimatorException("message",
-                new Exception());
+    /**
+     * Checks that an exception can be created with a message and a cause.
+     */
+    @Test
+    void constructor_whenMessageAndCause_createsInstance() {
+        final var ex = new CalibrationEstimatorException(MESSAGE, new Exception());
         assertNotNull(ex);
     }
 }

@@ -24,52 +24,141 @@ import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
-class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimatorListener {
+    /**
+     * Unit tests for {@link AffineFundamentalMatrixEstimator}.
+     */
+@ExtendWith(MockitoExtension.class)
+class AffineFundamentalMatrixEstimatorTest {
 
+    /**
+     * Minimum number of point correspondences to generate.
+     */
     private static final int MIN_POINTS = 4;
+
+    /**
+     * Maximum number of point correspondences to generate.
+     */
     private static final int MAX_POINTS = 500;
 
+    /**
+     * Tolerance of accurate comparisons.
+     */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /**
+     * Tolerance of slightly coarse comparisons.
+     */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
+
+    /**
+     * Tolerance of coarse comparisons.
+     */
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 1e-4;
+
+    /**
+     * Tolerance of very coarse comparisons.
+     */
     private static final double ULTRA_LARGE_ABSOLUTE_ERROR = 1e-1;
+
+    /**
+     * Tolerance of the coarsest comparisons.
+     */
     private static final double EXTREME_LARGE_ABSOLUTE_ERROR = 1.0;
 
+    /**
+     * Minimum random value of generated point coordinates.
+     */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /**
+     * Maximum random value of generated point coordinates.
+     */
     private static final double MAX_RANDOM_VALUE = -50.0;
 
+    /**
+     * Minimum random focal length.
+     */
     private static final double MIN_FOCAL_LENGTH = 110.0;
+
+    /**
+     * Maximum random focal length.
+     */
     private static final double MAX_FOCAL_LENGTH = 130.0;
 
+    /**
+     * Minimum random skewness.
+     */
     private static final double MIN_SKEWNESS = -0.001;
+
+    /**
+     * Maximum random skewness.
+     */
     private static final double MAX_SKEWNESS = 0.001;
 
+    /**
+     * Minimum random principal point coordinate.
+     */
     private static final double MIN_PRINCIPAL_POINT = 90.0;
+
+    /**
+     * Maximum random principal point coordinate.
+     */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /**
+     * Minimum random rotation angle in degrees.
+     */
     private static final double MIN_ANGLE_DEGREES = 10.0;
+
+    /**
+     * Maximum random rotation angle in degrees.
+     */
     private static final double MAX_ANGLE_DEGREES = 15.0;
 
+    /**
+     * Minimum random separation between cameras.
+     */
     private static final double MIN_CAMERA_SEPARATION = 130.0;
+
+    /**
+     * Maximum random separation between cameras.
+     */
     private static final double MAX_CAMERA_SEPARATION = 150.0;
 
+    /**
+     * Number of attempts of the randomized tests.
+     */
     private static final int TIMES = 100;
 
-    private int estimateStart;
-    private int estimateEnd;
+    /**
+     * Listener notified by the estimator under test.
+     */
+    @Mock
+    private FundamentalMatrixEstimatorListener listener;
 
+    /**
+     * Checks the default values of an estimator built without arguments.
+     */
     @Test
-    void testConstructor() {
-        // test constructor without arguments
-        var estimator = new AffineFundamentalMatrixEstimator();
+    void constructor_whenNoArguments_setsDefaultValues() {
+        final var estimator = new AffineFundamentalMatrixEstimator();
 
-        // check correctness
-        assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
+        assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION,
+                estimator.isLMSESolutionAllowed());
         assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_NORMALIZE_POINT_CORRESPONDENCES,
                 estimator.arePointsNormalized());
         assertFalse(estimator.isReady());
@@ -79,8 +168,13 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
         assertNull(estimator.getRightPoints());
         assertNull(estimator.getListener());
         assertFalse(estimator.isLocked());
+    }
 
-        // test constructor with points
+    /**
+     * Checks that an estimator built with points keeps them and is ready.
+     */
+    @Test
+    void constructor_whenPoints_setsPoints() {
         final var randomizer = new UniformRandomizer();
         final var nPoints = randomizer.nextInt(MIN_POINTS, MAX_POINTS);
         final var leftPoints = new ArrayList<Point2D>();
@@ -90,10 +184,10 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
             rightPoints.add(Point2D.create());
         }
 
-        estimator = new AffineFundamentalMatrixEstimator(leftPoints, rightPoints);
+        final var estimator = new AffineFundamentalMatrixEstimator(leftPoints, rightPoints);
 
-        // check correctness
-        assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
+        assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION,
+                estimator.isLMSESolutionAllowed());
         assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_NORMALIZE_POINT_CORRESPONDENCES,
                 estimator.arePointsNormalized());
         assertTrue(estimator.isReady());
@@ -103,53 +197,96 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
         assertSame(rightPoints, estimator.getRightPoints());
         assertNull(estimator.getListener());
         assertFalse(estimator.isLocked());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that empty point lists are rejected by the constructor.
+     */
+    @Test
+    void constructor_whenEmptyPoints_throwsIllegalArgumentException() {
+        final var randomizer = new UniformRandomizer();
+        final var nPoints = randomizer.nextInt(MIN_POINTS, MAX_POINTS);
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        for (var i = 0; i < nPoints; i++) {
+            leftPoints.add(Point2D.create());
+            rightPoints.add(Point2D.create());
+        }
+
         final var emptyPoints = new ArrayList<Point2D>();
+
         assertThrows(IllegalArgumentException.class,
                 () -> new AffineFundamentalMatrixEstimator(emptyPoints, rightPoints));
         assertThrows(IllegalArgumentException.class,
                 () -> new AffineFundamentalMatrixEstimator(leftPoints, emptyPoints));
     }
 
+    /**
+     * Checks whether LMSE solutions are allowed by default.
+     */
     @Test
-    void testIsSetLMSESolutionAllowed() throws LockedException {
+    void isLMSESolutionAllowed_whenDefault_returnsDefaultValue() {
         final var estimator = new AffineFundamentalMatrixEstimator();
 
-        // check default value
-        assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
-
-        // set new value
-        estimator.setLMSESolutionAllowed(!AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION);
-
-        // check correctness
-        assertEquals(!AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION, estimator.isLMSESolutionAllowed());
+        assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION,
+                estimator.isLMSESolutionAllowed());
     }
 
+    /**
+     * Checks that allowing LMSE solutions can be changed.
+     */
     @Test
-    void testAreSetPointsNormalized() throws LockedException {
+    void setLMSESolutionAllowed_whenValid_updatesValue() throws LockedException {
         final var estimator = new AffineFundamentalMatrixEstimator();
 
-        // check default value
+        estimator.setLMSESolutionAllowed(!AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION);
+
+        assertEquals(!AffineFundamentalMatrixEstimator.DEFAULT_ALLOW_LMSE_SOLUTION,
+                estimator.isLMSESolutionAllowed());
+    }
+
+    /**
+     * Checks whether points are normalized by default.
+     */
+    @Test
+    void arePointsNormalized_whenDefault_returnsDefaultValue() {
+        final var estimator = new AffineFundamentalMatrixEstimator();
+
         assertEquals(AffineFundamentalMatrixEstimator.DEFAULT_NORMALIZE_POINT_CORRESPONDENCES,
                 estimator.arePointsNormalized());
+    }
 
-        // set new value
+    /**
+     * Checks that point normalization can be changed.
+     */
+    @Test
+    void setPointsNormalized_whenValid_updatesValue() throws LockedException {
+        final var estimator = new AffineFundamentalMatrixEstimator();
+
         estimator.setPointsNormalized(!AffineFundamentalMatrixEstimator.DEFAULT_NORMALIZE_POINT_CORRESPONDENCES);
 
         assertEquals(!AffineFundamentalMatrixEstimator.DEFAULT_NORMALIZE_POINT_CORRESPONDENCES,
                 estimator.arePointsNormalized());
     }
 
+    /**
+     * Checks that there are no points by default.
+     */
     @Test
-    void testGetSetPoints() throws LockedException {
+    void getPoints_whenDefault_returnsNull() {
         final var estimator = new AffineFundamentalMatrixEstimator();
 
-        // check default value
         assertNull(estimator.getLeftPoints());
         assertNull(estimator.getRightPoints());
+    }
 
-        // set new values
+    /**
+     * Checks that points can be set.
+     */
+    @Test
+    void setPoints_whenValid_updatesPoints() throws LockedException {
+        final var estimator = new AffineFundamentalMatrixEstimator();
+
         final var randomizer = new UniformRandomizer();
         final var nPoints = randomizer.nextInt(MIN_POINTS, MAX_POINTS);
         final var leftPoints = new ArrayList<Point2D>();
@@ -161,34 +298,63 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
 
         estimator.setPoints(leftPoints, rightPoints);
 
-        // check correctness
         assertSame(leftPoints, estimator.getLeftPoints());
         assertSame(rightPoints, estimator.getRightPoints());
+    }
 
-        // Force IllegalArgumentException
+    /**
+     * Checks that empty point lists are rejected.
+     */
+    @Test
+    void setPoints_whenEmptyPoints_throwsIllegalArgumentException() {
+        final var estimator = new AffineFundamentalMatrixEstimator();
+
+        final var randomizer = new UniformRandomizer();
+        final var nPoints = randomizer.nextInt(MIN_POINTS, MAX_POINTS);
+        final var leftPoints = new ArrayList<Point2D>();
+        final var rightPoints = new ArrayList<Point2D>();
+        for (var i = 0; i < nPoints; i++) {
+            leftPoints.add(Point2D.create());
+            rightPoints.add(Point2D.create());
+        }
+
         final var emptyPoints = new ArrayList<Point2D>();
+
         assertThrows(IllegalArgumentException.class, () -> estimator.setPoints(emptyPoints, rightPoints));
         assertThrows(IllegalArgumentException.class, () -> estimator.setPoints(leftPoints, emptyPoints));
     }
 
+    /**
+     * Checks that there is no listener by default.
+     */
     @Test
-    void testGetSetListener() throws LockedException {
+    void getListener_whenDefault_returnsNull() {
         final var estimator = new AffineFundamentalMatrixEstimator();
 
-        // check default value
         assertNull(estimator.getListener());
-
-        // set new value
-        estimator.setListener(this);
-
-        // check correctness
-        assertSame(this, estimator.getListener());
     }
 
+    /**
+     * Checks that the listener can be set.
+     */
     @Test
-    void testEstimateNoLMSENoNormalization() throws LockedException, NotReadyException,
+    void setListener_whenValid_updatesValue() throws LockedException {
+        final var estimator = new AffineFundamentalMatrixEstimator();
+
+        estimator.setListener(listener);
+
+        assertSame(listener, estimator.getListener());
+    }
+
+    /**
+     * Estimates from noiseless correspondences without LMSE solution and without point normalization.
+     */
+    @Test
+    void estimate_whenNoLMSEAndNoNormalization_computesFundamentalMatrix() throws LockedException, NotReadyException,
             FundamentalMatrixEstimatorException, InvalidFundamentalMatrixException, NotAvailableException,
             WrongSizeException, InvalidPairOfCamerasException {
+
+        stubLockedAssertions();
 
         AffineFundamentalMatrixEstimator estimator;
 
@@ -269,13 +435,12 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
             estimator = new AffineFundamentalMatrixEstimator(leftPoints, rightPoints);
             estimator.setLMSESolutionAllowed(false);
             estimator.setPointsNormalized(false);
-            estimator.setListener(this);
+            estimator.setListener(listener);
 
             assertTrue(estimator.isReady());
             assertFalse(estimator.isLocked());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
+            verifyNoInteractions(listener);
 
             // estimate
             final var fundMatrix = estimator.estimate();
@@ -283,9 +448,9 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
 
             // check correctness
             assertFalse(estimator.isLocked());
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(eq(estimator), any());
+            clearInvocations(listener);
 
             // compute epipoles
             fundMatrix2.computeEpipoles();
@@ -384,10 +549,15 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
+    /**
+     * Estimates from noiseless correspondences without LMSE solution and with point normalization.
+     */
     @Test
-    void testEstimateNoLMSENormalization() throws LockedException, NotReadyException,
+    void estimate_whenNoLMSEAndNormalization_computesFundamentalMatrix() throws LockedException, NotReadyException,
             FundamentalMatrixEstimatorException, InvalidFundamentalMatrixException, NotAvailableException,
             InvalidPairOfCamerasException, WrongSizeException {
+
+        stubLockedAssertions();
 
         AffineFundamentalMatrixEstimator estimator;
 
@@ -467,13 +637,12 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
             estimator = new AffineFundamentalMatrixEstimator(leftPoints, rightPoints);
             estimator.setLMSESolutionAllowed(false);
             estimator.setPointsNormalized(true);
-            estimator.setListener(this);
+            estimator.setListener(listener);
 
             assertTrue(estimator.isReady());
             assertFalse(estimator.isLocked());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
+            verifyNoInteractions(listener);
 
             // estimate
             final var fundMatrix = estimator.estimate();
@@ -481,9 +650,9 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
 
             // check correctness
             assertFalse(estimator.isLocked());
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(eq(estimator), any());
+            clearInvocations(listener);
 
             // compute epipoles
             fundMatrix2.computeEpipoles();
@@ -582,10 +751,15 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
+    /**
+     * Estimates from noiseless correspondences with LMSE solution and without point normalization.
+     */
     @Test
-    void testEstimateLMSENoNormalization() throws LockedException, NotReadyException,
+    void estimate_whenLMSEAndNoNormalization_computesFundamentalMatrix() throws LockedException, NotReadyException,
             FundamentalMatrixEstimatorException, InvalidFundamentalMatrixException, NotAvailableException,
             InvalidPairOfCamerasException, WrongSizeException {
+
+        stubLockedAssertions();
 
         AffineFundamentalMatrixEstimator estimator;
 
@@ -665,13 +839,12 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
             estimator = new AffineFundamentalMatrixEstimator(leftPoints, rightPoints);
             estimator.setLMSESolutionAllowed(true);
             estimator.setPointsNormalized(false);
-            estimator.setListener(this);
+            estimator.setListener(listener);
 
             assertTrue(estimator.isReady());
             assertFalse(estimator.isLocked());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
+            verifyNoInteractions(listener);
 
             // estimate
             final var fundMatrix = estimator.estimate();
@@ -679,9 +852,9 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
 
             // check correctness
             assertFalse(estimator.isLocked());
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(eq(estimator), any());
+            clearInvocations(listener);
 
             // compute epipoles
             fundMatrix2.computeEpipoles();
@@ -780,10 +953,16 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
+    /**
+     * Estimates from noiseless correspondences with LMSE solution and with point normalization.
+     */
     @Test
-    void testEstimateLMSENormalization() throws LockedException, NotReadyException, FundamentalMatrixEstimatorException,
+    void estimate_whenLMSEAndNormalization_computesFundamentalMatrix()
+            throws LockedException, NotReadyException, FundamentalMatrixEstimatorException,
             InvalidFundamentalMatrixException, NotAvailableException, InvalidPairOfCamerasException,
             WrongSizeException {
+
+        stubLockedAssertions();
 
         AffineFundamentalMatrixEstimator estimator;
 
@@ -863,13 +1042,12 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
             estimator = new AffineFundamentalMatrixEstimator(leftPoints, rightPoints);
             estimator.setLMSESolutionAllowed(true);
             estimator.setPointsNormalized(true);
-            estimator.setListener(this);
+            estimator.setListener(listener);
 
             assertTrue(estimator.isReady());
             assertFalse(estimator.isLocked());
 
-            assertEquals(0, estimateStart);
-            assertEquals(0, estimateEnd);
+            verifyNoInteractions(listener);
 
             // estimate
             final var fundMatrix = estimator.estimate();
@@ -877,9 +1055,9 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
 
             // check correctness
             assertFalse(estimator.isLocked());
-            assertEquals(1, estimateStart);
-            assertEquals(1, estimateEnd);
-            reset();
+            verify(listener).onEstimateStart(estimator);
+            verify(listener).onEstimateEnd(eq(estimator), any());
+            clearInvocations(listener);
 
             // compute epipoles
             fundMatrix2.computeEpipoles();
@@ -978,28 +1156,33 @@ class AffineFundamentalMatrixEstimatorTest implements FundamentalMatrixEstimator
         assertThrows(NotReadyException.class, estimator::estimate);
     }
 
-    @Override
-    public void onEstimateStart(final FundamentalMatrixEstimator estimator) {
-        estimateStart++;
-        testLocked((AffineFundamentalMatrixEstimator) estimator);
+    /**
+     * Makes the listener check that the estimator is locked whenever it is notified.
+     */
+    private void stubLockedAssertions() {
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateStart(any());
+        doAnswer(invocation -> {
+            assertLocked(invocation.getArgument(0));
+            return null;
+        }).when(listener).onEstimateEnd(any(), any());
     }
 
-    @Override
-    public void onEstimateEnd(final FundamentalMatrixEstimator estimator, final FundamentalMatrix fundamentalMatrix) {
-        estimateEnd++;
-        testLocked((AffineFundamentalMatrixEstimator) estimator);
-    }
+    /**
+     * Asserts that the estimator is locked and rejects any modification.
+     * 
+     * @param estimator estimator notifying the listener.
+     */
+    private void assertLocked(final FundamentalMatrixEstimator estimator) {
+        final var lockedEstimator = (AffineFundamentalMatrixEstimator) estimator;
 
-    private void reset() {
-        estimateStart = estimateEnd = 0;
-    }
-
-    private void testLocked(final AffineFundamentalMatrixEstimator estimator) {
-        assertTrue(estimator.isLocked());
-        assertThrows(LockedException.class, () -> estimator.setLMSESolutionAllowed(true));
-        assertThrows(LockedException.class, () -> estimator.setPointsNormalized(true));
-        assertThrows(LockedException.class, () -> estimator.setPoints(null, null));
-        assertThrows(LockedException.class, () -> estimator.setListener(this));
-        assertThrows(LockedException.class, estimator::estimate);
+        assertTrue(lockedEstimator.isLocked());
+        assertThrows(LockedException.class, () -> lockedEstimator.setLMSESolutionAllowed(true));
+        assertThrows(LockedException.class, () -> lockedEstimator.setPointsNormalized(true));
+        assertThrows(LockedException.class, () -> lockedEstimator.setPoints(null, null));
+        assertThrows(LockedException.class, () -> lockedEstimator.setListener(listener));
+        assertThrows(LockedException.class, lockedEstimator::estimate);
     }
 }

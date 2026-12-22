@@ -38,96 +38,139 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Tests {@link FundamentalMatrix}. */
 class FundamentalMatrixTest {
 
+    /** Number of rows of a fundamental matrix. */
     private static final int FUND_MATRIX_ROWS = 3;
+
+    /** Number of columns of a fundamental matrix. */
     private static final int FUND_MATRIX_COLS = 3;
 
+    /** Tolerance used in comparisons. */
     private static final double ABSOLUTE_ERROR = 1e-6;
+
+    /** Larger tolerance used to compare epipoles. */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-5;
+
+    /** Coarse tolerance used to compare matrices estimated from a homography. */
     private static final double VERY_LARGE_ABSOLUTE_ERROR = 1e-1;
 
+    /** Minimum random value of matrix elements and coordinates. */
     private static final double MIN_RANDOM_VALUE = -100.0;
+
+    /** Maximum random value of matrix elements and coordinates. */
     private static final double MAX_RANDOM_VALUE = 100.0;
 
+    /** Minimum random focal length. */
     private static final double MIN_FOCAL_LENGTH = 1.0;
+
+    /** Maximum random focal length. */
     private static final double MAX_FOCAL_LENGTH = 100.0;
 
+    /** Minimum random skewness. */
     private static final double MIN_SKEWNESS = -1.0;
+
+    /** Maximum random skewness. */
     private static final double MAX_SKEWNESS = 1.0;
 
+    /** Minimum random principal point coordinate. */
     private static final double MIN_PRINCIPAL_POINT = 0.0;
+
+    /** Maximum random principal point coordinate. */
     private static final double MAX_PRINCIPAL_POINT = 100.0;
 
+    /** Minimum random Euler angle in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
+
+    /** Maximum random Euler angle in degrees. */
     private static final double MAX_ANGLE_DEGREES = 30.0;
 
+    /** Minimum random separation between camera centers. */
     private static final double MIN_CAMERA_SEPARATION = 5.0;
+
+    /** Maximum random separation between camera centers. */
     private static final double MAX_CAMERA_SEPARATION = 10.0;
 
+    /** Minimum number of generated points. */
     private static final int MIN_NUM_POINTS = 25;
+
+    /** Maximum number of generated points. */
     private static final int MAX_NUM_POINTS = 50;
 
+    /** Maximum attempts to find a point in front of both cameras. */
     private static final int MAX_TRIES = 5000;
 
+    /** Number of attempts of randomized tests. */
     private static final int TIMES = 100;
 
-    @Test
-    void testConstructor() throws GeometryException, AlgebraException {
+    /** Factor used to average the two principal axes. */
+    private static final double AVERAGE_FACTOR = 0.5;
 
+    /**
+     * Checks that an empty instance has no internal matrix.
+     */
+    @Test
+    void constructor_whenEmpty_internalMatrixIsNotAvailable() {
+        final var fundMatrix = new FundamentalMatrix();
+
+        assertFalse(fundMatrix.isInternalMatrixAvailable());
+        assertThrows(NotAvailableException.class, fundMatrix::getInternalMatrix);
+    }
+
+    /**
+     * Checks that a rank 2 internal matrix is copied into the new instance.
+     */
+    @Test
+    void constructor_whenValidInternalMatrix_setsCopyOfInternalMatrix() throws WrongSizeException, NotReadyException,
+            LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException,
+            InvalidFundamentalMatrixException, NotAvailableException {
+        final var fundamentalInternalMatrix1 = createRankTwoMatrix();
+
+        final var fundMatrix = new FundamentalMatrix(fundamentalInternalMatrix1);
+
+        assertTrue(fundMatrix.isInternalMatrixAvailable());
+        assertEquals(fundamentalInternalMatrix1, fundMatrix.getInternalMatrix());
+        assertNotSame(fundamentalInternalMatrix1, fundMatrix.getInternalMatrix());
+    }
+
+    /**
+     * Checks that a matrix whose size is not 3x3 is rejected.
+     */
+    @Test
+    void constructor_whenInternalMatrixHasWrongSize_throwsInvalidFundamentalMatrixException() throws
+            WrongSizeException {
+        final var fundamentalInternalMatrix2 = new Matrix(FUND_MATRIX_ROWS + 1, FUND_MATRIX_COLS + 1);
+
+        assertThrows(InvalidFundamentalMatrixException.class,
+                () -> new FundamentalMatrix(fundamentalInternalMatrix2));
+    }
+
+    /**
+     * Checks that a 3x3 matrix whose rank is not 2 is rejected.
+     */
+    @Test
+    void constructor_whenInternalMatrixHasWrongRank_throwsInvalidFundamentalMatrixException() throws WrongSizeException,
+            DecomposerException {
+        var fundamentalInternalMatrix3 = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS,
+                MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        while (Utils.rank(fundamentalInternalMatrix3) == 2) {
+            fundamentalInternalMatrix3 = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS,
+                    MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
+        }
+
+        final var wrongFundamentalInternalMatrix = fundamentalInternalMatrix3;
+        assertThrows(InvalidFundamentalMatrixException.class,
+                () -> new FundamentalMatrix(wrongFundamentalInternalMatrix));
+    }
+
+    /**
+     * Checks the epipolar geometry of an instance built from two pinhole cameras.
+     */
+    @Test
+    void constructor_whenTwoCameras_computesEpipolarGeometry() throws GeometryException, AlgebraException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
-            // test empty constructor
-            var fundMatrix = new FundamentalMatrix();
-            assertFalse(fundMatrix.isInternalMatrixAvailable());
-            assertThrows(NotAvailableException.class, fundMatrix::getInternalMatrix);
-
-            // test constructor with internal matrix
-
-            // create a valid 3x3 rank 2 matrix
-            final var a = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS, MIN_RANDOM_VALUE,
-                    MAX_RANDOM_VALUE);
-
-            final var decomposer = new SingularValueDecomposer(a);
-
-            decomposer.decompose();
-
-            final var u = decomposer.getU();
-            final var w = decomposer.getW();
-            final var v = decomposer.getV();
-
-            // transpose V
-            final var transV = v.transposeAndReturnNew();
-
-            // Set last singular value to zero to enforce rank 2
-            w.setElementAt(2, 2, 0.0);
-
-            final var fundamentalInternalMatrix1 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
-
-            fundMatrix = new FundamentalMatrix(fundamentalInternalMatrix1);
-            assertTrue(fundMatrix.isInternalMatrixAvailable());
-            assertEquals(fundamentalInternalMatrix1, fundMatrix.getInternalMatrix());
-            assertNotSame(fundamentalInternalMatrix1, fundMatrix.getInternalMatrix());
-
-            // Force InvalidFundamentalMatrixException
-
-            // try with a non 3x3 matrix
-            final var fundamentalInternalMatrix2 = new Matrix(FUND_MATRIX_ROWS + 1, FUND_MATRIX_COLS + 1);
-            assertThrows(InvalidFundamentalMatrixException.class,
-                    () -> new FundamentalMatrix(fundamentalInternalMatrix2));
-
-            // try with a non rank-2 3x3 matrix
-            var fundamentalInternalMatrix3 = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS,
-                    MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            while (Utils.rank(fundamentalInternalMatrix3) == 2) {
-                fundamentalInternalMatrix3 = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS,
-                        MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
-            }
-
-            final var wrongFundamentalInternalMatrix = fundamentalInternalMatrix3;
-            assertThrows(InvalidFundamentalMatrixException.class,
-                    () -> new FundamentalMatrix(wrongFundamentalInternalMatrix));
-
             // test constructor by providing two pinhole cameras
             final var randomizer = new UniformRandomizer();
             final var alphaEuler1 = 0.0;
@@ -169,7 +212,7 @@ class FundamentalMatrixTest {
             final var camera1 = new PinholeCamera(intrinsic1, rotation1, center1);
             final var camera2 = new PinholeCamera(intrinsic2, rotation2, center2);
 
-            fundMatrix = new FundamentalMatrix(camera1, camera2);
+            final var fundMatrix = new FundamentalMatrix(camera1, camera2);
 
             // check correctness by checking generated epipolar geometry
 
@@ -248,6 +291,22 @@ class FundamentalMatrixTest {
             }
             assertTrue(epipolarPlane2.isLocus(center2, ABSOLUTE_ERROR));
 
+            numValid++;
+            break;
+        }
+        assertTrue(numValid > 0);
+    }
+
+    /**
+     * Checks an instance built from a plane homography and the right epipole.
+     */
+    @Test
+    void constructor_whenHomographyAndRightEpipole_computesFundamentalMatrix() throws GeometryException {
+        var numValid = 0;
+        for (var t = 0; t < TIMES; t++) {
+            final var camera1 = new PinholeCamera();
+            final var camera2 = new PinholeCamera();
+
             // test with homography and right epipole
             final var fundMatrix2 = new FundamentalMatrix();
             final var leftPoints = new ArrayList<Point2D>();
@@ -266,7 +325,7 @@ class FundamentalMatrixTest {
             final var leftEpipole2 = fundMatrix2.getLeftEpipole();
             final var rightEpipole2 = fundMatrix2.getRightEpipole();
 
-            fundMatrix = new FundamentalMatrix(homography, rightEpipole2);
+            final var fundMatrix = new FundamentalMatrix(homography, rightEpipole2);
 
             fundMatrix.normalize();
             fundMatrix2.normalize();
@@ -302,35 +361,26 @@ class FundamentalMatrixTest {
         assertTrue(numValid > 0);
     }
 
+    /**
+     * Checks that the internal matrix is not available by default.
+     */
     @Test
-    void testGetSetInternalMatrixAndAvailability() throws WrongSizeException, NotReadyException, LockedException,
-            DecomposerException, com.irurueta.algebra.NotAvailableException, InvalidFundamentalMatrixException,
-            NotAvailableException {
-        // create a valid 3x3 rank 2 matrix
-        final var a = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS, MIN_RANDOM_VALUE,
-                MAX_RANDOM_VALUE);
-
-        final var decomposer = new SingularValueDecomposer(a);
-
-        decomposer.decompose();
-
-        final var u = decomposer.getU();
-        final var w = decomposer.getW();
-        final var v = decomposer.getV();
-
-        // transpose V
-        final var transV = v.transposeAndReturnNew();
-
-        // set last singular value to zero to enforce rank 2
-        w.setElementAt(2, 2, 0.0);
-
-        final var fundamentalInternalMatrix1 = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
-
-        // Instantiate empty fundamental matrix
+    void getInternalMatrix_whenDefault_throwsNotAvailableException() {
         final var fundMatrix = new FundamentalMatrix();
 
         assertFalse(fundMatrix.isInternalMatrixAvailable());
         assertThrows(NotAvailableException.class, fundMatrix::getInternalMatrix);
+    }
+
+    /**
+     * Checks that a copy of a rank 2 matrix is set.
+     */
+    @Test
+    void setInternalMatrix_whenValid_updatesValue() throws WrongSizeException, NotReadyException, LockedException,
+            DecomposerException, com.irurueta.algebra.NotAvailableException, InvalidFundamentalMatrixException,
+            NotAvailableException {
+        final var fundamentalInternalMatrix1 = createRankTwoMatrix();
+        final var fundMatrix = new FundamentalMatrix();
 
         // set internal matrix
         fundMatrix.setInternalMatrix(fundamentalInternalMatrix1);
@@ -339,15 +389,27 @@ class FundamentalMatrixTest {
         assertTrue(fundMatrix.isInternalMatrixAvailable());
         assertEquals(fundamentalInternalMatrix1, fundMatrix.getInternalMatrix());
         assertNotSame(fundamentalInternalMatrix1, fundMatrix.getInternalMatrix());
+    }
 
-        // Force InvalidFundamentalMatrixException
-
-        // try with a non 3x3 matrix
+    /**
+     * Checks that setting a matrix whose size is not 3x3 is rejected.
+     */
+    @Test
+    void setInternalMatrix_whenWrongSize_throwsInvalidFundamentalMatrixException() throws WrongSizeException {
+        final var fundMatrix = new FundamentalMatrix();
         final var fundamentalInternalMatrix2 = new Matrix(FUND_MATRIX_ROWS + 1, FUND_MATRIX_COLS + 1);
+
         assertThrows(InvalidFundamentalMatrixException.class,
                 () -> fundMatrix.setInternalMatrix(fundamentalInternalMatrix2));
+    }
 
-        // try with a non rank-2 3x3 matrix
+    /**
+     * Checks that setting a 3x3 matrix whose rank is not 2 is rejected.
+     */
+    @Test
+    void setInternalMatrix_whenWrongRank_throwsInvalidFundamentalMatrixException() throws WrongSizeException,
+            DecomposerException {
+        final var fundMatrix = new FundamentalMatrix();
         var fundamentalInternalMatrix3 = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS,
                 MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         while (Utils.rank(fundamentalInternalMatrix3) == 2) {
@@ -360,8 +422,11 @@ class FundamentalMatrixTest {
                 () -> fundMatrix.setInternalMatrix(wrongFundamentalInternalMatrix));
     }
 
+    /**
+     * Checks the epipolar geometry after setting the matrix from two pinhole cameras.
+     */
     @Test
-    void testSetFromPairOfCameras() throws InvalidPairOfCamerasException,
+    void setFromPairOfCameras_whenTwoCameras_computesEpipolarGeometry() throws InvalidPairOfCamerasException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException,
             NotAvailableException {
         var numValid = 0;
@@ -479,10 +544,14 @@ class FundamentalMatrixTest {
         }
 
         assertTrue(numValid > 0);
+    
     }
 
+    /**
+     * Checks the matrix set from a plane homography and the right epipole.
+     */
     @Test
-    void testSetFromHomography() throws GeometryException {
+    void setFromHomography_whenHomographyAndRightEpipole_computesFundamentalMatrix() throws GeometryException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var fundMatrix2 = new FundamentalMatrix();
@@ -539,10 +608,14 @@ class FundamentalMatrixTest {
             break;
         }
         assertTrue(numValid > 0);
+    
     }
 
+    /**
+     * Checks the computed epipoles and the epipolar lines obtained by both kinds of methods.
+     */
     @Test
-    void testGetAndComputeEpipolesAndEpipolarLinesAndCheckAvailability() throws InvalidPairOfCamerasException,
+    void computeEpipoles_whenTwoCameras_computesEpipolesAndEpipolarLines() throws InvalidPairOfCamerasException,
             com.irurueta.geometry.estimators.NotReadyException, InvalidFundamentalMatrixException,
             NotAvailableException {
         var numValid = 0;
@@ -683,10 +756,14 @@ class FundamentalMatrixTest {
         }
 
         assertTrue(numValid > 0);
+    
     }
 
+    /**
+     * Checks that normalization leaves an internal matrix with unit Frobenius norm.
+     */
     @Test
-    void testNormalizeAndIsNormalized() throws InvalidPairOfCamerasException,
+    void normalize_whenNotNormalized_normalizesInternalMatrix() throws InvalidPairOfCamerasException,
             com.irurueta.geometry.estimators.NotReadyException, NotAvailableException {
         // provide two pinhole cameras
         final var randomizer = new UniformRandomizer();
@@ -743,40 +820,36 @@ class FundamentalMatrixTest {
         final var internalMatrix = fundMatrix.getInternalMatrix();
 
         assertEquals(1.0, Utils.normF(internalMatrix), ABSOLUTE_ERROR);
+    
     }
 
+    /**
+     * Checks that a rank 2 3x3 matrix is valid.
+     */
     @Test
-    void testIsValidInternalMatrix() throws WrongSizeException, NotReadyException, LockedException, DecomposerException,
-            com.irurueta.algebra.NotAvailableException {
-
-        // create a valid 3x3 rank 2 matrix
-        final var a = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS, MIN_RANDOM_VALUE,
-                MAX_RANDOM_VALUE);
-
-        final var decomposer = new SingularValueDecomposer(a);
-
-        decomposer.decompose();
-
-        final var u = decomposer.getU();
-        final var w = decomposer.getW();
-        final var v = decomposer.getV();
-
-        // transpose V
-        final var transV = v.transposeAndReturnNew();
-
-        // Set last singular value to zero to enforce rank 2
-        w.setElementAt(2, 2, 0.0);
-
-        var fundamentalInternalMatrix = u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+    void isValidInternalMatrix_whenRankTwoMatrix_returnsTrue() throws WrongSizeException, NotReadyException,
+            LockedException, DecomposerException, com.irurueta.algebra.NotAvailableException {
+        final var fundamentalInternalMatrix = createRankTwoMatrix();
 
         assertTrue(FundamentalMatrix.isValidInternalMatrix(fundamentalInternalMatrix));
+    }
 
-        // try with a non 3x3 matrix
-        fundamentalInternalMatrix = new Matrix(FUND_MATRIX_ROWS + 1, FUND_MATRIX_COLS + 1);
+    /**
+     * Checks that a matrix which is not 3x3 is not valid.
+     */
+    @Test
+    void isValidInternalMatrix_whenWrongSize_returnsFalse() throws WrongSizeException {
+        final var fundamentalInternalMatrix = new Matrix(FUND_MATRIX_ROWS + 1, FUND_MATRIX_COLS + 1);
+
         assertFalse(FundamentalMatrix.isValidInternalMatrix(fundamentalInternalMatrix));
+    }
 
-        // try with a non rank-2 3x3 matrix
-        fundamentalInternalMatrix = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS,
+    /**
+     * Checks that a matrix whose rank is not 2 is not valid.
+     */
+    @Test
+    void isValidInternalMatrix_whenWrongRank_returnsFalse() throws WrongSizeException, DecomposerException {
+        var fundamentalInternalMatrix = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS,
                 MIN_RANDOM_VALUE, MAX_RANDOM_VALUE);
         while (Utils.rank(fundamentalInternalMatrix) == 2) {
             fundamentalInternalMatrix = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS,
@@ -786,10 +859,13 @@ class FundamentalMatrixTest {
         assertFalse(FundamentalMatrix.isValidInternalMatrix(fundamentalInternalMatrix));
     }
 
+    /**
+     * Checks that the generated pairs of cameras have the same epipoles and a coherent epipolar geometry.
+     */
     @Test
-    void testGenerateCamerasInArbitraryProjectiveSpace() throws InvalidPairOfCamerasException,
-            InvalidFundamentalMatrixException, com.irurueta.geometry.estimators.NotReadyException,
-            NotAvailableException, CameraException {
+    void generateCamerasInArbitraryProjectiveSpace_whenMatrixAvailable_generatesCoherentCameras() throws
+            InvalidPairOfCamerasException, InvalidFundamentalMatrixException,
+            com.irurueta.geometry.estimators.NotReadyException, NotAvailableException, CameraException {
         var numValid = 0;
         for (var t = 0; t < TIMES; t++) {
             final var randomizer = new UniformRandomizer();
@@ -1068,10 +1144,15 @@ class FundamentalMatrixTest {
             break;
         }
         assertTrue(numValid > 0);
+    
     }
 
+    /**
+     * Checks that serialization preserves the internal matrix.
+     */
     @Test
-    void testSerializeDeserialize() throws GeometryException, IOException, ClassNotFoundException {
+    void serialize_whenDeserialized_preservesInternalMatrix() throws GeometryException, IOException,
+            ClassNotFoundException {
         // create fundamental matrix by providing two pinhole cameras
         final var randomizer = new UniformRandomizer();
         final var alphaEuler1 = 0.0;
@@ -1121,8 +1202,55 @@ class FundamentalMatrixTest {
 
         // check
         assertEquals(fundMatrix1.getInternalMatrix(), fundMatrix2.getInternalMatrix());
+    
     }
 
+    /**
+     * Creates a random 3x3 matrix of rank 2, which is a valid fundamental internal matrix.
+     *
+     * @return a random rank 2 matrix.
+     * @throws WrongSizeException                          never happens.
+     * @throws NotReadyException                           never happens.
+     * @throws LockedException                             never happens.
+     * @throws DecomposerException                         if decomposition fails.
+     * @throws com.irurueta.algebra.NotAvailableException never happens.
+     */
+    private static Matrix createRankTwoMatrix() throws WrongSizeException, NotReadyException, LockedException,
+            DecomposerException, com.irurueta.algebra.NotAvailableException {
+        final var a = Matrix.createWithUniformRandomValues(FUND_MATRIX_ROWS, FUND_MATRIX_COLS, MIN_RANDOM_VALUE,
+                MAX_RANDOM_VALUE);
+
+        final var decomposer = new SingularValueDecomposer(a);
+
+        decomposer.decompose();
+
+        final var u = decomposer.getU();
+        final var w = decomposer.getW();
+        final var v = decomposer.getV();
+
+        // transpose V
+        final var transV = v.transposeAndReturnNew();
+
+        // set last singular value to zero to enforce rank 2
+        w.setElementAt(2, 2, 0.0);
+
+        return u.multiplyAndReturnNew(w.multiplyAndReturnNew(transV));
+    }
+
+    /**
+     * Configures two random cameras and estimates the homography relating the projections of points lying on a
+     * plane in front of both of them.
+     *
+     * @param camera1           first camera, which is modified.
+     * @param camera2           second camera, which is modified.
+     * @param fundamentalMatrix fundamental matrix set from both cameras.
+     * @param projectedPoints1  filled with the points projected by the first camera.
+     * @param projectedPoints2  filled with the points projected by the second camera.
+     * @return estimated homography, or null if no point in front of both cameras was found.
+     * @throws GeometryException        if geometry computations fail.
+     * @throws AlgebraException         if algebra computations fail.
+     * @throws RobustEstimatorException if homography estimation fails.
+     */
     private static Transformation2D generateHomography(final PinholeCamera camera1, final PinholeCamera camera2,
             final FundamentalMatrix fundamentalMatrix, final List<Point2D> projectedPoints1,
             final List<Point2D> projectedPoints2) throws GeometryException, AlgebraException, RobustEstimatorException {
@@ -1193,7 +1321,7 @@ class FundamentalMatrixTest {
         final var principalAxis1 = camera1.getPrincipalAxisArray();
         final var principalAxis2 = camera2.getPrincipalAxisArray();
         final var avgPrincipalAxis = ArrayUtils.multiplyByScalarAndReturnNew(
-                ArrayUtils.sumAndReturnNew(principalAxis1, principalAxis2), 0.5);
+                ArrayUtils.sumAndReturnNew(principalAxis1, principalAxis2), AVERAGE_FACTOR);
 
         final var plane = new Plane(centralCommonPoint, avgPrincipalAxis);
         plane.normalize();
