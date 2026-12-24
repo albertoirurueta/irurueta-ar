@@ -6,6 +6,9 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Added xref:epipolar/rectification.adoc[image rectification] in the new package
+  `com.irurueta.ar.epipolar.rectification`: mappings that put corresponding points of two images on the same row, with
+  Hartley, calibrated, polar and automatic methods.
 * ✨ Added `getSeed()` / `setSeed(Long)` to the robust estimators and to `CameraCalibrator` (which seeds its homography,
   image of the absolute conic and radial distortion estimators), `null` by default. A seeded calibration on the same
   data is reproducible; to retry a non-converged fit, change the seed or set it to `null`.

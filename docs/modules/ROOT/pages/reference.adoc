@@ -157,3 +157,7 @@ in this list.
 . [[ref-fischler-bolles-1981]] M. A. Fischler and R. C. Bolles. "https://doi.org/10.1145/358669.358692[Random Sample Consensus: A Paradigm for
   Model Fitting with Applications to Image Analysis and Automated Cartography]". _Communications of the ACM_,
   24(6), 381-395, 1981.
+. [[ref-hartley-1999]] R. Hartley. "https://doi.org/10.1023/A:1008115206617[Theory and Practice of Projective Rectification]".
+  _International Journal of Computer Vision_, 35(2), 115-127, 1999.
+. [[ref-fusiello-2000]] A. Fusiello, E. Trucco and A. Verri. "https://doi.org/10.1007/s001380050120[A compact algorithm for
+  rectification of stereo pairs]". _Machine Vision and Applications_, 12(1), 16-22, 2000.

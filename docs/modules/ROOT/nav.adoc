@@ -7,6 +7,7 @@
 ** xref:epipolar/fundamental-matrix.adoc[]
 ** xref:epipolar/essential-matrix.adoc[]
 ** xref:epipolar/point-correction.adoc[]
+** xref:epipolar/rectification.adoc[]
 * Calibration
 ** xref:calibration/self-calibration.adoc[]
 ** xref:calibration/camera-calibration.adoc[]
