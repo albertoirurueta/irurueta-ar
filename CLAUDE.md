@@ -143,6 +143,10 @@ unzip -p ~/.m2/repository/com/irurueta/<artifactId>/<version>/<artifactId>-<vers
   mvn -Dmaven.repo.local=<empty directory> dependency:resolve-sources -DincludeGroupIds=com.irurueta
   ```
 
+`maven-enforcer-plugin` (`requireReleaseDeps` with `onlyWhenRelease`) fails the build when the project version is a
+release and any dependency, direct or transitive, is a SNAPSHOT. Development (`-SNAPSHOT`) builds are not affected.
+Replace the SNAPSHOT versions with their final ones before releasing.
+
 ### Current irurueta dependencies
 
 Keep this list in sync with `pom.xml` when a dependency is added, removed, upgraded or rescoped.
