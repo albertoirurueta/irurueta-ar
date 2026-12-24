@@ -18,6 +18,7 @@ package com.irurueta.ar.epipolar.rectification;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.Utils;
+import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
 import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.InvalidRotationMatrixException;
 import com.irurueta.geometry.MatrixRotation3D;
@@ -104,8 +105,8 @@ public class CalibratedRectifier extends Rectifier {
             // getters return copies, hence the cameras can be modified
             final var left = decompose(getLeftCamera());
             final var right = decompose(getRightCamera());
-            final var leftCenter = left.getCameraCenter();
-            final var rightCenter = right.getCameraCenter();
+            final var leftCenter = cameraCenter(left);
+            final var rightCenter = cameraCenter(right);
 
             final var baselineVector = difference(rightCenter, leftCenter);
             final var leftRotation = left.getCameraRotation().asInhomogeneousMatrix();
@@ -130,13 +131,14 @@ public class CalibratedRectifier extends Rectifier {
             return new CalibratedRectification(frame.createLeftMapping(), frame.createRightMapping(),
                     frame.getWidth(), frame.getHeight(), new PinholeCamera(intrinsic, cameraRotation, leftCenter),
                     new PinholeCamera(intrinsic, cameraRotation, rightCenter), baseline);
-        } catch (final AlgebraException | CameraException | NotAvailableException | InvalidRotationMatrixException e) {
+        } catch (final AlgebraException | CameraException | NotAvailableException | InvalidRotationMatrixException
+                       | InvalidPairOfCamerasException e) {
             throw new RectificationException(e);
         }
     }
 
     /**
-     * Fixes the sign of a camera and decomposes it.
+     * Fixes the sign of a camera and obtains its intrinsic parameters and rotation.
      *
      * @param camera camera, which is modified.
      * @return the provided camera.
@@ -144,7 +146,7 @@ public class CalibratedRectifier extends Rectifier {
      */
     private static PinholeCamera decompose(final PinholeCamera camera) throws CameraException {
         camera.fixCameraSign();
-        camera.decompose(true, true);
+        camera.decompose(true, false);
         return camera;
     }
 

@@ -89,6 +89,16 @@ class CalibratedRectifierTest {
     private static final double BASELINE = 0.1;
 
     /**
+     * Coordinate of cameras which are far from the origin, such as Earth-centered coordinates in meters.
+     */
+    private static final double FAR_CENTER = 6e6;
+
+    /**
+     * Allowed error for cameras which are far from the origin.
+     */
+    private static final double FAR_ERROR = 1e-5;
+
+    /**
      * Relative rotation between both cameras, in degrees.
      */
     private static final double RELATIVE_ROTATION = 5.0;
@@ -275,6 +285,27 @@ class CalibratedRectifierTest {
                 - result.getRightCamera().project(point).getInhomX();
         assertEquals(DEPTH, result.disparityToDepth(disparity), ABSOLUTE_ERROR);
         assertConsistent(left, right, result);
+    }
+
+    /**
+     * The baseline, the depth and the rows are accurate when cameras are far from the origin, as in georeferenced
+     * coordinates.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void rectify_whenCamerasAreFarFromOrigin_keepsAccuracy() throws Exception {
+        final var angle = RELATIVE_ROTATION / 2.0;
+        final var far = createRectifier(createCamera(FAR_CENTER, FAR_CENTER, -angle),
+                createCamera(FAR_CENTER + BASELINE, FAR_CENTER, angle)).rectify();
+
+        assertEquals(BASELINE, far.getBaseline(), FAR_ERROR);
+        // the same cameras close to the origin are used to obtain accurate projections
+        final var point = new InhomogeneousPoint3D(POINT_X, POINT_Y, DEPTH);
+        final var left = map(far.getLeftMapping(), createCamera(0.0, 0.0, -angle), point);
+        final var right = map(far.getRightMapping(), createCamera(BASELINE, 0.0, angle), point);
+        assertEquals(left.getInhomY(), right.getInhomY(), FAR_ERROR);
+        assertEquals(DEPTH, far.disparityToDepth(left.getInhomX() - right.getInhomX()), FAR_ERROR);
     }
 
     /**

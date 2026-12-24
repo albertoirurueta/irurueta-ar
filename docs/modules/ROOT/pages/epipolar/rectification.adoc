@@ -109,7 +109,8 @@ Given stem:[\mathbf{H}], this is
 which is linear in the second and third rows of stem:[\mathbf{H}'], so they are obtained without using any match.
 The first row of stem:[\mathbf{H}'] only changes horizontal positions. When at least three matched points are
 provided, `HartleyRectifier` chooses it by fitting, in the least squares sense, the horizontal coordinates of the right
-points to those of the left points. Rows are not affected.
+points to those of the left points. If that would strongly stretch, squash, shear or mirror the right image, for instance
+because all matches are almost aligned, only the mean disparity is removed. Rows are not affected.
 
 === Calibrated rectification
 

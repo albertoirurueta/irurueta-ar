@@ -78,6 +78,11 @@ class RectifierTest {
     private static final double BASELINE = 0.5;
 
     /**
+     * Coordinate of the center of a camera which is far from the origin.
+     */
+    private static final double FAR_CENTER = 6e6;
+
+    /**
      * Allowed error.
      */
     private static final double ABSOLUTE_ERROR = 1e-9;
@@ -300,6 +305,20 @@ class RectifierTest {
         assertThrows(InvalidPairOfCamerasException.class,
                 () -> rectifier.setCameras(camera, createCamera(BASELINE)));
         assertNull(rectifier.getLeftCamera());
+    }
+
+    /**
+     * Two cameras with the same center are also rejected when they are far from the origin.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void setCameras_whenEqualCentersAreFarFromOrigin_throwsInvalidPairOfCamerasException() throws Exception {
+        final var rectifier = createRectifier();
+        final var camera = createCamera(FAR_CENTER);
+
+        assertThrows(InvalidPairOfCamerasException.class,
+                () -> rectifier.setCameras(camera, createCamera(FAR_CENTER)));
     }
 
     /**

@@ -37,7 +37,8 @@ import java.util.List;
  * images.
  * <p>
  * Matched points are optional. When at least three of them are provided, they are only used to reduce the horizontal
- * disparity between both rectified images, without changing rows.
+ * disparity between both rectified images, without changing rows. When fitting them would strongly distort the right image,
+ * only their mean disparity is removed.
  */
 public class HartleyRectifier extends Rectifier {
 
@@ -71,6 +72,21 @@ public class HartleyRectifier extends Rectifier {
      * considered to be singular.
      */
     private static final double SINGULAR_THRESHOLD = 1e-9;
+
+    /**
+     * Smallest horizontal scale of the right image, relative to the vertical one, accepted from a least squares fit.
+     */
+    private static final double MIN_HORIZONTAL_SCALE = 0.5;
+
+    /**
+     * Largest horizontal scale of the right image, relative to the vertical one, accepted from a least squares fit.
+     */
+    private static final double MAX_HORIZONTAL_SCALE = 2.0;
+
+    /**
+     * Largest absolute horizontal displacement per row of the right image accepted from a least squares fit.
+     */
+    private static final double MAX_SHEAR = 1.0;
 
     /**
      * Constructor.
@@ -326,8 +342,9 @@ public class HartleyRectifier extends Rectifier {
      * points, if they are available.
      * <p>
      * With enough matches, the horizontal coordinate of rectified right points is replaced by the affine function of
-     * their rectified coordinates which is closest to the one of the left points. If that function cannot be computed
-     * or would mirror the image, only the mean disparity is removed. With too few matches, the row is not modified.
+     * their rectified coordinates which is closest to the one of the left points. If that function cannot be computed,
+     * or would mirror or strongly distort the image, only the mean disparity is removed. With too few matches, the row is
+     * not modified.
      *
      * @param leftRows  rows of the transformation of the left image.
      * @param rightRows rows of the transformation of the right image, whose first row is modified.
@@ -362,7 +379,7 @@ public class HartleyRectifier extends Rectifier {
         }
 
         var coefficients = fit(system, target);
-        if (coefficients == null || coefficients[0] <= 0.0) {
+        if (coefficients == null || !isAcceptable(coefficients)) {
             coefficients = new double[]{1.0, 0.0, meanDisparity};
         }
 
@@ -389,6 +406,19 @@ public class HartleyRectifier extends Rectifier {
         final var singularValues = decomposer.getSingularValues();
         final var threshold = SINGULAR_THRESHOLD * singularValues[0];
         return decomposer.getRank(threshold) < SIZE ? null : decomposer.solve(target);
+    }
+
+    /**
+     * Indicates whether a fitted function keeps the shape of the right image. Matches which are almost aligned, or whose
+     * disparities mostly depend on their depths, can be fitted by a function which collapses, mirrors or shears the
+     * image.
+     *
+     * @param coefficients horizontal scale, horizontal displacement per row and translation.
+     * @return true if the function can be used.
+     */
+    private static boolean isAcceptable(final double[] coefficients) {
+        return coefficients[0] >= MIN_HORIZONTAL_SCALE && coefficients[0] <= MAX_HORIZONTAL_SCALE
+                && Math.abs(coefficients[1]) <= MAX_SHEAR;
     }
 
     /**

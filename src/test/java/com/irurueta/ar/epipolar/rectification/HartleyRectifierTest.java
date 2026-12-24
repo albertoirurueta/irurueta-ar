@@ -137,6 +137,16 @@ class HartleyRectifierTest {
     private static final int COLLINEAR_MATCHES = 5;
 
     /**
+     * Ratio between horizontal coordinate and depth of points which are projected into the same left column.
+     */
+    private static final double COLUMN_SLOPE = 0.05;
+
+    /**
+     * Largest horizontal displacement of those points from their common column.
+     */
+    private static final double COLUMN_SPREAD = 0.1;
+
+    /**
      * The method is Hartley.
      */
     @Test
@@ -366,11 +376,8 @@ class HartleyRectifierTest {
         for (var i = 0; i < COLLINEAR_MATCHES; i++) {
             points.add(new InhomogeneousPoint3D(0.2 * i, 0.3 * i, MIN_DEPTH + 0.5 * i));
         }
-        final var matches = new Matches(
-                points.stream().map(cameras.left()::project).toList(),
-                points.stream().map(cameras.right()::project).toList());
 
-        assertOnlyMeanDisparityRemoved(cameras, matches);
+        assertOnlyMeanDisparityRemoved(cameras, project(cameras, points));
     }
 
     /**
@@ -385,6 +392,41 @@ class HartleyRectifierTest {
                         new InhomogeneousPoint2D(120.0, 400.0), new InhomogeneousPoint2D(520.0, 380.0)),
                 List.of(new InhomogeneousPoint2D(500.0, 100.0), new InhomogeneousPoint2D(100.0, 120.0),
                         new InhomogeneousPoint2D(480.0, 400.0), new InhomogeneousPoint2D(80.0, 380.0)));
+
+        assertOnlyMeanDisparityRemoved(vergingCameras(), matches);
+    }
+
+    /**
+     * Matches with almost the same left column and different depths would collapse the right image, hence they only remove the
+     * mean disparity.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void rectify_whenMatchesWouldCollapseImage_removesMeanDisparityOnly() throws Exception {
+        final var random = new Random(SEED);
+        final var points = new ArrayList<Point3D>();
+        for (var i = 0; i < MATCHES; i++) {
+            final var depth = MIN_DEPTH + random.nextDouble() * (MAX_DEPTH - MIN_DEPTH);
+            points.add(new InhomogeneousPoint3D(COLUMN_SLOPE * depth + uniform(random, COLUMN_SPREAD),
+                    uniform(random, 1.0), depth));
+        }
+
+        assertOnlyMeanDisparityRemoved(vergingCameras(), project(vergingCameras(), points));
+    }
+
+    /**
+     * Matches which almost lie on one row would shear the right image, hence they only remove the mean disparity.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void rectify_whenMatchesWouldShearImage_removesMeanDisparityOnly() throws Exception {
+        final var matches = new Matches(
+                List.of(new InhomogeneousPoint2D(100.0, 240.0), new InhomogeneousPoint2D(500.0, 240.0),
+                        new InhomogeneousPoint2D(100.0, 241.0), new InhomogeneousPoint2D(500.0, 241.0)),
+                List.of(new InhomogeneousPoint2D(100.0, 240.0), new InhomogeneousPoint2D(500.0, 240.0),
+                        new InhomogeneousPoint2D(80.0, 241.0), new InhomogeneousPoint2D(480.0, 241.0)));
 
         assertOnlyMeanDisparityRemoved(vergingCameras(), matches);
     }
@@ -573,6 +615,18 @@ class HartleyRectifierTest {
         final var intrinsic = new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, FOCAL_LENGTH, WIDTH / 2.0,
                 HEIGHT / 2.0, 0.0);
         return new PinholeCamera(intrinsic, rotation, new InhomogeneousPoint3D(x, y, z));
+    }
+
+    /**
+     * Projects points in both images.
+     *
+     * @param cameras pair of cameras.
+     * @param points  points to be projected.
+     * @return the matched points.
+     */
+    private static Matches project(final Cameras cameras, final List<Point3D> points) {
+        return new Matches(points.stream().map(cameras.left()::project).toList(),
+                points.stream().map(cameras.right()::project).toList());
     }
 
     /**

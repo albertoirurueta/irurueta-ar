@@ -15,13 +15,15 @@
  */
 package com.irurueta.ar.epipolar.rectification;
 
+import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
 import com.irurueta.ar.epipolar.EpipolarException;
 import com.irurueta.ar.epipolar.EssentialMatrix;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
 import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
-import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
@@ -51,10 +53,20 @@ public abstract class Rectifier {
     private static final double COINCIDENT_CENTERS_THRESHOLD = 1e-12;
 
     /**
-     * A camera center is considered to be at infinity when the absolute value of its homogeneous coordinate w is not
-     * larger than this fraction of the largest absolute value of its other coordinates.
+     * A camera center is considered to be at infinity when the absolute value of any of its coordinates is not smaller
+     * than this value.
      */
-    private static final double INFINITY_THRESHOLD = 1e-12;
+    private static final double MAX_CENTER_COORDINATE = 1e12;
+
+    /**
+     * Last row of a camera matrix, which is also the last column of its left 3x3 block.
+     */
+    private static final int LAST_ROW = 2;
+
+    /**
+     * Last column of a camera matrix.
+     */
+    private static final int LAST_COLUMN = 3;
 
     /**
      * Matrix of the fundamental matrix of the pair of views, or null if no epipolar geometry has been provided.
@@ -272,11 +284,11 @@ public abstract class Rectifier {
             throws InvalidPairOfCamerasException {
         final var leftCopy = new PinholeCamera(leftCamera);
         final var rightCopy = new PinholeCamera(rightCamera);
-        // computing centers and the fundamental matrix modifies the cameras, hence other copies are used for that
-        validateCenters(new PinholeCamera(leftCamera), new PinholeCamera(rightCamera));
+        validateCenters(leftCopy, rightCopy);
 
         final Matrix fundamental;
         try {
+            // computing the fundamental matrix modifies the cameras, hence other copies are used for that
             fundamental = new FundamentalMatrix(new PinholeCamera(leftCamera), new PinholeCamera(rightCamera))
                     .getInternalMatrix();
         } catch (final NotAvailableException e) {
@@ -435,6 +447,36 @@ public abstract class Rectifier {
     }
 
     /**
+     * Computes the center of a camera and checks that it is not at infinity.
+     * <p>
+     * The center is computed as -M^-1 p4, where M is the left 3x3 block of the camera matrix and p4 its last column. The
+     * center obtained by decomposing a camera is not used, because it loses precision when it is far from the origin, so
+     * that the baseline between two of them can be completely wrong.
+     *
+     * @param camera a camera, which is not modified.
+     * @return the camera center.
+     * @throws InvalidPairOfCamerasException if the center cannot be computed or is at infinity.
+     */
+    static Point3D cameraCenter(final PinholeCamera camera) throws InvalidPairOfCamerasException {
+        final var matrix = camera.getInternalMatrix();
+        final double[] center;
+        try {
+            center = Utils.inverse(matrix.getSubmatrix(0, 0, LAST_ROW, LAST_ROW))
+                    .multiplyAndReturnNew(matrix.getSubmatrix(0, LAST_COLUMN, LAST_ROW, LAST_COLUMN)).toArray();
+        } catch (final AlgebraException e) {
+            throw new InvalidPairOfCamerasException(e);
+        }
+
+        for (final var coordinate : center) {
+            // also rejects values which are not a number
+            if (!(Math.abs(coordinate) < MAX_CENTER_COORDINATE)) {
+                throw new InvalidPairOfCamerasException("Camera center is at infinity");
+            }
+        }
+        return new InhomogeneousPoint3D(-center[0], -center[1], -center[2]);
+    }
+
+    /**
      * Removes any previously provided epipolar geometry.
      */
     private void clearEpipolarGeometry() {
@@ -487,14 +529,14 @@ public abstract class Rectifier {
     /**
      * Checks that both camera centers are finite and different.
      *
-     * @param leftCamera  copy of the left camera, which is modified.
-     * @param rightCamera copy of the right camera, which is modified.
+     * @param leftCamera  left camera, which is not modified.
+     * @param rightCamera right camera, which is not modified.
      * @throws InvalidPairOfCamerasException if the check fails.
      */
     private static void validateCenters(final PinholeCamera leftCamera, final PinholeCamera rightCamera)
             throws InvalidPairOfCamerasException {
-        final var left = finiteCenter(leftCamera);
-        final var right = finiteCenter(rightCamera);
+        final var left = cameraCenter(leftCamera);
+        final var right = cameraCenter(rightCamera);
 
         final var distance = Math.hypot(Math.hypot(right.getInhomX() - left.getInhomX(),
                 right.getInhomY() - left.getInhomY()), right.getInhomZ() - left.getInhomZ());
@@ -503,29 +545,5 @@ public abstract class Rectifier {
         if (distance <= COINCIDENT_CENTERS_THRESHOLD * Math.max(1.0, norm)) {
             throw new InvalidPairOfCamerasException("Camera centers coincide");
         }
-    }
-
-    /**
-     * Computes the center of a camera and checks that it is not at infinity.
-     *
-     * @param camera copy of a camera, which is modified.
-     * @return the camera center.
-     * @throws InvalidPairOfCamerasException if the center cannot be computed or is at infinity.
-     */
-    private static Point3D finiteCenter(final PinholeCamera camera) throws InvalidPairOfCamerasException {
-        final Point3D center;
-        try {
-            camera.decompose(false, true);
-            center = camera.getCameraCenter();
-        } catch (final CameraException | NotAvailableException e) {
-            throw new InvalidPairOfCamerasException(e);
-        }
-
-        final var largest = Math.max(Math.abs(center.getHomX()),
-                Math.max(Math.abs(center.getHomY()), Math.abs(center.getHomZ())));
-        if (Math.abs(center.getHomW()) <= INFINITY_THRESHOLD * largest) {
-            throw new InvalidPairOfCamerasException("Camera center is at infinity");
-        }
-        return center;
     }
 }
