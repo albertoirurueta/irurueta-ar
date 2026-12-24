@@ -1,0 +1,338 @@
+= Image rectification
+:stem: latexmath
+:description: How irurueta-ar computes the mappings that put corresponding points of two images on the same row, with planar (Hartley and calibrated) and polar (Pollefeys) rectification.
+:keywords: stereo rectification, epipolar rectification, Hartley, polar rectification, Pollefeys, Fusiello, disparity, depth, homography
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+Rectification transforms two images so that corresponding points lie on the same row. A dense matcher then searches
+for each pixel along one row instead of along an arbitrary epipolar line. The package
+`com.irurueta.ar.epipolar.rectification` computes the geometric side of it: the mappings between original and rectified
+pixels, in both directions, and the size of the rectified images. It does not read or resample any image.
+
+Throughout this page stem:[\mathbf{m}] is a point of the left image, stem:[\mathbf{m}'] its match in the right image,
+and stem:[\mathbf{F}] the xref:epipolar/fundamental-matrix.adoc[fundamental matrix] with
+stem:[\mathbf{m}'^{T}\mathbf{F}\mathbf{m} = 0]. An image of size stem:[w \times h] covers
+stem:[[0, w\]] horizontally and stem:[[0, h\]] vertically, so the center of pixel stem:[(i, j)] is at
+stem:[(i + 0.5, j + 0.5)].
+
+image::epipolar/rectification-epipolar-lines.svg[Epipolar lines before and after rectification,660,role=text-center]
+
+== Methods
+
+[cols="1,2,2",options="header"]
+|===
+|`RectifierMethod` |How it works |Input and limits
+
+|`HARTLEY`
+|One homography per image, computed from the epipolar geometry only.
+|Any input. Both epipoles must be outside their images.
+
+|`CALIBRATED`
+|One homography per image, from a pair of rectified cameras which allow converting disparity into depth.
+|Two cameras. Both epipoles must be outside their images.
+
+|`POLAR`
+|Each row is a half line leaving the epipole. The mappings are not homographies.
+|Any input and any camera motion, including forward motion.
+
+|`AUTOMATIC` (default)
+|A planar method when possible, else polar.
+|Any input.
+|===
+
+The input is one of a `FundamentalMatrix`, an `EssentialMatrix` with the intrinsic parameters of both views, or a pair
+of `PinholeCamera`. Each replaces the previous one. Both image sizes are required, and matched points are optional.
+All provided objects are copied, so they are never modified.
+
+== Automatic choice
+
+[mermaid]
+....
+flowchart TD
+    A[rectify] --> B{Cameras provided?}
+    B -- yes --> C[Calibrated planar rectification]
+    B -- no --> D[Hartley planar rectification]
+    C --> E{RectificationException?}
+    D --> E
+    E -- no --> F[PlanarRectification result]
+    E -- yes --> G[Polar rectification]
+    G --> H[Rectification result]
+....
+
+With cameras, the planar result is a `CalibratedRectification`. `Rectification.getMethod()` reports the method which
+was actually used. The planar methods fail in these cases, and the automatic method then uses the polar one:
+
+* An epipole is inside its image, borders included (`EpipoleInsideImageException`, a subclass of
+  `RectificationException`).
+* Both epipoles are outside their images, but no pair of corresponding epipolar lines misses both images. A planar
+  rectification sends such a pair to infinity, so none exists (`RectificationException`). This can happen when the
+  epipoles are close to their images.
+* For the calibrated method only, an image would lie behind its rectified camera, or the mean optical axis is parallel
+  to the baseline (`RectificationException`).
+
+== Planar rectification
+
+=== Mapping the epipole to infinity
+
+A planar rectification applies a homography to each image which sends its epipole to infinity along the horizontal
+direction:
+
+[stem]
+++++
+\mathbf{H}\mathbf{e} \simeq (1, 0, 0)^T,\qquad \mathbf{H}'\mathbf{e}' \simeq (1, 0, 0)^T
+++++
+
+so that all epipolar lines become parallel rows. The third row stem:[\mathbf{h}_3] of stem:[\mathbf{H}] is the line
+which is sent to infinity. It goes through the epipole and must not cross the image. The second row
+stem:[\mathbf{h}_2] is the line through the epipole and the image center stem:[\mathbf{o}], and the first row
+stem:[\mathbf{h}_1] makes the transformation close to a rotation around the center
+xref:reference.adoc#ref-hartley-1999[Hartley, 1999].
+
+=== Matching transformation
+
+The rows of both images are equal when the rectified pair has the fundamental matrix of a pure horizontal translation:
+
+[stem]
+++++
+\mathbf{F} \simeq \mathbf{H}'^{T} [\mathbf{i}]_\times \mathbf{H},\qquad
+[\mathbf{i}]_\times = \begin{pmatrix} 0 & 0 & 0 \\ 0 & 0 & -1 \\ 0 & 1 & 0 \end{pmatrix}
+++++
+
+Given stem:[\mathbf{H}], this is
+
+[stem]
+++++
+\mathbf{F} \simeq \mathbf{h}'_3 \mathbf{h}_2^{T} - \mathbf{h}'_2 \mathbf{h}_3^{T}
+++++
+
+which is linear in the second and third rows of stem:[\mathbf{H}'], so they are obtained without using any match.
+The first row of stem:[\mathbf{H}'] only changes horizontal positions. When at least three matched points are
+provided, `HartleyRectifier` chooses it by fitting, in the least squares sense, the horizontal coordinates of the right
+points to those of the left points. Rows are not affected.
+
+=== Calibrated rectification
+
+With two cameras, `CalibratedRectifier` replaces them by two rectified cameras which keep their centers and share
+their intrinsic parameters stem:[\mathbf{K}] (the mean of the original ones, without skewness, with the principal
+point shifted so that the rectified images start at the origin) and their rotation stem:[\mathbf{R}]. The horizontal
+axis of stem:[\mathbf{R}] is parallel to the baseline, pointing as close as possible to the horizontal axis of the left
+camera xref:reference.adoc#ref-fusiello-2000[Fusiello et al., 2000]. Each homography is
+
+[stem]
+++++
+\mathbf{H} = \mathbf{K}\,\mathbf{R}\,\mathbf{M}^{-1}
+++++
+
+where stem:[\mathbf{M}] is the left stem:[3 \times 3] block of the original camera matrix.
+
+=== Disparity and depth
+
+In a rectified pair a match has the same row in both images, and its disparity is
+stem:[d = x_{left} - x_{right}]. For a calibrated rectification, the depth of the point in the rectified cameras is
+
+[stem]
+++++
+Z = \frac{f\,B}{d}
+++++
+
+where stem:[f] is the horizontal focal length of the rectified cameras and stem:[B] the signed baseline, negative when
+the right camera is at the left of the left one. `disparityToDepth` returns infinity for a disparity of 0, and a
+negative value means that no point in front of the cameras has that disparity.
+
+== Polar rectification
+
+A homography cannot send an epipole lying inside an image to infinity without splitting the image. Polar
+rectification xref:reference.adoc#ref-pollefeys-koch-gool-1999[Pollefeys et al., 1999] instead unrolls the pencil of
+epipolar lines around the epipole, so it works for any camera motion.
+
+image::epipolar/rectification-planar-vs-polar.svg[Planar against polar rectification,620,role=text-center]
+
+=== Polar parametrization
+
+Each image point stem:[\mathbf{m}] is described by the half line from the epipole stem:[\mathbf{e}] through it and by
+its position along that half line. With stem:[\mathbf{c}] the image center, for a finite epipole
+
+[stem]
+++++
+\varphi = \text{angle of the half line } \mathbf{e}\rightarrow\mathbf{m},\qquad
+q = \lVert \mathbf{m} - \mathbf{e} \rVert - \lVert \mathbf{c} - \mathbf{e} \rVert
+++++
+
+The column is stem:[q], shifted by the same offset in both images, and remains defined for an epipole at infinity,
+where it is the position along the direction of the lines. Corresponding half lines of both images are given the same
+row. Rows are not equally spaced in angle: each one advances by the angle
+
+[stem]
+++++
+\Delta\varphi = \frac{1}{\max(1, v(\varphi), v'(\varphi))}
+++++
+
+where stem:[v] and stem:[v'] are the pixels per radian travelled by the half line at the farthest corner of the left
+and right image. Hence no pixel of either image is lost. The last row steps and those where the line enters an image
+may be shorter.
+
+=== Which half line matches which
+
+The epipolar geometry of an uncalibrated pair relates epipolar lines, but does not determine which half of a line
+matches which half of the other one. `PolarRectifier` takes that:
+
+. from the cameras, if they are provided;
+. else from the matched points, if provided, by majority;
+. else by assuming that the relative roll between both views is below 90 degrees.
+
+Provide cameras or matches whenever one view may be rolled by 90 degrees or more with respect to the other one.
+
+== Limits
+
+* **Large planar images.** When an epipole is outside but close to the border of its image, the line sent to infinity
+  is close to the image too, and the homographies stretch it strongly. Check `getWidth()` and `getHeight()` before
+  allocating the rectified images, or use `POLAR`.
+* **Polar size.** The rectified images of a polar rectification have at most 4,194,304 rows. Beyond that `rectify()`
+  throws `RectificationException`.
+* **Orientation without cameras or matches.** See <<_which_half_line_matches_which>>.
+* **Calibrated input.** An essential matrix is compatible with four camera pairs, so `CALIBRATED` needs the two
+  cameras. With an essential matrix use `HARTLEY`, `POLAR` or `AUTOMATIC`.
+* **Image bounds.** Mappings also map points outside the images, so check bounds when resampling.
+* **No image processing.** Resampling is left to the caller.
+
+== Examples
+
+=== From a fundamental matrix
+
+[source,java]
+----
+var rectifier = Rectifier.create(); // RectifierMethod.AUTOMATIC
+rectifier.setFundamentalMatrix(fundamentalMatrix);
+rectifier.setLeftImageSize(640, 480);
+rectifier.setRightImageSize(640, 480);
+rectifier.setMatchedPoints(leftPoints, rightPoints); // optional
+
+var rectification = rectifier.rectify();
+var leftMapping = rectification.getLeftMapping();
+
+// fill the rectified left image: for each of its pixels, find where to sample the original one
+var rectified = Point2D.create();
+var original = Point2D.create();
+for (var j = 0; j < rectification.getHeight(); j++) {
+    for (var i = 0; i < rectification.getWidth(); i++) {
+        rectified.setInhomogeneousCoordinates(i + 0.5, j + 0.5);
+        if (leftMapping.toOriginal(rectified, original)) {
+            var x = original.getInhomX();
+            var y = original.getInhomY();
+            if (x >= 0.0 && x <= 640 && y >= 0.0 && y <= 480) {
+                // sample the original left image at (x, y)
+            }
+        }
+    }
+}
+----
+
+`toRectified` and `toOriginal` return `false`, leaving the result unchanged, when a point has no counterpart.
+
+=== From two cameras
+
+[source,java]
+----
+var rectifier = new CalibratedRectifier();
+rectifier.setCameras(leftCamera, rightCamera);
+rectifier.setLeftImageSize(640, 480);
+rectifier.setRightImageSize(640, 480);
+
+var rectification = rectifier.rectify();
+
+// homographies and rectified cameras
+var leftHomography = rectification.getLeftTransformation();
+var rectifiedLeftCamera = rectification.getLeftCamera();
+var rectifiedRightCamera = rectification.getRightCamera();
+
+// depth of a match found at the same row of both rectified images
+var depth = rectification.disparityToDepth(xLeft - xRight);
+----
+
+=== Converting a rectified match back to the originals
+
+A match found on the rectified images is a row stem:[y] and two columns. Map each point back to triangulate it with
+the original cameras:
+
+[source,java]
+----
+var leftPoint = Point2D.create();
+var rightPoint = Point2D.create();
+var found = rectification.getLeftMapping().toOriginal(new InhomogeneousPoint2D(xLeft, y), leftPoint)
+        && rectification.getRightMapping().toOriginal(new InhomogeneousPoint2D(xRight, y), rightPoint);
+
+if (found) {
+    var triangulator = SinglePoint3DTriangulator.create();
+    triangulator.setPointsAndCameras(
+            List.of(leftPoint, rightPoint),
+            List.of(new PinholeCamera(leftCamera), new PinholeCamera(rightCamera)));
+    var point3D = triangulator.triangulate();
+}
+----
+
+== Key classes
+
+[cols="2,1,1",options="header"]
+|===
+|Class |Repository |Javadoc
+
+|`Rectifier`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/Rectifier.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/Rectifier.html[Javadoc]
+
+|`RectifierMethod`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/RectifierMethod.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/RectifierMethod.html[Javadoc]
+
+|`HartleyRectifier`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/HartleyRectifier.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/HartleyRectifier.html[Javadoc]
+
+|`CalibratedRectifier`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/CalibratedRectifier.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/CalibratedRectifier.html[Javadoc]
+
+|`PolarRectifier`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/PolarRectifier.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/PolarRectifier.html[Javadoc]
+
+|`AutomaticRectifier`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/AutomaticRectifier.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/AutomaticRectifier.html[Javadoc]
+
+|`RectificationMapping`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/RectificationMapping.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/RectificationMapping.html[Javadoc]
+
+|`HomographyRectificationMapping`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/HomographyRectificationMapping.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/HomographyRectificationMapping.html[Javadoc]
+
+|`Rectification`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/Rectification.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/Rectification.html[Javadoc]
+
+|`PlanarRectification`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/PlanarRectification.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/PlanarRectification.html[Javadoc]
+
+|`CalibratedRectification`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/CalibratedRectification.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/CalibratedRectification.html[Javadoc]
+
+|`RectificationException`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/RectificationException.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/RectificationException.html[Javadoc]
+
+|`EpipoleInsideImageException`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/epipolar/rectification/EpipoleInsideImageException.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/epipolar/rectification/EpipoleInsideImageException.html[Javadoc]
+|===
+
+== References
+
+xref:reference.adoc#ref-hartley-1999[Hartley, 1999] +
+xref:reference.adoc#ref-pollefeys-koch-gool-1999[Pollefeys et al., 1999] +
+xref:reference.adoc#ref-fusiello-2000[Fusiello et al., 2000] +
+xref:reference.adoc#ref-hartley-zisserman-2003[Hartley & Zisserman, 2003] &sect;11.12

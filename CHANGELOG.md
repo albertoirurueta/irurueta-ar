@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added the package `com.irurueta.ar.epipolar.rectification`, which computes the mappings that put corresponding points
+  of two images on the same row, and the size of the rectified images, from a fundamental matrix, an essential matrix
+  with intrinsic parameters or two cameras: `Rectifier` and `RectifierMethod`, `HartleyRectifier` (planar,
+  uncalibrated), `CalibratedRectifier` (planar, with disparity to depth conversion), `PolarRectifier` (any camera
+  motion) and `AutomaticRectifier`; `RectificationMapping` and `HomographyRectificationMapping`; the results
+  `Rectification`, `PlanarRectification` and `CalibratedRectification`; and `RectificationException` and
+  `EpipoleInsideImageException` (#60).
 - Added copy constructors and `copy()` to `ImageOfAbsoluteConic`, `DualImageOfAbsoluteConic` and
   `DualAbsoluteQuadric` (#34).
 - Added `ErrorOptimizationCameraCalibrator.isFitConverged()` and a non-convergence fallback: when the fit does not
