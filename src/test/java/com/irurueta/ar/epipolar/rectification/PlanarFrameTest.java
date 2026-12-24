@@ -18,6 +18,8 @@ package com.irurueta.ar.epipolar.rectification;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.Utils;
+import com.irurueta.ar.epipolar.EpipolarException;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.geometry.InhomogeneousPoint2D;
 import org.junit.jupiter.api.Test;
 
@@ -250,15 +252,15 @@ class PlanarFrameTest {
      * @param left  epipole of the left image.
      * @param right epipole of the right image.
      * @return the pencils.
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     private static EpipolarPencil createPencil(final double[] left, final double[] right)
-            throws AlgebraException, RectificationException {
+            throws AlgebraException, EpipolarException {
         // when both epipoles are equal the matrix is skew, otherwise [e']x [e]x has e and e' as its null vectors
         final var matrix = left == right
                 ? Utils.skewMatrix(left)
                 : Utils.skewMatrix(right).multiplyAndReturnNew(Utils.skewMatrix(left));
-        return new EpipolarPencil(matrix, WIDTH, HEIGHT, WIDTH, HEIGHT);
+        return new EpipolarPencil(new FundamentalMatrix(matrix), WIDTH, HEIGHT, WIDTH, HEIGHT);
     }
 }

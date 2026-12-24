@@ -16,11 +16,11 @@
 package com.irurueta.ar.epipolar.rectification;
 
 import com.irurueta.algebra.AlgebraException;
-import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.Utils;
 import com.irurueta.ar.epipolar.EpipolarException;
 import com.irurueta.ar.epipolar.EssentialMatrix;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.InvalidEssentialMatrixException;
 import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
 import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
@@ -69,14 +69,14 @@ public abstract class Rectifier {
     private static final int LAST_COLUMN = 3;
 
     /**
-     * Matrix of the fundamental matrix of the pair of views, or null if no epipolar geometry has been provided.
+     * Fundamental matrix of the pair of views, or null if no epipolar geometry has been provided.
      */
-    private Matrix epipolarMatrix;
+    private FundamentalMatrix epipolarGeometry;
 
     /**
      * Copy of the provided essential matrix, or null.
      */
-    private Matrix essentialInternalMatrix;
+    private EssentialMatrix essentialGeometry;
 
     /**
      * Copy of the intrinsic parameters of the left view provided with an essential matrix, or null.
@@ -166,7 +166,7 @@ public abstract class Rectifier {
      * @throws InvalidFundamentalMatrixException never thrown, because the matrix was already validated.
      */
     public FundamentalMatrix getFundamentalMatrix() throws InvalidFundamentalMatrixException {
-        return epipolarMatrix != null ? new FundamentalMatrix(epipolarMatrix) : null;
+        return epipolarGeometry != null ? copy(epipolarGeometry) : null;
     }
 
     /**
@@ -178,23 +178,20 @@ public abstract class Rectifier {
      */
     public void setFundamentalMatrix(final FundamentalMatrix fundamentalMatrix)
             throws InvalidFundamentalMatrixException {
-        final var matrix = validatedMatrix(fundamentalMatrix);
+        final var matrix = copy(fundamentalMatrix);
 
         clearEpipolarGeometry();
-        epipolarMatrix = matrix;
+        epipolarGeometry = matrix;
     }
 
     /**
      * Gets the essential matrix, if the epipolar geometry was provided as one.
      *
      * @return a new essential matrix, or null.
-     * @throws com.irurueta.ar.epipolar.InvalidEssentialMatrixException never thrown, because the matrix was already
-     *                                                                  validated.
+     * @throws InvalidEssentialMatrixException never thrown, because the matrix was already validated.
      */
-    public EssentialMatrix getEssentialMatrix()
-            throws com.irurueta.ar.epipolar.InvalidEssentialMatrixException {
-        return essentialInternalMatrix != null
-                ? new EssentialMatrix(essentialInternalMatrix, Double.MAX_VALUE) : null;
+    public EssentialMatrix getEssentialMatrix() throws InvalidEssentialMatrixException {
+        return essentialGeometry != null ? copy(essentialGeometry) : null;
     }
 
     /**
@@ -212,23 +209,21 @@ public abstract class Rectifier {
                                    final PinholeCameraIntrinsicParameters leftIntrinsicParameters,
                                    final PinholeCameraIntrinsicParameters rightIntrinsicParameters)
             throws InvalidFundamentalMatrixException {
-        final var matrix = validatedMatrix(essentialMatrix);
+        final var matrix = copy(essentialMatrix);
         final var leftCopy = new PinholeCameraIntrinsicParameters(leftIntrinsicParameters);
         final var rightCopy = new PinholeCameraIntrinsicParameters(rightIntrinsicParameters);
 
-        final Matrix fundamental;
+        final FundamentalMatrix fundamental;
         try {
             // the conversion normalizes the essential matrix, hence a copy is converted
-            fundamental = new EssentialMatrix(matrix, Double.MAX_VALUE)
-                    .toFundamentalMatrix(leftCopy, rightCopy)
-                    .getInternalMatrix();
-        } catch (final EpipolarException | NotAvailableException e) {
+            fundamental = copy(matrix).toFundamentalMatrix(leftCopy, rightCopy);
+        } catch (final EpipolarException e) {
             throw new InvalidFundamentalMatrixException(e);
         }
 
         clearEpipolarGeometry();
-        epipolarMatrix = fundamental;
-        essentialInternalMatrix = matrix;
+        epipolarGeometry = fundamental;
+        essentialGeometry = matrix;
         leftIntrinsics = leftCopy;
         rightIntrinsics = rightCopy;
     }
@@ -286,17 +281,11 @@ public abstract class Rectifier {
         final var rightCopy = new PinholeCamera(rightCamera);
         validateCenters(leftCopy, rightCopy);
 
-        final Matrix fundamental;
-        try {
-            // computing the fundamental matrix modifies the cameras, hence other copies are used for that
-            fundamental = new FundamentalMatrix(new PinholeCamera(leftCamera), new PinholeCamera(rightCamera))
-                    .getInternalMatrix();
-        } catch (final NotAvailableException e) {
-            throw new InvalidPairOfCamerasException(e);
-        }
+        // computing the fundamental matrix modifies the cameras, hence other copies are used for that
+        final var fundamental = new FundamentalMatrix(new PinholeCamera(leftCamera), new PinholeCamera(rightCamera));
 
         clearEpipolarGeometry();
-        epipolarMatrix = fundamental;
+        epipolarGeometry = fundamental;
         leftViewCamera = leftCopy;
         rightViewCamera = rightCopy;
     }
@@ -413,7 +402,7 @@ public abstract class Rectifier {
      * @return true if ready, false otherwise.
      */
     public boolean isReady() {
-        return epipolarMatrix != null && leftWidth > 0 && rightWidth > 0;
+        return epipolarGeometry != null && leftWidth > 0 && rightWidth > 0;
     }
 
     /**
@@ -443,7 +432,7 @@ public abstract class Rectifier {
         if (!isReady()) {
             throw new NotReadyException();
         }
-        return new EpipolarPencil(epipolarMatrix, leftWidth, leftHeight, rightWidth, rightHeight);
+        return new EpipolarPencil(epipolarGeometry, leftWidth, leftHeight, rightWidth, rightHeight);
     }
 
     /**
@@ -480,8 +469,8 @@ public abstract class Rectifier {
      * Removes any previously provided epipolar geometry.
      */
     private void clearEpipolarGeometry() {
-        epipolarMatrix = null;
-        essentialInternalMatrix = null;
+        epipolarGeometry = null;
+        essentialGeometry = null;
         leftIntrinsics = null;
         rightIntrinsics = null;
         leftViewCamera = null;
@@ -489,28 +478,42 @@ public abstract class Rectifier {
     }
 
     /**
-     * Checks that a fundamental or essential matrix is available and has rank 2.
+     * Copies a fundamental matrix, checking that it is available and has rank 2.
      *
-     * @param matrix matrix to be checked.
-     * @return a copy of its internal matrix.
+     * @param matrix matrix to be copied.
+     * @return a new fundamental matrix.
      * @throws InvalidFundamentalMatrixException if the matrix is missing or does not have rank 2.
      */
-    private static Matrix validatedMatrix(final FundamentalMatrix matrix) throws InvalidFundamentalMatrixException {
+    private static FundamentalMatrix copy(final FundamentalMatrix matrix) throws InvalidFundamentalMatrixException {
         if (matrix == null) {
             throw new InvalidFundamentalMatrixException();
         }
 
-        final Matrix result;
         try {
-            result = matrix.getInternalMatrix();
+            return new FundamentalMatrix(matrix.getInternalMatrix());
         } catch (final NotAvailableException e) {
             throw new InvalidFundamentalMatrixException(e);
         }
+    }
 
-        if (!FundamentalMatrix.isValidInternalMatrix(result)) {
-            throw new InvalidFundamentalMatrixException();
+    /**
+     * Copies an essential matrix, checking that it is available and has rank 2. Its singular values are not required to
+     * be equal, because estimated matrices only fulfill that approximately.
+     *
+     * @param matrix matrix to be copied.
+     * @return a new essential matrix.
+     * @throws InvalidEssentialMatrixException if the matrix is missing or does not have rank 2.
+     */
+    private static EssentialMatrix copy(final EssentialMatrix matrix) throws InvalidEssentialMatrixException {
+        if (matrix == null) {
+            throw new InvalidEssentialMatrixException();
         }
-        return result;
+
+        try {
+            return new EssentialMatrix(matrix.getInternalMatrix(), Double.MAX_VALUE);
+        } catch (final NotAvailableException e) {
+            throw new InvalidEssentialMatrixException(e);
+        }
     }
 
     /**

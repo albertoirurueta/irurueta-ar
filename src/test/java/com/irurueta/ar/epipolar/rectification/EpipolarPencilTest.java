@@ -18,6 +18,9 @@ package com.irurueta.ar.epipolar.rectification;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.Utils;
+import com.irurueta.ar.epipolar.EpipolarException;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.NotAvailableException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -25,6 +28,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,51 +98,84 @@ class EpipolarPencilTest {
     private static final double HALF_DIAGONAL = 400.0;
 
     /**
+     * Error added to an element of a fundamental matrix.
+     */
+    private static final double TINY_ERROR = 1e-13;
+
+    /**
+     * Allowed error when a fundamental matrix is not exact.
+     */
+    private static final double LARGE_ERROR = 1e-6;
+
+    /**
      * Number of corners of an image.
      */
     private static final int CORNERS = 4;
 
     /**
-     * A matrix containing invalid values cannot be decomposed.
-     *
-     * @throws AlgebraException never thrown.
+     * A fundamental matrix without internal matrix cannot be used.
      */
     @Test
-    void constructor_whenMatrixIsNotFinite_throwsRectificationException() throws AlgebraException {
-        final var matrix = new Matrix(3, 3);
-        matrix.initialize(Double.NaN);
+    void constructor_whenMatrixIsNotAvailable_throwsRectificationException() {
+        final var matrix = new FundamentalMatrix();
 
-        assertThrows(RectificationException.class, () -> create(matrix));
+        assertThrows(RectificationException.class,
+                () -> new EpipolarPencil(matrix, WIDTH, HEIGHT, RIGHT_WIDTH, RIGHT_HEIGHT));
     }
 
     /**
      * The provided matrix is not modified.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException      never thrown.
+     * @throws EpipolarException     never thrown.
+     * @throws NotAvailableException never thrown.
      */
     @Test
-    void constructor_whenCalled_doesNotModifyMatrix() throws AlgebraException, RectificationException {
-        final var matrix = skew(EPIPOLE_X, EPIPOLE_Y, 1.0);
-        final var copy = new Matrix(matrix);
+    void constructor_whenCalled_doesNotModifyMatrix()
+            throws AlgebraException, EpipolarException, NotAvailableException {
+        final var internalMatrix = skew(EPIPOLE_X, EPIPOLE_Y, 1.0);
+        final var matrix = new FundamentalMatrix(internalMatrix);
 
-        create(matrix);
+        assertNotNull(new EpipolarPencil(matrix, WIDTH, HEIGHT, RIGHT_WIDTH, RIGHT_HEIGHT));
 
-        assertEquals(copy, matrix);
+        assertEquals(internalMatrix, matrix.getInternalMatrix());
+        assertFalse(matrix.isNormalized());
+        assertFalse(matrix.areEpipolesAvailable());
+    }
+
+    /**
+     * A valid fundamental matrix with tiny errors, such as the ones of a matrix which has been stored with a limited
+     * number of decimals, is accepted, although normalizing coordinates makes its errors larger.
+     *
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
+     */
+    @Test
+    void constructor_whenMatrixHasTinyErrors_keepsEpipoles() throws AlgebraException, EpipolarException {
+        final var matrix = correspondenceMatrix();
+        matrix.multiplyByScalar(1.0 / Utils.normF(matrix));
+        final var expected = create(matrix);
+        matrix.setElementAt(0, 0, matrix.getElementAt(0, 0) + TINY_ERROR);
+
+        final var pencil = create(matrix);
+
+        assertArrayEquals(expected.left().getEpipole(), pencil.left().getEpipole(), LARGE_ERROR);
+        assertArrayEquals(expected.right().getEpipole(), pencil.right().getEpipole(), LARGE_ERROR);
     }
 
     /**
      * The normalized fundamental matrix has unit norm, and both epipoles are its null vectors.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException      never thrown.
+     * @throws EpipolarException     never thrown.
+     * @throws NotAvailableException never thrown.
      */
     @Test
     void getFundamentalMatrix_whenCalled_returnsNormalizedMatrixWithEpipolesAsNullVectors()
-            throws AlgebraException, RectificationException {
+            throws AlgebraException, EpipolarException, NotAvailableException {
         final var pencil = create(correspondenceMatrix());
 
-        final var f = pencil.getFundamentalMatrix();
+        final var f = pencil.getFundamentalMatrix().getInternalMatrix();
         final var e = Matrix.newFromArray(pencil.left().getEpipole(), true);
         final var rightE = Matrix.newFromArray(pencil.right().getEpipole(), false);
 
@@ -153,11 +190,11 @@ class EpipolarPencilTest {
     /**
      * The basis of each pencil is orthonormal and orthogonal to the epipole.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @Test
-    void getBasisB_whenCalled_returnsOrthonormalBasis() throws AlgebraException, RectificationException {
+    void getBasisB_whenCalled_returnsOrthonormalBasis() throws AlgebraException, EpipolarException {
         final var view = create(correspondenceMatrix()).left();
 
         final var a = view.getBasisA();
@@ -174,11 +211,11 @@ class EpipolarPencilTest {
     /**
      * The coefficients of a line built from them are recovered.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @Test
-    void coefficients_whenLineBuiltFromThem_returnsThem() throws AlgebraException, RectificationException {
+    void coefficients_whenLineBuiltFromThem_returnsThem() throws AlgebraException, EpipolarException {
         final var view = create(correspondenceMatrix()).left();
 
         final var result = view.coefficients(view.line(2.0, -3.0));
@@ -189,12 +226,12 @@ class EpipolarPencilTest {
     /**
      * The line corresponding to the left epipolar line of a point passes through the corresponding right point.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @Test
     void correspondingRightLine_whenPointsMatch_passesThroughRightPoint()
-            throws AlgebraException, RectificationException {
+            throws AlgebraException, EpipolarException {
         final var pencil = create(correspondenceMatrix());
         final var x = pencil.left().normalize(POINT_X, POINT_Y);
         final var rightX = pencil.right().normalize(POINT_X + SHIFT_X, POINT_Y + SHIFT_Y);
@@ -210,11 +247,11 @@ class EpipolarPencilTest {
     /**
      * The sizes of each image are kept, and the scale is the inverse of half of the diagonal.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @Test
-    void getScale_whenCalled_returnsInverseOfHalfDiagonal() throws AlgebraException, RectificationException {
+    void getScale_whenCalled_returnsInverseOfHalfDiagonal() throws AlgebraException, EpipolarException {
         final var pencil = create(correspondenceMatrix());
 
         assertEquals(WIDTH, pencil.left().getWidth());
@@ -227,11 +264,11 @@ class EpipolarPencilTest {
     /**
      * Normalizing a point gives the same result as applying the normalization matrix.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @Test
-    void normalize_whenCalled_matchesNormalizationMatrix() throws AlgebraException, RectificationException {
+    void normalize_whenCalled_matchesNormalizationMatrix() throws AlgebraException, EpipolarException {
         final var view = create(correspondenceMatrix()).left();
 
         final var expected = view.getNormalization()
@@ -243,11 +280,11 @@ class EpipolarPencilTest {
     /**
      * The corners of an image are at unit distance from the origin.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @Test
-    void getCorners_whenCalled_returnsCornersAtUnitDistance() throws AlgebraException, RectificationException {
+    void getCorners_whenCalled_returnsCornersAtUnitDistance() throws AlgebraException, EpipolarException {
         final var view = create(correspondenceMatrix()).left();
 
         final var corners = view.getCorners();
@@ -265,13 +302,13 @@ class EpipolarPencilTest {
      *
      * @param x horizontal coordinate of the epipole.
      * @param y vertical coordinate of the epipole.
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @ParameterizedTest
     @CsvSource({"320.0,240.0", "1.0,240.0", "639.0,479.0"})
     void isEpipoleInside_whenEpipoleInImage_returnsTrue(final double x, final double y)
-            throws AlgebraException, RectificationException {
+            throws AlgebraException, EpipolarException {
         assertTrue(create(skew(x, y, 1.0)).left().isEpipoleInside());
     }
 
@@ -280,24 +317,24 @@ class EpipolarPencilTest {
      *
      * @param x horizontal coordinate of the epipole.
      * @param y vertical coordinate of the epipole.
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @ParameterizedTest
     @CsvSource({"-1.0,240.0", "641.0,240.0", "320.0,-1.0", "320.0,481.0"})
     void isEpipoleInside_whenEpipoleOutsideImage_returnsFalse(final double x, final double y)
-            throws AlgebraException, RectificationException {
+            throws AlgebraException, EpipolarException {
         assertFalse(create(skew(x, y, 1.0)).left().isEpipoleInside());
     }
 
     /**
      * An epipole at infinity is outside the image.
      *
-     * @throws AlgebraException       never thrown.
-     * @throws RectificationException never thrown.
+     * @throws AlgebraException  never thrown.
+     * @throws EpipolarException never thrown.
      */
     @Test
-    void isEpipoleInside_whenEpipoleAtInfinity_returnsFalse() throws AlgebraException, RectificationException {
+    void isEpipoleInside_whenEpipoleAtInfinity_returnsFalse() throws AlgebraException, EpipolarException {
         final var pencil = create(skew(1.0, 0.0, 0.0));
 
         assertFalse(pencil.left().isEpipoleInside());
@@ -309,10 +346,10 @@ class EpipolarPencilTest {
      *
      * @param matrix fundamental matrix.
      * @return the pencils.
-     * @throws RectificationException if the computation fails.
+     * @throws EpipolarException if the computation fails.
      */
-    private static EpipolarPencil create(final Matrix matrix) throws RectificationException {
-        return new EpipolarPencil(matrix, WIDTH, HEIGHT, RIGHT_WIDTH, RIGHT_HEIGHT);
+    private static EpipolarPencil create(final Matrix matrix) throws EpipolarException {
+        return new EpipolarPencil(new FundamentalMatrix(matrix), WIDTH, HEIGHT, RIGHT_WIDTH, RIGHT_HEIGHT);
     }
 
     /**

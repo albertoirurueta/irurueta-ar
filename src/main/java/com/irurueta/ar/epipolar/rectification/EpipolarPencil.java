@@ -20,6 +20,11 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.algebra.Utils;
 import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.NotReadyException;
 
 /**
  * Pencils of epipolar lines of a pair of images, expressed in normalized coordinates. It contains the computations shared
@@ -48,7 +53,7 @@ final class EpipolarPencil {
     /**
      * Fundamental matrix in normalized coordinates.
      */
-    private final Matrix fundamentalMatrix;
+    private final FundamentalMatrix fundamentalMatrix;
 
     /**
      * Matrix f [e]x, which takes left epipolar lines to their corresponding right epipolar lines.
@@ -68,30 +73,33 @@ final class EpipolarPencil {
     /**
      * Constructor.
      *
-     * @param pixelFundamentalMatrix rank 2 fundamental matrix in pixel coordinates. It is not modified.
+     * @param pixelFundamentalMatrix fundamental matrix in pixel coordinates. It is not modified.
      * @param leftWidth              width of the left image, in pixels.
      * @param leftHeight             height of the left image, in pixels.
      * @param rightWidth             width of the right image, in pixels.
      * @param rightHeight            height of the right image, in pixels.
      * @throws RectificationException if the computation fails for numerical reasons.
      */
-    EpipolarPencil(final Matrix pixelFundamentalMatrix, final int leftWidth, final int leftHeight,
+    EpipolarPencil(final FundamentalMatrix pixelFundamentalMatrix, final int leftWidth, final int leftHeight,
                    final int rightWidth, final int rightHeight) throws RectificationException {
         try {
             final var leftDenormalization = denormalization(leftWidth, leftHeight);
             final var rightDenormalization = denormalization(rightWidth, rightHeight);
-            fundamentalMatrix = rightDenormalization.transposeAndReturnNew()
-                    .multiplyAndReturnNew(pixelFundamentalMatrix)
-                    .multiplyAndReturnNew(leftDenormalization);
-            fundamentalMatrix.multiplyByScalar(1.0 / Utils.normF(fundamentalMatrix));
+            fundamentalMatrix = new FundamentalMatrix(enforceRank(rightDenormalization.transposeAndReturnNew()
+                    .multiplyAndReturnNew(pixelFundamentalMatrix.getInternalMatrix())
+                    .multiplyAndReturnNew(leftDenormalization)));
+            fundamentalMatrix.normalize();
+            fundamentalMatrix.computeEpipoles();
 
-            final var decomposer = new SingularValueDecomposer(fundamentalMatrix);
-            decomposer.decompose();
-            left = new View(leftWidth, leftHeight, nullVector(decomposer.getV()));
-            right = new View(rightWidth, rightHeight, nullVector(decomposer.getU()));
+            left = new View(leftWidth, leftHeight, unitEpipole(fundamentalMatrix.getLeftEpipole()));
+            right = new View(rightWidth, rightHeight, unitEpipole(fundamentalMatrix.getRightEpipole()));
 
-            lineTransfer = fundamentalMatrix.multiplyAndReturnNew(Utils.skewMatrix(left.epipole));
-        } catch (final AlgebraException e) {
+            // lines given by the fundamental matrix are not used, because they are normalized one by one, so that their
+            // relative scale and sign, which are needed to combine them, would be lost
+            lineTransfer = fundamentalMatrix.getInternalMatrix()
+                    .multiplyAndReturnNew(Utils.skewMatrix(left.epipole));
+        } catch (final AlgebraException | InvalidFundamentalMatrixException | NotAvailableException
+                       | NotReadyException e) {
             throw new RectificationException(e);
         }
     }
@@ -117,10 +125,10 @@ final class EpipolarPencil {
     /**
      * Gets the fundamental matrix in normalized coordinates.
      *
-     * @return a new copy of the fundamental matrix.
+     * @return the fundamental matrix, which has unit Frobenius norm and its epipoles available. It must not be modified.
      */
-    Matrix getFundamentalMatrix() {
-        return new Matrix(fundamentalMatrix);
+    FundamentalMatrix getFundamentalMatrix() {
+        return fundamentalMatrix;
     }
 
     /**
@@ -159,13 +167,32 @@ final class EpipolarPencil {
     }
 
     /**
-     * Gets the unit null vector from the singular vectors of a rank 2 matrix, with a non-negative third coordinate.
+     * Gets the closest matrix having the rank of a fundamental matrix. Tiny errors of a valid fundamental matrix in pixel
+     * coordinates become larger in normalized coordinates, where the matrix might not be accepted as a fundamental matrix
+     * otherwise.
      *
-     * @param singularVectors matrix containing singular vectors in its columns, sorted by decreasing singular value.
-     * @return the last column, with its sign changed if needed.
+     * @param matrix 3x3 matrix.
+     * @return a new matrix, whose smallest singular value is zero.
+     * @throws AlgebraException if the matrix cannot be decomposed for numerical reasons.
      */
-    private static double[] nullVector(final Matrix singularVectors) {
-        final var result = singularVectors.getSubmatrixAsArray(0, SIZE - 1, SIZE - 1, SIZE - 1);
+    private static Matrix enforceRank(final Matrix matrix) throws AlgebraException {
+        final var decomposer = new SingularValueDecomposer(matrix);
+        decomposer.decompose();
+        final var singularValues = decomposer.getW();
+        singularValues.setElementAt(SIZE - 1, SIZE - 1, 0.0);
+        return decomposer.getU().multiplyAndReturnNew(singularValues)
+                .multiplyAndReturnNew(decomposer.getV().transposeAndReturnNew());
+    }
+
+    /**
+     * Gets the homogeneous coordinates of an epipole as a unit vector with a non-negative third coordinate.
+     *
+     * @param epipole epipole computed by a fundamental matrix.
+     * @return the coordinates, with their sign changed if needed.
+     */
+    private static double[] unitEpipole(final Point2D epipole) {
+        epipole.normalize();
+        final var result = epipole.asArray();
         if (result[SIZE - 1] < 0.0) {
             for (var i = 0; i < SIZE; i++) {
                 result[i] = -result[i];

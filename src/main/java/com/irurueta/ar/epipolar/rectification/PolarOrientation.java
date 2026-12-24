@@ -18,6 +18,7 @@ package com.irurueta.ar.epipolar.rectification;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.Utils;
+import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.Point2D;
 
@@ -76,9 +77,11 @@ final class PolarOrientation {
      * @param leftCamera  camera of the left view.
      * @param rightCamera camera of the right view.
      * @return the matrix in row order.
-     * @throws AlgebraException if the cameras cannot be decomposed for numerical reasons.
+     * @throws AlgebraException if the left camera cannot be inverted.
+     * @throws CameraException  if the sign of any camera cannot be computed.
      */
-    double[] fromCameras(final PinholeCamera leftCamera, final PinholeCamera rightCamera) throws AlgebraException {
+    double[] fromCameras(final PinholeCamera leftCamera, final PinholeCamera rightCamera)
+            throws AlgebraException, CameraException {
         final var left = signFixedMatrix(leftCamera);
         final var right = signFixedMatrix(rightCamera);
 
@@ -203,16 +206,14 @@ final class PolarOrientation {
     /**
      * Gets the matrix of a camera with a left 3x3 block of positive determinant.
      *
-     * @param camera camera.
+     * @param camera camera, which is not modified.
      * @return a new 3x4 matrix.
-     * @throws AlgebraException if the determinant cannot be computed.
+     * @throws CameraException if the sign of the camera cannot be computed.
      */
-    private static Matrix signFixedMatrix(final PinholeCamera camera) throws AlgebraException {
-        final var result = new Matrix(camera.getInternalMatrix());
-        if (Utils.det(leftBlock(result)) < 0.0) {
-            result.multiplyByScalar(-1.0);
-        }
-        return result;
+    private static Matrix signFixedMatrix(final PinholeCamera camera) throws CameraException {
+        final var result = new PinholeCamera(camera);
+        result.fixCameraSign();
+        return result.getInternalMatrix();
     }
 
     /**

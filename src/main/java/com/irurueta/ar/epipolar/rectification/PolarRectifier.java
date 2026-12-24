@@ -16,6 +16,7 @@
 package com.irurueta.ar.epipolar.rectification;
 
 import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.estimators.NotReadyException;
 
 /**
@@ -89,7 +90,7 @@ public class PolarRectifier extends Rectifier {
             return leftCamera != null
                     ? orientation.fromCameras(leftCamera, getRightCamera())
                     : orientation.fromMatches(getLeftPoints(), getRightPoints());
-        } catch (final AlgebraException e) {
+        } catch (final AlgebraException | CameraException e) {
             throw new RectificationException(e);
         }
     }

@@ -20,6 +20,7 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.algebra.Utils;
 import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.estimators.NotReadyException;
 
 import java.util.ArrayList;
@@ -122,7 +123,7 @@ public class HartleyRectifier extends Rectifier {
 
         try {
             final var leftRows = leftRows(pencil.left(), angle);
-            final var rightRows = rightRows(pencil.getFundamentalMatrix(), leftRows);
+            final var rightRows = rightRows(pencil.getFundamentalMatrix().getInternalMatrix(), leftRows);
             reduceDisparity(leftRows, rightRows, pencil);
 
             final var scale = pencil.left().getScale();
@@ -130,7 +131,7 @@ public class HartleyRectifier extends Rectifier {
                     homography(rightRows, pencil.right(), scale), pencil);
             return new PlanarRectification(getMethod(), frame.createLeftMapping(), frame.createRightMapping(),
                     frame.getWidth(), frame.getHeight());
-        } catch (final AlgebraException e) {
+        } catch (final AlgebraException | NotAvailableException e) {
             throw new RectificationException(e);
         }
     }
@@ -307,12 +308,14 @@ public class HartleyRectifier extends Rectifier {
      * @param fundamentalMatrix fundamental matrix in normalized coordinates.
      * @param leftRows          rows of the transformation of the left image.
      * @return the three rows.
+     * @throws WrongSizeException never thrown.
      */
-    private static double[][] rightRows(final Matrix fundamentalMatrix, final double[][] leftRows) {
+    private static double[][] rightRows(final Matrix fundamentalMatrix, final double[][] leftRows)
+            throws WrongSizeException {
         final var h2 = leftRows[1];
         final var h3 = leftRows[2];
-        final var u = multiply(fundamentalMatrix, h2);
-        final var v = multiply(fundamentalMatrix, h3);
+        final var u = fundamentalMatrix.multiplyAndReturnNew(Matrix.newFromArray(h2)).toArray();
+        final var v = fundamentalMatrix.multiplyAndReturnNew(Matrix.newFromArray(h3)).toArray();
 
         // f = [h3', -h2'] P^T with P = [h2, h3], solved as [h3', -h2'] = f P (P^T P)^-1
         final var a = Utils.dotProduct(h2, h2);
@@ -453,23 +456,6 @@ public class HartleyRectifier extends Rectifier {
             }
         }
         return matrix.multiplyAndReturnNew(view.getNormalization());
-    }
-
-    /**
-     * Multiplies a 3x3 matrix by a vector.
-     *
-     * @param matrix matrix.
-     * @param vector vector.
-     * @return the product.
-     */
-    private static double[] multiply(final Matrix matrix, final double[] vector) {
-        final var result = new double[SIZE];
-        for (var i = 0; i < SIZE; i++) {
-            for (var j = 0; j < SIZE; j++) {
-                result[i] += matrix.getElementAt(i, j) * vector[j];
-            }
-        }
-        return result;
     }
 
     /**
