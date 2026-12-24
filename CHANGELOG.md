@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   listeners of the tests with Mockito mocks (a new test-scoped dependency, loaded as a Java agent) and added a
   report-only Checkstyle configuration for the test sources, `mvn checkstyle:checkstyle@checkstyle-test`. The public
   API and numerical results are unchanged (#36).
+- The build of a release version now fails if it depends on SNAPSHOT versions (`maven-enforcer-plugin`) (#69).
 
 ### Fixed
 
