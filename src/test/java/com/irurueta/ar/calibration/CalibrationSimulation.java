@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Simulates a circles pattern observed from several views with known intrinsic parameters and distortion.
+ * Simulates a pattern (circles by default) observed from several views with known intrinsic parameters and distortion.
  */
 class CalibrationSimulation {
 
@@ -61,7 +61,7 @@ class CalibrationSimulation {
     /**
      * Pattern observed by all the views.
      */
-    final Pattern2D pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+    final Pattern2D pattern;
 
     /**
      * Noisy samples, one per view.
@@ -79,7 +79,7 @@ class CalibrationSimulation {
     double initialK1;
 
     /**
-     * Creates a simulation.
+     * Creates a simulation of the circles pattern.
      *
      * @param seed     seed of the random generator, so that the simulation is reproducible.
      * @param numViews number of views of the pattern.
@@ -87,6 +87,21 @@ class CalibrationSimulation {
      * @throws Exception if the simulation cannot be built.
      */
     CalibrationSimulation(final long seed, final int numViews, final double noiseStd) throws Exception {
+        this(seed, numViews, noiseStd, Pattern2D.create(Pattern2DType.CIRCLES));
+    }
+
+    /**
+     * Creates a simulation.
+     *
+     * @param seed     seed of the random generator, so that the simulation is reproducible.
+     * @param numViews number of views of the pattern.
+     * @param noiseStd standard deviation of the gaussian noise added to each marker, in pixels.
+     * @param pattern  pattern observed by all the views.
+     * @throws Exception if the simulation cannot be built.
+     */
+    CalibrationSimulation(final long seed, final int numViews, final double noiseStd, final Pattern2D pattern)
+            throws Exception {
+        this.pattern = pattern;
         final var random = new Random(seed);
         final var intrinsic = new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, FOCAL_LENGTH,
                 PRINCIPAL_POINT_X, PRINCIPAL_POINT_Y, 0.0);

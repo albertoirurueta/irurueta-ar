@@ -30,9 +30,9 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.EvaluationException;
 import com.irurueta.numerical.JacobianEstimator;
 import com.irurueta.numerical.MultiVariateFunctionEvaluatorListener;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtMultiDimensionFitter;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtMultiDimensionFunctionEvaluator;
 import com.irurueta.numerical.fitting.FittingException;
-import com.irurueta.numerical.fitting.LevenbergMarquardtMultiVariateFitter;
-import com.irurueta.numerical.fitting.LevenbergMarquardtMultiVariateFunctionEvaluator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
 import java.util.ArrayList;
@@ -53,6 +53,14 @@ import java.util.List;
  * distances over the fitted markers (the quantity minimized by the solver). The re-projection error
  * reported by the calibrator is the mean distance, so in rare cases it can be slightly higher after the fit.
  * Use {@link #isFitConverged()} to know whether the fit converged.
+ * <p>
+ * Each marker only depends on the common parameters (intrinsic and distortion parameters) and on the pose of its
+ * own view, so the fit eliminates the views with the Schur complement. The cost of each iteration grows linearly
+ * with the number of views, and no matrix having the size of all the parameters is built. Each coordinate of a
+ * marker is fitted as a separate sample, and there must be more samples than parameters.
+ * <p>
+ * Views with fewer than 3 usable markers (e.g. because the others are outliers) do not determine their own pose, so
+ * they are left out of the fit and keep their initial pose.
  * <p>
  * This class is based on technique described at:
  * Zhengyou Zhang. A Flexible New Technique for Camera Calibration. Technical
@@ -77,7 +85,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     /**
      * Default tolerance to assume that Levenberg-Marquardt algorithm has
      * reached convergence when adjusting parameters. Measured against tighter tolerances (down to 1e-12),
-     * this value gave the same accuracy with about a third fewer passes.
+     * this value gave the same accuracy with about a quarter fewer passes.
      */
     public static final double DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE = 1e-4;
 
@@ -119,6 +127,11 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * Number of parameters of the cost function for each homography.
      */
     private static final int PARAMETERS_PER_HOMOGRAPHY = ROTATION_PARAMETERS + TRANSLATION_PARAMETERS;
+
+    /**
+     * Minimum number of usable markers (having 2 coordinates each) needed to determine the pose of a view.
+     */
+    private static final int MIN_MARKERS_PER_VIEW = 3;
 
     /**
      * Number of intrinsic parameters when no constraints are assumed (horizontal and vertical focal
@@ -251,15 +264,20 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     private int[] indexToView;
 
     /**
-     * Array containing, for each sample (i.e. view), the position in the parameters array of the first
-     * parameter of that view. Samples without an estimated homography have a negative position.
+     * Array containing, for each sample (i.e. view), the block of parameters of that view. Blocks follow the common
+     * parameters in the parameters array. Samples without an estimated homography have a negative block.
      */
-    private int[] viewParamPos;
+    private int[] viewBlock;
+
+    /**
+     * Number of common parameters (intrinsic and distortion parameters) of the function being fitted.
+     */
+    private int numCommonParameters;
 
     /**
      * Indicates the points that are not used by the fit: sampled markers that are not finite, markers that
-     * cannot be evaluated for the initial parameters and the outliers found for the current parameters. It is
-     * null when no fit is being run.
+     * cannot be evaluated for the initial parameters, the outliers found for the current parameters, and the
+     * remaining markers of the views left with too few of them. It is null when no fit is being run.
      */
     private boolean[] ignoredPoints;
 
@@ -363,13 +381,22 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * the solver minimizes). The re-projection error reported by the calibrator is the mean distance, so it can
      * in rare cases be slightly higher after the fit.
      * <p>
-     * Measured with the default settings (1000 iterations and a tolerance of 1e-4) and 0.5 px noise, the fit did not
-     * converge in 2 of 100 calibrations with 12 views and in 2 of 100 with 20 views. The main cause is a poor initial estimate
-     * (an initial focal length error of thousands of pixels) coming from the randomized robust estimators, which
-     * makes the fit hit the iteration limit (and, rarely, a singular matrix). Those calibrations converged when
+     * Measured with the default settings (1000 iterations and a tolerance of 1e-4) and 0.5 px noise on simulations of
+     * the circles pattern, the fit did not converge in 2 of 100 calibrations with 12 views and in 1 of 100 with 20
+     * views. All of them reached the iteration limit, starting from a poor initial estimate (an initial focal length
+     * error of thousands of pixels) coming from the randomized robust estimators. Those calibrations converged when
      * repeated on the same data, so the caller may calibrate again when this method returns false. A calibrator
      * with a seed set always gives the same result for the same data, so to try again, set another seed, or
      * null, with {@link #setSeed(Long)} before calibrating.
+     * <p>
+     * The fit converges much less often with harder data. With a QR pattern (4 markers per view, a QR code 0.4 m wide,
+     * 20 views, 0.5 px of noise) it converged in 56 of 100 calibrations, and with 20 to 29 random views taken from very
+     * far, in 36 of 100. The others stopped at a singular system (of one of the views or of the reduced system of the
+     * common parameters), except one that reached the iteration limit and 3 calibrations that failed before the fit.
+     * The dense solver used before had about the same rates (55 and 36 of 100).
+     * <p>
+     * The fit is not run, and this method returns false, when there are not more marker coordinates (2 per marker)
+     * than parameters, e.g. with a QR pattern seen in only 2 views and the default settings.
      * <p>
      * This value is only meaningful after calling {@link #calibrate()} with radial distortion
      * estimation enabled.
@@ -636,7 +663,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
     /**
      * Gets the number of parameters (unknowns) of the last fit: intrinsic and distortion parameters plus 6 per
-     * view. The dense normal matrix of the solver is this size squared.
+     * view. The solver eliminates the views with the Schur complement, so it never builds a matrix of this size.
      *
      * @return number of parameters.
      */
@@ -686,6 +713,11 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * lower sum of squared re-projection distances over the fitted markers (the quantity the solver minimizes).
      * Reported re-projection errors remain mean distances, so they can in rare cases be slightly higher after
      * the fit.
+     * <p>
+     * Each coordinate of a marker is a separate sample of the solver, and the parameters of each view are a block of
+     * it. If the fitter cannot be created because the block structure is not valid (e.g. there are no views) or the
+     * fit fails (e.g. there are not more samples than parameters), the reason is kept in
+     * {@link #getFitFailureMessage()}.
      *
      * @param evaluator                   evaluator of the function to be fitted.
      * @param x                           ideal markers, having one marker on each row.
@@ -695,8 +727,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * @throws com.irurueta.numerical.NotReadyException if the fitter is not ready.
      * @throws EvaluationException                      if the initial parameters cannot be restored.
      */
-    boolean fit(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator, final Matrix x,
-                        final Matrix y, final List<Point2D> idealFallbackPatternMarkers)
+    boolean fit(final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator, final Matrix x,
+                final Matrix y, final List<Point2D> idealFallbackPatternMarkers)
             throws com.irurueta.numerical.NotReadyException, EvaluationException {
         fitPasses = 0;
         fitChiSq = 0.0;
@@ -705,15 +737,13 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         fitConvergenceProgress = 0.0;
         fitFailureMessage = null;
 
-        final LevenbergMarquardtMultiVariateFitter fitter;
+        final BlockLevenbergMarquardtMultiDimensionFitter fitter;
         try {
-            fitter = new LevenbergMarquardtMultiVariateFitter(evaluator, x, y, 1.0);
-        } catch (final FittingException e) {
+            fitter = createFitter(evaluator, x, y);
+        } catch (final IllegalArgumentException | WrongSizeException e) {
             fitFailureMessage = e.getMessage();
             return false;
         }
-        fitter.setItmax(levenbergMarquardtMaxIters);
-        fitter.setTol(levenbergMarquardtTolerance);
 
         // the fitter modifies the initial parameters while fitting, so they are copied first
         final var startParams = fitter.getA().clone();
@@ -865,56 +895,65 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
     /**
      * Creates the evaluator of the function to be fitted by the Levenberg-Marquardt algorithm, using current data to
-     * obtain its initial parameters. Markers that cannot be evaluated for some parameters, such as the ones projected
-     * at infinity, are ignored instead of making the fitting fail.
+     * obtain its initial parameters. Sample {@code r} of the evaluator is coordinate {@code r % 2} of marker
+     * {@code r / 2}. Markers that cannot be evaluated for some parameters, such as the ones projected at infinity,
+     * are ignored instead of making the fitting fail.
      *
      * @param totalHomographies number of samples where homography could be estimated.
      * @param y                 sampled markers of those samples, having one marker on each row.
      * @return evaluator of the function to be fitted.
      */
-    LevenbergMarquardtMultiVariateFunctionEvaluator createEvaluator(final int totalHomographies, final Matrix y) {
+    BlockLevenbergMarquardtMultiDimensionFunctionEvaluator createEvaluator(
+            final int totalHomographies, final Matrix y) {
         // compute initial parameters to fit a function using
         // Levenberg-Marquardt
         final var initParams = new double[numParameters(totalHomographies)];
         paramsFromData(initParams);
         numFitParameters = initParams.length;
 
-        // position of the first parameter of each view
-        final var commonParams = numIntrinsicParameters() + distortion.getKParams().length;
-        viewParamPos = new int[samples.size()];
-        var nextViewPos = commonParams;
-        for (var v = 0; v < viewParamPos.length; v++) {
+        // block of parameters of each view
+        numCommonParameters = numIntrinsicParameters() + distortion.getKParams().length;
+        viewBlock = new int[samples.size()];
+        var nextBlock = 0;
+        for (var v = 0; v < viewBlock.length; v++) {
             if (samples.get(v).getHomography() == null) {
-                viewParamPos[v] = -1;
+                viewBlock[v] = -1;
             } else {
-                viewParamPos[v] = nextViewPos;
-                nextViewPos += PARAMETERS_PER_HOMOGRAPHY;
+                viewBlock[v] = nextBlock;
+                nextBlock++;
             }
         }
-        final var compactLength = commonParams + PARAMETERS_PER_HOMOGRAPHY;
+        final var commonParamsLength = numCommonParameters;
+        final var compactLength = commonParamsLength + PARAMETERS_PER_HOMOGRAPHY;
 
         // Evaluator for Levenberg-Marquardt fitter. This is in charge of
         // evaluating function to be fitted using current parameters and
         // also in charge of estimating function Jacobian for each point
         // where the function is evaluated
-        return new LevenbergMarquardtMultiVariateFunctionEvaluator() {
+        return new BlockLevenbergMarquardtMultiDimensionFunctionEvaluator() {
 
-            // position of current point being evaluated
-            private int i;
+            // marker being evaluated
+            private int marker;
 
-            // current point being evaluated
+            // input point of the marker being evaluated
             private double[] point;
 
-            // full parameters used to evaluate the function while computing the Jacobian
-            private final double[] scratchParams = new double[initParams.length];
+            // last evaluated marker, or -1 if none has been evaluated yet
+            private int lastMarker = -1;
 
-            // first parameter of the view of the point being evaluated
-            private int viewPos;
+            // copy of the common parameters used to evaluate the last marker
+            private final double[] lastCommonParams = new double[commonParamsLength];
+
+            // copy of the view parameters used to evaluate the last marker
+            private final double[] lastBlockParams = new double[PARAMETERS_PER_HOMOGRAPHY];
+
+            // result of the evaluation of the last marker
+            private final double[] result = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];
 
             // compact parameters (common parameters and parameters of the view of the point)
             private final double[] compactParams = new double[compactLength];
 
-            // compact Jacobian (common parameters and parameters of the view of the point)
+            // compact Jacobian (common parameters and parameters of the view of the point) of the last marker
             private final Matrix compactJacobian = createCompactJacobian();
 
             // Instance in charge of estimating Jacobian of function being
@@ -930,11 +969,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                         public void evaluate(final double[] params, final double[] result)
                                 throws EvaluationException {
                             // params is the compact vector (common parameters followed by the parameters of
-                            // the view of the point being evaluated). It is copied into the full vector
-                            System.arraycopy(params, 0, scratchParams, 0, commonParams);
-                            System.arraycopy(params, commonParams, scratchParams, viewPos,
-                                    PARAMETERS_PER_HOMOGRAPHY);
-                            evaluateFunction(i, point, scratchParams, result);
+                            // the view of the point being evaluated)
+                            evaluateFunction(marker, point, params, commonParamsLength, result);
                         }
 
                         // Function being fitted is multi variate returning 2D points
@@ -952,13 +988,6 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                 return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
             }
 
-            // Function being fitted is multi variate returning 2D points
-            // (having horizontal and vertical inhomogeneous coordinates)
-            @Override
-            public int getNumberOfVariables() {
-                return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
-            }
-
             // Creates array where parameters are stored. This array is
             // initialized with the parameter values initially used by the
             // Levenberg-Marquardt algorithm
@@ -967,60 +996,74 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                 return initParams;
             }
 
-            // Evaluates function to be fitted and computes Jacobian
+            // Evaluates one coordinate of a marker and computes its derivatives
             @Override
-            public void evaluate(final int i, final double[] point, final double[] result, final double[] params,
-                                 final Matrix jacobian) {
-                this.i = i;
-                this.point = point;
-                if (i == 0) {
-                    // each pass of the solver over all points evaluates the first one once
+            public double evaluate(final int r, final int block, final double[] point, final double[] commonParams,
+                                   final double[] blockParams, final double[] commonDerivatives,
+                                   final double[] blockDerivatives) {
+                final var index = r / Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
+                final var coordinate = r % Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
+                if (r == 0) {
+                    // each pass of the solver over all samples evaluates the first one once
                     closeFitPass();
                 }
-                if (ignoredPoints != null && ignoredPoints[i]) {
+                if (ignoredPoints != null && ignoredPoints[index]) {
                     // point is not fitted, so it provides no error and no dependency on the parameters
-                    result[0] = y.getElementAt(i, 0);
-                    result[1] = y.getElementAt(i, 1);
-                    jacobian.initialize(0.0);
-                    return;
+                    Arrays.fill(commonDerivatives, 0.0);
+                    Arrays.fill(blockDerivatives, 0.0);
+                    return y.getElementAt(index, coordinate);
                 }
-                viewPos = viewParamPos[indexToView[i]];
+
+                // both coordinates of a marker come from a single evaluation. The solver reuses its arrays, so the
+                // values of the parameters are compared against a copy
+                if (index != lastMarker || !Arrays.equals(commonParams, lastCommonParams)
+                        || !Arrays.equals(blockParams, lastBlockParams)) {
+                    evaluateMarker(index, point, commonParams, blockParams);
+                }
+                if (coordinate == 0) {
+                    accumulateChiSq(index);
+                }
+
+                for (var col = 0; col < commonDerivatives.length; col++) {
+                    commonDerivatives[col] = compactJacobian.getElementAt(coordinate, col);
+                }
+                for (var col = 0; col < blockDerivatives.length; col++) {
+                    blockDerivatives[col] = compactJacobian.getElementAt(coordinate, commonParamsLength + col);
+                }
+                return result[coordinate];
+            }
+
+            // Evaluates a marker and its compact Jacobian, and keeps them
+            private void evaluateMarker(final int index, final double[] markerPoint, final double[] commonParams,
+                                        final double[] blockParams) {
+                marker = index;
+                point = markerPoint;
+                lastMarker = index;
+                System.arraycopy(commonParams, 0, lastCommonParams, 0, commonParamsLength);
+                System.arraycopy(blockParams, 0, lastBlockParams, 0, PARAMETERS_PER_HOMOGRAPHY);
+                System.arraycopy(commonParams, 0, compactParams, 0, commonParamsLength);
+                System.arraycopy(blockParams, 0, compactParams, commonParamsLength, PARAMETERS_PER_HOMOGRAPHY);
                 try {
-                    evaluateFunction(this.i, this.point, params, result);
+                    evaluateFunction(index, markerPoint, compactParams, commonParamsLength, result);
                     if (!Double.isFinite(result[0]) || !Double.isFinite(result[1])) {
                         throw new EvaluationException();
                     }
 
                     // The point only depends on the common parameters and on the parameters of its own view, so
-                    // the partial derivatives respect the remaining parameters are zero
-                    System.arraycopy(params, 0, compactParams, 0, commonParams);
-                    System.arraycopy(params, viewPos, compactParams, commonParams, PARAMETERS_PER_HOMOGRAPHY);
+                    // only those partial derivatives are computed
                     jacobianEstimator.jacobian(compactParams, compactJacobian);
-                    accumulateChiSq(result, i);
-
-                    jacobian.initialize(0.0);
-                    for (var row = 0; row < Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH; row++) {
-                        for (var col = 0; col < commonParams; col++) {
-                            jacobian.setElementAt(row, col, compactJacobian.getElementAt(row, col));
-                        }
-                        for (var col = 0; col < PARAMETERS_PER_HOMOGRAPHY; col++) {
-                            jacobian.setElementAt(row, viewPos + col,
-                                    compactJacobian.getElementAt(row, commonParams + col));
-                        }
-                    }
                 } catch (final EvaluationException e) {
                     // marker cannot be evaluated (i.e. it is projected at infinity). When no fit is running it is
                     // ignored by providing no error. During a fit the marker could be evaluated for the initial
                     // parameters, so a large error is provided to make the fit reject the parameters being tried
                     final var residual = ignoredPoints != null ? UNEVALUABLE_RESIDUAL : 0.0;
-                    result[0] = y.getElementAt(i, 0) + residual;
-                    result[1] = y.getElementAt(i, 1) + residual;
-                    accumulateChiSq(result, i);
-                    jacobian.initialize(0.0);
+                    result[0] = y.getElementAt(index, 0) + residual;
+                    result[1] = y.getElementAt(index, 1) + residual;
+                    compactJacobian.initialize(0.0);
                 }
             }
 
-            private void accumulateChiSq(final double[] result, final int index) {
+            private void accumulateChiSq(final int index) {
                 final var dx = y.getElementAt(index, 0) - result[0];
                 final var dy = y.getElementAt(index, 1) - result[1];
                 fitChiSq += dx * dx + dy * dy;
@@ -1090,6 +1133,69 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
+     * Creates the fitter of the function of provided evaluator, where each coordinate of each marker is a sample and
+     * the parameters of each view with an estimated homography are a block.
+     *
+     * @param evaluator evaluator of the function to be fitted.
+     * @param x         ideal markers, having one marker on each row.
+     * @param y         sampled markers, having one marker on each row.
+     * @return a fitter.
+     * @throws IllegalArgumentException if the block structure is not valid.
+     * @throws WrongSizeException       if there are no markers.
+     */
+    private BlockLevenbergMarquardtMultiDimensionFitter createFitter(
+            final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator, final Matrix x, final Matrix y)
+            throws WrongSizeException {
+        final var coordinates = Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
+        final var numMarkers = y.getRows();
+        final var sampleX = new Matrix(numMarkers * coordinates, coordinates);
+        final var sampleY = new double[numMarkers * coordinates];
+        final var sampleBlocks = new int[numMarkers * coordinates];
+        var r = 0;
+        for (var i = 0; i < numMarkers; i++) {
+            for (var coordinate = 0; coordinate < coordinates; coordinate++) {
+                sampleX.setElementAt(r, 0, x.getElementAt(i, 0));
+                sampleX.setElementAt(r, 1, x.getElementAt(i, 1));
+                sampleY[r] = y.getElementAt(i, coordinate);
+                sampleBlocks[r] = viewBlock[indexToView[i]];
+                r++;
+            }
+        }
+
+        final var blockSizes = new int[(int) Arrays.stream(viewBlock).filter(block -> block >= 0).count()];
+        Arrays.fill(blockSizes, PARAMETERS_PER_HOMOGRAPHY);
+
+        final var fitter = new BlockLevenbergMarquardtMultiDimensionFitter(evaluator, sampleX, sampleY, 1.0,
+                numCommonParameters, blockSizes, sampleBlocks);
+        fitter.setItmax(levenbergMarquardtMaxIters);
+        // the solver compares chi square divided by (samples - parameters) with its tolerance. There are as many
+        // samples as coordinates, instead of as markers, so that value is about that many times smaller for the same
+        // data, and the tolerance is reduced accordingly to keep its meaning
+        fitter.setTol(Math.max(Double.MIN_VALUE, levenbergMarquardtTolerance / coordinates));
+        holdUnusedViews(fitter);
+        return fitter;
+    }
+
+    /**
+     * Holds the parameters of the views whose points are all ignored. Nothing depends on them, so their system would be
+     * singular otherwise.
+     *
+     * @param fitter fitter whose parameters are held.
+     */
+    private void holdUnusedViews(final BlockLevenbergMarquardtMultiDimensionFitter fitter) {
+        final var usedMarkers = countUsedMarkers();
+        final var params = fitter.getA();
+        for (var v = 0; v < viewBlock.length; v++) {
+            if (viewBlock[v] >= 0 && usedMarkers[v] == 0) {
+                final var viewPos = numCommonParameters + viewBlock[v] * PARAMETERS_PER_HOMOGRAPHY;
+                for (var pos = viewPos; pos < viewPos + PARAMETERS_PER_HOMOGRAPHY; pos++) {
+                    fitter.hold(pos, params[pos]);
+                }
+            }
+        }
+    }
+
+    /**
      * Closes the evaluation pass of the solver that has just finished (if any) and starts a new one, updating
      * the fitting progress. Progress is the largest of the fraction of iterations used and the fraction of the
      * way to convergence (logarithmic in the relative decrease of the sum of squared residuals, which is the
@@ -1131,7 +1237,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * @param y         sampled markers, having one marker on each row.
      * @return array indicating the points to be ignored.
      */
-    private boolean[] findIgnoredPoints(final LevenbergMarquardtMultiVariateFunctionEvaluator evaluator,
+    private boolean[] findIgnoredPoints(final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator,
                                         final Matrix x, final Matrix y) {
         final var numPoints = y.getRows();
         final var ignored = new boolean[numPoints];
@@ -1149,7 +1255,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             point[0] = x.getElementAt(i, 0);
             point[1] = x.getElementAt(i, 1);
             try {
-                evaluateFunction(i, point, params, result);
+                final var viewPos = numCommonParameters + viewBlock[indexToView[i]] * PARAMETERS_PER_HOMOGRAPHY;
+                evaluateFunction(i, point, params, viewPos, result);
                 ignored[i] = !Double.isFinite(result[0]) || !Double.isFinite(result[1]);
             } catch (final EvaluationException e) {
                 ignored[i] = true;
@@ -1162,7 +1269,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * Selects again, from scratch, the points whose re-projection error for current parameters is much larger than
      * the typical one, using the median of the errors as a robust estimation of their deviation. All usable
      * markers are evaluated, so a marker taken as an outlier for previous parameters is used again if its error
-     * is no longer large.
+     * is no longer large. Views left with too few markers are then left out of the fit.
      *
      * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
      * @return true if the points being ignored have changed, false otherwise.
@@ -1185,7 +1292,37 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                 }
             }
         }
+        ignoreUnderdeterminedViews();
         return !Arrays.equals(previous, ignoredPoints);
+    }
+
+    /**
+     * Ignores all the points of the views that have fewer than {@link #MIN_MARKERS_PER_VIEW} points left. Such points
+     * do not determine the pose of their view, so they can always be fitted by it and provide no information about the
+     * common parameters, but they would make the system of the view singular.
+     */
+    private void ignoreUnderdeterminedViews() {
+        final var usedMarkers = countUsedMarkers();
+        for (var i = 0; i < ignoredPoints.length; i++) {
+            if (usedMarkers[indexToView[i]] < MIN_MARKERS_PER_VIEW) {
+                ignoredPoints[i] = true;
+            }
+        }
+    }
+
+    /**
+     * Counts the points of each view that are not ignored.
+     *
+     * @return number of points used by the fit for each sample (i.e. view).
+     */
+    private int[] countUsedMarkers() {
+        final var usedMarkers = new int[samples.size()];
+        for (var i = 0; i < indexToView.length; i++) {
+            if (ignoredPoints == null || !ignoredPoints[i]) {
+                usedMarkers[indexToView[i]]++;
+            }
+        }
+        return usedMarkers;
     }
 
     /**
@@ -1193,14 +1330,16 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * that would be obtained. Levenberg-Marquardt algorithm will iteratively
      * change parameters until the obtained result approximates sampled Y data
      *
-     * @param i      index of point among all provided data.
-     * @param point  input point to be evaluated.
-     * @param params parameters to evaluate function.
-     * @param result result of evaluation.
+     * @param i       index of point among all provided data.
+     * @param point   input point to be evaluated.
+     * @param params  parameters to evaluate function: the common parameters first, and the parameters of the view of
+     *                the point starting at {@code viewPos}. They can be all the parameters or only those ones.
+     * @param viewPos position in {@code params} of the first parameter of the view of the point.
+     * @param result  result of evaluation.
      * @throws EvaluationException if the distortion of the projected point cannot be computed.
      */
-    private void evaluateFunction(final int i, final double[] point, final double[] params, final double[] result)
-            throws EvaluationException {
+    private void evaluateFunction(final int i, final double[] point, final double[] params, final int viewPos,
+                                  final double[] result) throws EvaluationException {
         final var numView = indexToView[i];
 
         // obtain camera pose for numView
@@ -1209,7 +1348,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         // set data from current params. Only intrinsic parameters, distortion and the view of the point are
         // updated, since the evaluated point does not depend on anything else
         commonDataFromParams(params);
-        viewDataFromParams(params, viewParamPos[numView], sample);
+        viewDataFromParams(params, viewPos, sample);
         final var camera = sample.getCamera();
 
         final var idealPoint3D = new HomogeneousPoint3D();

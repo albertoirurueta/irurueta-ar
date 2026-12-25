@@ -55,25 +55,25 @@
         <dependency>
             <groupId>com.irurueta</groupId>
             <artifactId>irurueta-statistics</artifactId>
-            <version>1.4.2</version>
+            <version>1.5.0-SNAPSHOT</version>
             <scope>compile</scope>
         </dependency>
         <dependency>
             <groupId>com.irurueta</groupId>
             <artifactId>irurueta-sorting</artifactId>
-            <version>1.4.2</version>
+            <version>1.5.0-SNAPSHOT</version>
             <scope>compile</scope>
         </dependency>
         <dependency>
             <groupId>com.irurueta</groupId>
             <artifactId>irurueta-algebra</artifactId>
-            <version>1.7.0</version>
+            <version>1.8.0-SNAPSHOT</version>
             <scope>compile</scope>
         </dependency>
         <dependency>
             <groupId>com.irurueta</groupId>
             <artifactId>irurueta-numerical</artifactId>
-            <version>1.8.0-SNAPSHOT</version>
+            <version>1.9.0-SNAPSHOT</version>
             <scope>compile</scope>
         </dependency>
         <dependency>
@@ -85,7 +85,7 @@
     </dependencies>
 
     <repositories>
-        <!-- Maven Central snapshots, needed while irurueta-numerical and irurueta-geometry are consumed as SNAPSHOTs (#34) -->
+        <!-- Maven Central snapshots, needed while some irurueta dependencies are consumed as SNAPSHOTs (#34, #58) -->
         <repository>
             <id>central-portal-snapshots</id>
             <name>Central Portal Snapshots</name>

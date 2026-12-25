@@ -6,6 +6,13 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ⚡ `ErrorOptimizationCameraCalibrator` now fits with the block (Schur complement) Levenberg-Marquardt solver of
+  `irurueta-numerical`, whose cost per pass grows linearly with the number of views: on one machine, a 500 views
+  calibration of the circles pattern converged in 9.4 s. It converges about as often as the dense solver did, and
+  views with fewer than 3 usable markers are now left out of the fit. See
+  xref:calibration/camera-calibration.adoc#_performance_and_convergence[Performance and convergence].
+* ♻️ Updated `irurueta-numerical` to 1.9.0-SNAPSHOT, `irurueta-algebra` to 1.8.0-SNAPSHOT, and `irurueta-statistics`
+  and `irurueta-sorting` to 1.5.0-SNAPSHOT.
 * ✨ Added xref:epipolar/rectification.adoc[image rectification] in the new package
   `com.irurueta.ar.epipolar.rectification`: mappings that put corresponding points of two images on the same row, with
   Hartley, calibrated, polar and automatic methods.

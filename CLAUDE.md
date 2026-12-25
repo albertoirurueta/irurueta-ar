@@ -129,7 +129,8 @@ unzip -p ~/.m2/repository/com/irurueta/<artifactId>/<version>/<artifactId>-<vers
 
 ### Snapshot versions
 
-`irurueta-geometry` and `irurueta-numerical` are snapshots, so:
+`irurueta-geometry`, `irurueta-numerical`, `irurueta-algebra`, `irurueta-statistics` and `irurueta-sorting` are
+snapshots, so:
 
 - They come from the Maven Central snapshots repository configured in `pom.xml` (`central-portal-snapshots`), not from
   the release repository.
@@ -157,14 +158,15 @@ Keep this list in sync with `pom.xml` when a dependency is added, removed, upgra
   `PinholeCameraIntrinsicParameters`), estimators and robust estimators (`estimators` package), refiners
   (`refiners` package) and lens distortion (`distortion` package: `BrownConradyDistortion`,
   `KannalaBrandtDistortion`)
-- `irurueta-numerical` 1.8.0-SNAPSHOT, compile: robust estimation framework (`RANSACRobustEstimator`,
+- `irurueta-numerical` 1.9.0-SNAPSHOT, compile: robust estimation framework (`RANSACRobustEstimator`,
   `LMedSRobustEstimator`, `MSACRobustEstimator`, `PROSACRobustEstimator`, `PROMedSRobustEstimator`), fitters
-  (`LevenbergMarquardtMultiDimensionFitter`, `SvdMultiDimensionLinearFitter`), optimizers
+  (`LevenbergMarquardtMultiDimensionFitter`, `BlockLevenbergMarquardtMultiDimensionFitter`,
+  `SvdMultiDimensionLinearFitter`), optimizers
   (`QuasiNewtonMultiOptimizer`, `SimplexMultiOptimizer`), polynomials and root finding (`Polynomial`,
   `LaguerrePolynomialRootsEstimator`), interpolation, integration, and derivative, gradient and Jacobian estimators
   (`DerivativeEstimator`, `GradientEstimator`, `JacobianEstimator`)
-- `irurueta-algebra` 1.7.0, compile: `Matrix`, `Complex`, `Utils`/`ArrayUtils`, decompositions (`LUDecomposer`,
+- `irurueta-algebra` 1.8.0-SNAPSHOT, compile: `Matrix`, `Complex`, `Utils`/`ArrayUtils`, decompositions (`LUDecomposer`,
   `SingularValueDecomposer`, ...), linear solvers (`GaussJordanElimination`), and `MultivariateNormalDist`
-- `irurueta-statistics` 1.4.2, compile: distributions (`NormalDist`, `ChiSqDist`), `Gamma`, randomizers
+- `irurueta-statistics` 1.5.0-SNAPSHOT, compile: distributions (`NormalDist`, `ChiSqDist`), `Gamma`, randomizers
   (`UniformRandomizer`, `GaussianRandomizer`)
-- `irurueta-sorting` 1.4.2, compile: `Sorter` (sorting, median and selection)
+- `irurueta-sorting` 1.5.0-SNAPSHOT, compile: `Sorter` (sorting, median and selection)
