@@ -120,8 +120,8 @@ class ErrorOptimizationCameraCalibratorTest {
      * the number of views and these tests can use 100-500 of them, {@link #TIMES} times each, without limiting the
      * iterations of the fit. The class takes about half a minute with them, the same as with 20-30 views.
      * <p>
-     * The random cameras of the calibrations with distortion see the pattern from far away, so their fits usually
-     * stop early at a singular system of one of the views and keep the initial estimate. These tests therefore do
+     * The random cameras of the calibrations with distortion see the pattern from far away, so their fits often
+     * stop early at a singular system and keep the initial estimate. These tests therefore do
      * not measure the time of a long fit, which is done by
      * {@link ErrorOptimizationCameraCalibratorBenchmarkTest}.
      */
@@ -456,6 +456,12 @@ class ErrorOptimizationCameraCalibratorTest {
      * Seed of the simulation and of the robust estimators of the QR pattern calibration.
      */
     private static final long QR_SEED = 8L;
+
+    /**
+     * Seed of the simulation and of the robust estimators of a QR pattern calibration where a view is left with only
+     * 2 usable markers.
+     */
+    private static final long UNDERDETERMINED_VIEW_SEED = 1L;
 
     /**
      * Width and height of the simulated QR code, in meters.
@@ -4663,6 +4669,28 @@ class ErrorOptimizationCameraCalibratorTest {
         assertTrue(simulation.numMarkers() < calibrator.getNumFitParameters());
         assertTrue(calibrator.getFitPasses() > 0);
         assertTrue(costs.get(1) < costs.get(0));
+        assertTrue(calibrator.getFittedReprojectionError() < calibrator.getInitialReprojectionError());
+    }
+
+    /**
+     * Checks that a view with too few usable markers to determine its pose does not prevent the fit from converging.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenViewHasTooFewUsableMarkers_converges() throws Exception {
+        final var pattern = new QRPattern2D();
+        pattern.setCodeWidth(SIMULATED_QR_SIZE);
+        pattern.setCodeHeight(SIMULATED_QR_SIZE);
+        final var simulation = new CalibrationSimulation(UNDERDETERMINED_VIEW_SEED, TWENTY_VIEWS, SIMULATION_NOISE,
+                pattern);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setSeed(UNDERDETERMINED_VIEW_SEED);
+
+        calibrator.calibrate();
+
+        assertNull(calibrator.getFitFailureMessage());
+        assertTrue(calibrator.isFitConverged());
         assertTrue(calibrator.getFittedReprojectionError() < calibrator.getInitialReprojectionError());
     }
 

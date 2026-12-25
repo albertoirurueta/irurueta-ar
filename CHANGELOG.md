@@ -42,15 +42,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with the number of views and no dense matrix of all the parameters is built. With a circles pattern, 0.5 px of noise,
   the default settings and one seed on one machine, 100 and 500 views calibrations converged in 1.9 s and 9.4 s, at
   24 ms and 111 ms per pass (the dense solver took 1.40 s and 513 s per pass when measured earlier). With 20 views and
-  seeds 0-99, accuracy and non-convergence (2 of 100) are the same as with the dense solver. Each coordinate of a marker
-  is now a separate sample, and the fit is not run when there are not more coordinates than parameters (e.g. a QR
-  pattern seen in 2 views with the default settings) (#58).
+  seeds 0-99, accuracy is the same as with the dense solver, and 1 of 100 fits does not converge (2 with the dense
+  solver). Each coordinate of a marker is now a separate sample, and the fit is not run when there are not more
+  coordinates than parameters (e.g. a QR pattern seen in 2 views with the default settings) (#58).
 - `ErrorOptimizationCameraCalibrator`: calibrations with few markers per view, such as QR patterns, are now fitted with
-  positive degrees of freedom, but they often do not converge: with seeds 1-20, 20 views, 0.5 px of noise and a QR code
-  0.4 m wide, 6 of 20 fits converged, against 11 of 20 with the dense solver (the fitted error was never higher). On
-  badly conditioned views, where the cameras see the pattern from very far, the block solver also reports a singular
-  view system more often than the dense one did: 1 of 30 fits converged against 9 of 30, with the random cameras of the
-  unit tests and 20-30 views (#58).
+  positive degrees of freedom. They often do not converge, about as often as with the dense solver: with seeds 1-100,
+  20 views, 0.5 px of noise and a QR code 0.4 m wide, 56 of 100 fits converged, against 55 (#58).
+- `ErrorOptimizationCameraCalibrator`: views with fewer than 3 usable markers, which do not determine their own pose, are
+  now left out of the fit and keep their initial pose (#58).
 - `ErrorOptimizationCameraCalibrator`: the fallback used when the fit does not converge now compares the sum of squared
   distances (the metric minimized by the solver) instead of the average re-projection error, to decide between the
   initial and the best-fitted parameters (#55).

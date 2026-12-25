@@ -99,6 +99,10 @@ Each coordinate of a marker is a separate sample of the solver, and there must b
 there are not, the fit is not run, the initial estimate is kept and `isFitConverged()` returns `false` (for example, a
 QR pattern, with 4 markers per view, seen in only 2 views with the default settings).
 
+A view with fewer than 3 usable markers (e.g. because the others are outliers) does not determine its own pose. Its
+markers provide no information about the common parameters either, so the view is left out of the fit and keeps its
+initial pose.
+
 === Time per pass
 
 The time per pass of the dense solver ("before") is the one previously published in this page. It was measured earlier,
@@ -139,32 +143,32 @@ medians change because of the initial estimate alone:
 |===
 |Tolerance |Max. iterations |Not converged (of 30) |Median passes |Median focal error |Meets rule
 
-|1e-12 |1000 |1 |188 |0.9314% |yes (reference)
-|1e-12 |200 |5 |188 |1.06% |no
-|1e-12 |100 |13 |158 |1.53% |no
-|1e-9 |1000 |1 |153 |0.9316% |yes
-|1e-9 |200 |5 |153 |1.06% |no
-|1e-9 |100 |11 |139 |1.53% |no
-|1e-6 |1000 |1 |145 |0.9316% |yes
-|1e-6 |200 |5 |145 |1.06% |no
-|1e-6 |100 |11 |137 |1.53% |no
-|1e-4 |1000 |1 |139 |0.9316% |yes (current defaults)
-|1e-4 |200 |5 |139 |1.03% |no
-|1e-4 |100 |11 |134 |1.53% |no
+|1e-12 |1000 |0 |201 |0.9314% |yes (reference)
+|1e-12 |200 |4 |201 |1.06% |no
+|1e-12 |100 |12 |158 |1.53% |no
+|1e-9 |1000 |0 |167 |0.9316% |yes
+|1e-9 |200 |4 |167 |1.06% |no
+|1e-9 |100 |10 |139 |1.53% |no
+|1e-6 |1000 |0 |160 |0.9316% |yes
+|1e-6 |200 |4 |160 |1.06% |no
+|1e-6 |100 |10 |137 |1.53% |no
+|1e-4 |1000 |0 |155 |0.9316% |yes (current defaults)
+|1e-4 |200 |4 |155 |1.03% |no
+|1e-4 |100 |10 |134 |1.53% |no
 |1e-12 (repeated, other estimator seeds) |1000 |1 |208 |0.6618% |spread only
 |===
 
 What the grid shows:
 
-* Lowering the maximum iterations to 200 or 100 leaves 5 to 13 of 30 runs not converged, so 1000 iterations stay.
+* Lowering the maximum iterations to 200 or 100 leaves 4 to 12 of 30 runs not converged, so 1000 iterations stay.
 * With the same estimator seeds, the tolerance has no measurable effect on accuracy: with 1000 iterations the median
-  focal error is 0.9314% to 0.9316% for all four tolerances. It only changes the cost: a median of 139 to 153 passes for
-  the looser tolerances, against 188 passes for 1e-12. The rule picks 1e-4 with 1000 iterations.
+  focal error is 0.9314% to 0.9316% for all four tolerances. It only changes the cost: a median of 155 to 167 passes for
+  the looser tolerances, against 201 passes for 1e-12. The rule picks 1e-4 with 1000 iterations.
 * That preference is within the noise of the initial estimate. The repeated reference row, which differs only by its
-  estimator seeds, has a median focal error of 0.6618% against 0.9314% and needs 208 passes instead of 188, which is far
+  estimator seeds, has a median focal error of 0.6618% against 0.9314% and needs 208 passes instead of 201, which is far
   more than the 1% margin of the rule. A different set of seeds could therefore rank the rows differently.
-* The grid run with the dense solver and the same seeds picks the same row, and has the same number of non-converged
-  runs in every row.
+* The grid run with the dense solver and the same seeds picks the same row, and has one more non-converged run in
+  every row except the repeated one.
 
 The default tolerance stays at 1e-4 and the default maximum number of iterations at 1000: the grid does not call for
 changing them, and its difference between tolerances is smaller than the spread of the initial estimate. Call
@@ -175,11 +179,11 @@ configured tolerance, because it has two samples per marker, so that the setting
 
 With the default settings (1000 iterations, tolerance 1e-4) and the estimators seeded, 100 calibrations of the same
 simulation of the circles pattern (simulation and estimator seeds 0 to 99) did not converge in 2 cases with 12 views
-(both by reaching the iteration limit) and in 2 cases with 20 views (1 by the iteration limit and 1 by a singular
-matrix). The 3 that reached the iteration limit started from a poor initial estimate (an initial focal distance error of
-thousands of pixels, produced by the randomized robust estimators). All 4 converged when the calibration was repeated on
-the same data with another estimator seed. The dense solver, run with the same seeds and dependency versions, did not
-converge in the same 4 runs, and its median errors were practically the same:
+and in 1 case with 20 views, all by reaching the iteration limit. They started from a poor initial estimate (an initial
+focal distance error of thousands of pixels, produced by the randomized robust estimators), and all 3 converged when the
+calibration was repeated on the same data with another estimator seed. The dense solver, run with the same seeds and
+dependency versions, did not converge in the same 3 runs and in another one with 20 views, which stopped at a singular
+matrix. Its median errors were practically the same:
 
 [cols="1,1,1,1,1,1,1"]
 |===
@@ -188,23 +192,31 @@ converge in the same 4 runs, and its median errors were practically the same:
 |12 |dense |2 |136 |1.4613% |8.7063 px |3.2606%
 |12 |block |2 |134 |1.4613% |8.7213 px |3.2607%
 |20 |dense |2 |122.5 |1.0603% |5.9078 px |2.1599%
-|20 |block |2 |120.5 |1.0604% |5.9073 px |2.1604%
+|20 |block |1 |124 |1.0604% |5.9073 px |2.1604%
 |===
 
-The block solver needed 28252 passes in total for 12 views and 23318 for 20 views (digests of the passes da61b6d1 and
-2e8d63fd).
+The block solver needed 28252 passes in total for 12 views and 23312 for 20 views (digests of the passes da61b6d1 and
+18e6209b).
 
-The fit converges much less often with harder data, and there the block solver does worse than the dense one:
+The fit converges much less often with harder data, about as often as with the dense solver. Both solvers were run on
+the same 100 simulations of each kind, with the same seeds:
 
-* With a QR pattern (4 markers per view, a QR code 0.4 m wide), 20 views, 0.5 px of noise and seeds 1 to 20, the fit
-  converged in 6 of 20 calibrations with the block solver and in 11 of 20 with the dense one. The fitted error of the
-  block solver was never higher than the dense one. QR patterns are now fitted with positive degrees of freedom, but
-  this does not mean that they usually converge.
-* With badly conditioned views, where the cameras see the pattern from very far, the block solver reports a singular
-  system of one view more often than the dense one did: with the random cameras of the unit tests and 20 to 30 views,
-  1 of 30 fits converged against 9 of 30. The same singular systems appear with 100 to 500 such views. The cause has
-  not been established: the stricter threshold that `irurueta-numerical` uses to consider a pivot singular is consistent
-  with it, but it has not been proven.
+[cols="3,1,1"]
+|===
+|Data |Converged, dense |Converged, block
+
+|QR pattern (4 markers per view, a QR code 0.4 m wide), 20 views, 0.5 px of noise, seeds 1 to 100 |55 of 100 |56 of 100
+|Circles pattern seen from very far, without noise (random cameras like the ones of the unit tests), 20 to 29 views, seeds 0 to 99 |36 of 100 |36 of 100
+|===
+
+* With the QR pattern, 43 of the other fits of the block solver stopped at a singular reduced system of the common
+  parameters and 1 reached the iteration limit. A fit that converges is not necessarily accurate with so few markers: in
+  the 54 simulations where both solvers converged, the median focal length error was 15% with the block solver and 75%
+  with the dense one.
+* With the views taken from very far, 44 fits of the block solver stopped at a singular reduced system, 17 at a singular
+  system of one view, and 3 calibrations failed before the fit with both solvers. The solvers did not converge in the
+  same simulations: 23 converged with both, and 13 with only one of them in each case. When both converged, the
+  median focal length error was the same (4.0%).
 
 When `isFitConverged()` returns `false`, the initial parameters or the best-so-far fitted parameters, whichever has the
 lower sum of squared distances, are kept. If the result matters, repeat `calibrate()` with another seed, or with the

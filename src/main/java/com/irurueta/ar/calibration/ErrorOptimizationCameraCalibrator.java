@@ -59,6 +59,9 @@ import java.util.List;
  * with the number of views, and no matrix having the size of all the parameters is built. Each coordinate of a
  * marker is fitted as a separate sample, and there must be more samples than parameters.
  * <p>
+ * Views with fewer than 3 usable markers (e.g. because the others are outliers) do not determine their own pose, so
+ * they are left out of the fit and keep their initial pose.
+ * <p>
  * This class is based on technique described at:
  * Zhengyou Zhang. A Flexible New Technique for Camera Calibration. Technical
  * Report. MSR-TR-98-71. December 2, 1998.
@@ -124,6 +127,11 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * Number of parameters of the cost function for each homography.
      */
     private static final int PARAMETERS_PER_HOMOGRAPHY = ROTATION_PARAMETERS + TRANSLATION_PARAMETERS;
+
+    /**
+     * Minimum number of usable markers (having 2 coordinates each) needed to determine the pose of a view.
+     */
+    private static final int MIN_MARKERS_PER_VIEW = 3;
 
     /**
      * Number of intrinsic parameters when no constraints are assumed (horizontal and vertical focal
@@ -268,8 +276,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
     /**
      * Indicates the points that are not used by the fit: sampled markers that are not finite, markers that
-     * cannot be evaluated for the initial parameters and the outliers found for the current parameters. It is
-     * null when no fit is being run.
+     * cannot be evaluated for the initial parameters, the outliers found for the current parameters, and the
+     * remaining markers of the views left with too few of them. It is null when no fit is being run.
      */
     private boolean[] ignoredPoints;
 
@@ -374,20 +382,18 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * in rare cases be slightly higher after the fit.
      * <p>
      * Measured with the default settings (1000 iterations and a tolerance of 1e-4) and 0.5 px noise on simulations of
-     * the circles pattern, the fit did not converge in 2 of 100 calibrations with 12 views and in 2 of 100 with 20
-     * views. Three of them reached the iteration limit, starting from a poor initial estimate (an initial focal length
-     * error of thousands of pixels) coming from the randomized robust estimators, and one stopped at a singular system
-     * (of one of the views or of the reduced system of the common parameters). Those calibrations converged when
+     * the circles pattern, the fit did not converge in 2 of 100 calibrations with 12 views and in 1 of 100 with 20
+     * views. All of them reached the iteration limit, starting from a poor initial estimate (an initial focal length
+     * error of thousands of pixels) coming from the randomized robust estimators. Those calibrations converged when
      * repeated on the same data, so the caller may calibrate again when this method returns false. A calibrator
      * with a seed set always gives the same result for the same data, so to try again, set another seed, or
      * null, with {@link #setSeed(Long)} before calibrating.
      * <p>
      * The fit converges much less often with harder data. With a QR pattern (4 markers per view, a QR code 0.4 m wide,
-     * 20 views, 0.5 px of noise) it converged in 6 of 20 calibrations, against 11 of 20 with the dense solver used
-     * before, although its fitted re-projection error was never higher than the dense one. With badly conditioned
-     * views, where the cameras see the pattern from very far, the solver usually finds a singular system of one of the
-     * views: with 20 to 30 random views of that kind, 1 of 30 fits converged, against 9 of 30 with the dense solver (the
-     * same happens with 100 to 500 views).
+     * 20 views, 0.5 px of noise) it converged in 56 of 100 calibrations, and with 20 to 29 random views taken from very
+     * far, in 36 of 100. The others stopped at a singular system (of one of the views or of the reduced system of the
+     * common parameters), except one that reached the iteration limit and 3 calibrations that failed before the fit.
+     * The dense solver used before had about the same rates (55 and 36 of 100).
      * <p>
      * The fit is not run, and this method returns false, when there are not more marker coordinates (2 per marker)
      * than parameters, e.g. with a QR pattern seen in only 2 views and the default settings.
@@ -1166,7 +1172,27 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         // samples as coordinates, instead of as markers, so that value is about that many times smaller for the same
         // data, and the tolerance is reduced accordingly to keep its meaning
         fitter.setTol(Math.max(Double.MIN_VALUE, levenbergMarquardtTolerance / coordinates));
+        holdUnusedViews(fitter);
         return fitter;
+    }
+
+    /**
+     * Holds the parameters of the views whose points are all ignored. Nothing depends on them, so their system would be
+     * singular otherwise.
+     *
+     * @param fitter fitter whose parameters are held.
+     */
+    private void holdUnusedViews(final BlockLevenbergMarquardtMultiDimensionFitter fitter) {
+        final var usedMarkers = countUsedMarkers();
+        final var params = fitter.getA();
+        for (var v = 0; v < viewBlock.length; v++) {
+            if (viewBlock[v] >= 0 && usedMarkers[v] == 0) {
+                final var viewPos = numCommonParameters + viewBlock[v] * PARAMETERS_PER_HOMOGRAPHY;
+                for (var pos = viewPos; pos < viewPos + PARAMETERS_PER_HOMOGRAPHY; pos++) {
+                    fitter.hold(pos, params[pos]);
+                }
+            }
+        }
     }
 
     /**
@@ -1243,7 +1269,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * Selects again, from scratch, the points whose re-projection error for current parameters is much larger than
      * the typical one, using the median of the errors as a robust estimation of their deviation. All usable
      * markers are evaluated, so a marker taken as an outlier for previous parameters is used again if its error
-     * is no longer large.
+     * is no longer large. Views left with too few markers are then left out of the fit.
      *
      * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
      * @return true if the points being ignored have changed, false otherwise.
@@ -1266,7 +1292,37 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                 }
             }
         }
+        ignoreUnderdeterminedViews();
         return !Arrays.equals(previous, ignoredPoints);
+    }
+
+    /**
+     * Ignores all the points of the views that have fewer than {@link #MIN_MARKERS_PER_VIEW} points left. Such points
+     * do not determine the pose of their view, so they can always be fitted by it and provide no information about the
+     * common parameters, but they would make the system of the view singular.
+     */
+    private void ignoreUnderdeterminedViews() {
+        final var usedMarkers = countUsedMarkers();
+        for (var i = 0; i < ignoredPoints.length; i++) {
+            if (usedMarkers[indexToView[i]] < MIN_MARKERS_PER_VIEW) {
+                ignoredPoints[i] = true;
+            }
+        }
+    }
+
+    /**
+     * Counts the points of each view that are not ignored.
+     *
+     * @return number of points used by the fit for each sample (i.e. view).
+     */
+    private int[] countUsedMarkers() {
+        final var usedMarkers = new int[samples.size()];
+        for (var i = 0; i < indexToView.length; i++) {
+            if (ignoredPoints == null || !ignoredPoints[i]) {
+                usedMarkers[indexToView[i]]++;
+            }
+        }
+        return usedMarkers;
     }
 
     /**
