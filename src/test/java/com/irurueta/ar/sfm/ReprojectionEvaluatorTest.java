@@ -15,6 +15,9 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
 import com.irurueta.numerical.EvaluationException;
 import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFitter;
 import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupReader;
@@ -181,8 +184,6 @@ class ReprojectionEvaluatorTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> new ReprojectionEvaluator(problem, selection, null, listener));
-        assertThrows(IllegalArgumentException.class,
-                () -> new ReprojectionEvaluator(problem, selection, new double[1], listener));
     }
 
     /**
@@ -195,12 +196,13 @@ class ReprojectionEvaluatorTest {
         final var problem = problem(scene(0.0), sharedConfiguration());
 
         final var evaluator = new ReprojectionEvaluator(
-                problem, select(problem), SHARED_INTRINSICS, mock(ReprojectionEvaluator.PassListener.class));
+                problem, select(problem), sharedIntrinsics(), mock(ReprojectionEvaluator.PassListener.class));
 
         assertEquals(SHARED_COMMON_PARAMETERS, evaluator.getNumberOfCommonParameters());
-        final var intrinsics = new double[INTRINSICS];
         for (var view = 0; view < VIEWS; view++) {
-            problem.getView(view).getIntrinsics(intrinsics);
+            final var values = problem.getView(view).getIntrinsics();
+            final var intrinsics = new double[]{values.getHorizontalFocalLength(), values.getVerticalFocalLength(),
+                    values.getHorizontalPrincipalPoint(), values.getVerticalPrincipalPoint(), values.getSkewness()};
             assertArrayEquals(SHARED_INTRINSICS, intrinsics, 0.0);
         }
         assertArrayEquals(SHARED_INTRINSICS, Arrays.copyOf(evaluator.createInitialParametersArray(), INTRINSICS), 0.0);
@@ -236,9 +238,8 @@ class ReprojectionEvaluatorTest {
         for (var view = 0; view < VIEWS; view++) {
             problem.getView(view).initialParameters(expected);
         }
-        final var point = new double[POINT_SIZE];
         for (var i = 0; i < POINTS; i++) {
-            problem.getPoint(i, point);
+            final var point = coordinates(problem.getPoint(i));
             System.arraycopy(point, 0, expected, COMMON_PARAMETERS + POINT_SIZE * i, POINT_SIZE);
         }
         assertArrayEquals(expected, result, 0.0);
@@ -316,7 +317,7 @@ class ReprojectionEvaluatorTest {
     void evaluate_whenCalled_computesDerivatives() throws ReconstructionException, EvaluationException {
         final var problem = problem(scene(0.0), sharedConfiguration());
         final var evaluator = new ReprojectionEvaluator(
-                problem, select(problem), SHARED_INTRINSICS, mock(ReprojectionEvaluator.PassListener.class));
+                problem, select(problem), sharedIntrinsics(), mock(ReprojectionEvaluator.PassListener.class));
         final var parameters = evaluator.createInitialParametersArray();
 
         for (var i = 0; i < SAMPLE_SIZE * VIEWS; i++) {
@@ -351,10 +352,8 @@ class ReprojectionEvaluatorTest {
         final var commons = positions(problem, sample);
         final var parameters = evaluator.createInitialParametersArray();
         final var commonParams = Arrays.stream(commons).mapToDouble(position -> parameters[position]).toArray();
-        final var centre = new double[POINT_SIZE];
-        problem.getView(sample).getCenter(centre);
-        final var observation = new double[SAMPLE_SIZE];
-        problem.getObservation(sample, observation);
+        final var centre = coordinates(problem.getView(sample).getCenter());
+        final var observation = coordinates(problem.getObservation(sample));
 
         for (var coordinate = 0; coordinate < SAMPLE_SIZE; coordinate++) {
             final var commonDerivatives = new double[commons.length];
@@ -506,16 +505,43 @@ class ReprojectionEvaluatorTest {
         for (var i = offset; i < parameters.length; i++) {
             parameters[i] += 1.0;
         }
-        final var held = new double[POINT_SIZE];
-        problem.getPoint(0, held);
+        final var held = coordinates(problem.getPoint(0));
 
         evaluator.accept(parameters);
 
-        final var point = new double[POINT_SIZE];
-        problem.getPoint(0, point);
-        assertArrayEquals(held, point, 0.0);
-        problem.getPoint(1, point);
-        assertArrayEquals(Arrays.copyOfRange(parameters, offset + POINT_SIZE, offset + 2 * POINT_SIZE), point, 0.0);
+        assertArrayEquals(held, coordinates(problem.getPoint(0)), 0.0);
+        assertArrayEquals(Arrays.copyOfRange(parameters, offset + POINT_SIZE, offset + 2 * POINT_SIZE),
+                coordinates(problem.getPoint(1)), 0.0);
+    }
+
+    /**
+     * Gets the coordinates of a 3D point.
+     *
+     * @param point a point.
+     * @return its inhomogeneous coordinates.
+     */
+    private static double[] coordinates(final Point3D point) {
+        return new double[]{point.getInhomX(), point.getInhomY(), point.getInhomZ()};
+    }
+
+    /**
+     * Gets the coordinates of a 2D point.
+     *
+     * @param point a point.
+     * @return its inhomogeneous coordinates.
+     */
+    private static double[] coordinates(final Point2D point) {
+        return new double[]{point.getInhomX(), point.getInhomY()};
+    }
+
+    /**
+     * Creates the shared intrinsic parameters used by the tests.
+     *
+     * @return intrinsic parameters.
+     */
+    private static PinholeCameraIntrinsicParameters sharedIntrinsics() {
+        return new PinholeCameraIntrinsicParameters(SHARED_INTRINSICS[0], SHARED_INTRINSICS[1], SHARED_INTRINSICS[2],
+                SHARED_INTRINSICS[3], SHARED_INTRINSICS[4]);
     }
 
     /**
@@ -623,11 +649,10 @@ class ReprojectionEvaluatorTest {
      * @return image coordinates.
      */
     private static double[] projection(final BundleAdjustmentProblem problem, final int sample) {
-        final var point = new double[POINT_SIZE];
-        problem.getPoint(problem.getSamplePoint(sample), point);
-        final var result = new double[SAMPLE_SIZE];
-        assertTrue(problem.getView(problem.getSampleView(sample)).project(point, result));
-        return result;
+        final var result = Point2D.create();
+        assertTrue(problem.getView(problem.getSampleView(sample))
+                .project(problem.getPoint(problem.getSamplePoint(sample)), result));
+        return coordinates(result);
     }
 
     /**

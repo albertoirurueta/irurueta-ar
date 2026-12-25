@@ -17,6 +17,8 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.numerical.EvaluationException;
 import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFunctionEvaluator;
 import com.irurueta.numerical.fitting.BlockLevenbergMarquardtSampleGroup;
@@ -141,13 +143,14 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
 
     /**
      * Constructor. When intrinsic parameters are shared, the given ones are set into all used views, so that all of
-     * them start from the same values (see {@link BundleAdjustmentProblem#setSharedIntrinsics(int, double[])}). No other state of the problem is modified.
+     * them start from the same values (see {@link BundleAdjustmentProblem#setSharedIntrinsics(int, PinholeCameraIntrinsicParameters)}). No other state
+     * of the problem is modified.
      *
      * @param problem          problem being adjusted.
      * @param selection        elements that take part, obtained from the current state of the problem. It must be the
      *                         last selection made on the problem.
-     * @param sharedIntrinsics array of length 5 with the current shared intrinsic parameters, which is required when
-     *                         intrinsic parameters are shared and ignored otherwise.
+     * @param sharedIntrinsics current shared intrinsic parameters, which are required when intrinsic parameters are
+     *                         shared and ignored otherwise.
      * @param listener         callback called at the start of every pass.
      * @throws IllegalArgumentException if the problem, the selection or the listener are null, if the selection does
      *                                  not have enough data, or if shared intrinsic parameters are required and
@@ -155,7 +158,7 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
      */
     ReprojectionEvaluator(
             final BundleAdjustmentProblem problem, final ParticipationSelector.Selection selection,
-            final double[] sharedIntrinsics, final PassListener listener) {
+            final PinholeCameraIntrinsicParameters sharedIntrinsics, final PassListener listener) {
         if (problem == null || selection == null || listener == null) {
             throw new IllegalArgumentException("a problem, a selection and a listener are required");
         }
@@ -163,7 +166,7 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
             throw new IllegalArgumentException("there is not enough data");
         }
         final var shared = problem.getNumberOfSharedIntrinsics() > 0;
-        if (shared && (sharedIntrinsics == null || sharedIntrinsics.length != AdjustedView.NUM_INTRINSICS)) {
+        if (shared && sharedIntrinsics == null) {
             throw new IllegalArgumentException("shared intrinsic parameters are required");
         }
 
@@ -208,10 +211,12 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
             problem.getView(view).initialParameters(result);
         }
 
-        final var coordinates = new double[POINT_SIZE];
         for (var block = 0; block < blockPoints.length; block++) {
-            problem.getPoint(blockPoints[block], coordinates);
-            System.arraycopy(coordinates, 0, result, numberOfCommonParameters + POINT_SIZE * block, POINT_SIZE);
+            final var point = problem.getPoint(blockPoints[block]);
+            final var offset = numberOfCommonParameters + POINT_SIZE * block;
+            for (var i = 0; i < POINT_SIZE; i++) {
+                result[offset + i] = point.getInhomogeneousCoordinate(i);
+            }
         }
         return result;
     }
@@ -259,9 +264,8 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
         if (!finite) {
             Arrays.fill(commonDerivatives, 0.0);
             Arrays.fill(blockDerivatives, 0.0);
-            final var observation = new double[SAMPLE_SIZE];
-            problem.getObservation(sample, observation);
-            return observation[coordinate] + UNEVALUABLE_RESIDUAL;
+            final var observation = problem.getObservation(sample);
+            return (coordinate == 0 ? observation.getInhomX() : observation.getInhomY()) + UNEVALUABLE_RESIDUAL;
         }
 
         System.arraycopy(commonJacobian, coordinate * commonParams.length, commonDerivatives, 0, commonParams.length);
@@ -338,13 +342,12 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
             problem.getView(view).accept(parameters);
         }
 
-        final var coordinates = new double[POINT_SIZE];
         for (var block = 0; block < blockPoints.length; block++) {
             final var point = blockPoints[block];
             if (!problem.isPointHeld(point)) {
                 final var offset = numberOfCommonParameters + POINT_SIZE * block;
-                System.arraycopy(parameters, offset, coordinates, 0, POINT_SIZE);
-                problem.setPoint(point, coordinates);
+                problem.setPoint(point, new InhomogeneousPoint3D(
+                        parameters[offset], parameters[offset + 1], parameters[offset + 2]));
             }
         }
         projectedSample = NONE;
@@ -362,7 +365,6 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
         final var y = new double[numberOfSamples];
         final var sig = new double[numberOfSamples];
 
-        final var observation = new double[SAMPLE_SIZE];
         var block = 0;
         for (var used = 0; used < usedSamples.length; used++) {
             final var sample = usedSamples[used];
@@ -372,12 +374,12 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
             }
             final var positions = problem.getView(problem.getSampleView(sample)).getCommonParameterPositions();
             final var deviation = 1.0 / Math.sqrt(problem.getWeight(sample));
-            problem.getObservation(sample, observation);
+            final var observation = problem.getObservation(sample);
             for (var coordinate = 0; coordinate < SAMPLE_SIZE; coordinate++) {
                 final var i = SAMPLE_SIZE * used + coordinate;
                 sampleBlocks[i] = block;
                 commonParameters[i] = positions;
-                y[i] = observation[coordinate];
+                y[i] = coordinate == 0 ? observation.getInhomX() : observation.getInhomY();
                 sig[i] = deviation;
             }
         }

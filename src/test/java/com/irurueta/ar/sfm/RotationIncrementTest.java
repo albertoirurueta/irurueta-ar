@@ -15,7 +15,10 @@
  */
 package com.irurueta.ar.sfm;
 
-import com.irurueta.geometry.Quaternion;
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
+import com.irurueta.geometry.AxisRotation3D;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 
@@ -33,11 +36,6 @@ class RotationIncrementTest {
      * Length of a rotation vector.
      */
     private static final int VECTOR_LENGTH = 3;
-
-    /**
-     * Length of a 3x3 matrix stored by rows.
-     */
-    private static final int MATRIX_LENGTH = 9;
 
     /**
      * Seed of the random generator, so that tests are repeatable.
@@ -66,11 +64,6 @@ class RotationIncrementTest {
     private static final double STEP = 1e-6;
 
     /**
-     * Tolerance of the comparison of rotation matrices.
-     */
-    private static final double ABSOLUTE_ERROR = 1e-12;
-
-    /**
      * Tolerance of the comparison against central differences.
      */
     private static final double DIFFERENCE_ERROR = 1e-8;
@@ -81,42 +74,12 @@ class RotationIncrementTest {
     private final UniformRandomizer randomizer = new UniformRandomizer(new Random(SEED));
 
     /**
-     * The exponential of random rotation vectors is the rotation of the equivalent quaternion.
-     */
-    @Test
-    void exp_whenRandomIncrement_equalsQuaternionRotation() {
-        for (var t = 0; t < TIMES; t++) {
-            assertExpEqualsQuaternion(randomVector(MAX_COMPONENT));
-        }
-    }
-
-    /**
-     * The exponential of tiny rotation vectors is the rotation of the equivalent quaternion.
-     */
-    @Test
-    void exp_whenTinyIncrement_equalsQuaternionRotation() {
-        for (var t = 0; t < TIMES; t++) {
-            assertExpEqualsQuaternion(randomVector(MAX_TINY_COMPONENT));
-        }
-    }
-
-    /**
-     * The exponential of a null rotation vector is the identity.
-     */
-    @Test
-    void exp_whenNullIncrement_returnsIdentity() {
-        final var result = new double[MATRIX_LENGTH];
-
-        RotationIncrement.exp(new double[VECTOR_LENGTH], result);
-
-        assertArrayEquals(identity(), result, 0.0);
-    }
-
-    /**
      * The left Jacobian of random rotation vectors matches central differences.
+     *
+     * @throws AlgebraException if the matrices cannot be computed.
      */
     @Test
-    void leftJacobian_whenRandomIncrement_equalsCentralDifference() {
+    void leftJacobian_whenRandomIncrement_equalsCentralDifference() throws AlgebraException {
         for (var t = 0; t < TIMES; t++) {
             assertLeftJacobianEqualsCentralDifference(randomVector(MAX_COMPONENT));
         }
@@ -124,9 +87,11 @@ class RotationIncrementTest {
 
     /**
      * The left Jacobian of tiny rotation vectors matches central differences.
+     *
+     * @throws AlgebraException if the matrices cannot be computed.
      */
     @Test
-    void leftJacobian_whenTinyIncrement_equalsCentralDifference() {
+    void leftJacobian_whenTinyIncrement_equalsCentralDifference() throws AlgebraException {
         for (var t = 0; t < TIMES; t++) {
             assertLeftJacobianEqualsCentralDifference(randomVector(MAX_TINY_COMPONENT));
         }
@@ -134,49 +99,18 @@ class RotationIncrementTest {
 
     /**
      * The left Jacobian of a null rotation vector matches central differences and is the identity.
+     *
+     * @throws AlgebraException if the matrices cannot be computed.
      */
     @Test
-    void leftJacobian_whenNullIncrement_equalsCentralDifferenceAndIdentity() {
+    void leftJacobian_whenNullIncrement_equalsCentralDifferenceAndIdentity() throws AlgebraException {
         final var d = new double[VECTOR_LENGTH];
-        final var result = new double[MATRIX_LENGTH];
+        final var result = new Matrix(VECTOR_LENGTH, VECTOR_LENGTH);
 
         RotationIncrement.leftJacobian(d, result);
 
-        assertArrayEquals(identity(), result, 0.0);
+        assertArrayEquals(Matrix.identity(VECTOR_LENGTH, VECTOR_LENGTH).getBuffer(), result.getBuffer(), 0.0);
         assertLeftJacobianEqualsCentralDifference(d);
-    }
-
-    /**
-     * The product of two matrices stored by rows is computed.
-     */
-    @Test
-    void multiply_whenTwoMatrices_returnsProduct() {
-        final var a = new double[]{1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0};
-        final var b = new double[]{9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0};
-        final var expected = new double[]{30.0, 24.0, 18.0, 84.0, 69.0, 54.0, 138.0, 114.0, 90.0};
-        final var result = new double[MATRIX_LENGTH];
-
-        RotationIncrement.multiply(a, b, result);
-
-        assertArrayEquals(expected, result, 0.0);
-    }
-
-    /**
-     * Checks that the exponential of a rotation vector equals the rotation of the equivalent quaternion.
-     *
-     * @param d rotation vector.
-     */
-    private static void assertExpEqualsQuaternion(final double[] d) {
-        final var quaternion = new Quaternion();
-        quaternion.setFromRotationVector(d);
-        final var expected = quaternion.asInhomogeneousMatrix();
-        final var result = new double[MATRIX_LENGTH];
-
-        RotationIncrement.exp(d, result);
-
-        for (var i = 0; i < MATRIX_LENGTH; i++) {
-            assertEquals(expected.getElementAt(i / VECTOR_LENGTH, i % VECTOR_LENGTH), result[i], ABSOLUTE_ERROR);
-        }
     }
 
     /**
@@ -184,31 +118,37 @@ class RotationIncrementTest {
      * {@code exp(d + h) exp(d)'} along the corresponding component of {@code h}.
      *
      * @param d rotation vector.
+     * @throws AlgebraException if the matrices cannot be computed.
      */
-    private static void assertLeftJacobianEqualsCentralDifference(final double[] d) {
-        final var jacobian = new double[MATRIX_LENGTH];
+    private static void assertLeftJacobianEqualsCentralDifference(final double[] d) throws AlgebraException {
+        final var jacobian = new Matrix(VECTOR_LENGTH, VECTOR_LENGTH);
         RotationIncrement.leftJacobian(d, jacobian);
 
-        final var rotation = new double[MATRIX_LENGTH];
-        RotationIncrement.exp(d, rotation);
-        final var transposed = new double[MATRIX_LENGTH];
-        for (var i = 0; i < MATRIX_LENGTH; i++) {
-            transposed[i] = rotation[VECTOR_LENGTH * (i % VECTOR_LENGTH) + i / VECTOR_LENGTH];
-        }
+        final var transposed = exp(d).transposeAndReturnNew();
 
         for (var k = 0; k < VECTOR_LENGTH; k++) {
-            final var forward = delta(d, k, STEP, transposed);
-            final var backward = delta(d, k, -STEP, transposed);
-            final var derivative = new double[MATRIX_LENGTH];
-            for (var i = 0; i < MATRIX_LENGTH; i++) {
-                derivative[i] = (forward[i] - backward[i]) / (2.0 * STEP);
-            }
+            final var derivative = delta(d, k, STEP, transposed);
+            derivative.subtract(delta(d, k, -STEP, transposed));
+            derivative.multiplyByScalar(1.0 / (2.0 * STEP));
 
             // the derivative is the skew-symmetric matrix of the k-th column of the Jacobian
-            assertEquals(0.5 * (derivative[7] - derivative[5]), jacobian[k], DIFFERENCE_ERROR);
-            assertEquals(0.5 * (derivative[2] - derivative[6]), jacobian[VECTOR_LENGTH + k], DIFFERENCE_ERROR);
-            assertEquals(0.5 * (derivative[3] - derivative[1]), jacobian[2 * VECTOR_LENGTH + k], DIFFERENCE_ERROR);
+            assertEquals(0.5 * (derivative.getElementAt(2, 1) - derivative.getElementAt(1, 2)),
+                    jacobian.getElementAt(0, k), DIFFERENCE_ERROR);
+            assertEquals(0.5 * (derivative.getElementAt(0, 2) - derivative.getElementAt(2, 0)),
+                    jacobian.getElementAt(1, k), DIFFERENCE_ERROR);
+            assertEquals(0.5 * (derivative.getElementAt(1, 0) - derivative.getElementAt(0, 1)),
+                    jacobian.getElementAt(2, k), DIFFERENCE_ERROR);
         }
+    }
+
+    /**
+     * Computes the rotation matrix of a rotation vector.
+     *
+     * @param d rotation vector.
+     * @return the rotation matrix.
+     */
+    private static Matrix exp(final double[] d) {
+        return new AxisRotation3D(d[0], d[1], d[2], Utils.normF(d)).asInhomogeneousMatrix();
     }
 
     /**
@@ -218,27 +158,14 @@ class RotationIncrementTest {
      * @param component  index of the non-zero component of {@code h}.
      * @param step       value of the non-zero component of {@code h}.
      * @param transposed transpose of {@code exp(d)}.
-     * @return the product stored by rows.
+     * @return the product.
+     * @throws AlgebraException if the matrices cannot be multiplied.
      */
-    private static double[] delta(final double[] d, final int component, final double step,
-                                  final double[] transposed) {
+    private static Matrix delta(final double[] d, final int component, final double step,
+                                final Matrix transposed) throws AlgebraException {
         final var moved = d.clone();
         moved[component] += step;
-        final var rotation = new double[MATRIX_LENGTH];
-        RotationIncrement.exp(moved, rotation);
-
-        final var result = new double[MATRIX_LENGTH];
-        RotationIncrement.multiply(rotation, transposed, result);
-        return result;
-    }
-
-    /**
-     * Returns the 3x3 identity matrix.
-     *
-     * @return the identity stored by rows.
-     */
-    private static double[] identity() {
-        return new double[]{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+        return exp(moved).multiplyAndReturnNew(transposed);
     }
 
     /**

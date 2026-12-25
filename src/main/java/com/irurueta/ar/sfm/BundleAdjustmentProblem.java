@@ -15,7 +15,11 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -23,12 +27,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Validated copy, in arrays, of the input of a bundle adjustment, keeping both the initial and the current values of
+ * Validated copy of the input of a bundle adjustment, keeping both the initial and the current values of
  * cameras and points.
  * <p>
  * Views are identified by their position in the list of cameras, and points by their position in the input, counted
  * along all groups. Only samples of positive weight are kept, and they are numbered consecutively, so that the samples
  * of a point are contiguous. The weight of a sample is its quality score if quality scores are used, and 1 otherwise.
+ * <p>
+ * Coordinates of points and samples are copied into inhomogeneous points of {@code irurueta-geometry}, and accessors
+ * return copies of them.
  * <p>
  * This class does not decide which elements take part in an adjustment. It is not thread safe, and the input objects
  * are not modified.
@@ -87,11 +94,6 @@ final class BundleAdjustmentProblem {
     private final AdjustedView[] views;
 
     /**
-     * Initial intrinsic parameters of all views, 5 for each one.
-     */
-    private final double[] initialIntrinsics;
-
-    /**
      * Indicates which views are held by the caller.
      */
     private final boolean[] heldViews;
@@ -109,12 +111,12 @@ final class BundleAdjustmentProblem {
     /**
      * Initial inhomogeneous coordinates of all points.
      */
-    private final double[] initialPoints;
+    private final InhomogeneousPoint3D[] initialPoints;
 
     /**
      * Current inhomogeneous coordinates of all points.
      */
-    private final double[] points;
+    private final InhomogeneousPoint3D[] points;
 
     /**
      * Position of the first sample of each point, followed by the number of samples.
@@ -139,7 +141,7 @@ final class BundleAdjustmentProblem {
     /**
      * Coordinates of all samples.
      */
-    private final double[] observations;
+    private final InhomogeneousPoint2D[] observations;
 
     /**
      * Weight of each sample.
@@ -147,14 +149,9 @@ final class BundleAdjustmentProblem {
     private final double[] weights;
 
     /**
-     * Reused coordinates of a point.
+     * Reused point for a projection.
      */
-    private final double[] pointBuffer = new double[POINT_SIZE];
-
-    /**
-     * Reused coordinates of a projection.
-     */
-    private final double[] projection = new double[SAMPLE_SIZE];
+    private final InhomogeneousPoint2D projection = new InhomogeneousPoint2D();
 
     /**
      * Number of samples of positive weight.
@@ -180,7 +177,6 @@ final class BundleAdjustmentProblem {
         final var cameras = input.getCameras();
         checkNumberOfViews(cameras);
         views = new AdjustedView[cameras.size()];
-        initialIntrinsics = new double[AdjustedView.NUM_INTRINSICS * views.length];
         heldViews = new boolean[views.length];
         final var viewPositions = readViews(cameras);
 
@@ -197,13 +193,13 @@ final class BundleAdjustmentProblem {
 
         sourcePoints = new ReconstructedPoint3D[numberOfPoints];
         heldPoints = readHeldPoints(numberOfPoints);
-        initialPoints = new double[POINT_SIZE * numberOfPoints];
-        points = new double[POINT_SIZE * numberOfPoints];
+        initialPoints = new InhomogeneousPoint3D[numberOfPoints];
+        points = new InhomogeneousPoint3D[numberOfPoints];
         pointStarts = new int[numberOfPoints + 1];
         samples = new Sample2D[capacity];
         sampleViews = new int[capacity];
         samplePoints = new int[capacity];
-        observations = new double[SAMPLE_SIZE * capacity];
+        observations = new InhomogeneousPoint2D[capacity];
         weights = new double[capacity];
         readGroups(input, viewPositions);
 
@@ -285,39 +281,38 @@ final class BundleAdjustmentProblem {
      * @return true if it cannot be determined.
      */
     boolean isUndetermined(final int point) {
-        final var offset = POINT_SIZE * point;
-        return !Double.isFinite(initialPoints[offset]) || !Double.isFinite(initialPoints[offset + 1])
-                || !Double.isFinite(initialPoints[offset + 2]);
+        return initialPoints[point].isAtInfinity();
     }
 
     /**
-     * Gets the initial inhomogeneous coordinates of a point.
+     * Gets the initial coordinates of a point.
      *
-     * @param point  position of the point.
-     * @param result array of length 3 where coordinates are stored.
+     * @param point position of the point.
+     * @return a copy of the initial coordinates.
      */
-    void getInitialPoint(final int point, final double[] result) {
-        System.arraycopy(initialPoints, POINT_SIZE * point, result, 0, POINT_SIZE);
+    Point3D getInitialPoint(final int point) {
+        return new InhomogeneousPoint3D(initialPoints[point]);
     }
 
     /**
-     * Gets the current inhomogeneous coordinates of a point.
+     * Gets the current coordinates of a point.
      *
-     * @param point  position of the point.
-     * @param result array of length 3 where coordinates are stored.
+     * @param point position of the point.
+     * @return a copy of the current coordinates.
      */
-    void getPoint(final int point, final double[] result) {
-        System.arraycopy(points, POINT_SIZE * point, result, 0, POINT_SIZE);
+    Point3D getPoint(final int point) {
+        return new InhomogeneousPoint3D(points[point]);
     }
 
     /**
-     * Replaces the current inhomogeneous coordinates of a point.
+     * Replaces the current coordinates of a point.
      *
      * @param point       position of the point.
-     * @param coordinates array of length 3 with the new coordinates.
+     * @param coordinates new coordinates. They are copied.
      */
-    void setPoint(final int point, final double[] coordinates) {
-        System.arraycopy(coordinates, 0, points, POINT_SIZE * point, POINT_SIZE);
+    void setPoint(final int point, final Point3D coordinates) {
+        points[point].setInhomogeneousCoordinates(
+                coordinates.getInhomX(), coordinates.getInhomY(), coordinates.getInhomZ());
     }
 
     /**
@@ -325,7 +320,9 @@ final class BundleAdjustmentProblem {
      */
     void reset() {
         Arrays.stream(views).forEach(AdjustedView::reset);
-        System.arraycopy(initialPoints, 0, points, 0, points.length);
+        for (var point = 0; point < points.length; point++) {
+            setPoint(point, initialPoints[point]);
+        }
     }
 
     /**
@@ -360,8 +357,7 @@ final class BundleAdjustmentProblem {
      * @param keptPoints indicates which other points are not moved.
      */
     void scaleAround(final int reference, final double factor, final boolean[] keptViews, final boolean[] keptPoints) {
-        final var around = new double[POINT_SIZE];
-        views[reference].getCenter(around);
+        final var around = views[reference].getCenter();
         for (var view = 0; view < views.length; view++) {
             if (view != reference && !heldViews[view] && !keptViews[view]) {
                 views[view].scaleCenter(around, factor);
@@ -370,8 +366,9 @@ final class BundleAdjustmentProblem {
         for (var point = 0; point < sourcePoints.length; point++) {
             if (!heldPoints[point] && !keptPoints[point]) {
                 for (var i = 0; i < POINT_SIZE; i++) {
-                    final var offset = POINT_SIZE * point + i;
-                    points[offset] = around[i] + factor * (points[offset] - around[i]);
+                    final var origin = around.getInhomogeneousCoordinate(i);
+                    final var coordinate = points[point].getInhomogeneousCoordinate(i);
+                    points[point].setInhomogeneousCoordinate(i, origin + factor * (coordinate - origin));
                 }
             }
         }
@@ -441,10 +438,10 @@ final class BundleAdjustmentProblem {
      * Gets the coordinates of a sample.
      *
      * @param sample position of the sample.
-     * @param result array of length 2 where coordinates are stored.
+     * @return a copy of its coordinates.
      */
-    void getObservation(final int sample, final double[] result) {
-        System.arraycopy(observations, SAMPLE_SIZE * sample, result, 0, SAMPLE_SIZE);
+    Point2D getObservation(final int sample) {
+        return new InhomogeneousPoint2D(observations[sample]);
     }
 
     /**
@@ -524,33 +521,37 @@ final class BundleAdjustmentProblem {
      * them, or otherwise the average of the initial ones of the views that take part.
      *
      * @param takingPart indicates which views take part, with one element for each view.
-     * @param result     array of length 5 where horizontal and vertical focal length, horizontal and vertical principal
-     *                   point and skewness are stored.
+     * @return new intrinsic parameters, not shared with the configuration or the views.
      * @throws IllegalArgumentException if they are not in the configuration and no view takes part.
      */
-    void initialSharedIntrinsics(final boolean[] takingPart, final double[] result) {
+    PinholeCameraIntrinsicParameters initialSharedIntrinsics(final boolean[] takingPart) {
         final var given = configuration.getInitialIntrinsics();
         if (given != null) {
-            copy(given, result);
-            return;
+            return new PinholeCameraIntrinsicParameters(given);
         }
 
-        Arrays.fill(result, 0, AdjustedView.NUM_INTRINSICS, 0.0);
+        var horizontalFocalLength = 0.0;
+        var verticalFocalLength = 0.0;
+        var horizontalPrincipalPoint = 0.0;
+        var verticalPrincipalPoint = 0.0;
+        var skewness = 0.0;
         var count = 0;
         for (var view = 0; view < views.length; view++) {
             if (takingPart[view]) {
-                for (var i = 0; i < AdjustedView.NUM_INTRINSICS; i++) {
-                    result[i] += initialIntrinsics[AdjustedView.NUM_INTRINSICS * view + i];
-                }
+                final var intrinsics = views[view].getInitialIntrinsics();
+                horizontalFocalLength += intrinsics.getHorizontalFocalLength();
+                verticalFocalLength += intrinsics.getVerticalFocalLength();
+                horizontalPrincipalPoint += intrinsics.getHorizontalPrincipalPoint();
+                verticalPrincipalPoint += intrinsics.getVerticalPrincipalPoint();
+                skewness += intrinsics.getSkewness();
                 count++;
             }
         }
         if (count == 0) {
             throw new IllegalArgumentException("at least one view must take part");
         }
-        for (var i = 0; i < AdjustedView.NUM_INTRINSICS; i++) {
-            result[i] /= count;
-        }
+        return new PinholeCameraIntrinsicParameters(horizontalFocalLength / count, verticalFocalLength / count,
+                horizontalPrincipalPoint / count, verticalPrincipalPoint / count, skewness / count);
     }
 
     /**
@@ -558,15 +559,12 @@ final class BundleAdjustmentProblem {
      * view keeps its own one, unless the configuration provides the initial intrinsic parameters.
      *
      * @param view   position of the view.
-     * @param shared array of length 5 with the shared intrinsic parameters.
+     * @param shared shared intrinsic parameters. They are not modified.
      */
-    void setSharedIntrinsics(final int view, final double[] shared) {
-        final var intrinsics = shared.clone();
+    void setSharedIntrinsics(final int view, final PinholeCameraIntrinsicParameters shared) {
+        final var intrinsics = new PinholeCameraIntrinsicParameters(shared);
         if (!configuration.isSkewnessRefined() && configuration.getInitialIntrinsics() == null) {
-            final var own = new double[AdjustedView.NUM_INTRINSICS];
-            views[view].getIntrinsics(own);
-            intrinsics[AdjustedView.NUM_INTRINSICS_WITHOUT_SKEWNESS] =
-                    own[AdjustedView.NUM_INTRINSICS_WITHOUT_SKEWNESS];
+            intrinsics.setSkewness(views[view].getIntrinsics().getSkewness());
         }
         views[view].setIntrinsics(intrinsics);
     }
@@ -579,9 +577,7 @@ final class BundleAdjustmentProblem {
      * @return true if both centres are the same one.
      */
     boolean isSameCentre(final int first, final int second) {
-        final var centre = new double[POINT_SIZE];
-        views[second].getCenter(centre);
-        return isCentre(first, centre);
+        return isCentre(first, views[second].getCenter());
     }
 
     /**
@@ -592,8 +588,7 @@ final class BundleAdjustmentProblem {
      * @return true if the point is at the centre.
      */
     boolean isPointAtCentre(final int view, final int point) {
-        getPoint(point, pointBuffer);
-        return isCentre(view, pointBuffer);
+        return isCentre(view, points[point]);
     }
 
     /**
@@ -698,10 +693,6 @@ final class BundleAdjustmentProblem {
             if (positions.put(views[view].getViewId(), view) != null) {
                 throw new IllegalArgumentException("repeated view id: " + views[view].getViewId());
             }
-            final var intrinsics = new double[AdjustedView.NUM_INTRINSICS];
-            views[view].getIntrinsics(intrinsics);
-            System.arraycopy(intrinsics, 0, initialIntrinsics, AdjustedView.NUM_INTRINSICS * view,
-                    AdjustedView.NUM_INTRINSICS);
             view++;
         }
 
@@ -778,11 +769,8 @@ final class BundleAdjustmentProblem {
         }
 
         sourcePoints[position] = source;
-        final var offset = POINT_SIZE * position;
-        initialPoints[offset] = point.getInhomX();
-        initialPoints[offset + 1] = point.getInhomY();
-        initialPoints[offset + 2] = point.getInhomZ();
-        System.arraycopy(initialPoints, offset, points, offset, POINT_SIZE);
+        initialPoints[position] = new InhomogeneousPoint3D(point.getInhomX(), point.getInhomY(), point.getInhomZ());
+        points[position] = new InhomogeneousPoint3D(initialPoints[position]);
     }
 
     /**
@@ -812,8 +800,8 @@ final class BundleAdjustmentProblem {
             samples[numberOfSamples] = sample;
             sampleViews[numberOfSamples] = view;
             samplePoints[numberOfSamples] = point;
-            observations[SAMPLE_SIZE * numberOfSamples] = coordinates.getInhomX();
-            observations[SAMPLE_SIZE * numberOfSamples + 1] = coordinates.getInhomY();
+            observations[numberOfSamples] =
+                    new InhomogeneousPoint2D(coordinates.getInhomX(), coordinates.getInhomY());
             weights[numberOfSamples] = weight;
             numberOfSamples++;
         }
@@ -926,22 +914,10 @@ final class BundleAdjustmentProblem {
      * @return distance between both centres.
      */
     private double centreDistance(final int first, final int second, final boolean initial) {
-        final var firstCentre = new double[POINT_SIZE];
-        final var secondCentre = new double[POINT_SIZE];
         if (initial) {
-            views[first].getInitialCenter(firstCentre);
-            views[second].getInitialCenter(secondCentre);
-        } else {
-            views[first].getCenter(firstCentre);
-            views[second].getCenter(secondCentre);
+            return views[first].getInitialCenter().distanceTo(views[second].getInitialCenter());
         }
-
-        var squaredDistance = 0.0;
-        for (var i = 0; i < POINT_SIZE; i++) {
-            final var difference = firstCentre[i] - secondCentre[i];
-            squaredDistance += difference * difference;
-        }
-        return Math.sqrt(squaredDistance);
+        return views[first].getCenter().distanceTo(views[second].getCenter());
     }
 
     /**
@@ -992,55 +968,28 @@ final class BundleAdjustmentProblem {
         final var view = views[sampleViews[sample]];
         final boolean finite;
         if (initial) {
-            getInitialPoint(samplePoints[sample], pointBuffer);
-            finite = view.projectInitial(pointBuffer, projection);
+            finite = view.projectInitial(initialPoints[samplePoints[sample]], projection);
         } else {
-            getPoint(samplePoints[sample], pointBuffer);
-            finite = view.project(pointBuffer, projection);
+            finite = view.project(points[samplePoints[sample]], projection);
         }
         if (!finite) {
             return Double.POSITIVE_INFINITY;
         }
 
-        final var du = projection[0] - observations[SAMPLE_SIZE * sample];
-        final var dv = projection[1] - observations[SAMPLE_SIZE * sample + 1];
-        return du * du + dv * dv;
+        return projection.sqrDistanceTo(observations[sample]);
     }
 
     /**
      * Indicates whether a position is the current camera centre of a view.
      *
      * @param view     position of the view.
-     * @param position inhomogeneous coordinates to compare with.
+     * @param position position to compare with.
      * @return true if both are the same one.
      */
-    private boolean isCentre(final int view, final double[] position) {
-        final var centre = new double[POINT_SIZE];
-        views[view].getCenter(centre);
-
-        var squaredDistance = 0.0;
-        var squaredCentreNorm = 0.0;
-        var squaredPositionNorm = 0.0;
-        for (var i = 0; i < POINT_SIZE; i++) {
-            final var difference = centre[i] - position[i];
-            squaredDistance += difference * difference;
-            squaredCentreNorm += centre[i] * centre[i];
-            squaredPositionNorm += position[i] * position[i];
-        }
-        final var scale = Math.max(1.0, Math.sqrt(Math.max(squaredCentreNorm, squaredPositionNorm)));
-        return Math.sqrt(squaredDistance) <= SAME_POSITION_TOLERANCE * scale;
-    }
-
-    /**
-     * Copies intrinsic parameters into an array.
-     *
-     * @param intrinsics parameters to copy.
-     * @param result     array of length 5 where they are stored.
-     */
-    private static void copy(final PinholeCameraIntrinsicParameters intrinsics, final double[] result) {
-        final var values = new double[]{intrinsics.getHorizontalFocalLength(), intrinsics.getVerticalFocalLength(),
-                intrinsics.getHorizontalPrincipalPoint(), intrinsics.getVerticalPrincipalPoint(),
-                intrinsics.getSkewness()};
-        System.arraycopy(values, 0, result, 0, values.length);
+    private boolean isCentre(final int view, final Point3D position) {
+        final var centre = views[view].getCenter();
+        final var origin = new InhomogeneousPoint3D();
+        final var scale = Math.max(1.0, Math.max(centre.distanceTo(origin), position.distanceTo(origin)));
+        return centre.distanceTo(position) <= SAME_POSITION_TOLERANCE * scale;
     }
 }

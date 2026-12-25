@@ -16,6 +16,7 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.InhomogeneousPoint3D;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -299,12 +300,10 @@ class OutlierSelectorTest {
         final var input = scene.createInput();
         final var views = input.cameras().stream().map(AdjustedView::new).toList();
         final var points = scene.getTruePoints();
-        final var projection = new double[2];
         for (var i = 0; i < SAMPLES; i++) {
-            final var point = points.get(i / VIEWS);
-            views.get(i % VIEWS).project(
-                    new double[]{point.getInhomX(), point.getInhomY(), point.getInhomZ()}, projection);
-            input.samples().get(i).setPoint(new InhomogeneousPoint2D(projection[0], projection[1]));
+            final var projection = new InhomogeneousPoint2D();
+            views.get(i % VIEWS).project(points.get(i / VIEWS), projection);
+            input.samples().get(i).setPoint(projection);
         }
         return input;
     }
@@ -336,7 +335,7 @@ class OutlierSelectorTest {
         final var points = scene.getTruePoints();
         for (var i = 0; i < points.size(); i++) {
             final var point = points.get(i);
-            problem.setPoint(i, new double[]{point.getInhomX(), point.getInhomY(), point.getInhomZ()});
+            problem.setPoint(i, point);
         }
     }
 
@@ -350,8 +349,8 @@ class OutlierSelectorTest {
     private static void movePoint(
             final BundleAdjustmentProblem problem, final BundleAdjustmentScene scene, final int point) {
         final var truth = scene.getTruePoints().get(point);
-        problem.setPoint(point, new double[]{truth.getInhomX() + POINT_OFFSET, truth.getInhomY() + POINT_OFFSET,
-                truth.getInhomZ() + POINT_OFFSET});
+        problem.setPoint(point, new InhomogeneousPoint3D(truth.getInhomX() + POINT_OFFSET,
+                truth.getInhomY() + POINT_OFFSET, truth.getInhomZ() + POINT_OFFSET));
     }
 
     /**

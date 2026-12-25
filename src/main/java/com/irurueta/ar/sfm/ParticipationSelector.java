@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.geometry.Point3D;
+
 import java.util.Arrays;
 
 /**
@@ -200,8 +202,7 @@ final class ParticipationSelector {
     private boolean hasParallax(final int point, final boolean[] usable, final boolean[] views) {
         final var first = problem.getFirstSample(point);
         final var end = problem.getEndSample(point);
-        final var coordinates = new double[POINT_SIZE];
-        problem.getPoint(point, coordinates);
+        final var coordinates = problem.getPoint(point);
         final var ray = new double[POINT_SIZE];
         final var other = new double[POINT_SIZE];
         for (var sample = first + 1; sample < end; sample++) {
@@ -228,16 +229,16 @@ final class ParticipationSelector {
      * @return false if the sample cannot be used or the camera centre is the point itself.
      */
     private boolean computeRay(
-            final int sample, final double[] coordinates, final boolean[] usable, final boolean[] views,
+            final int sample, final Point3D coordinates, final boolean[] usable, final boolean[] views,
             final double[] ray) {
         final var view = problem.getSampleView(sample);
         if (!usable[sample] || !views[view] || problem.isPointAtCentre(view, problem.getSamplePoint(sample))) {
             return false;
         }
 
-        problem.getView(view).getCenter(ray);
+        final var centre = problem.getView(view).getCenter();
         for (var i = 0; i < POINT_SIZE; i++) {
-            ray[i] = coordinates[i] - ray[i];
+            ray[i] = coordinates.getInhomogeneousCoordinate(i) - centre.getInhomogeneousCoordinate(i);
         }
         return true;
     }
@@ -520,8 +521,7 @@ final class ParticipationSelector {
             final boolean[] views, final boolean[] viewsHeld, final int reference, final int sphereView) {
         final var shared = problem.getNumberOfSharedIntrinsics();
         final var own = problem.getNumberOfViewIntrinsics();
-        final var referenceCentre = new double[POINT_SIZE];
-        problem.getView(reference).getCenter(referenceCentre);
+        final var referenceCentre = problem.getView(reference).getCenter();
 
         var position = shared;
         for (var i = 0; i < views.length; i++) {

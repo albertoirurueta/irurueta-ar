@@ -18,6 +18,7 @@ package com.irurueta.ar.sfm;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.HomogeneousPoint3D;
 import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.numerical.EvaluationException;
 import com.irurueta.numerical.NotReadyException;
@@ -55,11 +56,6 @@ public class InMemoryBundleAdjuster extends BundleAdjuster {
      * Fraction of the pending progress covered by each fit of the solver.
      */
     private static final float PROGRESS_FRACTION_OF_FIT = 0.5f;
-
-    /**
-     * Number of coordinates of a 3D point.
-     */
-    private static final int POINT_SIZE = 3;
 
     /**
      * Constructor with default configuration and no listener.
@@ -132,7 +128,7 @@ public class InMemoryBundleAdjuster extends BundleAdjuster {
         /**
          * Current values of the shared intrinsic parameters, or null if they are not shared or no fit has started.
          */
-        private double[] sharedIntrinsics;
+        private PinholeCameraIntrinsicParameters sharedIntrinsics;
 
         /**
          * Samples excluded as outliers from the last fit.
@@ -234,8 +230,7 @@ public class InMemoryBundleAdjuster extends BundleAdjuster {
          */
         private boolean fit(final ParticipationSelector.Selection selection) throws CancelledReconstructionException {
             if (problem.getNumberOfSharedIntrinsics() > 0 && sharedIntrinsics == null) {
-                sharedIntrinsics = new double[AdjustedView.NUM_INTRINSICS];
-                problem.initialSharedIntrinsics(selection.getUsedViews(), sharedIntrinsics);
+                sharedIntrinsics = problem.initialSharedIntrinsics(selection.getUsedViews());
             }
 
             final var evaluator = createEvaluator(selection);
@@ -370,7 +365,7 @@ public class InMemoryBundleAdjuster extends BundleAdjuster {
                 while (!selection.isViewUsed(view)) {
                     view++;
                 }
-                problem.getView(view).getIntrinsics(sharedIntrinsics);
+                sharedIntrinsics = problem.getView(view).getIntrinsics();
             }
         }
 
@@ -444,7 +439,6 @@ public class InMemoryBundleAdjuster extends BundleAdjuster {
          */
         private List<ReconstructedPoint3D> createPoints(final LinkedHashSet<Integer> undeterminedPoints) {
             final var result = new ArrayList<ReconstructedPoint3D>(problem.getNumberOfPoints());
-            final var coordinates = new double[POINT_SIZE];
             for (var i = 0; i < problem.getNumberOfPoints(); i++) {
                 final var source = problem.getSourcePoint(i);
                 final var used = lastSelection != null && lastSelection.isPointUsed(i);
@@ -455,8 +449,7 @@ public class InMemoryBundleAdjuster extends BundleAdjuster {
                 final var point = new ReconstructedPoint3D();
                 point.setId(source.getId());
                 if (used && !problem.isPointHeld(i)) {
-                    problem.getPoint(i, coordinates);
-                    point.setPoint(new InhomogeneousPoint3D(coordinates[0], coordinates[1], coordinates[2]));
+                    point.setPoint(problem.getPoint(i));
                 } else {
                     point.setPoint(copy(source.getPoint()));
                 }
