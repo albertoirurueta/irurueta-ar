@@ -1,6 +1,7 @@
 = Pattern-based calibration and radial distortion
 :description: Pattern-based camera calibration in irurueta-ar using checkerboard, circle-grid, or QR patterns, plus radial lens distortion estimation.
 :keywords: camera calibration, calibration pattern, checkerboard, radial distortion, QR pattern, circle grid, intrinsic parameters
+:stem: latexmath
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -67,36 +68,62 @@ boolean converged = calibrator.isFitConverged(); // false: initial or best-so-fa
 
 == Performance and convergence
 
-The Levenberg-Marquardt solver builds a dense normal matrix over all stem:[M] parameters (7 intrinsic and distortion
-parameters plus 6 per view) from stem:[N] marker observations, so each pass costs stem:[O(N M^2)] plus an
-stem:[O(M^3)] solve. The cost therefore grows quickly with the number of views, which is why the unit tests and typical
-use stay at tens of views.
+Each marker only depends on the common parameters (intrinsic and distortion parameters, 5 with the default settings) and
+on the 6 pose parameters of its own view. The normal matrix of the fit therefore has an arrow shape: a small block for
+the common parameters, one 6 x 6 block for each view on the diagonal, the blocks coupling each view with the common
+parameters, and zeros between different views:
 
-The following table of times per number of views was measured before the estimators could be seeded, with a circles
-pattern, 0.5 px of noise, 1000 iterations, a tolerance of 1e-12 and simulation seed 1. It was not measured again. It
-was taken before the default tolerance changed to 1e-4, so with the current default the fits need fewer passes (see
-<<Defaults>>); the time per pass does not depend on the tolerance. Each row is one run of the benchmark, and a single
-run is not typical: the initial estimate came from randomized robust estimators, so the number of passes changed a lot
-between runs of the same data. With 20 views, another run of the same case needed 448 passes instead of 191, and the
-median over 30 seeds was about 180 passes (about 3.5 to 4 s). With 100 views, another run needed 70 passes (about 3
-minutes) instead of 863 (about 20 minutes). The time per pass also changes with the load of the machine (15 to 29 ms
-with 20 views, 1.4 to 2.5 s with 100 views).
+[stem]
+++++
+\begin{pmatrix} A & B_1 & \cdots & B_V \\ B_1^T & D_1 & & \\ \vdots & & \ddots & \\ B_V^T & & & D_V \end{pmatrix}
+\begin{pmatrix} \delta_c \\ \delta_1 \\ \vdots \\ \delta_V \end{pmatrix} =
+\begin{pmatrix} r_c \\ r_1 \\ \vdots \\ r_V \end{pmatrix}
+++++
 
-[cols="1,1,1,1,1,1,2"]
+The calibrator uses `BlockLevenbergMarquardtMultiDimensionFitter` of `irurueta-numerical`, which eliminates the views
+with the Schur complement. It solves the small system of the common parameters and then the pose of each view on its
+own:
+
+[stem]
+++++
+\left(A - \sum_{v=1}^{V} B_v D_v^{-1} B_v^T\right) \delta_c = r_c - \sum_{v=1}^{V} B_v D_v^{-1} r_v ,
+\qquad D_v \delta_v = r_v - B_v^T \delta_c
+++++
+
+With stem:[N] markers, stem:[V] views and stem:[c] common parameters, a pass costs
+stem:[O(N (c+6)^2)] to build the blocks plus stem:[O(V (6^3 + 6^2 c + 6 c^2) + c^3)] to solve them, so it grows
+linearly with the number of views. No matrix of the size of all the stem:[M = c + 6 V] parameters is built. Before, the
+dense solver cost stem:[O(N M^2)] plus an stem:[O(M^3)] solve in each pass.
+
+Each coordinate of a marker is a separate sample of the solver, and there must be more samples than parameters. When
+there are not, the fit is not run, the initial estimate is kept and `isFitConverged()` returns `false` (for example, a
+QR pattern, with 4 markers per view, seen in only 2 views with the default settings).
+
+=== Time per pass
+
+The time per pass of the dense solver ("before") is the one previously published in this page. It was measured earlier,
+not in the same run as the block solver, with unseeded estimators and a tolerance of 1e-12 (the time per pass does not
+depend on the tolerance). The block solver ("after") was measured with a circles pattern, 0.5 px of noise, the default
+settings and seed 1, on one 10-core Mac with JBR 21.0.10, running the benchmark alone.
+
+[cols="1,1,1,1,1,1,1,1,1"]
 |===
-|Views |Markers (N) |Parameters (M) |Passes |Time per pass |Total time |Converged
+|Views |Markers (N) |Parameters (M) |Time per pass before (dense) |Time per pass after (block) |Time per pass and view after |Passes after |Total time after |Converged
 
-|20 |880 |125 |191 |15 ms |2.9 s |yes
-|100 |4400 |605 |863 |1.40 s |1210 s (about 20 min) |yes
-|500 |22000 |3005 |not measured |513 s |about 10 h to about 5 days (extrapolated) |not measured to completion
+|20 |880 |125 |15 ms |5.42 ms |270.9 µs |549 |3.0 s |yes
+|100 |4400 |605 |1.40 s |24.16 ms |241.6 µs |76 |1.9 s |yes
+|500 |22000 |3005 |513 s |110.70 ms |221.4 µs |82 |9.4 s |yes
 |===
 
-The 500 views case was not run to completion: only 8 passes were measured, at 513 s per pass. Its total time is given
-as a range, the time per pass multiplied by the 70 and by the 863 passes seen with 100 views.
+The total time is the one of the whole calibration. The fitted average re-projection errors were 0.59 px, 0.60 px and
+0.60 px, and the focal length errors 0.62%, 1.37% and 0.14%, for 20, 100 and 500 views.
 
-For large numbers of views, use a subset of views or the other calibrators of this page. A sparse (Schur complement)
-step would make 100 to 500 views practical, but it is not implemented
-(https://github.com/albertoirurueta/irurueta-ar/issues/58[issue 58]).
+The time per pass and view is about constant, and a 500 views calibration, which the dense solver was not run to
+completion with (about 10 hours to 5 days, extrapolated), converged in 9.4 s. With 20 views the total time is not lower
+than the 2.9 s published before, because this run needed 549 passes against 191; passes depend on the initial estimate.
+These are the figures of one seed on one machine, and times change with its load: in five runs, which all needed the
+same passes and gave the same errors, the time per pass was 5.3 to 9.3 ms with 20 views, 24 to 34 ms with 100 views and
+111 to 137 ms with 500 views.
 
 === Defaults
 
@@ -108,51 +135,76 @@ the reference (the first row, the previous defaults), and median focal length, p
 more than 1% above its values. The last row repeats the reference with other estimator seeds, to show how much the
 medians change because of the initial estimate alone:
 
-[cols="1,1,1,1,1,1,1"]
+[cols="1,1,1,1,1,1"]
 |===
-|Tolerance |Max. iterations |Not converged (of 30) |Median time |Median passes |Median focal error |Meets rule
+|Tolerance |Max. iterations |Not converged (of 30) |Median passes |Median focal error |Meets rule
 
-|1e-12 |1000 |1 |3.9 s |184 |0.9315% |yes (reference)
-|1e-12 |200 |5 |5.0 s |184 |1.06% |no
-|1e-12 |100 |13 |4.1 s |152 |1.53% |no
-|1e-9 |1000 |1 |3.6 s |152 |0.9314% |yes
-|1e-9 |200 |5 |3.3 s |152 |1.06% |no
-|1e-9 |100 |11 |3.0 s |144 |1.53% |no
-|1e-6 |1000 |1 |2.6 s |147 |0.9315% |yes
-|1e-6 |200 |5 |2.9 s |147 |1.06% |no
-|1e-6 |100 |11 |2.1 s |138 |1.53% |no
-|1e-4 |1000 |1 |2.1 s |141 |0.9317% |yes (current defaults)
-|1e-4 |200 |5 |2.1 s |141 |1.03% |no
-|1e-4 |100 |11 |2.0 s |135 |1.53% |no
-|1e-12 (repeated, other estimator seeds) |1000 |1 |4.9 s |218 |0.6621% |spread only
+|1e-12 |1000 |1 |188 |0.9314% |yes (reference)
+|1e-12 |200 |5 |188 |1.06% |no
+|1e-12 |100 |13 |158 |1.53% |no
+|1e-9 |1000 |1 |153 |0.9316% |yes
+|1e-9 |200 |5 |153 |1.06% |no
+|1e-9 |100 |11 |139 |1.53% |no
+|1e-6 |1000 |1 |145 |0.9316% |yes
+|1e-6 |200 |5 |145 |1.06% |no
+|1e-6 |100 |11 |137 |1.53% |no
+|1e-4 |1000 |1 |139 |0.9316% |yes (current defaults)
+|1e-4 |200 |5 |139 |1.03% |no
+|1e-4 |100 |11 |134 |1.53% |no
+|1e-12 (repeated, other estimator seeds) |1000 |1 |208 |0.6618% |spread only
 |===
 
 What the grid shows:
 
 * Lowering the maximum iterations to 200 or 100 leaves 5 to 13 of 30 runs not converged, so 1000 iterations stay.
 * With the same estimator seeds, the tolerance has no measurable effect on accuracy: with 1000 iterations the median
-  focal error is 0.9314% to 0.9317% for all four tolerances. It only changes the cost: a median of 141 to 152 passes
-  and 2.1 to 3.6 s for the looser tolerances, against 184 passes and 3.9 s for 1e-12. The rule now picks 1e-4 with 1000
-  iterations.
+  focal error is 0.9314% to 0.9316% for all four tolerances. It only changes the cost: a median of 139 to 153 passes for
+  the looser tolerances, against 188 passes for 1e-12. The rule picks 1e-4 with 1000 iterations.
 * That preference is within the noise of the initial estimate. The repeated reference row, which differs only by its
-  estimator seeds, has a median focal error of 0.6621% against 0.9315% and needs 218 passes instead of 184, which is far
+  estimator seeds, has a median focal error of 0.6618% against 0.9314% and needs 208 passes instead of 188, which is far
   more than the 1% margin of the rule. A different set of seeds could therefore rank the rows differently.
+* The grid run with the dense solver and the same seeds picks the same row, and has the same number of non-converged
+  runs in every row.
 
-The default tolerance stays at 1e-4, as it was before this grid, and the default maximum number of iterations stays at
-1000: the seeded grid does not call for changing them, and its difference between tolerances is smaller than the spread
-of the initial estimate. Call `setLevenbergMarquardtTolerance(1e-12)` to get the tolerance used before 1e-4.
+The default tolerance stays at 1e-4 and the default maximum number of iterations at 1000: the grid does not call for
+changing them, and its difference between tolerances is smaller than the spread of the initial estimate. Call
+`setLevenbergMarquardtTolerance(1e-12)` to get the tolerance used before 1e-4. The solver receives half of the
+configured tolerance, because it has two samples per marker, so that the setting keeps its previous meaning.
 
 === Non-convergence
 
 With the default settings (1000 iterations, tolerance 1e-4) and the estimators seeded, 100 calibrations of the same
-simulation (simulation and estimator seeds 0 to 99) did not converge in 2 cases with 12 views (both by reaching the
-iteration limit) and in 2 cases with 20 views (1 by the iteration limit and 1 by a singular matrix). The 3 that reached
-the iteration limit started from a poor initial estimate (an initial focal distance error of thousands of pixels,
-produced by the randomized robust estimators). All 4 converged when the calibration was repeated on the same data with
-another estimator seed. The benchmark was run twice and both runs gave identical tables, with 28486 passes in total for
-12 views and 23405 for 20 views (digests of the passes dd8bb181 and 49c2345f), so the pass counts are reproducible for a
-given seed. These rates are not comparable with the ones of the previous version of this page (4 and 6 of 100, measured
-with a tolerance of 1e-12 and unseeded estimators), because the runs and the settings are different.
+simulation of the circles pattern (simulation and estimator seeds 0 to 99) did not converge in 2 cases with 12 views
+(both by reaching the iteration limit) and in 2 cases with 20 views (1 by the iteration limit and 1 by a singular
+matrix). The 3 that reached the iteration limit started from a poor initial estimate (an initial focal distance error of
+thousands of pixels, produced by the randomized robust estimators). All 4 converged when the calibration was repeated on
+the same data with another estimator seed. The dense solver, run with the same seeds and dependency versions, did not
+converge in the same 4 runs, and its median errors were practically the same:
+
+[cols="1,1,1,1,1,1,1"]
+|===
+|Views |Solver |Not converged (of 100) |Median passes |Median focal error |Median principal point error |Median k1 error
+
+|12 |dense |2 |136 |1.4613% |8.7063 px |3.2606%
+|12 |block |2 |134 |1.4613% |8.7213 px |3.2607%
+|20 |dense |2 |122.5 |1.0603% |5.9078 px |2.1599%
+|20 |block |2 |120.5 |1.0604% |5.9073 px |2.1604%
+|===
+
+The block solver needed 28252 passes in total for 12 views and 23318 for 20 views (digests of the passes da61b6d1 and
+2e8d63fd).
+
+The fit converges much less often with harder data, and there the block solver does worse than the dense one:
+
+* With a QR pattern (4 markers per view, a QR code 0.4 m wide), 20 views, 0.5 px of noise and seeds 1 to 20, the fit
+  converged in 6 of 20 calibrations with the block solver and in 11 of 20 with the dense one. The fitted error of the
+  block solver was never higher than the dense one. QR patterns are now fitted with positive degrees of freedom, but
+  this does not mean that they usually converge.
+* With badly conditioned views, where the cameras see the pattern from very far, the block solver reports a singular
+  system of one view more often than the dense one did: with the random cameras of the unit tests and 20 to 30 views,
+  1 of 30 fits converged against 9 of 30. The same singular systems appear with 100 to 500 such views. The cause has
+  not been established: the stricter threshold that `irurueta-numerical` uses to consider a pivot singular is consistent
+  with it, but it has not been proven.
 
 When `isFitConverged()` returns `false`, the initial parameters or the best-so-far fitted parameters, whichever has the
 lower sum of squared distances, are kept. If the result matters, repeat `calibrate()` with another seed, or with the
@@ -168,8 +220,9 @@ The benchmark `ErrorOptimizationCameraCalibratorBenchmarkTest` is skipped by def
 mvn test -Dtest=ErrorOptimizationCameraCalibratorBenchmarkTest -Dbenchmark=true
 ----
 
-It takes about two hours, most of them in the 100 and 500 views cases, and writes the tables above to `target/benchmark/error-optimization-calibrator.md`. Every
-run uses fixed seeds, so the counts and the passes of two runs are identical (the times are not).
+It took about 12 minutes on the machine used for this page (with the dense comparison running on one more core at the
+same time) and writes its tables to `target/benchmark/error-optimization-calibrator.md`. The dense figures of this page
+are not produced by it. Every run uses fixed seeds, so counts and passes can be reproduced (the times cannot).
 
 == Seeding the robust estimators
 

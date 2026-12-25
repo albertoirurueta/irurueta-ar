@@ -37,6 +37,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `ErrorOptimizationCameraCalibrator` now fits with `BlockLevenbergMarquardtMultiDimensionFitter` of
+  `irurueta-numerical`, which eliminates the views with the Schur complement, so the cost of each pass grows linearly
+  with the number of views and no dense matrix of all the parameters is built. With a circles pattern, 0.5 px of noise,
+  the default settings and one seed on one machine, 100 and 500 views calibrations converged in 1.9 s and 9.4 s, at
+  24 ms and 111 ms per pass (the dense solver took 1.40 s and 513 s per pass when measured earlier). With 20 views and
+  seeds 0-99, accuracy and non-convergence (2 of 100) are the same as with the dense solver. Each coordinate of a marker
+  is now a separate sample, and the fit is not run when there are not more coordinates than parameters (e.g. a QR
+  pattern seen in 2 views with the default settings) (#58).
+- `ErrorOptimizationCameraCalibrator`: calibrations with few markers per view, such as QR patterns, are now fitted with
+  positive degrees of freedom, but they often do not converge: with seeds 1-20, 20 views, 0.5 px of noise and a QR code
+  0.4 m wide, 6 of 20 fits converged, against 11 of 20 with the dense solver (the fitted error was never higher). On
+  badly conditioned views, where the cameras see the pattern from very far, the block solver also reports a singular
+  view system more often than the dense one did: 1 of 30 fits converged against 9 of 30, with the random cameras of the
+  unit tests and 20-30 views (#58).
 - `ErrorOptimizationCameraCalibrator`: the fallback used when the fit does not converge now compares the sum of squared
   distances (the metric minimized by the solver) instead of the average re-projection error, to decide between the
   initial and the best-fitted parameters (#55).
@@ -48,13 +62,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   rejected because of a poor initial estimate is used again, and the fit is only repeated when the selection changes
   (#55).
 - `ErrorOptimizationCameraCalibrator`: the default tolerance (`DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE`) changed from
-  1e-12 to 1e-4, because the benchmark shows the same accuracy with about a third fewer passes. Call
+  1e-12 to 1e-4, because the benchmark shows the same accuracy with about a quarter fewer passes. Call
   `setLevenbergMarquardtTolerance(1e-12)` to get the previous behaviour. The default maximum number of iterations
   (`DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS` = 1000) is unchanged, because fewer iterations leave more fits not converged
   (#55).
-- Updated `irurueta-statistics` and `irurueta-sorting` dependencies to 1.4.2, `irurueta-algebra` to 1.7.0,
-  `irurueta-numerical` to 1.8.0-SNAPSHOT and `irurueta-geometry` to 1.7.0-SNAPSHOT. The two snapshot dependencies are
-  resolved from the Maven Central snapshots repository (#34).
+- Updated `irurueta-statistics` and `irurueta-sorting` dependencies to 1.5.0-SNAPSHOT, `irurueta-algebra` to
+  1.8.0-SNAPSHOT, `irurueta-numerical` to 1.9.0-SNAPSHOT and `irurueta-geometry` to 1.7.0-SNAPSHOT. All of them are
+  snapshots, resolved from the Maven Central snapshots repository (#34, #58).
 - Objects serialized with previous versions that contain `irurueta-geometry` entities, including `ImageOfAbsoluteConic`,
   `DualImageOfAbsoluteConic` and `DualAbsoluteQuadric`, can no longer be read, because their default `serialVersionUID`
   has changed (#34).

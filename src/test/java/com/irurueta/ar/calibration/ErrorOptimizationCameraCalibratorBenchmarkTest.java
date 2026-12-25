@@ -61,6 +61,16 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     private static final double NOISE = 0.5;
 
     /**
+     * Numbers of views whose time and convergence are measured.
+     */
+    private static final int[] TIME_VIEWS = {20, 100, 500};
+
+    /**
+     * Microseconds in a millisecond.
+     */
+    private static final double MICROS_PER_MILLI = 1000.0;
+
+    /**
      * Number of calibrations of each non-convergence measurement.
      */
     private static final int NON_CONVERGENCE_RUNS = 100;
@@ -80,11 +90,6 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
      * Tolerances tried by the defaults grid.
      */
     private static final double[] GRID_TOLERANCES = {1e-12, 1e-9, 1e-6, 1e-4};
-
-    /**
-     * Number of passes allowed for the 500 views case, which is extrapolated.
-     */
-    private static final int CAPPED_ITERS = 3;
 
     /**
      * Relative error margin allowed over the reference by the selection rule.
@@ -110,16 +115,6 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
      * Estimator seed of the warm-up calibration.
      */
     private static final int WARM_UP_ESTIMATOR_SEED = 100;
-
-    /**
-     * Number of views whose passes are used to extrapolate larger cases.
-     */
-    private static final int EXTRAPOLATION_VIEWS = 100;
-
-    /**
-     * Number of views of the case that is extrapolated.
-     */
-    private static final int CAPPED_VIEWS = 500;
 
     /**
      * Attempts to make a non converged calibration converge.
@@ -166,29 +161,15 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
         run(WARM_UP_SEED, WARM_UP_VIEWS, NOISE, WARM_UP_ESTIMATOR_SEED, 0, 0.0);
 
         final var rows = new ArrayList<String[]>();
-        var passes100 = 0;
-        for (final var views : new int[]{20, 100}) {
-            final var r = run(1, views, NOISE, 1, 0, 0.0);
-            if (views == EXTRAPOLATION_VIEWS) {
-                passes100 = r.passes;
-            }
-            rows.add(timeRow(views, r, "measured"));
+        for (final var views : TIME_VIEWS) {
+            rows.add(timeRow(views, run(1, views, NOISE, 1, 0, 0.0)));
         }
-
-        // the dense solver makes 500 views too slow to run to convergence: only a few iterations are run and the
-        // time of the whole fit is extrapolated from the time per pass and the passes needed with 100 views
-        final var capped = run(1, CAPPED_VIEWS, NOISE, 1, CAPPED_ITERS, 0.0);
-        final var extrapolatedMs = capped.msPerPass() * Math.max(passes100, 1);
-        final var row = timeRow(CAPPED_VIEWS, capped, String.format(Locale.ROOT,
-                "EXTRAPOLATED: capped at %d iterations, full fit ~ %.0f ms (time per pass x %d passes of 100 views)",
-                CAPPED_ITERS, extrapolatedMs, passes100));
-        rows.add(row);
 
         table("Time and convergence vs. number of views (circles pattern, " + NOISE
                         + " px noise, default settings, seed 1)",
                 new String[]{"views", "N (markers)", "M (parameters)", "total ms", "fit ms", "passes", "ms/pass",
-                        "converged", "initial err (px)", "fitted err (px)", "f err (%)", "pp err (px)",
-                        "k1 err (%)", "note"}, rows);
+                        "µs/pass/view", "converged", "initial err (px)", "fitted err (px)", "f err (%)",
+                        "pp err (px)", "k1 err (%)"}, rows);
     }
 
     /**
@@ -211,6 +192,8 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
             var totalPasses = 0L;
             // passes and outcome of every calibration (retries included), to compare two runs of the benchmark
             final var outcomes = new ArrayList<Integer>();
+            // first attempt of every calibration that did not fail, converged or not, for the medians
+            final var runs = new ArrayList<Run>();
             for (var seed = 0; seed < NON_CONVERGENCE_RUNS; seed++) {
                 final var sim = new CalibrationSimulation(seed, views, NOISE);
                 final var r = run(sim, seed, 0, 0.0);
@@ -220,6 +203,7 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
                     failed++;
                     continue;
                 }
+                runs.add(r);
                 if (r.converged) {
                     continue;
                 }
@@ -259,13 +243,16 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
             summary.add(new String[]{String.valueOf(views), String.valueOf(NON_CONVERGENCE_RUNS),
                     String.valueOf(notConverged), String.valueOf(failed), String.valueOf(iterationLimit),
                     String.valueOf(singular), String.valueOf(other), String.valueOf(retryConverges),
-                    String.valueOf(totalPasses),
+                    String.valueOf(totalPasses), f(median(runs, x -> x.passes), 1),
+                    f(median(runs, x -> x.focalError), 4), f(median(runs, x -> x.principalPointError), 4),
+                    f(median(runs, x -> x.k1Error), 4),
                     String.format(Locale.ROOT, "%08x", outcomes.hashCode())});
         }
         table("Non-convergence rate (" + NOISE + " px noise, default settings, simulation and estimator seeds 0-"
                         + (NON_CONVERGENCE_RUNS - 1) + ")",
                 new String[]{"views", "runs", "not converged", "calibration failed", "iteration limit",
                         "singular matrix", "other", "retry converges (3 attempts)", "total passes (retries included)",
+                        "median passes", "median f err (%)", "median pp err (px)", "median k1 err (%)",
                         "digest of passes"}, summary);
         table("Runs that did not converge",
                 new String[]{"views", "seed", "reason", "initial f err (px)", "initial mean err (px)", "passes",
@@ -360,14 +347,14 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
      *
      * @param views number of views.
      * @param r outcome of the calibration.
-     * @param note remark about the measurement.
      * @return cells of the row.
      */
-    private static String[] timeRow(final int views, final Run r, final String note) {
+    private static String[] timeRow(final int views, final Run r) {
         return new String[]{String.valueOf(views), String.valueOf(r.markers), String.valueOf(r.parameters),
                 f(r.totalMs, 0), f(r.fitMs, 0), String.valueOf(r.passes), f(r.msPerPass(), 2),
+                f(r.msPerPass() * MICROS_PER_MILLI / views, 1),
                 r.failed ? "failed: " + r.failure : String.valueOf(r.converged), f(r.initialError, 4),
-                f(r.fittedError, 4), f(r.focalError, 4), f(r.principalPointError, 4), f(r.k1Error, 4), note};
+                f(r.fittedError, 4), f(r.focalError, 4), f(r.principalPointError, 4), f(r.k1Error, 4)};
     }
 
     /**

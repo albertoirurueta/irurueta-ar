@@ -16,6 +16,7 @@
 package com.irurueta.ar.calibration;
 
 import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.calibration.estimators.*;
 import com.irurueta.geometry.*;
 import com.irurueta.geometry.distortion.DistortionException;
@@ -28,7 +29,10 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.estimators.PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
-import com.irurueta.numerical.fitting.LevenbergMarquardtMultiVariateFitter;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtMultiDimensionFitter;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtMultiDimensionFunctionEvaluator;
+import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFitter;
+import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFunctionEvaluator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
@@ -49,6 +53,7 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.*;
 
 /**
@@ -111,33 +116,26 @@ class ErrorOptimizationCameraCalibratorTest {
     /**
      * Minimum number of views of the pattern.
      * <p>
-     * The number of views is kept at 20-30 instead of 100-500 on purpose. The Levenberg-Marquardt solver fills a
-     * dense normal matrix over all M = intrinsic + distortion + 6 * views parameters and solves it on every
-     * pass, so a pass costs O(N * M^2) + O(M^3), N being the number of markers. Measured time per pass (benchmark,
-     * circles pattern, 0.5 px noise): 15 ms with 20 views (M = 125, N = 880), 1.4 s with 100 views (M = 605,
-     * N = 4400) and 513 s with 500 views (M = 3005, N = 22000), i.e. from about 10 hours to several days for a
-     * full fit of 500 views, depending on the number of passes.
-     * See the "Performance and convergence" section of camera-calibration.adoc. A sparse (Schur complement)
-     * solver would be needed to make 100-500 views practical.
+     * The solver eliminates the views with the Schur complement, so the cost of a pass grows about linearly with
+     * the number of views and these tests can use 100-500 of them, {@link #TIMES} times each, without limiting the
+     * iterations of the fit. The class takes about half a minute with them, the same as with 20-30 views.
+     * <p>
+     * The random cameras of the calibrations with distortion see the pattern from far away, so their fits usually
+     * stop early at a singular system of one of the views and keep the initial estimate. These tests therefore do
+     * not measure the time of a long fit, which is done by
+     * {@link ErrorOptimizationCameraCalibratorBenchmarkTest}.
      */
-    private static final int MIN_NUM_SAMPLES = 20;
+    private static final int MIN_NUM_SAMPLES = 100;
 
     /**
      * Maximum number of views of the pattern.
      */
-    private static final int MAX_NUM_SAMPLES = 30;
+    private static final int MAX_NUM_SAMPLES = 500;
 
     /**
      * Number of times that the calibration tests are repeated.
      */
     private static final int TIMES = 10;
-
-    /**
-     * Limits the iterations of the fit in the tests that calibrate many views, to keep their runtime low: with the
-     * defaults (1000 iterations) a 20-view fit takes a median of about 180 passes (about 3.5 to 4 s), and each
-     * calibration test repeats it {@link #TIMES} times.
-     */
-    private static final int FIT_MAX_ITERS = 100;
 
     /**
      * Standard deviation of the error of outlier markers.
@@ -383,6 +381,86 @@ class ErrorOptimizationCameraCalibratorTest {
      * Number of rows and columns of a homography matrix.
      */
     private static final int HOMOGRAPHY_SIZE = 3;
+
+    /**
+     * Number of parameters of each view.
+     */
+    private static final int VIEW_PARAMS = 6;
+
+    /**
+     * Number of coordinates of a marker, each of them being a sample of the fitter.
+     */
+    private static final int COORDINATES = 2;
+
+    /**
+     * Value written in the derivatives before evaluating, so that values that are not written are detected.
+     */
+    private static final double UNWRITTEN_DERIVATIVE = 1.0;
+
+    /**
+     * Number of views used to compare the block and dense fitters.
+     */
+    private static final int COMPARISON_VIEWS = 12;
+
+    /**
+     * Seed of the simulation used to compare the block and dense fitters.
+     */
+    private static final long COMPARISON_SEED = 1L;
+
+    /**
+     * Relative difference allowed between the parameters fitted by the block and dense fitters.
+     */
+    private static final double COMPARISON_TOLERANCE = 1e-5;
+
+    /**
+     * Increase of the vertical principal point, in pixels, between the evaluations of both coordinates.
+     */
+    private static final double PRINCIPAL_POINT_INCREASE = 5.0;
+
+    /**
+     * Position of the vertical principal point in the common parameters.
+     */
+    private static final int VERTICAL_PRINCIPAL_POINT_POSITION = 4;
+
+    /**
+     * Position of the vertical coordinate of the camera center in the parameters of a view.
+     */
+    private static final int VERTICAL_CENTER_POSITION = 4;
+
+    /**
+     * Seed of the simulation and of the robust estimators of a calibration whose fit converges slowly.
+     */
+    private static final long SLOW_CONVERGENCE_SEED = 80L;
+
+    /**
+     * Number of views of the calibrations of the slow convergence and QR pattern cases.
+     */
+    private static final int TWENTY_VIEWS = 20;
+
+    /**
+     * Noise, in pixels, of the simulated markers.
+     */
+    private static final double SIMULATION_NOISE = 0.5;
+
+    /**
+     * Relative error allowed in the fitted focal length of a simulated calibration.
+     */
+    private static final double FOCAL_LENGTH_TOLERANCE = 0.05;
+
+    /**
+     * Number of markers of the only view used when there are too few samples.
+     */
+    private static final int FEW_MARKERS = 4;
+
+    /**
+     * Seed of the simulation and of the robust estimators of the QR pattern calibration.
+     */
+    private static final long QR_SEED = 8L;
+
+    /**
+     * Width and height of the simulated QR code, in meters.
+     */
+    private static final double SIMULATED_QR_SIZE = 0.4;
 
     /**
      * Listener notified by the calibrators under test.
@@ -2438,7 +2516,6 @@ class ErrorOptimizationCameraCalibratorTest {
 
             // create calibrator
             final var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
-            calibrator.setLevenbergMarquardtMaxIters(FIT_MAX_ITERS);
             calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
@@ -3501,7 +3578,6 @@ class ErrorOptimizationCameraCalibratorTest {
 
             // create calibrator
             final var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
-            calibrator.setLevenbergMarquardtMaxIters(FIT_MAX_ITERS);
             calibrator.setListener(listener);
             calibrator.setEstimateRadialDistortion(true);
             calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
@@ -3896,9 +3972,8 @@ class ErrorOptimizationCameraCalibratorTest {
             final var idealMarker = idealMarkers.get(i);
             final var result = new double[2];
             final var jacobian = new Matrix(2, params.length);
-            jacobian.initialize(1.0);
-            evaluator.evaluate(i, new double[]{idealMarker.getInhomX(), idealMarker.getInhomY()}, result, params,
-                    jacobian);
+            evaluateMarker(evaluator, i, 0, params.length - VIEW_PARAMS,
+                    new double[]{idealMarker.getInhomX(), idealMarker.getInhomY()}, params, result, jacobian);
 
             assertEquals(y.getElementAt(i, 0), result[0], ABSOLUTE_ERROR);
             assertEquals(y.getElementAt(i, 1), result[1], ABSOLUTE_ERROR);
@@ -4005,47 +4080,68 @@ class ErrorOptimizationCameraCalibratorTest {
         calibrator.setIndexToView(indexToView);
 
         final var evaluator = calibrator.createEvaluator(numViews, new Matrix(indexToView.length, 2));
-        final var params = evaluator.createInitialParametersArray();
-        final var numParams = params.length;
-        final var commonParams = 5 + 2;
+        final var params = evaluator.createInitialParametersArray().clone();
 
         for (final var i : new int[]{0, 3, markersPerView + 5, 2 * markersPerView + 7}) {
             final var marker = idealMarkers.get(i % markersPerView);
             final var point = new double[]{marker.getInhomX(), marker.getInhomY()};
-
-            final var result = new double[2];
-            final var jacobian = new Matrix(2, numParams);
-            jacobian.initialize(1.0);
-            evaluator.evaluate(i, point, result, params.clone(), jacobian);
-
             final var view = indexToView[i];
-            final var viewStart = commonParams + 6 * view;
-            for (var j = 0; j < numParams; j++) {
-                // central differences over all parameters
-                final var h = 1e-5 * Math.max(1.0, Math.abs(params[j]));
-                final var plus = params.clone();
-                plus[j] += h;
-                final var minus = params.clone();
-                minus[j] -= h;
-                final var resultPlus = new double[2];
-                final var resultMinus = new double[2];
-                final var tmp = new Matrix(2, numParams);
-                evaluator.evaluate(i, point, resultPlus, plus, tmp);
-                evaluator.evaluate(i, point, resultMinus, minus, tmp);
+            final var viewStart = COMMON_PARAMS + VIEW_PARAMS * view;
 
-                final var dependsOnParam = j < commonParams || j >= viewStart && j < viewStart + 6;
-                for (var row = 0; row < 2; row++) {
-                    final var expected = dependsOnParam ? (resultPlus[row] - resultMinus[row]) / (2.0 * h) : 0.0;
-                    final var actual = jacobian.getElementAt(row, j);
-                    if (!dependsOnParam) {
-                        assertEquals(0.0, actual, 0.0);
-                        assertEquals(0.0, (resultPlus[row] - resultMinus[row]), DERIVATIVE_ZERO_TOLERANCE);
-                    }
+            for (var coordinate = 0; coordinate < COORDINATES; coordinate++) {
+                final var r = COORDINATES * i + coordinate;
+                final var commonParams = Arrays.copyOf(params, COMMON_PARAMS);
+                final var viewParams = Arrays.copyOfRange(params, viewStart, viewStart + VIEW_PARAMS);
+                final var commonDerivatives = new double[COMMON_PARAMS];
+                final var viewDerivatives = new double[VIEW_PARAMS];
+                Arrays.fill(commonDerivatives, Double.NaN);
+                Arrays.fill(viewDerivatives, Double.NaN);
+                evaluator.evaluate(r, view, point, commonParams, viewParams, commonDerivatives, viewDerivatives);
+
+                for (var j = 0; j < COMMON_PARAMS + VIEW_PARAMS; j++) {
+                    final var values = j < COMMON_PARAMS ? commonParams : viewParams;
+                    final var pos = j < COMMON_PARAMS ? j : j - COMMON_PARAMS;
+                    final var actual = j < COMMON_PARAMS ? commonDerivatives[pos] : viewDerivatives[pos];
+
+                    // central differences
+                    final var value = values[pos];
+                    final var h = 1e-5 * Math.max(1.0, Math.abs(value));
+                    final var tmpCommon = new double[COMMON_PARAMS];
+                    final var tmpView = new double[VIEW_PARAMS];
+                    values[pos] = value + h;
+                    final var plus = evaluator.evaluate(r, view, point, commonParams, viewParams, tmpCommon, tmpView);
+                    values[pos] = value - h;
+                    final var minus = evaluator.evaluate(r, view, point, commonParams, viewParams, tmpCommon, tmpView);
+                    values[pos] = value;
+
                     // forward differences with a relative step have limited precision for parameters close to zero
+                    final var expected = (plus - minus) / (2.0 * h);
                     assertEquals(expected, actual, 1e-2 * Math.max(1.0, Math.abs(expected)));
                 }
             }
         }
+    }
+
+    /**
+     * Checks that the second coordinate of a marker is evaluated again when a common parameter changes in the same
+     * array after evaluating the first one.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void evaluate_whenParametersChangeBetweenCoordinates_doesNotReuseMarker() throws Exception {
+        assertSecondCoordinateUsesNewValue(true, VERTICAL_PRINCIPAL_POINT_POSITION, PRINCIPAL_POINT_INCREASE);
+    }
+
+    /**
+     * Checks that the second coordinate of a marker is evaluated again when a view parameter changes in the same
+     * array after evaluating the first one.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void evaluate_whenViewParametersChangeBetweenCoordinates_doesNotReuseMarker() throws Exception {
+        assertSecondCoordinateUsesNewValue(false, VERTICAL_CENTER_POSITION, POSE_PERTURBATION);
     }
 
     /**
@@ -4146,7 +4242,7 @@ class ErrorOptimizationCameraCalibratorTest {
         }
         final var perturbed = params.clone();
 
-        final var fitter = new LevenbergMarquardtMultiVariateFitter(evaluator, x, y, 1.0);
+        final var fitter = createBlockFitter(evaluator, x, y, indexToView, numViews, COMMON_PARAMS);
         fitter.setItmax(FITTER_MAX_ITERS);
         fitter.setTol(FITTER_TOLERANCE);
         fitter.fit();
@@ -4175,7 +4271,7 @@ class ErrorOptimizationCameraCalibratorTest {
         for (var i = 0; i < numPoints; i++) {
             point[0] = x.getElementAt(i, 0);
             point[1] = x.getElementAt(i, 1);
-            evaluator.evaluate(i, point, result, fitted, jacobian);
+            evaluateMarker(evaluator, i, indexToView[i], COMMON_PARAMS, point, fitted, result, jacobian);
             assertEquals(y.getElementAt(i, 0), result[0], MARKER_TOLERANCE);
             assertEquals(y.getElementAt(i, 1), result[1], MARKER_TOLERANCE);
         }
@@ -4395,6 +4491,182 @@ class ErrorOptimizationCameraCalibratorTest {
     }
 
     /**
+     * Checks that the block fitter gives the same parameters as the dense fitter on the same perturbed and noisy data.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void fit_whenComparedWithDenseFitter_givesSameParameters() throws Exception {
+        // views of a noisy simulation, which determine all the parameters well, already having homographies and poses
+        final var simulation = new CalibrationSimulation(COMPARISON_SEED, COMPARISON_VIEWS,
+                SIMULATION_NOISE);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setSeed(ESTIMATOR_SEED);
+        calibrator.calibrate();
+
+        final var idealMarkers = simulation.pattern.getIdealPoints();
+        final var markersPerView = idealMarkers.size();
+        final var numPoints = simulation.numMarkers();
+        final var indexToView = new int[numPoints];
+        final var x = new Matrix(numPoints, COORDINATES);
+        final var y = new Matrix(numPoints, COORDINATES);
+        for (var i = 0; i < numPoints; i++) {
+            indexToView[i] = i / markersPerView;
+            final var marker = idealMarkers.get(i % markersPerView);
+            x.setElementAt(i, 0, marker.getInhomX());
+            x.setElementAt(i, 1, marker.getInhomY());
+            final var sampled = simulation.samples.get(indexToView[i]).getSampledMarkers().get(i % markersPerView);
+            y.setElementAt(i, 0, sampled.getInhomX());
+            y.setElementAt(i, 1, sampled.getInhomY());
+        }
+        calibrator.setIndexToView(indexToView);
+
+        final var evaluator = calibrator.createEvaluator(COMPARISON_VIEWS, y);
+        // perturbs the parameters. The block fitter modifies this array, so the dense one starts from a copy
+        final var params = evaluator.createInitialParametersArray();
+        final var numCommon = params.length - VIEW_PARAMS * COMPARISON_VIEWS;
+        params[0] *= FOCAL_INCREASE;
+        params[1] += 2.0;
+        params[2] -= 2.0;
+        params[3] += DISTORTION_PERTURBATION;
+        params[4] -= DISTORTION_PERTURBATION;
+        for (var j = numCommon; j < params.length; j++) {
+            params[j] += POSE_PERTURBATION;
+        }
+        final var perturbed = params.clone();
+
+        final var dense = new LevenbergMarquardtMultiDimensionFitter(
+                createDenseEvaluator(evaluator, indexToView, numCommon, perturbed), createSampleInputs(x),
+                createSampleValues(y), 1.0);
+        dense.setItmax(FITTER_MAX_ITERS);
+        dense.setTol(FITTER_TOLERANCE);
+        final var block = createBlockFitter(evaluator, x, y, indexToView, COMPARISON_VIEWS, numCommon);
+        block.setItmax(FITTER_MAX_ITERS);
+        block.setTol(FITTER_TOLERANCE);
+
+        dense.fit();
+        block.fit();
+
+        final var denseParams = dense.getA();
+        final var blockParams = block.getA();
+        assertNotSame(denseParams, blockParams);
+        // the fit moved the parameters away from the perturbed ones
+        assertNotEquals(perturbed[0], blockParams[0], 1.0);
+        assertEquals(perturbed.length, blockParams.length);
+        for (var j = 0; j < perturbed.length; j++) {
+            assertEquals(denseParams[j], blockParams[j],
+                    COMPARISON_TOLERANCE * Math.max(1.0, Math.abs(denseParams[j])));
+        }
+        assertEquals(dense.getChisq(), block.getChisq(), COMPARISON_TOLERANCE * dense.getChisq());
+    }
+
+    /**
+     * Checks that the tolerance given to the fitter keeps the meaning of the configured one, so that a calibration
+     * converging slowly is not stopped early.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenConvergenceIsSlow_doesNotStopEarly() throws Exception {
+        final var simulation = new CalibrationSimulation(SLOW_CONVERGENCE_SEED, TWENTY_VIEWS, SIMULATION_NOISE);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setSeed(SLOW_CONVERGENCE_SEED);
+
+        calibrator.calibrate();
+
+        assertTrue(calibrator.isFitConverged());
+        assertEquals(CalibrationSimulation.FOCAL_LENGTH,
+                calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength(),
+                FOCAL_LENGTH_TOLERANCE * CalibrationSimulation.FOCAL_LENGTH);
+    }
+
+    /**
+     * Checks that with fewer samples than parameters the fit fails and the initial parameters are kept.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void fit_whenTooFewSamples_keepsInitialParameters() throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        calibrator.samples = List.of(calibrator.samples.getFirst());
+        final var idealMarkers = createIdealMarkers().subList(0, FEW_MARKERS);
+        final var x = new Matrix(FEW_MARKERS, COORDINATES);
+        final var y = new Matrix(FEW_MARKERS, COORDINATES);
+        for (var i = 0; i < FEW_MARKERS; i++) {
+            x.setElementAt(i, 0, idealMarkers.get(i).getInhomX());
+            x.setElementAt(i, 1, idealMarkers.get(i).getInhomY());
+            final var sampled = calibrator.samples.getFirst().getSampledMarkers().get(i);
+            y.setElementAt(i, 0, sampled.getInhomX());
+            y.setElementAt(i, 1, sampled.getInhomY());
+        }
+        calibrator.setIndexToView(new int[FEW_MARKERS]);
+        final var evaluator = calibrator.createEvaluator(1, y);
+        final var initialParams = evaluator.createInitialParametersArray().clone();
+        assertTrue(FEW_MARKERS * COORDINATES < initialParams.length);
+
+        assertFalse(calibrator.fit(evaluator, x, y, idealMarkers));
+
+        assertFalse(calibrator.isFitConverged());
+        assertNotNull(calibrator.getFitFailureMessage());
+        final var keptParams = new double[initialParams.length];
+        calibrator.paramsFromData(keptParams);
+        assertArrayEquals(initialParams, keptParams, ABSOLUTE_ERROR);
+    }
+
+    /**
+     * Checks that a block structure that is not valid, such as one without views, makes the fit fail without
+     * throwing.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void fit_whenThereAreNoViews_reportsFailure() throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        final var sample = calibrator.samples.getFirst();
+        sample.setHomography(null);
+        calibrator.samples = List.of(sample);
+        calibrator.setIndexToView(new int[FEW_MARKERS]);
+        final var x = new Matrix(FEW_MARKERS, COORDINATES);
+        final var y = new Matrix(FEW_MARKERS, COORDINATES);
+        final var evaluator = calibrator.createEvaluator(0, y);
+
+        assertFalse(calibrator.fit(evaluator, x, y, createIdealMarkers()));
+
+        assertNotNull(calibrator.getFitFailureMessage());
+    }
+
+    /**
+     * Checks that a QR pattern, having fewer markers per view than parameters per view, is fitted and its sum of
+     * squared re-projection distances is lowered.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenQrPatternWithNoise_improvesReprojectionError() throws Exception {
+        final var pattern = new QRPattern2D();
+        pattern.setCodeWidth(SIMULATED_QR_SIZE);
+        pattern.setCodeHeight(SIMULATED_QR_SIZE);
+        final var simulation = new CalibrationSimulation(QR_SEED, TWENTY_VIEWS, SIMULATION_NOISE, pattern);
+        final var calibrator = spy(simulation.createCalibrator());
+        calibrator.setSeed(QR_SEED);
+        // sums of squares computed before and after each fit
+        final var costs = new ArrayList<Double>();
+        doAnswer(invocation -> {
+            final var cost = (double) invocation.callRealMethod();
+            costs.add(cost);
+            return cost;
+        }).when(calibrator).computeSquaredReprojectionError(any());
+
+        calibrator.calibrate();
+
+        // there are fewer markers than parameters, but more coordinates than parameters
+        assertTrue(simulation.numMarkers() < calibrator.getNumFitParameters());
+        assertTrue(calibrator.getFitPasses() > 0);
+        assertTrue(costs.get(1) < costs.get(0));
+        assertTrue(calibrator.getFittedReprojectionError() < calibrator.getInitialReprojectionError());
+    }
+
+    /**
      * Checks that the progress advances steadily while fitting.
      *
      * @throws Exception if the calibration fails.
@@ -4557,6 +4829,173 @@ class ErrorOptimizationCameraCalibratorTest {
         calibrator.samples = samples;
 
         return calibrator;
+    }
+
+    /**
+     * Evaluates both coordinates of a marker and expands their derivatives into a Jacobian of all the parameters.
+     *
+     * @param evaluator    evaluator being tested.
+     * @param marker       index of the marker.
+     * @param view         view of the marker.
+     * @param commonLength number of common parameters.
+     * @param point        ideal marker.
+     * @param params       all the parameters.
+     * @param result       where both coordinates are stored.
+     * @param jacobian     where the derivatives of both coordinates respect to all the parameters are stored.
+     * @throws Exception if the evaluation fails.
+     */
+    private static void evaluateMarker(
+            final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator, final int marker, final int view,
+            final int commonLength, final double[] point, final double[] params, final double[] result,
+            final Matrix jacobian) throws Exception {
+        jacobian.initialize(0.0);
+        final var viewStart = commonLength + VIEW_PARAMS * view;
+        for (var coordinate = 0; coordinate < COORDINATES; coordinate++) {
+            final var commonDerivatives = new double[commonLength];
+            final var viewDerivatives = new double[VIEW_PARAMS];
+            Arrays.fill(commonDerivatives, UNWRITTEN_DERIVATIVE);
+            Arrays.fill(viewDerivatives, UNWRITTEN_DERIVATIVE);
+            result[coordinate] = evaluator.evaluate(COORDINATES * marker + coordinate, view, point,
+                    Arrays.copyOf(params, commonLength),
+                    Arrays.copyOfRange(params, viewStart, viewStart + VIEW_PARAMS), commonDerivatives,
+                    viewDerivatives);
+            for (var j = 0; j < commonLength; j++) {
+                jacobian.setElementAt(coordinate, j, commonDerivatives[j]);
+            }
+            for (var j = 0; j < VIEW_PARAMS; j++) {
+                jacobian.setElementAt(coordinate, viewStart + j, viewDerivatives[j]);
+            }
+        }
+    }
+
+    /**
+     * Evaluates the first coordinate of a marker, changes a parameter in the same array and checks that the second
+     * coordinate is computed with the new value.
+     *
+     * @param common   true to change a common parameter, false to change a view parameter.
+     * @param position position of the parameter to be changed.
+     * @param increase value added to the parameter.
+     * @throws Exception if the evaluation fails.
+     */
+    private static void assertSecondCoordinateUsesNewValue(
+            final boolean common, final int position, final double increase) throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        final var numViews = calibrator.samples.size();
+        final var marker = createIdealMarkers().get(UNDETECTED_MARKER);
+        final var point = new double[]{marker.getInhomX(), marker.getInhomY()};
+        calibrator.setIndexToView(new int[createIdealMarkers().size()]);
+        final var y = new Matrix(createIdealMarkers().size(), COORDINATES);
+        final var evaluator = calibrator.createEvaluator(numViews, y);
+        final var params = evaluator.createInitialParametersArray();
+        final var commonParams = Arrays.copyOf(params, COMMON_PARAMS);
+        final var viewParams = Arrays.copyOfRange(params, COMMON_PARAMS, COMMON_PARAMS + VIEW_PARAMS);
+        final var commonDerivatives = new double[COMMON_PARAMS];
+        final var viewDerivatives = new double[VIEW_PARAMS];
+        final var first = COORDINATES * UNDETECTED_MARKER;
+
+        final var previous = evaluator.evaluate(first + 1, 0, point, commonParams, viewParams, commonDerivatives,
+                viewDerivatives);
+        evaluator.evaluate(first, 0, point, commonParams, viewParams, commonDerivatives, viewDerivatives);
+        (common ? commonParams : viewParams)[position] += increase;
+        final var actual = evaluator.evaluate(first + 1, 0, point, commonParams, viewParams, commonDerivatives,
+                viewDerivatives);
+
+        // a new evaluator has no previous marker to be reused
+        final var expected = calibrator.createEvaluator(numViews, y).evaluate(first + 1, 0, point,
+                commonParams.clone(), viewParams.clone(), new double[COMMON_PARAMS], new double[VIEW_PARAMS]);
+        assertNotEquals(previous, actual);
+        assertEquals(expected, actual, 0.0);
+    }
+
+    /**
+     * Creates the inputs of the samples of a fitter, having one sample for each coordinate of each marker.
+     *
+     * @param x ideal markers, having one marker on each row.
+     * @return ideal markers, having one sample on each row.
+     * @throws WrongSizeException never, as sizes are positive.
+     */
+    private static Matrix createSampleInputs(final Matrix x) throws WrongSizeException {
+        final var result = new Matrix(x.getRows() * COORDINATES, COORDINATES);
+        for (var r = 0; r < result.getRows(); r++) {
+            result.setElementAt(r, 0, x.getElementAt(r / COORDINATES, 0));
+            result.setElementAt(r, 1, x.getElementAt(r / COORDINATES, 1));
+        }
+        return result;
+    }
+
+    /**
+     * Creates the values of the samples of a fitter, having one sample for each coordinate of each marker.
+     *
+     * @param y sampled markers, having one marker on each row.
+     * @return value of each sample.
+     */
+    private static double[] createSampleValues(final Matrix y) {
+        final var result = new double[y.getRows() * COORDINATES];
+        for (var r = 0; r < result.length; r++) {
+            result[r] = y.getElementAt(r / COORDINATES, r % COORDINATES);
+        }
+        return result;
+    }
+
+    /**
+     * Creates a block fitter of the function of an evaluator.
+     *
+     * @param evaluator   evaluator of the function being fitted.
+     * @param x           ideal markers, having one marker on each row.
+     * @param y           sampled markers, having one marker on each row.
+     * @param indexToView view of each marker.
+     * @param numViews    number of views.
+     * @param numCommon   number of common parameters.
+     * @return a fitter.
+     * @throws WrongSizeException never, as sizes are positive.
+     */
+    private static BlockLevenbergMarquardtMultiDimensionFitter createBlockFitter(
+            final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator, final Matrix x, final Matrix y,
+            final int[] indexToView, final int numViews, final int numCommon) throws WrongSizeException {
+        final var sampleBlocks = new int[y.getRows() * COORDINATES];
+        for (var r = 0; r < sampleBlocks.length; r++) {
+            sampleBlocks[r] = indexToView[r / COORDINATES];
+        }
+        final var blockSizes = new int[numViews];
+        Arrays.fill(blockSizes, VIEW_PARAMS);
+        return new BlockLevenbergMarquardtMultiDimensionFitter(evaluator, createSampleInputs(x),
+                createSampleValues(y), 1.0, numCommon, blockSizes, sampleBlocks);
+    }
+
+    /**
+     * Creates an evaluator for the dense fitter that expands the derivatives of a block evaluator.
+     *
+     * @param evaluator     block evaluator.
+     * @param indexToView   view of each marker.
+     * @param numCommon     number of common parameters.
+     * @param initialParams initial parameters, which are copied.
+     * @return a dense evaluator.
+     * @throws Exception if the evaluator cannot be stubbed.
+     */
+    private static LevenbergMarquardtMultiDimensionFunctionEvaluator createDenseEvaluator(
+            final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator, final int[] indexToView,
+            final int numCommon, final double[] initialParams) throws Exception {
+        final var dense = mock(LevenbergMarquardtMultiDimensionFunctionEvaluator.class, withSettings().stubOnly());
+        when(dense.getNumberOfDimensions()).thenReturn(COORDINATES);
+        when(dense.createInitialParametersArray()).thenReturn(initialParams.clone());
+        when(dense.evaluate(anyInt(), any(), any(), any())).thenAnswer(invocation -> {
+            final int r = invocation.getArgument(0);
+            final double[] point = invocation.getArgument(1);
+            final double[] params = invocation.getArgument(2);
+            final double[] derivatives = invocation.getArgument(3);
+            final var view = indexToView[r / COORDINATES];
+            final var viewStart = numCommon + VIEW_PARAMS * view;
+            final var commonDerivatives = new double[numCommon];
+            final var viewDerivatives = new double[VIEW_PARAMS];
+            final var value = evaluator.evaluate(r, view, point, Arrays.copyOf(params, numCommon),
+                    Arrays.copyOfRange(params, viewStart, viewStart + VIEW_PARAMS), commonDerivatives,
+                    viewDerivatives);
+            Arrays.fill(derivatives, 0.0);
+            System.arraycopy(commonDerivatives, 0, derivatives, 0, numCommon);
+            System.arraycopy(viewDerivatives, 0, derivatives, viewStart, VIEW_PARAMS);
+            return value;
+        });
+        return dense;
     }
 
     /**
