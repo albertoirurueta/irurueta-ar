@@ -6,6 +6,9 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Added xref:sfm/bundle-adjustment.adoc[bundle adjustment] of cameras and 3D points in `com.irurueta.ar.sfm`:
+  `InMemoryBundleAdjuster` refines them together by minimizing the reprojection error, keeping position, orientation and
+  scale, with optional refinement of intrinsic parameters, outlier rejection, covariances, progress and cancellation.
 * ⚡ `ErrorOptimizationCameraCalibrator` now fits with the block (Schur complement) Levenberg-Marquardt solver of
   `irurueta-numerical`, whose cost per pass grows linearly with the number of views: on one machine, a 500 views
   calibration of the circles pattern converged in 9.4 s. It converges about as often as the dense solver did, and

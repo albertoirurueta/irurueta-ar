@@ -98,6 +98,10 @@ family:
 |The two-views pipeline using a known baseline between both views to obtain metric scale.
 |===
 
+Each step of these pipelines takes the previous ones as exact. To refine all the cameras and points of a finished
+reconstruction together, run xref:sfm/bundle-adjustment.adoc[bundle adjustment] on them. The re-constructors do not run
+it themselves.
+
 NOTE: Images alone give geometry up to scale. A known baseline gives exact scale, with arbitrary position and
 orientation.
 

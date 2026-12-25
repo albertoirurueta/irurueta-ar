@@ -9,6 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added bundle adjustment of cameras and 3D points to `com.irurueta.ar.sfm`, which refines all of them together by
+  minimizing the squared distances between the 2D samples and the projections of the points, keeping position,
+  orientation and scale: `BundleAdjuster` and `InMemoryBundleAdjuster`; the input `BundleAdjusterInput`, readable by
+  groups of points, `InMemoryBundleAdjusterInput` and `BundleAdjusterPointGroup`; `BundleAdjusterConfiguration` and
+  `BundleAdjusterIntrinsicsMode` (fixed, shared or per view intrinsic parameters, held cameras and points, quality
+  scores, outliers and covariances); `BundleAdjusterResult` (errors, passes, covariances, outliers and undetermined
+  elements); and `BundleAdjusterListener` (progress). The adjustment can be cancelled, and the input is not modified
+  (#73).
 - Added the package `com.irurueta.ar.epipolar.rectification`, which computes the mappings that put corresponding points
   of two images on the same row, and the size of the rectified images, from a fundamental matrix, an essential matrix
   with intrinsic parameters or two cameras: `Rectifier` and `RectifierMethod`, `HartleyRectifier` (planar,
