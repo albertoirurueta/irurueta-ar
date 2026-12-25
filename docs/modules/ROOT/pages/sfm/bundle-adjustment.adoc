@@ -190,8 +190,10 @@ where stem:[\mathbf{n}_0] is the current direction from stem:[\mathbf{A}] to ste
 stem:[\mathbf{e}_1], stem:[\mathbf{e}_2] are orthonormal to it.
 
 The position and orientation of a held camera are not parameters of the solver, and held points keep their coordinates.
-Cameras are held with `setHeldViewIds`, and points with `setHeldPoints`, which takes their positions in the input. If
-outlier repetitions change which cameras are the references, the distance kept is the current one of the new pair.
+Cameras are held with `setHeldViewIds`, and points with `setHeldPoints`, which takes their positions in the input. The
+distance kept is always the one between the initial centers of the two cameras. If outlier repetitions leave one of them
+out, the next camera takes its place: the current centers and points are first scaled around the reference camera, which
+changes no projection, so that the new pair has its initial distance.
 
 == Intrinsic parameters
 
@@ -251,7 +253,9 @@ changes:
 * A camera needs usable samples of 6 different points. A camera held by the caller needs only 1, except with `PER_VIEW`.
 * A point needs 2 usable samples whose rays from the camera centers are not on the same line (their angle is over
   stem:[10^{-3}] radians). A held point needs only 1 sample and no parallax. Points at infinity are undetermined.
-* Only what is connected, through shared points, to the reference is kept. All held elements count as connected.
+* Cameras and points connected through shared points form a group. The group of the reference is kept. Any other group
+  is only kept if it has a held camera and another held element that fixes its scale: a second held camera with a
+  different center, or a held point away from the center of the held camera. Otherwise nothing would keep its scale.
 
 Held points are never reported as undetermined, and nor are held cameras when intrinsic parameters are fixed.
 
@@ -264,7 +268,8 @@ its errors are `NaN`, it has 0 passes and every camera and point keeps its initi
 `adjust` throws `IllegalArgumentException` if there are fewer than 2 views (8 with `PER_VIEW`) or no points, a view id is
 repeated, a camera cannot be decomposed, a sample names an unknown view or has no finite coordinates, a weight is
 negative or not finite, a held view or point does not exist, skewness is refined without `SHARED`, or there are not more
-coordinates than parameters. `InMemoryBundleAdjusterInput` itself rejects null elements, a repeated point instance and a
+coordinates than parameters, counting only the cameras and points with enough samples to take part.
+`InMemoryBundleAdjusterInput` itself rejects null elements, a repeated point instance and a
 sample whose point is not one of the given points.
 
 == Covariance

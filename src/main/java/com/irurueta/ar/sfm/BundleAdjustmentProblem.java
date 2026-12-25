@@ -56,6 +56,11 @@ final class BundleAdjustmentProblem {
     static final int MIN_SAMPLES_PER_HELD_POINT = 1;
 
     /**
+     * Minimum number of samples of different points of a view.
+     */
+    static final int MIN_SAMPLES_PER_VIEW = 6;
+
+    /**
      * Number of coordinates of a 3D point.
      */
     private static final int POINT_SIZE = 3;
@@ -321,6 +326,55 @@ final class BundleAdjustmentProblem {
     void reset() {
         Arrays.stream(views).forEach(AdjustedView::reset);
         System.arraycopy(initialPoints, 0, points, 0, points.length);
+    }
+
+    /**
+     * Gets the distance between the initial camera centres of two views.
+     *
+     * @param first  position of a view.
+     * @param second position of another view.
+     * @return distance between their initial centres.
+     */
+    double initialCentreDistance(final int first, final int second) {
+        return centreDistance(first, second, true);
+    }
+
+    /**
+     * Gets the distance between the current camera centres of two views.
+     *
+     * @param first  position of a view.
+     * @param second position of another view.
+     * @return distance between their current centres.
+     */
+    double currentCentreDistance(final int first, final int second) {
+        return centreDistance(first, second, false);
+    }
+
+    /**
+     * Scales the current camera centres and points around the current camera centre of a view, which keeps every
+     * projection among the scaled elements. Views and points held by the caller are never moved.
+     *
+     * @param reference  position of the view whose centre does not move.
+     * @param factor     factor applied to the distances to that centre.
+     * @param keptViews  indicates which other views are not moved.
+     * @param keptPoints indicates which other points are not moved.
+     */
+    void scaleAround(final int reference, final double factor, final boolean[] keptViews, final boolean[] keptPoints) {
+        final var around = new double[POINT_SIZE];
+        views[reference].getCenter(around);
+        for (var view = 0; view < views.length; view++) {
+            if (view != reference && !heldViews[view] && !keptViews[view]) {
+                views[view].scaleCenter(around, factor);
+            }
+        }
+        for (var point = 0; point < sourcePoints.length; point++) {
+            if (!heldPoints[point] && !keptPoints[point]) {
+                for (var i = 0; i < POINT_SIZE; i++) {
+                    final var offset = POINT_SIZE * point + i;
+                    points[offset] = around[i] + factor * (points[offset] - around[i]);
+                }
+            }
+        }
     }
 
     /**
@@ -766,39 +820,128 @@ final class BundleAdjustmentProblem {
     }
 
     /**
-     * Checks that there are more coordinates than parameters, assuming that all views take part, and all points having
-     * enough samples. Views are held and moved on a sphere as the references of an adjustment require.
+     * Checks that there are more coordinates than parameters, counting only the points and the views that have enough
+     * samples to take part, and the samples that join them. Views are held and moved on a sphere as the references of
+     * an adjustment require. If fewer than 2 views have enough samples, all views and all samples of the counted points
+     * are counted, since nothing can be adjusted anyway.
      *
      * @throws IllegalArgumentException if there are not more coordinates than parameters.
      */
     private void checkEnoughCoordinates() {
+        final var countedPoints = new boolean[sourcePoints.length];
         var numberOfPoints = 0;
-        var coordinates = 0;
-        final var countedHeldPoints = new boolean[heldPoints.length];
         for (var point = 0; point < sourcePoints.length; point++) {
             final var count = getEndSample(point) - getFirstSample(point);
             final var minimum = heldPoints[point] ? MIN_SAMPLES_PER_HELD_POINT : MIN_SAMPLES_PER_POINT;
             if (count >= minimum && !isUndetermined(point)) {
-                countedHeldPoints[point] = heldPoints[point];
+                countedPoints[point] = true;
                 numberOfPoints++;
-                coordinates += SAMPLE_SIZE * count;
             }
         }
 
-        final var references = heldViews.clone();
-        var numberOfHeldViews = configuration.getHeldViewIds().size();
+        final var countedViews = findViewsWithEnoughSamples(countedPoints);
+        var numberOfViews = 0;
+        for (final var counted : countedViews) {
+            if (counted) {
+                numberOfViews++;
+            }
+        }
+        if (numberOfViews < MIN_VIEWS) {
+            Arrays.fill(countedViews, true);
+            numberOfViews = views.length;
+        }
+
+        var coordinates = 0;
+        for (var sample = 0; sample < numberOfSamples; sample++) {
+            if (countedViews[sampleViews[sample]] && countedPoints[samplePoints[sample]]) {
+                coordinates += SAMPLE_SIZE;
+            }
+        }
+
+        final var references = new boolean[views.length];
+        var numberOfHeldViews = 0;
+        var firstView = -1;
+        for (var view = 0; view < views.length; view++) {
+            if (countedViews[view]) {
+                firstView = firstView < 0 ? view : firstView;
+                references[view] = heldViews[view];
+                if (heldViews[view]) {
+                    numberOfHeldViews++;
+                }
+            }
+        }
         if (numberOfHeldViews == 0) {
-            references[0] = true;
+            references[firstView] = true;
             numberOfHeldViews = 1;
         }
-        final var movingViews = views.length - numberOfHeldViews;
+        final var countedHeldPoints = new boolean[heldPoints.length];
+        for (var point = 0; point < heldPoints.length; point++) {
+            countedHeldPoints[point] = heldPoints[point] && countedPoints[point];
+        }
+        final var movingViews = numberOfViews - numberOfHeldViews;
         final var sphereViews = movingViews > 0 && !fixesScale(references, countedHeldPoints) ? 1 : 0;
 
-        final var parameters = countParameters(movingViews - sphereViews, sphereViews, views.length, numberOfPoints);
+        final var parameters = countParameters(movingViews - sphereViews, sphereViews, numberOfViews, numberOfPoints);
         if (coordinates <= parameters) {
             throw new IllegalArgumentException("there must be more coordinates than parameters, but there are "
                     + coordinates + " coordinates and " + parameters + " parameters");
         }
+    }
+
+    /**
+     * Finds the views that have samples of enough different points to take part: 6, or 1 for a view held by the
+     * caller whose own intrinsic parameters are not refined.
+     *
+     * @param countedPoints indicates which points have enough samples.
+     * @return a new array indicating which views have enough samples.
+     */
+    private boolean[] findViewsWithEnoughSamples(final boolean[] countedPoints) {
+        final var counts = new int[views.length];
+        final var lastPoints = new int[views.length];
+        Arrays.fill(lastPoints, -1);
+        // samples of a point are contiguous, so remembering the last one counted is enough to count different points
+        for (var sample = 0; sample < numberOfSamples; sample++) {
+            final var view = sampleViews[sample];
+            final var point = samplePoints[sample];
+            if (countedPoints[point] && lastPoints[view] != point) {
+                lastPoints[view] = point;
+                counts[view]++;
+            }
+        }
+
+        final var result = new boolean[views.length];
+        for (var view = 0; view < views.length; view++) {
+            final var needsOne = heldViews[view] && getNumberOfViewIntrinsics() == 0;
+            result[view] = counts[view] >= (needsOne ? 1 : MIN_SAMPLES_PER_VIEW);
+        }
+        return result;
+    }
+
+    /**
+     * Gets the distance between the camera centres of two views.
+     *
+     * @param first   position of a view.
+     * @param second  position of another view.
+     * @param initial true to use the initial centres, false to use the current ones.
+     * @return distance between both centres.
+     */
+    private double centreDistance(final int first, final int second, final boolean initial) {
+        final var firstCentre = new double[POINT_SIZE];
+        final var secondCentre = new double[POINT_SIZE];
+        if (initial) {
+            views[first].getInitialCenter(firstCentre);
+            views[second].getInitialCenter(secondCentre);
+        } else {
+            views[first].getCenter(firstCentre);
+            views[second].getCenter(secondCentre);
+        }
+
+        var squaredDistance = 0.0;
+        for (var i = 0; i < POINT_SIZE; i++) {
+            final var difference = firstCentre[i] - secondCentre[i];
+            squaredDistance += difference * difference;
+        }
+        return Math.sqrt(squaredDistance);
     }
 
     /**

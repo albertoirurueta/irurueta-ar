@@ -440,6 +440,30 @@ final class AdjustedView {
     }
 
     /**
+     * Gets the initial camera centre, the one of the input camera.
+     *
+     * @param result array of length 3 where the centre is stored.
+     */
+    void getInitialCenter(final double[] result) {
+        System.arraycopy(initialCenter, 0, result, 0, SIZE);
+    }
+
+    /**
+     * Moves the current camera centre along the line that joins it with a fixed position, multiplying its distance to
+     * that position by a factor. The rotation is not changed, so that scaling all centres and points around the same
+     * position by the same factor keeps every projection.
+     *
+     * @param around array of length 3 with the fixed position.
+     * @param factor factor applied to the distance.
+     */
+    void scaleCenter(final double[] around, final double factor) {
+        for (var i = 0; i < SIZE; i++) {
+            center[i] = around[i] + factor * (center[i] - around[i]);
+        }
+        cacheValid = false;
+    }
+
+    /**
      * Gets the current intrinsic parameters.
      *
      * @param result array of length 5 where the intrinsic parameters are stored.

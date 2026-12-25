@@ -315,22 +315,47 @@ class ParticipationSelectorTest {
     }
 
     /**
-     * A group of views with a held view is connected to the other held views.
+     * A separate group of views with a single held view does not take part, because nothing would keep its scale.
      *
      * @throws ReconstructionException if the input cannot be read.
      */
     @Test
-    void select_whenSeparateGroupHasHeldView_keepsIt() throws ReconstructionException {
+    void select_whenSeparateGroupHasOneHeldView_leavesItOut() throws ReconstructionException {
         final var scene = scene();
         final var first = scene.addCamera(AZIMUTH, ELEVATION, 0.0);
         final var second = scene.addCamera(OTHER_AZIMUTH, ELEVATION, 0.0);
-        IntStream.range(0, MIN_SAMPLES).forEach(i -> scene.addPoint(first, second));
+        final var points = IntStream.range(0, MIN_SAMPLES).map(i -> scene.addPoint(first, second)).toArray();
 
         final var selection = select(problem(scene, holding(0, first)));
 
+        assertFalse(selection.isViewUsed(first));
+        assertFalse(selection.isViewUsed(second));
+        assertTrue(Arrays.stream(points).noneMatch(selection::isPointUsed));
+        assertTrue(selection.isViewUsed(THIRD));
+        // the held view of the other group does not fix the scale of the reference group
+        assertEquals(1, selection.getSphereView());
+    }
+
+    /**
+     * A separate group of views takes part when two of its views, with different centres, are held.
+     *
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    @Test
+    void select_whenSeparateGroupHasTwoHeldViews_keepsIt() throws ReconstructionException {
+        final var scene = scene();
+        final var first = scene.addCamera(AZIMUTH, ELEVATION, 0.0);
+        final var second = scene.addCamera(OTHER_AZIMUTH, ELEVATION, 0.0);
+        final var points = IntStream.range(0, MIN_SAMPLES).map(i -> scene.addPoint(first, second)).toArray();
+
+        final var selection = select(problem(scene, holding(0, first, second)));
+
         assertTrue(selection.isViewUsed(first));
         assertTrue(selection.isViewUsed(second));
+        assertTrue(Arrays.stream(points).allMatch(selection::isPointUsed));
         assertTrue(selection.isViewUsed(THIRD));
+        assertEquals(0, selection.getReferenceView());
+        assertEquals(1, selection.getSphereView());
     }
 
     /**

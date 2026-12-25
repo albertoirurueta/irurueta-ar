@@ -28,24 +28,33 @@ import java.util.Arrays;
  * point needs 1 usable sample and no parallax, and a view held by the caller needs 1 usable sample unless its own
  * intrinsic parameters are refined.
  * <p>
- * Then only what is connected, through shared points, to the reference is kept. All held elements are considered to be
- * connected among them and are the reference. Without held elements the reference is the first view that takes part.
+ * Views and points connected through shared points form a group. The reference group is the one of the first held
+ * view that takes part, or else of the first held point, or else of the first view. Any other group only takes part if
+ * it has a held view and another held element that fixes its scale (a second held view with a different centre, or a
+ * held point away from the centre of the held view), since nothing else would keep its scale.
  * <p>
- * The first held view that takes part, or the first view that takes part if none is held, has its pose held. If the
- * held elements do not fix the scale, the next view (in input order, starting again after the last one) whose centre is
- * not the one of that reference keeps its distance to it.
+ * The first held view of the reference group, or its first view if none is held, has its pose held. If the held
+ * elements of the reference group do not fix its scale, the next view of that group (in input order, starting again
+ * after the last one) whose centre is not the one of that reference keeps its distance to it. That distance is the one
+ * between their initial centres: if a later adjustment needs another pair of views, the current centres and points are
+ * first scaled around the reference so that the new pair has its initial distance.
  */
 final class ParticipationSelector {
 
     /**
      * Minimum number of samples of different points of a view.
      */
-    static final int MIN_SAMPLES_PER_VIEW = 6;
+    static final int MIN_SAMPLES_PER_VIEW = BundleAdjustmentProblem.MIN_SAMPLES_PER_VIEW;
 
     /**
      * Minimum angle, in radians, between two of the rays of a point that is not held.
      */
     static final double MIN_PARALLAX = 1e-3;
+
+    /**
+     * Relative difference between two distances below which they have the same scale.
+     */
+    private static final double SAME_SCALE_TOLERANCE = 1e-12;
 
     /**
      * Value used when there is no view or point.
@@ -104,9 +113,9 @@ final class ParticipationSelector {
         }
 
         removeUnderDetermined(usable, views, points);
-        removeDisconnected(usable, views, points);
+        final var inReference = removeDisconnected(usable, views, points);
 
-        return chooseReferences(usable, views, points);
+        return chooseReferences(usable, views, points, inReference);
     }
 
     /**
@@ -268,13 +277,16 @@ final class ParticipationSelector {
     }
 
     /**
-     * Removes the views and points that are not connected to the reference.
+     * Removes the views and points of the groups that cannot take part. A group is a set of views and points connected
+     * through shared points. The reference group always takes part, and any other group only does if its own held
+     * elements fix its scale.
      *
      * @param usable indicates which samples are usable.
      * @param views  indicates which views take part, and is updated.
      * @param points indicates which points take part, and is updated.
+     * @return which views, followed by which points, belong to the reference group.
      */
-    private void removeDisconnected(final boolean[] usable, final boolean[] views, final boolean[] points) {
+    private boolean[] removeDisconnected(final boolean[] usable, final boolean[] views, final boolean[] points) {
         // nodes are the views followed by the points
         final var parents = new int[views.length + points.length];
         Arrays.setAll(parents, i -> i);
@@ -286,55 +298,94 @@ final class ParticipationSelector {
             }
         }
 
-        final var held = joinHeld(parents, views, points);
-        final var reference = held != NONE ? held : firstTrue(views);
+        final var inReference = new boolean[parents.length];
+        final var reference = findReferenceNode(views, points);
         if (reference == NONE) {
             // no view takes part, hence neither does any point
-            return;
+            return inReference;
         }
 
-        final var root = find(parents, reference);
+        final var referenceRoot = find(parents, reference);
+        final var keptRoots = new boolean[parents.length];
+        keptRoots[referenceRoot] = true;
+        final var examinedRoots = new boolean[parents.length];
+        examinedRoots[referenceRoot] = true;
         for (var view = 0; view < views.length; view++) {
-            views[view] = views[view] && find(parents, view) == root;
+            final var root = find(parents, view);
+            if (views[view] && problem.isViewHeld(view) && !examinedRoots[root]) {
+                examinedRoots[root] = true;
+                keptRoots[root] = fixesOwnScale(parents, root, views, points);
+            }
         }
-        for (var point = 0; point < points.length; point++) {
-            points[point] = points[point] && find(parents, views.length + point) == root;
+
+        for (var node = 0; node < parents.length; node++) {
+            final var root = find(parents, node);
+            inReference[node] = root == referenceRoot;
+            if (node < views.length) {
+                views[node] = views[node] && keptRoots[root];
+            } else {
+                points[node - views.length] = points[node - views.length] && keptRoots[root];
+            }
         }
+        return inReference;
     }
 
     /**
-     * Connects all held elements that take part.
+     * Finds the element whose group is the reference: the first held view that takes part, or else the first held
+     * point that takes part, or else the first view that takes part.
      *
-     * @param parents union-find forest of views followed by points.
-     * @param views   indicates which views take part.
-     * @param points  indicates which points take part.
-     * @return node of one of the held elements, or {@link #NONE} if no held element takes part.
+     * @param views  indicates which views take part.
+     * @param points indicates which points take part.
+     * @return node of the element, or {@link #NONE} if no view takes part.
      */
-    private int joinHeld(final int[] parents, final boolean[] views, final boolean[] points) {
-        var held = NONE;
-        for (var node = 0; node < parents.length; node++) {
-            final var isHeld = node < views.length
-                    ? views[node] && problem.isViewHeld(node)
-                    : points[node - views.length] && problem.isPointHeld(node - views.length);
-            if (isHeld) {
-                if (held != NONE) {
-                    union(parents, held, node);
-                }
-                held = node;
+    private int findReferenceNode(final boolean[] views, final boolean[] points) {
+        for (var view = 0; view < views.length; view++) {
+            if (views[view] && problem.isViewHeld(view)) {
+                return view;
             }
         }
-        return held;
+        for (var point = 0; point < points.length; point++) {
+            if (points[point] && problem.isPointHeld(point)) {
+                return views.length + point;
+            }
+        }
+        return firstTrue(views);
+    }
+
+    /**
+     * Indicates whether the held elements of a group fix its position, orientation and scale by themselves.
+     *
+     * @param parents union-find forest of views followed by points.
+     * @param root    root of the group.
+     * @param views   indicates which views take part.
+     * @param points  indicates which points take part.
+     * @return true if the group has a held view and another held element that fixes the scale with it.
+     */
+    private boolean fixesOwnScale(
+            final int[] parents, final int root, final boolean[] views, final boolean[] points) {
+        final var viewsHeld = new boolean[views.length];
+        for (var view = 0; view < views.length; view++) {
+            viewsHeld[view] = views[view] && problem.isViewHeld(view) && find(parents, view) == root;
+        }
+        final var pointsHeld = new boolean[points.length];
+        for (var point = 0; point < points.length; point++) {
+            pointsHeld[point] = points[point] && problem.isPointHeld(point)
+                    && find(parents, views.length + point) == root;
+        }
+        return problem.fixesScale(viewsHeld, pointsHeld);
     }
 
     /**
      * Chooses the references, checks that there is enough data and, if so, configures the views.
      *
-     * @param usable indicates which samples are usable.
-     * @param views  indicates which views take part.
-     * @param points indicates which points take part.
+     * @param usable      indicates which samples are usable.
+     * @param views       indicates which views take part.
+     * @param points      indicates which points take part.
+     * @param inReference indicates which views, followed by which points, belong to the reference group.
      * @return the selection.
      */
-    private Selection chooseReferences(final boolean[] usable, final boolean[] views, final boolean[] points) {
+    private Selection chooseReferences(
+            final boolean[] usable, final boolean[] views, final boolean[] points, final boolean[] inReference) {
         final var samples = new boolean[usable.length];
         var numberOfSamples = 0;
         for (var sample = 0; sample < samples.length; sample++) {
@@ -361,15 +412,28 @@ final class ParticipationSelector {
             return new Selection(views, points, samples);
         }
 
-        var reference = firstTrue(viewsHeld);
+        // the scale of the reference group is fixed by its own held elements, or else by a view on the sphere
+        final var referenceViews = new boolean[views.length];
+        final var referenceViewsHeld = new boolean[views.length];
+        for (var view = 0; view < views.length; view++) {
+            referenceViews[view] = views[view] && inReference[view];
+            referenceViewsHeld[view] = viewsHeld[view] && inReference[view];
+        }
+        final var referencePointsHeld = new boolean[points.length];
+        for (var point = 0; point < points.length; point++) {
+            referencePointsHeld[point] = pointsHeld[point] && inReference[views.length + point];
+        }
+
+        var reference = firstTrue(referenceViewsHeld);
         if (reference == NONE) {
-            reference = firstTrue(views);
+            reference = firstTrue(referenceViews);
             viewsHeld[reference] = true;
+            referenceViewsHeld[reference] = true;
         }
 
         var sphereView = NONE;
-        if (!problem.fixesScale(viewsHeld, pointsHeld)) {
-            sphereView = findSphereView(reference, views, viewsHeld);
+        if (!problem.fixesScale(referenceViewsHeld, referencePointsHeld)) {
+            sphereView = findSphereView(reference, referenceViews, viewsHeld);
             if (sphereView == NONE) {
                 return new Selection(views, points, samples);
             }
@@ -386,8 +450,44 @@ final class ParticipationSelector {
             return new Selection(views, points, samples);
         }
 
+        if (sphereView != NONE) {
+            restoreInitialScale(reference, sphereView, views, points, inReference);
+        }
         configureViews(views, viewsHeld, reference, sphereView);
         return new Selection(views, points, samples, reference, sphereView, commonParameters);
+    }
+
+    /**
+     * Makes the distance between the reference view and the view on the sphere the one of their initial centres. It
+     * only differs when one of them has replaced, after some adjustment, the view that kept the scale before. The
+     * current centres and points are then scaled around the centre of the reference view, which keeps every projection,
+     * except the elements of the other groups that take part, whose scale is fixed by their own held elements.
+     *
+     * @param reference   position of the reference view.
+     * @param sphereView  position of the view on the sphere.
+     * @param views       indicates which views take part.
+     * @param points      indicates which points take part.
+     * @param inReference indicates which views, followed by which points, belong to the reference group.
+     */
+    private void restoreInitialScale(
+            final int reference, final int sphereView, final boolean[] views, final boolean[] points,
+            final boolean[] inReference) {
+        final var initial = problem.initialCentreDistance(reference, sphereView);
+        final var current = problem.currentCentreDistance(reference, sphereView);
+        final var factor = initial / current;
+        if (!Double.isFinite(factor) || factor <= 0.0 || Math.abs(factor - 1.0) <= SAME_SCALE_TOLERANCE) {
+            return;
+        }
+
+        final var keptViews = new boolean[views.length];
+        for (var view = 0; view < views.length; view++) {
+            keptViews[view] = views[view] && !inReference[view];
+        }
+        final var keptPoints = new boolean[points.length];
+        for (var point = 0; point < points.length; point++) {
+            keptPoints[point] = points[point] && !inReference[views.length + point];
+        }
+        problem.scaleAround(reference, factor, keptViews, keptPoints);
     }
 
     /**

@@ -257,6 +257,31 @@ class InMemoryBundleAdjusterTest {
     private static final double MAX_DISPERSION_RATIO = 1.5;
 
     /**
+     * Number of points seen only by the cameras of a separate group.
+     */
+    private static final int SEPARATE_POINTS = 40;
+
+    /**
+     * Smallest number of points that two views can adjust.
+     */
+    private static final int MINIMAL_POINTS = 6;
+
+    /**
+     * Number of samples kept in the second view, of which some are displaced.
+     */
+    private static final int KEPT_SAMPLES = 8;
+
+    /**
+     * Number of displaced samples of the second view, which leave it with too few samples.
+     */
+    private static final int DISPLACED_SAMPLES = 3;
+
+    /**
+     * Displacement, in pixels, of the displaced samples of the second view.
+     */
+    private static final double LARGE_DISPLACEMENT = 50.0;
+
+    /**
      * Checks that a new adjuster has the default configuration, no listener and is not locked.
      */
     @Test
@@ -729,6 +754,84 @@ class InMemoryBundleAdjusterTest {
 
         assertTrue(result.isConverged());
         assertEquals(0.0, result.getFinalError(), NULL_ERROR);
+        assertDistanceKept(input, result, 0, 2);
+    }
+
+    /**
+     * Checks that a group of cameras that shares no points with the reference, and has a single held camera, is left
+     * out, because nothing would keep its scale, and that the scale of the rest is kept.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjust_whenHeldViewsShareNoPoints_leavesOutTheGroupWithoutScale() throws Exception {
+        final var scene = BundleAdjustmentScene.builder().build();
+        final var held = scene.addCamera(-0.4, 0.2, 0.0);
+        final var other1 = scene.addCamera(0.4, -0.2, 0.0);
+        final var other2 = scene.addCamera(0.1, 0.3, 0.2);
+        for (var i = 0; i < SEPARATE_POINTS; i++) {
+            scene.addPoint(held, other1, other2);
+        }
+        final var input = scene.createInput();
+        final var configuration = BundleAdjusterConfiguration.make().setCovariancesKept(true)
+                .setHeldViewIds(Set.of(BundleAdjustmentScene.viewId(0), BundleAdjustmentScene.viewId(held)));
+
+        final var result = adjust(configuration, input);
+
+        assertTrue(result.isConverged());
+        assertTrue(result.isCovarianceAvailable());
+        assertEquals(Set.of(BundleAdjustmentScene.viewId(other1), BundleAdjustmentScene.viewId(other2)),
+                result.getUndeterminedViewIds());
+        assertEquals(SEPARATE_POINTS, result.getUndeterminedPoints().size());
+        assertDistanceKept(input, result, 0, 1);
+        assertPoints(scene.getTruePoints().subList(0, POINTS), result, RECOVERY_TOLERANCE);
+    }
+
+    /**
+     * Checks that a camera without samples does not make the input invalid: it is reported as undetermined.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjust_whenCameraHasNoSamples_reportsItUndetermined() throws Exception {
+        final var scene = BundleAdjustmentScene.builder().views(2).points(MINIMAL_POINTS).build();
+        final var withoutSamples = scene.addCamera(0.3, 0.1, 0.0);
+        final var input = scene.createInput();
+
+        final var result = adjust(BundleAdjusterConfiguration.make(), input);
+
+        assertTrue(result.isConverged());
+        assertEquals(Set.of(BundleAdjustmentScene.viewId(withoutSamples)), result.getUndeterminedViewIds());
+        assertCameraEquals(input.cameras().get(withoutSamples).getCamera(),
+                result.getCameras().get(withoutSamples).getCamera(), 0.0);
+    }
+
+    /**
+     * Checks that, when outliers leave the second view without enough samples, the next view keeps the scale with the
+     * initial distance between its centre and the one of the first view.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjust_whenScaleViewLeftOutAfterOutliers_keepsInitialDistanceOfNewPair() throws Exception {
+        final var input = noisyScene().createInput();
+        final var secondViewId = BundleAdjustmentScene.viewId(1);
+        final var ofSecondView = input.samples().stream().filter(sample -> sample.getViewId() == secondViewId)
+                .toList();
+        final var samples = new ArrayList<>(input.samples());
+        samples.removeAll(ofSecondView.subList(KEPT_SAMPLES, ofSecondView.size()));
+        ofSecondView.subList(0, DISPLACED_SAMPLES)
+                .forEach(sample -> move(sample, LARGE_DISPLACEMENT, -LARGE_DISPLACEMENT));
+
+        final var result = new InMemoryBundleAdjuster(BundleAdjusterConfiguration.make().setOutliersIgnored(true))
+                .adjust(new InMemoryBundleAdjusterInput(input.cameras(), input.points(), samples));
+
+        assertTrue(result.isConverged());
+        assertEquals(Set.of(secondViewId), result.getUndeterminedViewIds());
+        assertTrue(result.getOutliers().containsAll(ofSecondView.subList(0, DISPLACED_SAMPLES)));
+        assertCameraEquals(input.cameras().getFirst().getCamera(), result.getCameras().getFirst().getCamera(),
+                KEPT_TOLERANCE);
+        assertCameraEquals(input.cameras().get(1).getCamera(), result.getCameras().get(1).getCamera(), 0.0);
         assertDistanceKept(input, result, 0, 2);
     }
 
