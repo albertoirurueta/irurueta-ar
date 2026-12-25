@@ -161,3 +161,6 @@ in this list.
   _International Journal of Computer Vision_, 35(2), 115-127, 1999.
 . [[ref-fusiello-2000]] A. Fusiello, E. Trucco and A. Verri. "https://doi.org/10.1007/s001380050120[A compact algorithm for
   rectification of stereo pairs]". _Machine Vision and Applications_, 12(1), 16-22, 2000.
+. [[ref-triggs-2000]] B. Triggs, P. F. McLauchlan, R. I. Hartley and A. W. Fitzgibbon. "https://doi.org/10.1007/3-540-44480-7_21[Bundle
+  Adjustment - A Modern Synthesis]". _Vision Algorithms: Theory and Practice_, Lecture Notes in Computer Science,
+  Vol. 1883, Springer, 298-372, 2000.

@@ -13,4 +13,5 @@
 ** xref:calibration/camera-calibration.adoc[]
 * Structure from Motion
 ** xref:sfm/structure-from-motion.adoc[]
+** xref:sfm/bundle-adjustment.adoc[]
 * xref:reference.adoc[]

@@ -1,0 +1,601 @@
+= Bundle adjustment
+:stem: latexmath
+:description: How irurueta-ar refines all cameras and 3D points together by minimizing the reprojection error, with a sparse Levenberg-Marquardt solver, keeping position, orientation and scale.
+:keywords: bundle adjustment, reprojection error, Levenberg-Marquardt, Schur complement, structure from motion, gauge freedom, outliers, covariance, InMemoryBundleAdjuster
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+A xref:sfm/structure-from-motion.adoc[reconstruction] is built one step at a time: a pair of cameras, then
+triangulated points, then further cameras resected against them. Each step takes the previous ones as exact, so errors
+accumulate. Bundle adjustment corrects all cameras and 3D points together, so that the projections of the points are as
+close as possible to the observed 2D samples xref:reference.adoc#ref-triggs-2000[Triggs et al., 2000].
+
+`com.irurueta.ar.sfm.InMemoryBundleAdjuster` does it for data held in memory. It is a standalone step: the sparse
+re-constructors do not run it, so call it on their results when you need it.
+
+image::sfm/bundle-of-rays.svg[Rays from two cameras to 3D points and the reprojection errors on each image,660,role=text-center]
+
+The input is a list of `EstimatedCamera` (one per view), a list of `ReconstructedPoint3D`, and a list of `Sample2D`,
+each naming its view id and the *instance* of its point. The input is never modified: the result holds new objects, in
+the order of the input.
+
+== Projection model
+
+A camera has intrinsic parameters stem:[(f_x, f_y, p_x, p_y, s)] (focal lengths, principal point and skewness), a
+rotation and a center. The solver does not move the rotation itself, but an increment stem:[\mathbf{d}] on top of the
+current rotation stem:[\mathbf{R}_0]:
+
+[stem]
+++++
+\mathbf{R}(\mathbf{d}) = \exp([\mathbf{d}]_\times)\,\mathbf{R}_0
+++++
+
+so stem:[\mathbf{d}] has 3 components and no constraint. A point stem:[\mathbf{X}] is expressed in the coordinates of a
+camera with center stem:[\mathbf{C}] and projected as
+
+[stem]
+++++
+\mathbf{q} = \mathbf{R}(\mathbf{d})\,(\mathbf{X} - \mathbf{C}),\qquad
+a = \frac{q_1}{q_3},\quad b = \frac{q_2}{q_3},\qquad
+\hat u = f_x a + s\,b + p_x,\quad \hat v = f_y b + p_y
+++++
+
+== Reprojection error and cost
+
+Sample stem:[i] observes point stem:[j(i)] in camera stem:[k(i)] at stem:[\mathbf{m}_i = (u_i, v_i)]. Its residual is
+stem:[\mathbf{r}_i = \mathbf{m}_i - \hat{\mathbf{m}}_i], and the adjustment minimizes the weighted sum of squared
+distances
+
+[stem]
+++++
+\chi^2 = \sum_{i=1}^{n} w_i \, \lVert \mathbf{r}_i \rVert^2
+++++
+
+The weight stem:[w_i] is 1, or the quality score of the sample when `qualityScoresUsed` is set. A sample with weight 0
+is ignored.
+
+The errors reported by the result are root mean squares per coordinate, in pixels, over the samples used by the last
+adjustment:
+
+[stem]
+++++
+\varepsilon = \sqrt{\frac{\sum_i w_i\,\lVert \mathbf{r}_i \rVert^2}{2 \sum_i w_i}}
+++++
+
+With noise of standard deviation stem:[\sigma] on each coordinate, the expected final error is
+stem:[\sigma\sqrt{\nu / (2n)}], where stem:[\nu = 2n - p] is the number of degrees of freedom and stem:[p] the number of
+free parameters.
+
+== Jacobian blocks
+
+The derivatives of a residual are obtained analytically. With
+stem:[\mathbf{J}_q = \partial \hat{\mathbf{m}} / \partial \mathbf{q}],
+
+[stem]
+++++
+\mathbf{J}_q = \begin{pmatrix}
+\dfrac{f_x}{q_3} & \dfrac{s}{q_3} & -\dfrac{f_x a + s\,b}{q_3} \\[2ex]
+0 & \dfrac{f_y}{q_3} & -\dfrac{f_y\,b}{q_3}
+\end{pmatrix}
+++++
+
+[stem]
+++++
+\frac{\partial \hat{\mathbf{m}}}{\partial \mathbf{d}} = -\mathbf{J}_q\,[\mathbf{q}]_\times\,\mathbf{J}_l(\mathbf{d}),\qquad
+\frac{\partial \hat{\mathbf{m}}}{\partial \mathbf{C}} = -\mathbf{J}_q\,\mathbf{R},\qquad
+\frac{\partial \hat{\mathbf{m}}}{\partial \mathbf{X}} = \mathbf{J}_q\,\mathbf{R}
+++++
+
+where stem:[\mathbf{J}_l] is the left Jacobian of SO(3), with stem:[\theta = \lVert \mathbf{d} \rVert]:
+
+[stem]
+++++
+\mathbf{J}_l(\mathbf{d}) = \mathbf{I} + \frac{1 - \cos\theta}{\theta^2}[\mathbf{d}]_\times
++ \frac{\theta - \sin\theta}{\theta^3}[\mathbf{d}]_\times^2
+++++
+
+and, when intrinsic parameters are refined, the derivatives with respect to stem:[(f_x, f_y, p_x, p_y, s)] are
+
+[stem]
+++++
+\frac{\partial \hat u}{\partial \mathbf{k}} = (a, 0, 1, 0, b),\qquad
+\frac{\partial \hat v}{\partial \mathbf{k}} = (0, b, 0, 1, 0)
+++++
+
+== Normal equations and Schur complement
+
+Each sample involves one camera and one point, so most of the Jacobian is zero.
+
+image::sfm/bundle-adjustment-blocks.svg[Sparsity of the Jacobian and of the normal matrix for 3 cameras and 4 points,690,role=text-center]
+
+Splitting the increments into camera parameters stem:[\boldsymbol{\delta}_c] (poses and intrinsics) and point
+parameters stem:[\boldsymbol{\delta}_p], the normal equations of one step are
+
+[stem]
+++++
+\begin{pmatrix} \mathbf{U} & \mathbf{W} \\ \mathbf{W}^{T} & \mathbf{V} \end{pmatrix}
+\begin{pmatrix} \boldsymbol{\delta}_c \\ \boldsymbol{\delta}_p \end{pmatrix} =
+\begin{pmatrix} \mathbf{b}_c \\ \mathbf{b}_p \end{pmatrix},\qquad
+\begin{pmatrix} \mathbf{b}_c \\ \mathbf{b}_p \end{pmatrix} = \mathbf{J}^{T}\boldsymbol{\Omega}\,\mathbf{r}
+++++
+
+with stem:[\boldsymbol{\Omega}] the diagonal matrix of the weights. stem:[\mathbf{V}] is block diagonal, with one
+stem:[3 \times 3] block stem:[\mathbf{V}_j] per point, so it is cheap to invert. Eliminating the points leaves the
+reduced camera system (the Schur complement of stem:[\mathbf{V}]):
+
+[stem]
+++++
+\Big(\mathbf{U} - \sum_j \mathbf{W}_j\,\mathbf{V}_j^{-1}\,\mathbf{W}_j^{T}\Big)\,\boldsymbol{\delta}_c
+= \mathbf{b}_c - \sum_j \mathbf{W}_j\,\mathbf{V}_j^{-1}\,\mathbf{b}_j
+++++
+
+and each point is then obtained on its own by back substitution:
+
+[stem]
+++++
+\boldsymbol{\delta}_j = \mathbf{V}_j^{-1}\,(\mathbf{b}_j - \mathbf{W}_j^{T}\,\boldsymbol{\delta}_c)
+++++
+
+image::sfm/reduced-camera-system.svg[Elimination of the points into the reduced camera system and back substitution,690,role=text-center]
+
+The cost of a pass grows linearly with the number of points and samples. The reduced system is solved as a dense matrix,
+whose size grows with the number of cameras. This is done by `BlockLevenbergMarquardtGroupFitter` of
+`irurueta-numerical`.
+
+== Damping and convergence
+
+The solver uses Levenberg-Marquardt damping: the diagonal elements of stem:[\mathbf{U}] and of each
+stem:[\mathbf{V}_j] are multiplied by stem:[1 + \lambda]. stem:[\lambda] starts at stem:[10^{-3}], is divided by 10
+after a step that reduces the error and multiplied by 10 after a step that does not, which is then discarded.
+
+A step counts towards convergence when the reduced chi square stem:[\chi^2_\nu = \chi^2 / \nu] it gives differs from
+the best one so far by less than stem:[\max(\tau, \tau\,\chi^2_\nu)], where stem:[\tau] is `convergenceTolerance`
+(an absolute tolerance, in squared pixels, while stem:[\chi^2_\nu] is below 1, and a relative one above it). The fit
+converges after 4 such steps, and fails after `maxIterations` steps, or if the equations become singular.
+
+`getNumberOfPasses()` counts the passes of the solver over the samples, added over all the fits of an adjustment. The
+additional fit which computes covariances is not counted.
+
+If a fit does not converge, `isConverged()` is false. The result then has the adjusted values only if their weighted sum
+of squared distances is not higher than the one of the initial values, over the same samples. Otherwise it has the
+initial values.
+
+== Position, orientation and scale
+
+Images do not fix the position, the orientation or the scale of a reconstruction: moving, rotating or scaling all
+cameras and points together leaves every projection unchanged. These 7 degrees of freedom are removed as follows.
+
+* The pose (rotation and center) of a *reference camera* is held. It is the first camera, in input order, that is held
+  by the caller and takes part; without any, the first camera that takes part.
+* If the elements held by the caller already fix the scale (two held cameras with different centers, or a held camera
+  and a held point away from its center), nothing else is done.
+* Otherwise the next camera, in input order and wrapping around, whose center differs from the reference one keeps its
+  distance stem:[\rho] to it. Its center stem:[\mathbf{C}] moves on a sphere around the reference center
+  stem:[\mathbf{A}], with 2 parameters instead of 3, so no rescaling is needed afterwards:
+
+[stem]
+++++
+\mathbf{C}(t_1, t_2) = \mathbf{A} + \rho\,\mathbf{n},\qquad
+\mathbf{n} = \frac{\mathbf{m}}{\lVert\mathbf{m}\rVert},\quad
+\mathbf{m} = \mathbf{n}_0 + t_1\mathbf{e}_1 + t_2\mathbf{e}_2
+++++
+
+[stem]
+++++
+\frac{\partial \mathbf{C}}{\partial t_k} = \frac{\rho}{\lVert\mathbf{m}\rVert}\,(\mathbf{I} - \mathbf{n}\mathbf{n}^{T})\,\mathbf{e}_k,
+\qquad k = 1, 2
+++++
+
+where stem:[\mathbf{n}_0] is the current direction from stem:[\mathbf{A}] to stem:[\mathbf{C}], and
+stem:[\mathbf{e}_1], stem:[\mathbf{e}_2] are orthonormal to it.
+
+The position and orientation of a held camera are not parameters of the solver, and held points keep their coordinates.
+Cameras are held with `setHeldViewIds`, and points with `setHeldPoints`, which takes their positions in the input. If
+outlier repetitions change which cameras are the references, the distance kept is the current one of the new pair.
+
+== Intrinsic parameters
+
+[cols="1,3",options="header"]
+|===
+|`BundleAdjusterIntrinsicsMode` |Meaning
+
+|`FIXED` (default)
+|Each camera keeps its intrinsic parameters. Only poses and points are refined.
+
+|`SHARED`
+|All cameras have the same focal lengths and principal point. Skewness is only refined with `setSkewnessRefined(true)`.
+
+|`PER_VIEW`
+|Each camera has its own focal lengths and principal point. At least 8 views are required.
+|===
+
+In `SHARED` mode the shared values start from `initialIntrinsics` when given, and otherwise from the average of the
+cameras that take part. A skewness which is not refined is not shared: each camera keeps its own one, unless
+`initialIntrinsics` is given, in which case all 5 of its values apply. Refining skewness is rejected in the other modes.
+
+Refining intrinsic parameters needs cameras looking at the scene from clearly different directions.
+
+WARNING: With `PER_VIEW`, the intrinsic parameters are not determined when the principal axes of all cameras meet at one
+point, as happens when every camera looks at the center of an object. The adjustment can then converge with a
+reprojection error of about stem:[10^{-13}] pixels while the focal lengths are wrong (relative errors from
+stem:[6 \cdot 10^{-4}] to stem:[2.3 \cdot 10^{-3}] were measured without noise). Make the cameras look at different
+points, or use `SHARED` or `FIXED`.
+
+== Outliers
+
+With `setOutliersIgnored(true)`, after each fit the distance stem:[\lVert\mathbf{r}_i\rVert] of every sample is
+computed, and sample stem:[i] is an outlier if
+
+[stem]
+++++
+\lVert\mathbf{r}_i\rVert > \max\big(\kappa \cdot \operatorname{median}_{l \in \mathcal{U}} \lVert\mathbf{r}_l\rVert,\; 10^{-6}\big)
+++++
+
+where stem:[\mathcal{U}] are the samples used by that fit and stem:[\kappa] is `outlierFactor`. While the set of
+outliers changes, the adjustment is repeated from the last result, at most `maxOutlierRepetitions` times after the first
+fit. A sample can be recovered in a later repetition. Samples whose camera or point has never been adjusted are never
+outliers. `getOutliers()` returns the input samples left out of the last fit.
+
+The default factor is 14. In the test scenes (0.5 px of noise, 5% of the samples displaced by 50 px, seeds 1 to 20) it
+detects all the displaced samples and reports at most 1.6% of the others. A factor of 10 reported 3.9% and 3.4% of the
+good samples as outliers for seeds 1 and 2. Raise it if too many good samples are reported, and lower it to reject
+smaller errors.
+
+== Undetermined data
+
+Cameras and points without enough data are left out of the fit, keep their initial values and are reported by
+`getUndeterminedViewIds()` and `getUndeterminedPoints()` (positions in the input). Elements are removed until nothing
+changes:
+
+* A sample is not usable if it is an outlier or the projection of its point is not finite.
+* A camera needs usable samples of 6 different points. A camera held by the caller needs only 1, except with `PER_VIEW`.
+* A point needs 2 usable samples whose rays from the camera centers are not on the same line (their angle is over
+  stem:[10^{-3}] radians). A held point needs only 1 sample and no parallax. Points at infinity are undetermined.
+* Only what is connected, through shared points, to the reference is kept. All held elements count as connected.
+
+Held points are never reported as undetermined, and nor are held cameras when intrinsic parameters are fixed.
+
+There is not enough data for a fit when fewer than 2 cameras remain (8 with `PER_VIEW`), no camera can keep the scale,
+or there are not more coordinates than parameters. If this happens before the first fit, the result is not converged,
+its errors are `NaN`, it has 0 passes and every camera and point keeps its initial value.
+
+== Invalid input
+
+`adjust` throws `IllegalArgumentException` if there are fewer than 2 views (8 with `PER_VIEW`) or no points, a view id is
+repeated, a camera cannot be decomposed, a sample names an unknown view or has no finite coordinates, a weight is
+negative or not finite, a held view or point does not exist, skewness is refined without `SHARED`, or there are not more
+coordinates than parameters. `InMemoryBundleAdjusterInput` itself rejects null elements, a repeated point instance and a
+sample whose point is not one of the given points.
+
+== Covariance
+
+With `setCovariancesKept(true)`, and only when the adjustment converges, a last fit computes
+
+[stem]
+++++
+\boldsymbol{\Sigma} = \hat\sigma^2\,(\mathbf{J}^{T}\boldsymbol{\Omega}\,\mathbf{J})^{-1},\qquad
+\hat\sigma^2 = \frac{\chi^2}{\nu}
+++++
+
+The covariance of a point is its stem:[3 \times 3] diagonal block of stem:[\boldsymbol{\Sigma}], which includes the
+uncertainty of the cameras that see it. The covariance of a camera has these rows and columns:
+
+. 3 rotation increments stem:[\mathbf{d}].
+. 3 coordinates of the camera center.
+. Only when intrinsic parameters are refined: stem:[f_x, f_y, p_x, p_y, s], with zeros for a skewness which is not
+  refined.
+
+For the camera on the sphere, the covariance of its center is obtained from the one of stem:[(t_1, t_2)] with
+stem:[\partial\mathbf{C} / \partial\mathbf{t}], so it has no uncertainty along the radius. Undetermined and held elements
+have no covariance, except a held camera whose intrinsic parameters are refined, which has zeros in its pose.
+Covariances are relative to the references above: the reference camera has no uncertainty in its pose.
+
+If the covariances cannot be computed, the solution is kept and `isCovarianceAvailable()` returns false.
+
+== Configuration
+
+All options are set on `BundleAdjusterConfiguration`, whose setters can be chained.
+
+[cols="2,1,1,3",options="header"]
+|===
+|Option |Type |Default |Meaning and allowed values
+
+|`maxIterations`
+|`int`
+|100
+|Maximum number of steps of each fit. 1 or greater.
+
+|`convergenceTolerance`
+|`double`
+|1e-9
+|Tolerance on the reduced chi square, see <<_damping_and_convergence>>. Greater than 0.
+
+|`qualityScoresUsed`
+|`boolean`
+|`false`
+|Weigh each sample with its quality score (1 by default in `Sample2D`).
+
+|`intrinsicsMode`
+|`BundleAdjusterIntrinsicsMode`
+|`FIXED`
+|`FIXED`, `SHARED` or `PER_VIEW`.
+
+|`skewnessRefined`
+|`boolean`
+|`false`
+|Also refine skewness. Only with `SHARED`.
+
+|`initialIntrinsics`
+|`PinholeCameraIntrinsicParameters`
+|`null`
+|Starting values of the shared intrinsic parameters. Only used by `SHARED`. Kept by reference.
+
+|`outliersIgnored`
+|`boolean`
+|`false`
+|Leave outliers out.
+
+|`outlierFactor`
+|`double`
+|14.0
+|Times the median distance that makes a sample an outlier. Greater than 0.
+
+|`maxOutlierRepetitions`
+|`int`
+|10
+|Maximum repetitions after the first fit. 1 or greater.
+
+|`covariancesKept`
+|`boolean`
+|`false`
+|Compute covariances of cameras and points.
+
+|`heldViewIds`
+|`Set<Integer>`
+|empty
+|View ids of the cameras whose pose is held. With `SHARED` or `PER_VIEW` their intrinsic parameters are still refined.
+
+|`heldPoints`
+|`Set<Integer>`
+|empty
+|Positions in the input of the points held.
+|===
+
+== Progress and cancellation
+
+A `BundleAdjusterListener` is notified when an adjustment starts, when its progress increases and when it ends with a
+result. Progress never decreases and reaches 1.0 only at the end. `cancel()`, called from the listener or from another
+thread, makes `adjust` throw `CancelledReconstructionException`. While an adjustment runs the adjuster is locked, and
+changing it throws `LockedException`.
+
+== Measured times
+
+Time of `adjust` with the default configuration, 0.5 px of noise and 5 views per point, on an Apple M5 (10 cores,
+32 GB) with OpenJDK 21.0.10. The first run includes the warm up of the JVM.
+
+[cols="1,1,1,1,1",options="header"]
+|===
+|Views |Points |Passes |First run (s) |Second run (s)
+
+|5 |200 |9 |0.053 |0.006
+|20 |2000 |9 |0.080 |0.069
+|50 |2000 |10 |0.109 |0.096
+|100 |2000 |10 |0.249 |0.234
+|===
+
+== Examples
+
+=== Basic use
+
+Here `observations.get(j)` maps a view index to the pixel where point `j` was seen in that view.
+
+[source,java]
+----
+import com.irurueta.ar.sfm.BundleAdjusterResult;
+import com.irurueta.ar.sfm.EstimatedCamera;
+import com.irurueta.ar.sfm.InMemoryBundleAdjuster;
+import com.irurueta.ar.sfm.InMemoryBundleAdjusterInput;
+import com.irurueta.ar.sfm.ReconstructedPoint3D;
+import com.irurueta.ar.sfm.ReconstructionException;
+import com.irurueta.ar.sfm.Sample2D;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+public class BasicBundleAdjustment {
+
+    public static InMemoryBundleAdjusterInput createInput(
+            final List<PinholeCamera> initialCameras, final List<Point3D> initialPoints,
+            final List<Map<Integer, Point2D>> observations) {
+        final var cameras = new ArrayList<EstimatedCamera>();
+        for (var viewId = 0; viewId < initialCameras.size(); viewId++) {
+            final var camera = new EstimatedCamera();
+            camera.setViewId(viewId);
+            camera.setCamera(initialCameras.get(viewId));
+            cameras.add(camera);
+        }
+
+        final var points = new ArrayList<ReconstructedPoint3D>();
+        final var samples = new ArrayList<Sample2D>();
+        for (var j = 0; j < initialPoints.size(); j++) {
+            final var point = new ReconstructedPoint3D();
+            point.setPoint(initialPoints.get(j));
+            points.add(point);
+
+            for (final var observation : observations.get(j).entrySet()) {
+                final var sample = new Sample2D();
+                sample.setViewId(observation.getKey());
+                sample.setPoint(observation.getValue());
+                // the sample must refer to the same instance as the list of points
+                sample.setReconstructedPoint(point);
+                samples.add(sample);
+            }
+        }
+
+        return new InMemoryBundleAdjusterInput(cameras, points, samples);
+    }
+
+    public static BundleAdjusterResult adjust(final InMemoryBundleAdjusterInput input)
+            throws LockedException, ReconstructionException {
+        final var result = new InMemoryBundleAdjuster().adjust(input);
+        if (result.isConverged()) {
+            // root mean square error per coordinate, in pixels, before and after
+            final var initialError = result.getInitialError();
+            final var finalError = result.getFinalError();
+        }
+        // result.getCameras() and result.getPoints() follow the order of the input
+        return result;
+    }
+}
+----
+
+=== Refining intrinsic parameters
+
+Shared intrinsic parameters starting from an approximate calibration, with covariances and progress:
+
+[source,java]
+----
+import com.irurueta.ar.sfm.BundleAdjuster;
+import com.irurueta.ar.sfm.BundleAdjusterConfiguration;
+import com.irurueta.ar.sfm.BundleAdjusterInput;
+import com.irurueta.ar.sfm.BundleAdjusterIntrinsicsMode;
+import com.irurueta.ar.sfm.BundleAdjusterListener;
+import com.irurueta.ar.sfm.InMemoryBundleAdjuster;
+import com.irurueta.ar.sfm.ReconstructionException;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.estimators.LockedException;
+
+public class IntrinsicsBundleAdjustment {
+
+    public static void refine(final BundleAdjusterInput input)
+            throws LockedException, ReconstructionException, CameraException, NotAvailableException {
+        final var configuration = BundleAdjusterConfiguration.make()
+                .setIntrinsicsMode(BundleAdjusterIntrinsicsMode.SHARED)
+                // focal lengths, principal point and skewness
+                .setInitialIntrinsics(new PinholeCameraIntrinsicParameters(1000.0, 1000.0, 640.0, 360.0, 0.0))
+                .setCovariancesKept(true);
+
+        final var listener = new BundleAdjusterListener() {
+            @Override
+            public void onAdjustStart(final BundleAdjuster adjuster) {
+                // the adjustment starts
+            }
+
+            @Override
+            public void onAdjustEnd(final BundleAdjuster adjuster) {
+                // the adjustment ends with a result
+            }
+
+            @Override
+            public void onAdjustProgressChange(final BundleAdjuster adjuster, final float progress) {
+                // update a progress bar, or call adjuster.cancel()
+            }
+        };
+
+        final var result = new InMemoryBundleAdjuster(configuration, listener).adjust(input);
+
+        final var estimated = result.getCameras().get(1);
+        // decompose modifies the camera, so work on a copy
+        final var camera = estimated.getCamera().copy();
+        camera.decompose();
+        final var focalLength = camera.getIntrinsicParameters().getHorizontalFocalLength();
+
+        if (result.isCovarianceAvailable() && estimated.getCovariance() != null) {
+            // rows 0-2 rotation, 3-5 center, 6-10 intrinsic parameters
+            final var focalLengthVariance = estimated.getCovariance().getElementAt(6, 6);
+        }
+    }
+}
+----
+
+=== Leaving outliers out
+
+[source,java]
+----
+import com.irurueta.ar.sfm.BundleAdjusterConfiguration;
+import com.irurueta.ar.sfm.BundleAdjusterInput;
+import com.irurueta.ar.sfm.BundleAdjusterResult;
+import com.irurueta.ar.sfm.InMemoryBundleAdjuster;
+import com.irurueta.ar.sfm.ReconstructionException;
+import com.irurueta.geometry.estimators.LockedException;
+
+import java.util.Set;
+
+public class RobustBundleAdjustment {
+
+    public static BundleAdjusterResult adjust(final BundleAdjusterInput input)
+            throws LockedException, ReconstructionException {
+        final var configuration = BundleAdjusterConfiguration.make()
+                .setOutliersIgnored(true)
+                .setOutlierFactor(14.0)
+                .setMaxOutlierRepetitions(10)
+                // the cameras of views 0 and 1 are known to be right, so they are not moved
+                .setHeldViewIds(Set.of(0, 1));
+
+        final var result = new InMemoryBundleAdjuster(configuration).adjust(input);
+
+        // samples of the input that were left out
+        final var outliers = result.getOutliers();
+        // cameras and points without enough data, which keep their initial values
+        final var undeterminedViews = result.getUndeterminedViewIds();
+        final var undeterminedPoints = result.getUndeterminedPoints();
+        return result;
+    }
+}
+----
+
+== Key classes
+
+[cols="2,1,1",options="header"]
+|===
+|Class |Repository |Javadoc
+
+|`InMemoryBundleAdjuster`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/InMemoryBundleAdjuster.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/InMemoryBundleAdjuster.html[Javadoc]
+
+|`BundleAdjuster`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjuster.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BundleAdjuster.html[Javadoc]
+
+|`BundleAdjusterInput`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjusterInput.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BundleAdjusterInput.html[Javadoc]
+
+|`InMemoryBundleAdjusterInput`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/InMemoryBundleAdjusterInput.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/InMemoryBundleAdjusterInput.html[Javadoc]
+
+|`BundleAdjusterPointGroup`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjusterPointGroup.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BundleAdjusterPointGroup.html[Javadoc]
+
+|`BundleAdjusterConfiguration`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjusterConfiguration.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BundleAdjusterConfiguration.html[Javadoc]
+
+|`BundleAdjusterIntrinsicsMode`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjusterIntrinsicsMode.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BundleAdjusterIntrinsicsMode.html[Javadoc]
+
+|`BundleAdjusterResult`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjusterResult.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BundleAdjusterResult.html[Javadoc]
+
+|`BundleAdjusterListener`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjusterListener.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BundleAdjusterListener.html[Javadoc]
+|===
+
+== References
+
+xref:reference.adoc#ref-triggs-2000[Triggs et al., 2000] +
+xref:reference.adoc#ref-hartley-zisserman-2003[Hartley & Zisserman, 2003] appendix 6 ("Iterative Estimation Methods")
+and chapter 18 ("N-View Computational Methods")

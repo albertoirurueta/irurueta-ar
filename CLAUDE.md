@@ -91,12 +91,12 @@ mvn checkstyle:checkstyle@checkstyle-test
 
 `mvn checkstyle:checkstyle` checks `src/main/java` with `checkstyle.xml`.
 
-### Baselines (2026-12-22)
+### Baselines (2026-12-25)
 
 Changes should not make these worse:
 
-- Tests: 3004 run, 0 failures, 3 skipped (the opt-in benchmark).
-- Coverage: line 93.751% (8656/9233), branch 84.861% (2231/2629). Randomised tests make it vary by a few tenths of a
+- Tests: 3533 run, 0 failures, 3 skipped (the opt-in benchmark).
+- Coverage: line 94.872% (10805/11389), branch 88.514% (3229/3648). Randomised tests make it vary by a few tenths of a
   point between runs.
 - Checkstyle (main and test), PMD, CPD and SpotBugs: 0 findings.
 
@@ -161,7 +161,7 @@ Keep this list in sync with `pom.xml` when a dependency is added, removed, upgra
 - `irurueta-numerical` 1.9.0-SNAPSHOT, compile: robust estimation framework (`RANSACRobustEstimator`,
   `LMedSRobustEstimator`, `MSACRobustEstimator`, `PROSACRobustEstimator`, `PROMedSRobustEstimator`), fitters
   (`LevenbergMarquardtMultiDimensionFitter`, `BlockLevenbergMarquardtMultiDimensionFitter`,
-  `SvdMultiDimensionLinearFitter`), optimizers
+  `SvdMultiDimensionLinearFitter`, `BlockLevenbergMarquardtGroupFitter`), optimizers
   (`QuasiNewtonMultiOptimizer`, `SimplexMultiOptimizer`), polynomials and root finding (`Polynomial`,
   `LaguerrePolynomialRootsEstimator`), interpolation, integration, and derivative, gradient and Jacobian estimators
   (`DerivativeEstimator`, `GradientEstimator`, `JacobianEstimator`)
