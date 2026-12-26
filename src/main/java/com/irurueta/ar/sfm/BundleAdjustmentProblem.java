@@ -154,6 +154,16 @@ final class BundleAdjustmentProblem {
     private final InhomogeneousPoint2D projection = new InhomogeneousPoint2D();
 
     /**
+     * Reused point for the camera centre of a view.
+     */
+    private final InhomogeneousPoint3D centreBuffer = new InhomogeneousPoint3D();
+
+    /**
+     * Origin of coordinates, which is never modified.
+     */
+    private final InhomogeneousPoint3D worldOrigin = new InhomogeneousPoint3D();
+
+    /**
      * Number of samples of positive weight.
      */
     private int numberOfSamples;
@@ -987,9 +997,9 @@ final class BundleAdjustmentProblem {
      * @return true if both are the same one.
      */
     private boolean isCentre(final int view, final Point3D position) {
-        final var centre = views[view].getCenter();
-        final var origin = new InhomogeneousPoint3D();
-        final var scale = Math.max(1.0, Math.max(centre.distanceTo(origin), position.distanceTo(origin)));
-        return centre.distanceTo(position) <= SAME_POSITION_TOLERANCE * scale;
+        views[view].getCenter(centreBuffer);
+        final var scale = Math.max(1.0,
+                Math.max(centreBuffer.distanceTo(worldOrigin), position.distanceTo(worldOrigin)));
+        return centreBuffer.distanceTo(position) <= SAME_POSITION_TOLERANCE * scale;
     }
 }

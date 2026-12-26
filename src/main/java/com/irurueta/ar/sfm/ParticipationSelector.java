@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.Point3D;
 
 import java.util.Arrays;
@@ -77,6 +78,11 @@ final class ParticipationSelector {
      * Problem whose elements are selected.
      */
     private final BundleAdjustmentProblem problem;
+
+    /**
+     * Reused point for the camera centre of a view.
+     */
+    private final InhomogeneousPoint3D centre = new InhomogeneousPoint3D();
 
     /**
      * Constructor.
@@ -236,7 +242,7 @@ final class ParticipationSelector {
             return false;
         }
 
-        final var centre = problem.getView(view).getCenter();
+        problem.getView(view).getCenter(centre);
         for (var i = 0; i < POINT_SIZE; i++) {
             ray[i] = coordinates.getInhomogeneousCoordinate(i) - centre.getInhomogeneousCoordinate(i);
         }

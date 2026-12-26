@@ -558,6 +558,19 @@ class AdjustedViewTest {
     }
 
     /**
+     * The centre stored in a given point is the one returned as a copy.
+     */
+    @Test
+    void getCenter_whenResultGiven_storesCentre() {
+        final var view = new AdjustedView(createCamera());
+        final var result = new InhomogeneousPoint3D();
+
+        view.getCenter(result);
+
+        assertArrayEquals(centre(view), coordinates(result), 0.0);
+    }
+
+    /**
      * A camera on a sphere keeps its distance to the centre of the sphere, also after successive acceptances.
      */
     @Test

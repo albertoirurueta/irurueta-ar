@@ -464,6 +464,15 @@ final class AdjustedView {
     }
 
     /**
+     * Gets the current camera centre without creating any object.
+     *
+     * @param result point where the centre is stored.
+     */
+    void getCenter(final Point3D result) {
+        result.setInhomogeneousCoordinates(center.getInhomX(), center.getInhomY(), center.getInhomZ());
+    }
+
+    /**
      * Gets the initial camera centre, the one of the input camera.
      *
      * @return a copy of the initial centre.
