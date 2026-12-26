@@ -129,11 +129,6 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     private final ReconstructionAdjustment adjustment;
 
     /**
-     * Samples of the first view, which are kept here until the camera of that view is estimated.
-     */
-    private final List<Sample2D> firstViewSamples = new ArrayList<>();
-
-    /**
      * Current estimated fundamental matrix.
      */
     private EstimatedFundamentalMatrix currentEstimatedFundamentalMatrix;
@@ -552,8 +547,6 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         if (currentViewNewlySpawnedSamples != null) {
             currentViewNewlySpawnedSamples.clear();
         }
-        firstViewSamples.clear();
-
         resetState();
         ended = false;
         failureCause = null;
@@ -691,6 +684,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      *
      * @param viewSamples samples of the view, with valid ids.
      * @return outcome of the view.
+     * @throws ReconstructionStorageException if the storage fails.
      */
     private ViewOutcome processFirstView(final List<Sample2D> viewSamples) {
         if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
@@ -698,8 +692,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         }
 
         notifySamplesAccepted();
-        firstViewSamples.clear();
-        viewSamples.forEach(sample -> firstViewSamples.add(new Sample2D(sample)));
+        // the camera of the first view is stored once the second view is accepted
+        reconstruction.acceptSamples(getViewCount(), viewSamples);
         return ViewOutcome.ACCEPTED;
     }
 
@@ -720,12 +714,13 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
         // matching is up to listener implementation
         final var requestedMatches = new ArrayList<MatchedSamples>();
+        final var firstViewSamples = reconstruction.getStorage().getViewSamples(previousViewId);
         final var previousSamples = firstViewSamples.stream().map(Sample2D::new)
                 .collect(Collectors.toCollection(ArrayList::new));
         //noinspection unchecked
         listener.onRequestMatches((R) this, previousSamples, previousViewTrackedSamples, currentViewTrackedSamples,
                 previousViewId, viewId, requestedMatches);
-        final var matches = createInitialMatches(requestedMatches, viewSamples);
+        final var matches = createInitialMatches(requestedMatches, firstViewSamples, viewSamples);
 
         // if enough matches are retrieved, attempt to compute fundamental matrix
         if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)
@@ -922,11 +917,13 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * Creates the matches of the initial pair of views, using only the matches that name a known sample of each view.
      *
      * @param requestedMatches matches given by the listener.
+     * @param firstViewSamples stored samples of the first view.
      * @param viewSamples      samples of the second view by id.
      * @return matches having the known samples of both views.
      */
     private List<MatchedSamples> createInitialMatches(
-            final List<MatchedSamples> requestedMatches, final Map<String, Sample2D> viewSamples) {
+            final List<MatchedSamples> requestedMatches, final List<Sample2D> firstViewSamples,
+            final Map<String, Sample2D> viewSamples) {
         final var previousSamples = firstViewSamples.stream()
                 .collect(Collectors.toMap(Sample2D::getId, Function.identity()));
 

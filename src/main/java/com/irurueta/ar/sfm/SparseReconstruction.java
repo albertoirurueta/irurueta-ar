@@ -183,7 +183,20 @@ final class SparseReconstruction {
      */
     void acceptView(final EstimatedCamera camera, final List<Sample2D> samples) {
         storage.putCamera(camera);
-        storage.putSamples(samples.stream().map(sample -> createViewSample(sample, camera.getViewId())).toList());
+        acceptSamples(camera.getViewId(), samples);
+    }
+
+    /**
+     * Stores the samples of an accepted view whose camera is not known yet, as happens with the first view until the
+     * second one is accepted. Samples are copied, and the copies belong to the view, to no point, and are inliers. The
+     * given samples are not modified.
+     *
+     * @param viewId  id of the view.
+     * @param samples samples of the view, whose ids are valid according to {@link #hasValidIds(List[])}.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void acceptSamples(final int viewId, final List<Sample2D> samples) {
+        storage.putSamples(samples.stream().map(sample -> createViewSample(sample, viewId)).toList());
     }
 
     /**

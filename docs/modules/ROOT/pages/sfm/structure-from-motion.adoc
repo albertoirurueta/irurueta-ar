@@ -462,7 +462,8 @@ public final class SequenceReconstruction {
 
 `InMemoryReconstructionStorage` is used by default. Pass your own `ReconstructionStorage` to the constructor to keep the
 data elsewhere. A storage may keep the instances that are put or copies of them, and `Sample2D.getReconstructedPoint()`
-need not be kept. Report errors with `ReconstructionStorageException`; any runtime exception of a storage ends the
+need not be kept. The samples of the first view are stored when it is accepted, before its camera is known, so a storage
+must accept samples of a view that has no camera yet. Report errors with `ReconstructionStorageException`; any runtime exception of a storage ends the
 process with `onFail`. The caller closes the storage. A custom `BundleAdjuster` is passed in the same way, and can build
 its `BundleAdjusterResult` with the public constructor.
 

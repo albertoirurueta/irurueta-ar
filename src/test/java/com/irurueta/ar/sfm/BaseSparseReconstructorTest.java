@@ -68,6 +68,11 @@ class BaseSparseReconstructorTest {
     private static final int CURRENT_SAMPLES_ARGUMENT = 4;
 
     /**
+     * Standard deviation, in pixels, of the noise of the sequence that an adjustment improves.
+     */
+    private static final double NOISE = 0.5;
+
+    /**
      * Position of the samples of the last accepted view among the arguments of the request of matches.
      */
     private static final int PREVIOUS_SAMPLES_ARGUMENT = 1;
@@ -863,6 +868,70 @@ class BaseSparseReconstructorTest {
         verify(listener, times(SECOND_VIEW + 1)).onRequestSamples(
                 any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
         verifyNoInteractions(adjuster);
+    }
+
+    /**
+     * When the step after estimating the camera of an additional view fails, the process fails once and no more views
+     * are requested.
+     */
+    @Test
+    void start_whenAdditionalViewFails_stops() {
+        final var scene = sequence();
+        final var reconstructor = createAccepting(SequenceViews.configure(configuration, scene));
+        doReturn(false).when(reconstructor).postProcessOne(false);
+        SequenceViews.supply(listener, scene);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.hasFailed());
+        assertFalse(reconstructor.isFinished());
+        assertEquals(ADDITIONAL_VIEW, reconstructor.getViewCount());
+        verify(listener).onMetricCameraEstimated(eq(reconstructor), eq(SECOND_VIEW), eq(ADDITIONAL_VIEW), any(), any());
+        verify(listener).onFail(reconstructor);
+        verify(listener, never()).onFinish(reconstructor);
+        verify(listener, times(ADDITIONAL_VIEW + 1)).onRequestSamples(
+                any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
+    }
+
+    /**
+     * When the step that follows an adjustment fails, the process fails once and no more views are requested.
+     */
+    @Test
+    void start_whenStepAfterAdjustmentFails_stops() {
+        final var scene = SequenceScene.builder().views(SCENE_VIEWS).noise(NOISE).build();
+        SequenceViews.configure(configuration, scene).setLocalAdjustmentEnabled(true);
+        final var reconstructor = createAccepting(configuration);
+        doReturn(false).when(reconstructor).postProcessOne(false);
+        SequenceViews.supply(listener, scene);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.hasFailed());
+        assertEquals(ADDITIONAL_VIEW, reconstructor.getViewCount());
+        verify(reconstructor).postProcessOne(false);
+        verify(listener).onFail(reconstructor);
+        verify(listener, never()).onFinish(reconstructor);
+        verify(listener, never()).onReconstructionAdjusted(any(), anyBoolean(), anyList(), anyList());
+        verify(listener, times(ADDITIONAL_VIEW)).onRequestSamples(
+                any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
+    }
+
+    /**
+     * The samples of the first view are stored as soon as it is accepted, before any camera is known.
+     */
+    @Test
+    void processOneView_whenFirstViewAccepted_storesItsSamples() {
+        final var scene = sequence();
+        final var storage = new InMemoryReconstructionStorage();
+        final var reconstructor = createAccepting(SequenceViews.configure(configuration, scene), storage);
+        SequenceViews.supply(listener, scene);
+
+        reconstructor.processOneView();
+
+        assertEquals(scene.createViewSamples(0).stream().map(Sample2D::getId).toList(),
+                storage.getViewSamples(0).stream().map(Sample2D::getId).toList());
+        assertTrue(storage.getViewIds().isEmpty());
+        assertTrue(reconstructor.getMetricCameras().isEmpty());
     }
 
     /**
