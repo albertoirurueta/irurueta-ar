@@ -17,6 +17,7 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.AxisRotation3D;
 import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.MatrixRotation3D;
@@ -24,6 +25,7 @@ import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
 import com.irurueta.numerical.EvaluationException;
 import com.irurueta.numerical.JacobianEstimator;
 import com.irurueta.numerical.MultiVariateFunctionEvaluatorListener;
@@ -37,6 +39,7 @@ import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -187,6 +190,11 @@ class AdjustedViewTest {
     private static final double COVARIANCE_ERROR = 1e-4;
 
     /**
+     * Rotation increment, in radians, below the angle that the quaternion conversion of a rotation vector ignores.
+     */
+    private static final double SMALL_INCREMENT = 5e-8;
+
+    /**
      * Residual variance.
      */
     private static final double VARIANCE = 2.5;
@@ -260,10 +268,8 @@ class AdjustedViewTest {
     void constructor_whenValidCamera_keepsState() {
         final var view = new AdjustedView(createCamera());
 
-        final var center = new double[SIZE];
-        view.getCenter(center);
-        final var intrinsics = new double[NUM_INTRINSICS];
-        view.getIntrinsics(intrinsics);
+        final var center = centre(view);
+        final var intrinsics = intrinsics(view);
 
         assertEquals(VIEW_ID, view.getViewId());
         assertEquals(AdjustedView.PoseKind.HELD, view.getPoseKind());
@@ -284,7 +290,7 @@ class AdjustedViewTest {
         final var matrix = camera.getCamera().getInternalMatrix();
 
         final var view = createView(camera, AdjustedView.PoseKind.FREE, NUM_INTRINSICS);
-        view.project(randomPoint(), new double[2]);
+        project(view, randomPoint(), new double[2]);
         view.accept(randomParameters(view));
         view.toCamera();
 
@@ -336,9 +342,8 @@ class AdjustedViewTest {
     @Test
     void setOnSphere_whenNoRadius_throwsIllegalArgumentException() {
         final var view = new AdjustedView(createCamera());
-        final var center = new double[SIZE];
-        view.getCenter(center);
-        final var infinite = new double[]{Double.POSITIVE_INFINITY, 0.0, 0.0};
+        final var center = view.getCenter();
+        final var infinite = new InhomogeneousPoint3D(Double.POSITIVE_INFINITY, 0.0, 0.0);
 
         assertThrows(IllegalArgumentException.class, () -> view.setOnSphere(0, center));
         assertThrows(IllegalArgumentException.class, () -> view.setOnSphere(0, infinite));
@@ -364,14 +369,12 @@ class AdjustedViewTest {
     void setIntrinsics_whenChanged_updatesCamera() throws CameraException, NotAvailableException {
         final var view = createView(createCamera(), AdjustedView.PoseKind.HELD, NUM_INTRINSICS);
         final var values = new double[]{700.0, 710.0, 300.0, 200.0, 1.0};
-        view.setIntrinsics(values);
+        view.setIntrinsics(intrinsics(values));
 
         final var camera = view.toCamera().getCamera();
         camera.decompose();
 
-        final var result = new double[NUM_INTRINSICS];
-        view.getIntrinsics(result);
-        assertArrayEquals(values, result, 0.0);
+        assertArrayEquals(values, intrinsics(view), 0.0);
         assertEquals(values[0], camera.getIntrinsicParameters().getHorizontalFocalLength(), PIXEL_ERROR);
         assertEquals(values[4], camera.getIntrinsicParameters().getSkewness(), PIXEL_ERROR);
     }
@@ -392,11 +395,8 @@ class AdjustedViewTest {
 
         final var expected = new double[parameters.length];
         Arrays.fill(expected, Double.NaN);
-        final var intrinsics = new double[NUM_INTRINSICS];
-        view.getIntrinsics(intrinsics);
-        System.arraycopy(intrinsics, 0, expected, INTRINSICS_POSITION, NUM_INTRINSICS);
-        final var center = new double[SIZE];
-        view.getCenter(center);
+        System.arraycopy(intrinsics(view), 0, expected, INTRINSICS_POSITION, NUM_INTRINSICS);
+        final var center = centre(view);
         if (kind == AdjustedView.PoseKind.FREE) {
             Arrays.fill(expected, POSE_POSITION, POSE_POSITION + SIZE, 0.0);
             System.arraycopy(center, 0, expected, POSE_POSITION + SIZE, SIZE);
@@ -427,8 +427,8 @@ class AdjustedViewTest {
             final var expected = Point2D.create();
             pinhole.project(new InhomogeneousPoint3D(point[0], point[1], point[2]), expected);
 
-            assertTrue(view.project(point, result));
-            assertTrue(view.projectInitial(point, initial));
+            assertTrue(project(view, point, result));
+            assertTrue(projectInitial(view, point, initial));
             assertTrue(view.project(local, point, adjusted, new double[2 * local.length], new double[2 * SIZE]));
 
             assertEquals(expected.getInhomX(), result[0], PIXEL_ERROR);
@@ -448,13 +448,12 @@ class AdjustedViewTest {
         final var camera = new EstimatedCamera();
         camera.setCamera(new PinholeCamera(Matrix.identity(CAMERA_ROWS, CAMERA_COLUMNS)));
         final var view = new AdjustedView(camera);
-        final var point = new double[SIZE];
-        view.getCenter(point);
+        final var point = centre(view);
         point[0] += 1.0;
         final var result = new double[2];
 
-        assertFalse(view.project(point, result));
-        assertFalse(view.projectInitial(point, result));
+        assertFalse(project(view, point, result));
+        assertFalse(projectInitial(view, point, result));
         assertFalse(view.project(new double[0], point, result, new double[0], new double[2 * SIZE]));
     }
 
@@ -498,19 +497,92 @@ class AdjustedViewTest {
     }
 
     /**
+     * A rotation increment below the angle that {@code Quaternion.rotationVectorToMatrixRotation} ignores is applied.
+     *
+     * @throws AlgebraException if the rotations cannot be multiplied.
+     */
+    @Test
+    void accept_whenIncrementBelowQuaternionThreshold_rotatesCamera() throws AlgebraException {
+        final var view = createView(createCamera(), AdjustedView.PoseKind.FREE, 0);
+        final var point = new double[]{0.5, 0.5, 0.5};
+        final var before = new double[2];
+        assertTrue(project(view, point, before));
+        final var parameters = new double[COMMON_LENGTH];
+        view.initialParameters(parameters);
+        parameters[POSE_POSITION] = SMALL_INCREMENT;
+
+        view.accept(parameters);
+
+        final var rotation = new AxisRotation3D(1.0, 0.0, 0.0, SMALL_INCREMENT).asInhomogeneousMatrix()
+                .multiplyAndReturnNew(new MatrixRotation3D(ANGLES[0], ANGLES[1], ANGLES[2]).asInhomogeneousMatrix());
+        final var expected = Point2D.create();
+        new PinholeCamera(intrinsics(INTRINSICS), rotationOf(rotation), new InhomogeneousPoint3D(CENTER))
+                .project(new InhomogeneousPoint3D(point), expected);
+        final var result = new double[2];
+        assertTrue(project(view, point, result));
+        assertEquals(expected.getInhomX(), result[0], PIXEL_ERROR);
+        assertEquals(expected.getInhomY(), result[1], PIXEL_ERROR);
+        assertNotEquals(before[1], result[1], PIXEL_ERROR);
+    }
+
+    /**
+     * The camera centre has no projection, neither with the current state nor with the initial one.
+     */
+    @Test
+    void project_whenPointAtCentre_returnsFalse() {
+        final var view = new AdjustedView(createCamera());
+        final var result = Point2D.create();
+
+        assertFalse(view.project(view.getCenter(), result));
+        assertFalse(view.projectInitial(view.getInitialCenter(), result));
+    }
+
+    /**
+     * The returned centres and intrinsic parameters are copies, so changing them does not change the view.
+     */
+    @Test
+    void getCenter_whenResultModified_keepsState() {
+        final var view = new AdjustedView(createCamera());
+        final var center = centre(view);
+        final var intrinsics = intrinsics(view);
+
+        view.getCenter().setInhomogeneousCoordinate(0, 0.0);
+        view.getInitialCenter().setInhomogeneousCoordinate(0, 0.0);
+        view.getIntrinsics().setSkewness(0.0);
+        view.getInitialIntrinsics().setSkewness(0.0);
+
+        assertArrayEquals(center, centre(view), 0.0);
+        assertArrayEquals(intrinsics, intrinsics(view), 0.0);
+        assertArrayEquals(center, coordinates(view.getInitialCenter()), 0.0);
+        assertArrayEquals(intrinsics, values(view.getInitialIntrinsics()), 0.0);
+    }
+
+    /**
+     * The centre stored in a given point is the one returned as a copy.
+     */
+    @Test
+    void getCenter_whenResultGiven_storesCentre() {
+        final var view = new AdjustedView(createCamera());
+        final var result = new InhomogeneousPoint3D();
+
+        view.getCenter(result);
+
+        assertArrayEquals(centre(view), coordinates(result), 0.0);
+    }
+
+    /**
      * A camera on a sphere keeps its distance to the centre of the sphere, also after successive acceptances.
      */
     @Test
     void accept_whenOnSphere_keepsDistance() {
         final var view = createView(createCamera(), AdjustedView.PoseKind.ON_SPHERE, 0);
-        final var center = new double[SIZE];
-        view.getCenter(center);
+        var center = centre(view);
         final var radius = distance(center, SPHERE_CENTER);
 
         for (var t = 0; t < TIMES; t++) {
-            final var previous = center.clone();
+            final var previous = center;
             view.accept(randomParameters(view));
-            view.getCenter(center);
+            center = centre(view);
 
             assertNotEquals(previous[0], center[0]);
             assertEquals(radius, distance(center, SPHERE_CENTER), RELATIVE_ERROR * radius);
@@ -535,7 +607,7 @@ class AdjustedViewTest {
         view.accept(parameters);
 
         final var result = new double[2];
-        view.project(point, result);
+        project(view, point, result);
         assertArrayEquals(expected, result, PIXEL_ERROR);
 
         final var next = new double[COMMON_LENGTH];
@@ -557,13 +629,13 @@ class AdjustedViewTest {
         final var view = createView(camera, kind, NUM_INTRINSICS);
         final var point = randomPoint();
         final var initial = new double[2];
-        view.project(point, initial);
+        project(view, point, initial);
         view.accept(randomParameters(view));
 
         view.reset();
 
         final var result = new double[2];
-        view.project(point, result);
+        project(view, point, result);
         assertArrayEquals(initial, result, 0.0);
         assertEquals(camera.getCamera().getInternalMatrix(), view.toCamera().getCamera().getInternalMatrix());
     }
@@ -607,22 +679,14 @@ class AdjustedViewTest {
 
         final var other = new AdjustedView(view.toCamera());
 
-        final var center = new double[SIZE];
-        view.getCenter(center);
-        final var otherCenter = new double[SIZE];
-        other.getCenter(otherCenter);
-        final var intrinsics = new double[NUM_INTRINSICS];
-        view.getIntrinsics(intrinsics);
-        final var otherIntrinsics = new double[NUM_INTRINSICS];
-        other.getIntrinsics(otherIntrinsics);
-        assertArrayEquals(center, otherCenter, PIXEL_ERROR);
-        assertArrayEquals(intrinsics, otherIntrinsics, PIXEL_ERROR);
+        assertArrayEquals(centre(view), centre(other), PIXEL_ERROR);
+        assertArrayEquals(intrinsics(view), intrinsics(other), PIXEL_ERROR);
         for (var t = 0; t < TIMES; t++) {
             final var point = randomPoint();
             final var expected = new double[2];
-            view.project(point, expected);
+            project(view, point, expected);
             final var result = new double[2];
-            other.project(point, result);
+            project(other, point, result);
             assertArrayEquals(expected, result, PIXEL_ERROR);
         }
     }
@@ -746,9 +810,7 @@ class AdjustedViewTest {
         final var modified = parameters.clone();
         modified[POSE_POSITION + index] += change;
         view.accept(modified);
-        final var result = new double[SIZE];
-        view.getCenter(result);
-        return result;
+        return centre(view);
     }
 
     /**
@@ -859,7 +921,7 @@ class AdjustedViewTest {
         view.setIntrinsicsParameters(INTRINSICS_POSITION, count);
         switch (kind) {
             case FREE -> view.setFree(POSE_POSITION);
-            case ON_SPHERE -> view.setOnSphere(POSE_POSITION, SPHERE_CENTER);
+            case ON_SPHERE -> view.setOnSphere(POSE_POSITION, new InhomogeneousPoint3D(SPHERE_CENTER));
             default -> view.setHeld();
         }
         return view;
@@ -891,6 +953,100 @@ class AdjustedViewTest {
                 new MatrixRotation3D(ANGLES[0], ANGLES[1], ANGLES[2]),
                 new InhomogeneousPoint3D(CENTER[0], CENTER[1], CENTER[2])));
         return result;
+    }
+
+    /**
+     * Gets the coordinates of a point.
+     *
+     * @param point a point.
+     * @return its coordinates.
+     */
+    private static double[] coordinates(final Point3D point) {
+        return new double[]{point.getInhomX(), point.getInhomY(), point.getInhomZ()};
+    }
+
+    /**
+     * Gets the coordinates of the current centre of a view.
+     *
+     * @param view view.
+     * @return coordinates of the centre.
+     */
+    private static double[] centre(final AdjustedView view) {
+        return coordinates(view.getCenter());
+    }
+
+    /**
+     * Gets the values of intrinsic parameters.
+     *
+     * @param intrinsics intrinsic parameters.
+     * @return focal lengths, principal point and skewness.
+     */
+    private static double[] values(final PinholeCameraIntrinsicParameters intrinsics) {
+        return new double[]{intrinsics.getHorizontalFocalLength(), intrinsics.getVerticalFocalLength(),
+                intrinsics.getHorizontalPrincipalPoint(), intrinsics.getVerticalPrincipalPoint(),
+                intrinsics.getSkewness()};
+    }
+
+    /**
+     * Gets the current intrinsic parameters of a view.
+     *
+     * @param view view.
+     * @return values of the intrinsic parameters.
+     */
+    private static double[] intrinsics(final AdjustedView view) {
+        return values(view.getIntrinsics());
+    }
+
+    /**
+     * Creates intrinsic parameters.
+     *
+     * @param values focal lengths, principal point and skewness.
+     * @return intrinsic parameters.
+     */
+    private static PinholeCameraIntrinsicParameters intrinsics(final double[] values) {
+        return new PinholeCameraIntrinsicParameters(values[0], values[1], values[2], values[3], values[4]);
+    }
+
+    /**
+     * Creates a rotation from its matrix.
+     *
+     * @param matrix 3x3 rotation matrix.
+     * @return rotation.
+     */
+    private static MatrixRotation3D rotationOf(final Matrix matrix) {
+        return assertDoesNotThrow(() -> new MatrixRotation3D(matrix));
+    }
+
+    /**
+     * Projects a point with the current state of a view.
+     *
+     * @param view   view.
+     * @param point  coordinates of the point.
+     * @param result array where the image coordinates are stored.
+     * @return true if the projection is finite.
+     */
+    private static boolean project(final AdjustedView view, final double[] point, final double[] result) {
+        final var projection = Point2D.create();
+        final var finite = view.project(new InhomogeneousPoint3D(point), projection);
+        result[0] = projection.getInhomX();
+        result[1] = projection.getInhomY();
+        return finite;
+    }
+
+    /**
+     * Projects a point with the initial state of a view.
+     *
+     * @param view   view.
+     * @param point  coordinates of the point.
+     * @param result array where the image coordinates are stored.
+     * @return true if the projection is finite.
+     */
+    private static boolean projectInitial(final AdjustedView view, final double[] point, final double[] result) {
+        final var projection = Point2D.create();
+        final var finite = view.projectInitial(new InhomogeneousPoint3D(point), projection);
+        result[0] = projection.getInhomX();
+        result[1] = projection.getInhomY();
+        return finite;
     }
 
     /**

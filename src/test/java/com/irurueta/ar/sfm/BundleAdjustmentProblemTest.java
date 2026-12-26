@@ -21,6 +21,7 @@ import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.MatrixRotation3D;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point3D;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -155,13 +156,11 @@ class BundleAdjustmentProblemTest {
         assertEquals(1, problem.getSampleView(SAMPLE));
         assertEquals(1, problem.getSamplePoint(SAMPLE));
         assertEquals(1.0, problem.getWeight(SAMPLE));
-        final var observation = new double[2];
-        problem.getObservation(SAMPLE, observation);
+        final var observation = problem.getObservation(SAMPLE);
         assertArrayEquals(new double[]{scene.samples.get(SAMPLE).getPoint().getInhomX(),
-                scene.samples.get(SAMPLE).getPoint().getInhomY()}, observation);
-        final var coordinates = new double[COORDINATES];
-        problem.getInitialPoint(1, coordinates);
-        assertArrayEquals(coordinates(scene.points.get(1)), coordinates);
+                scene.samples.get(SAMPLE).getPoint().getInhomY()},
+                new double[]{observation.getInhomX(), observation.getInhomY()});
+        assertArrayEquals(coordinates(scene.points.get(1)), coordinates(problem.getInitialPoint(1)));
     }
 
     /**
@@ -519,11 +518,10 @@ class BundleAdjustmentProblemTest {
         assertEquals(expected, problem.initialDistance(0), TOLERANCE);
         assertEquals(expected, problem.currentDistance(0), TOLERANCE);
 
-        final var coordinates = new double[COORDINATES];
-        problem.getPoint(0, coordinates);
+        final var coordinates = coordinates(problem.getPoint(0));
         coordinates[0] += DISPLACEMENT_X * coordinates[2] / FOCAL_LENGTH;
         coordinates[1] += DISPLACEMENT_Y * coordinates[2] / FOCAL_LENGTH;
-        problem.setPoint(0, coordinates);
+        problem.setPoint(0, new InhomogeneousPoint3D(coordinates));
 
         assertEquals(0.0, problem.currentDistance(0), TOLERANCE);
         assertEquals(expected, problem.initialDistance(0), TOLERANCE);
@@ -539,7 +537,7 @@ class BundleAdjustmentProblemTest {
         final var problem = new BundleAdjustmentProblem(new HandScene().input(),
                 BundleAdjusterConfiguration.make());
 
-        problem.setPoint(0, new double[COORDINATES]);
+        problem.setPoint(0, new InhomogeneousPoint3D());
 
         assertEquals(Double.POSITIVE_INFINITY, problem.currentDistance(0));
     }
@@ -594,13 +592,30 @@ class BundleAdjustmentProblemTest {
     void reset_whenPointReplaced_restoresInitialValue() throws ReconstructionException {
         final var scene = new HandScene();
         final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
-        problem.setPoint(0, new double[COORDINATES]);
+        problem.setPoint(0, new InhomogeneousPoint3D());
 
         problem.reset();
 
-        final var coordinates = new double[COORDINATES];
-        problem.getPoint(0, coordinates);
-        assertArrayEquals(coordinates(scene.points.getFirst()), coordinates);
+        assertArrayEquals(coordinates(scene.points.getFirst()), coordinates(problem.getPoint(0)));
+    }
+
+    /**
+     * The returned points are copies, so changing them does not change the problem.
+     *
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    @Test
+    void getPoint_whenResultModified_keepsState() throws ReconstructionException {
+        final var scene = new HandScene();
+        final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
+
+        problem.getPoint(0).setInhomogeneousCoordinate(0, DISPLACEMENT_X);
+        problem.getInitialPoint(0).setInhomogeneousCoordinate(0, DISPLACEMENT_X);
+        problem.getObservation(0).setInhomogeneousCoordinates(0.0, 0.0);
+
+        assertArrayEquals(coordinates(scene.points.getFirst()), coordinates(problem.getPoint(0)));
+        assertArrayEquals(coordinates(scene.points.getFirst()), coordinates(problem.getInitialPoint(0)));
+        assertEquals(scene.samples.getFirst().getPoint().getInhomX(), problem.getObservation(0).getInhomX());
     }
 
     /**
@@ -616,16 +631,14 @@ class BundleAdjustmentProblemTest {
         scene.cameras.get(1).setCamera(camera(new PinholeCameraIntrinsicParameters(
                 200.0, 210.0, 30.0, 40.0, 3.0), 1.0));
         final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
-        final var result = new double[INTRINSICS];
 
-        problem.initialSharedIntrinsics(new boolean[]{true, true}, result);
-        assertArrayEquals(new double[]{150.0, 160.0, 20.0, 30.0, 2.0}, result, TOLERANCE);
-
-        problem.initialSharedIntrinsics(new boolean[]{false, true}, result);
-        assertArrayEquals(new double[]{200.0, 210.0, 30.0, 40.0, 3.0}, result, TOLERANCE);
+        assertArrayEquals(new double[]{150.0, 160.0, 20.0, 30.0, 2.0},
+                values(problem.initialSharedIntrinsics(new boolean[]{true, true})), TOLERANCE);
+        assertArrayEquals(new double[]{200.0, 210.0, 30.0, 40.0, 3.0},
+                values(problem.initialSharedIntrinsics(new boolean[]{false, true})), TOLERANCE);
 
         final var none = new boolean[2];
-        assertThrows(IllegalArgumentException.class, () -> problem.initialSharedIntrinsics(none, result));
+        assertThrows(IllegalArgumentException.class, () -> problem.initialSharedIntrinsics(none));
     }
 
     /**
@@ -638,9 +651,8 @@ class BundleAdjustmentProblemTest {
         final var configuration = BundleAdjusterConfiguration.make()
                 .setInitialIntrinsics(new PinholeCameraIntrinsicParameters(1.0, 2.0, 3.0, 4.0, 5.0));
         final var problem = new BundleAdjustmentProblem(new HandScene().input(), configuration);
-        final var result = new double[INTRINSICS];
 
-        problem.initialSharedIntrinsics(new boolean[2], result);
+        final var result = values(problem.initialSharedIntrinsics(new boolean[2]));
 
         assertArrayEquals(new double[]{1.0, 2.0, 3.0, 4.0, 5.0}, result);
     }
@@ -665,7 +677,7 @@ class BundleAdjustmentProblemTest {
         assertTrue(problem.fixesScale(new boolean[]{true, true}, noPoints));
         assertTrue(problem.fixesScale(new boolean[]{false, true}, onePoint));
 
-        problem.setPoint(0, new double[COORDINATES]);
+        problem.setPoint(0, new InhomogeneousPoint3D());
         assertTrue(problem.isPointAtCentre(0, 0));
         assertFalse(problem.isPointAtCentre(1, 0));
         assertFalse(problem.fixesScale(new boolean[]{true, false}, onePoint));
@@ -712,7 +724,7 @@ class BundleAdjustmentProblemTest {
         final var matrix = camera.getInternalMatrix().getBuffer().clone();
         final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
 
-        problem.setPoint(0, new double[COORDINATES]);
+        problem.setPoint(0, new InhomogeneousPoint3D());
         problem.reset();
 
         assertArrayEquals(coordinates, coordinates(point));
@@ -763,8 +775,29 @@ class BundleAdjustmentProblemTest {
      * @return its coordinates.
      */
     private static double[] coordinates(final ReconstructedPoint3D point) {
-        final var value = point.getPoint();
-        return new double[]{value.getInhomX(), value.getInhomY(), value.getInhomZ()};
+        return coordinates(point.getPoint());
+    }
+
+    /**
+     * Gets the inhomogeneous coordinates of a point.
+     *
+     * @param point a point.
+     * @return its coordinates.
+     */
+    private static double[] coordinates(final Point3D point) {
+        return new double[]{point.getInhomX(), point.getInhomY(), point.getInhomZ()};
+    }
+
+    /**
+     * Gets the values of intrinsic parameters.
+     *
+     * @param intrinsics intrinsic parameters.
+     * @return focal lengths, principal point and skewness.
+     */
+    private static double[] values(final PinholeCameraIntrinsicParameters intrinsics) {
+        return new double[]{intrinsics.getHorizontalFocalLength(), intrinsics.getVerticalFocalLength(),
+                intrinsics.getHorizontalPrincipalPoint(), intrinsics.getVerticalPrincipalPoint(),
+                intrinsics.getSkewness()};
     }
 
     /**

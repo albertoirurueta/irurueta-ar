@@ -16,6 +16,7 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.geometry.HomogeneousPoint3D;
+import com.irurueta.geometry.InhomogeneousPoint3D;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -772,10 +773,9 @@ class ParticipationSelectorTest {
      */
     private static void moveToCentre(
             final BundleAdjustmentProblem problem, final int view, final int point, final double offset) {
-        final var coordinates = new double[COORDINATES];
-        problem.getView(view).getCenter(coordinates);
-        Arrays.setAll(coordinates, i -> coordinates[i] + offset);
-        problem.setPoint(point, coordinates);
+        final var centre = problem.getView(view).getCenter();
+        problem.setPoint(point, new InhomogeneousPoint3D(
+                centre.getInhomX() + offset, centre.getInhomY() + offset, centre.getInhomZ() + offset));
     }
 
     /**

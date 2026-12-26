@@ -17,6 +17,9 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.AxisRotation3D;
 import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.InvalidRotationMatrixException;
@@ -24,6 +27,8 @@ import com.irurueta.geometry.MatrixRotation3D;
 import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
 
 import java.util.Arrays;
 
@@ -44,7 +49,11 @@ import java.util.Arrays;
  * direction of the current centre and {@code e1} and {@code e2} are orthonormal to it. Increments and sphere
  * coordinates are always relative to the current state, so their initial values are zero.
  * <p>
- * Instances are not thread safe. No memory is allocated by the projection methods.
+ * The state is kept in the classes of {@code irurueta-geometry}, and the parameters of the solver in arrays. The
+ * projection with derivatives, which the solver calls for every sample, allocates no memory. The projections without
+ * derivatives use a {@link PinholeCamera}, built once for each state, which does allocate.
+ * <p>
+ * Instances are not thread safe.
  */
 final class AdjustedView {
 
@@ -77,11 +86,6 @@ final class AdjustedView {
      * Number of coordinates of a 3D point or vector.
      */
     private static final int SIZE = 3;
-
-    /**
-     * Number of elements of a 3x3 matrix.
-     */
-    private static final int MATRIX_LENGTH = SIZE * SIZE;
 
     /**
      * Number of elements of the derivatives of the centre respect to the sphere coordinates (3 x 2 matrix).
@@ -159,39 +163,39 @@ final class AdjustedView {
     private final PinholeCamera inputCamera;
 
     /**
-     * Initial rotation, stored by rows.
+     * Initial rotation.
      */
-    private final double[] initialRotation = new double[MATRIX_LENGTH];
+    private final MatrixRotation3D initialRotation = new MatrixRotation3D();
 
     /**
      * Initial camera centre.
      */
-    private final double[] initialCenter = new double[SIZE];
+    private final InhomogeneousPoint3D initialCenter = new InhomogeneousPoint3D();
 
     /**
      * Initial intrinsic parameters.
      */
-    private final double[] initialIntrinsics = new double[NUM_INTRINSICS];
+    private final PinholeCameraIntrinsicParameters initialIntrinsics = new PinholeCameraIntrinsicParameters();
 
     /**
-     * Current rotation, stored by rows.
+     * Current rotation.
      */
-    private final double[] rotation = new double[MATRIX_LENGTH];
+    private final MatrixRotation3D rotation = new MatrixRotation3D();
 
     /**
      * Current camera centre.
      */
-    private final double[] center = new double[SIZE];
+    private final InhomogeneousPoint3D center = new InhomogeneousPoint3D();
 
     /**
      * Current intrinsic parameters.
      */
-    private final double[] intrinsics = new double[NUM_INTRINSICS];
+    private final PinholeCameraIntrinsicParameters intrinsics = new PinholeCameraIntrinsicParameters();
 
     /**
      * Centre of the sphere where the camera centre moves.
      */
-    private final double[] sphereCenter = new double[SIZE];
+    private final InhomogeneousPoint3D sphereCenter = new InhomogeneousPoint3D();
 
     /**
      * Direction from the centre of the sphere to the current camera centre.
@@ -222,22 +226,22 @@ final class AdjustedView {
     /**
      * Rotation of the cached parameters.
      */
-    private final double[] cachedRotation = new double[MATRIX_LENGTH];
+    private final Matrix cachedRotation = newMatrix();
 
     /**
      * Left Jacobian of the exponential map at the increment of the cached parameters.
      */
-    private final double[] cachedLeftJacobian = new double[MATRIX_LENGTH];
+    private final Matrix cachedLeftJacobian = newMatrix();
 
     /**
      * Camera centre of the cached parameters.
      */
-    private final double[] cachedCenter = new double[SIZE];
+    private final InhomogeneousPoint3D cachedCenter = new InhomogeneousPoint3D();
 
     /**
      * Intrinsic parameters of the cached parameters.
      */
-    private final double[] cachedIntrinsics = new double[NUM_INTRINSICS];
+    private final PinholeCameraIntrinsicParameters cachedIntrinsics = new PinholeCameraIntrinsicParameters();
 
     /**
      * Derivatives of the centre respect to the sphere coordinates (3 x 2, by rows) at the cached parameters.
@@ -250,14 +254,24 @@ final class AdjustedView {
     private final double[] increment = new double[SIZE];
 
     /**
-     * Work array for the rotation of an increment.
+     * Rotation of an increment.
      */
-    private final double[] incrementRotation = new double[MATRIX_LENGTH];
+    private final AxisRotation3D incrementRotation = new AxisRotation3D();
 
     /**
-     * Work array for a point in camera coordinates.
+     * Work matrix for the rotation of an increment.
      */
-    private final double[] cameraPoint = new double[SIZE];
+    private final Matrix incrementMatrix = newMatrix();
+
+    /**
+     * Work matrix for the current rotation.
+     */
+    private final Matrix currentRotationMatrix = newMatrix();
+
+    /**
+     * Work point in camera coordinates.
+     */
+    private final InhomogeneousPoint3D cameraPoint = new InhomogeneousPoint3D();
 
     /**
      * Work array for the derivatives of both image coordinates respect to the point in camera coordinates (2 x 3).
@@ -303,6 +317,16 @@ final class AdjustedView {
      * True if cached values correspond to the cached parameters.
      */
     private boolean cacheValid;
+
+    /**
+     * Camera with the current state, or null if it has not been built since the state last changed.
+     */
+    private PinholeCamera currentCamera;
+
+    /**
+     * Camera with the initial state, or null if it has not been built yet.
+     */
+    private PinholeCamera initialCamera;
 
     /**
      * Constructor. The pose is held and the intrinsic parameters are fixed. The provided camera is not modified.
@@ -370,15 +394,15 @@ final class AdjustedView {
      * @throws IllegalArgumentException if the camera centre is the centre of the sphere, or their distance is not
      *                                  finite.
      */
-    void setOnSphere(final int position, final double[] around) {
-        final var distance = distance(center, around);
+    void setOnSphere(final int position, final Point3D around) {
+        final var distance = center.distanceTo(around);
         if (!Double.isFinite(distance) || distance <= 0.0) {
             throw new IllegalArgumentException("the camera centre must be away from the centre of the sphere");
         }
 
         poseKind = PoseKind.ON_SPHERE;
         posePosition = position;
-        System.arraycopy(around, 0, sphereCenter, 0, SIZE);
+        sphereCenter.setInhomogeneousCoordinates(around.getInhomX(), around.getInhomY(), around.getInhomZ());
         radius = distance;
         prepareSphere();
         updatePositions();
@@ -419,33 +443,42 @@ final class AdjustedView {
      * @param commonParams all common parameters, where only the positions of this view are written.
      */
     void initialParameters(final double[] commonParams) {
-        for (var i = 0; i < numIntrinsicsParameters; i++) {
-            commonParams[intrinsicsPosition + i] = intrinsics[i];
-        }
+        writeIntrinsics(intrinsics, commonParams, intrinsicsPosition, numIntrinsicsParameters);
         if (poseKind != PoseKind.HELD) {
             Arrays.fill(commonParams, posePosition, posePosition + numPoseParameters(), 0.0);
         }
         if (poseKind == PoseKind.FREE) {
-            System.arraycopy(center, 0, commonParams, posePosition + SIZE, SIZE);
+            for (var i = 0; i < SIZE; i++) {
+                commonParams[posePosition + SIZE + i] = center.getInhomogeneousCoordinate(i);
+            }
         }
     }
 
     /**
      * Gets the current camera centre.
      *
-     * @param result array of length 3 where the centre is stored.
+     * @return a copy of the centre.
      */
-    void getCenter(final double[] result) {
-        System.arraycopy(center, 0, result, 0, SIZE);
+    Point3D getCenter() {
+        return new InhomogeneousPoint3D(center);
+    }
+
+    /**
+     * Gets the current camera centre without creating any object.
+     *
+     * @param result point where the centre is stored.
+     */
+    void getCenter(final Point3D result) {
+        result.setInhomogeneousCoordinates(center.getInhomX(), center.getInhomY(), center.getInhomZ());
     }
 
     /**
      * Gets the initial camera centre, the one of the input camera.
      *
-     * @param result array of length 3 where the centre is stored.
+     * @return a copy of the initial centre.
      */
-    void getInitialCenter(final double[] result) {
-        System.arraycopy(initialCenter, 0, result, 0, SIZE);
+    Point3D getInitialCenter() {
+        return new InhomogeneousPoint3D(initialCenter);
     }
 
     /**
@@ -453,33 +486,43 @@ final class AdjustedView {
      * that position by a factor. The rotation is not changed, so that scaling all centres and points around the same
      * position by the same factor keeps every projection.
      *
-     * @param around array of length 3 with the fixed position.
+     * @param around fixed position. It is not modified.
      * @param factor factor applied to the distance.
      */
-    void scaleCenter(final double[] around, final double factor) {
+    void scaleCenter(final Point3D around, final double factor) {
         for (var i = 0; i < SIZE; i++) {
-            center[i] = around[i] + factor * (center[i] - around[i]);
+            final var origin = around.getInhomogeneousCoordinate(i);
+            center.setInhomogeneousCoordinate(i, origin + factor * (center.getInhomogeneousCoordinate(i) - origin));
         }
-        cacheValid = false;
+        invalidate();
     }
 
     /**
      * Gets the current intrinsic parameters.
      *
-     * @param result array of length 5 where the intrinsic parameters are stored.
+     * @return a copy of the intrinsic parameters.
      */
-    void getIntrinsics(final double[] result) {
-        System.arraycopy(intrinsics, 0, result, 0, NUM_INTRINSICS);
+    PinholeCameraIntrinsicParameters getIntrinsics() {
+        return new PinholeCameraIntrinsicParameters(intrinsics);
+    }
+
+    /**
+     * Gets the initial intrinsic parameters, the ones of the input camera.
+     *
+     * @return a copy of the initial intrinsic parameters.
+     */
+    PinholeCameraIntrinsicParameters getInitialIntrinsics() {
+        return new PinholeCameraIntrinsicParameters(initialIntrinsics);
     }
 
     /**
      * Sets the current intrinsic parameters, as needed to start from intrinsic parameters shared by several views.
      *
-     * @param values array of length 5 with the intrinsic parameters. It is copied.
+     * @param values intrinsic parameters. They are copied.
      */
-    void setIntrinsics(final double[] values) {
-        System.arraycopy(values, 0, intrinsics, 0, NUM_INTRINSICS);
-        cacheValid = false;
+    void setIntrinsics(final PinholeCameraIntrinsicParameters values) {
+        copyIntrinsics(values, intrinsics);
+        invalidate();
     }
 
     /**
@@ -498,7 +541,7 @@ final class AdjustedView {
             final double[] commonParams, final double[] point, final double[] result, final double[] commonJacobian,
             final double[] pointJacobian) {
         update(commonParams);
-        final var finite = projectPoint(cachedIntrinsics, cachedRotation, cachedCenter, point, result);
+        final var finite = projectPoint(point, result);
         derivatives(commonJacobian, pointJacobian);
         return finite;
     }
@@ -506,23 +549,29 @@ final class AdjustedView {
     /**
      * Projects a point with the current state.
      *
-     * @param point  inhomogeneous coordinates of the point, of length 3.
-     * @param result array of length 2 where the image coordinates are stored.
-     * @return true if the projection is finite, false otherwise.
+     * @param point  point to be projected. It is not modified.
+     * @param result point where the image coordinates are stored.
+     * @return true if the projection is finite, false otherwise, as happens with a point at the camera centre.
      */
-    boolean project(final double[] point, final double[] result) {
-        return projectPoint(intrinsics, rotation, center, point, result);
+    boolean project(final Point3D point, final Point2D result) {
+        if (currentCamera == null) {
+            currentCamera = createCamera(intrinsics, rotation, center);
+        }
+        return projectWith(currentCamera, center, point, result);
     }
 
     /**
      * Projects a point with the initial state, the one of the input camera.
      *
-     * @param point  inhomogeneous coordinates of the point, of length 3.
-     * @param result array of length 2 where the image coordinates are stored.
-     * @return true if the projection is finite, false otherwise.
+     * @param point  point to be projected. It is not modified.
+     * @param result point where the image coordinates are stored.
+     * @return true if the projection is finite, false otherwise, as happens with a point at the camera centre.
      */
-    boolean projectInitial(final double[] point, final double[] result) {
-        return projectPoint(initialIntrinsics, initialRotation, initialCenter, point, result);
+    boolean projectInitial(final Point3D point, final Point2D result) {
+        if (initialCamera == null) {
+            initialCamera = createCamera(initialIntrinsics, initialRotation, initialCenter);
+        }
+        return projectWith(initialCamera, initialCenter, point, result);
     }
 
     /**
@@ -538,25 +587,26 @@ final class AdjustedView {
         }
         update(localParameters);
 
-        System.arraycopy(cachedIntrinsics, 0, intrinsics, 0, NUM_INTRINSICS);
+        copyIntrinsics(cachedIntrinsics, intrinsics);
         if (poseKind != PoseKind.HELD) {
             final var offset = numIntrinsicsParameters;
             // a null increment keeps the values exactly, without rounding errors
             if (!isZero(localParameters, offset, SIZE)) {
-                System.arraycopy(cachedRotation, 0, rotation, 0, MATRIX_LENGTH);
+                // the rotation keeps a reference to the matrix it is given
+                setRotation(rotation, new Matrix(cachedRotation));
             }
             if (poseKind == PoseKind.FREE) {
-                System.arraycopy(cachedCenter, 0, center, 0, SIZE);
+                copyCoordinates(cachedCenter, center);
             } else {
                 if (!isZero(localParameters, offset + SIZE, SPHERE_COORDINATES)) {
-                    System.arraycopy(cachedCenter, 0, center, 0, SIZE);
+                    copyCoordinates(cachedCenter, center);
                 }
                 prepareSphere();
                 // the covariance of the adjustment refers to the basis that has just been replaced
                 System.arraycopy(cachedCenterJacobian, 0, covarianceCenterJacobian, 0, CENTER_JACOBIAN_LENGTH);
             }
         }
-        cacheValid = false;
+        invalidate();
     }
 
     /**
@@ -567,7 +617,7 @@ final class AdjustedView {
         if (poseKind == PoseKind.ON_SPHERE) {
             prepareSphere();
         }
-        cacheValid = false;
+        invalidate();
     }
 
     /**
@@ -583,14 +633,12 @@ final class AdjustedView {
         result.setViewId(viewId);
         result.setQualityScore(qualityScore);
 
-        if (Arrays.equals(rotation, initialRotation) && Arrays.equals(center, initialCenter)
-                && Arrays.equals(intrinsics, initialIntrinsics)) {
+        if (rotation.getInternalMatrix().equals(initialRotation.getInternalMatrix())
+                && center.equals(initialCenter, 0.0)
+                && Arrays.equals(intrinsicsArray(intrinsics), intrinsicsArray(initialIntrinsics))) {
             result.setCamera(inputCamera.copy());
         } else {
-            result.setCamera(new PinholeCamera(
-                    new PinholeCameraIntrinsicParameters(intrinsics[FX], intrinsics[FY], intrinsics[PX],
-                            intrinsics[PY], intrinsics[SKEW]),
-                    createRotation(), new InhomogeneousPoint3D(center[0], center[1], center[2])));
+            result.setCamera(createCamera(intrinsics, rotation, center));
         }
         return result;
     }
@@ -667,26 +715,6 @@ final class AdjustedView {
     }
 
     /**
-     * Creates the current rotation.
-     *
-     * @return current rotation.
-     */
-    private MatrixRotation3D createRotation() {
-        try {
-            final var matrix = new Matrix(SIZE, SIZE);
-            for (var row = 0; row < SIZE; row++) {
-                for (var column = 0; column < SIZE; column++) {
-                    matrix.setElementAt(row, column, rotation[SIZE * row + column]);
-                }
-            }
-            return new MatrixRotation3D(matrix, Double.POSITIVE_INFINITY);
-        } catch (final AlgebraException | InvalidRotationMatrixException e) {
-            // never happens, because the matrix is 3x3 and orthonormal
-            throw new IllegalStateException(e);
-        }
-    }
-
-    /**
      * Decomposes a camera to obtain the initial state.
      *
      * @param camera camera to be decomposed, which is modified.
@@ -702,33 +730,26 @@ final class AdjustedView {
             camera.decompose();
 
             final var rotationMatrix = camera.getCameraRotation().asInhomogeneousMatrix();
-            for (var row = 0; row < SIZE; row++) {
-                for (var column = 0; column < SIZE; column++) {
-                    initialRotation[SIZE * row + column] = rotationMatrix.getElementAt(row, column);
-                }
+            if (!isFinite(rotationMatrix.getBuffer())) {
+                throw new IllegalArgumentException(NOT_FINITE_MESSAGE);
             }
+            setRotation(initialRotation, rotationMatrix);
 
             // decompose obtains the centre with a singular value decomposition, which is only accurate to about 1e-8.
             // Solving it from the 3x3 block of the matrix is accurate enough to tell whether two centres are the same
             final var cameraCenter = camera.computeCameraCenterFiniteCamera();
-            initialCenter[0] = cameraCenter.getInhomX();
-            initialCenter[1] = cameraCenter.getInhomY();
-            initialCenter[2] = cameraCenter.getInhomZ();
+            initialCenter.setInhomogeneousCoordinates(
+                    cameraCenter.getInhomX(), cameraCenter.getInhomY(), cameraCenter.getInhomZ());
 
-            final var parameters = camera.getIntrinsicParameters();
-            initialIntrinsics[FX] = parameters.getHorizontalFocalLength();
-            initialIntrinsics[FY] = parameters.getVerticalFocalLength();
-            initialIntrinsics[PX] = parameters.getHorizontalPrincipalPoint();
-            initialIntrinsics[PY] = parameters.getVerticalPrincipalPoint();
-            initialIntrinsics[SKEW] = parameters.getSkewness();
+            copyIntrinsics(camera.getIntrinsicParameters(), initialIntrinsics);
         } catch (final CameraException | NotAvailableException e) {
             throw new IllegalArgumentException("camera cannot be decomposed", e);
         }
 
-        if (!isFinite(initialRotation) || !isFinite(initialCenter) || !isFinite(initialIntrinsics)) {
+        if (initialCenter.isAtInfinity() || !isFinite(intrinsicsArray(initialIntrinsics))) {
             throw new IllegalArgumentException(NOT_FINITE_MESSAGE);
         }
-        if (initialIntrinsics[FX] == 0.0 || initialIntrinsics[FY] == 0.0) {
+        if (initialIntrinsics.getHorizontalFocalLength() == 0.0 || initialIntrinsics.getVerticalFocalLength() == 0.0) {
             throw new IllegalArgumentException("camera cannot be decomposed: null focal length");
         }
     }
@@ -737,9 +758,17 @@ final class AdjustedView {
      * Copies the initial state into the current one.
      */
     private void restoreInitialState() {
-        System.arraycopy(initialRotation, 0, rotation, 0, MATRIX_LENGTH);
-        System.arraycopy(initialCenter, 0, center, 0, SIZE);
-        System.arraycopy(initialIntrinsics, 0, intrinsics, 0, NUM_INTRINSICS);
+        rotation.fromRotation(initialRotation);
+        copyCoordinates(initialCenter, center);
+        copyIntrinsics(initialIntrinsics, intrinsics);
+    }
+
+    /**
+     * Discards everything that was computed from the current state.
+     */
+    private void invalidate() {
+        cacheValid = false;
+        currentCamera = null;
     }
 
     /**
@@ -775,9 +804,10 @@ final class AdjustedView {
      * it, and the derivatives of the centre at null sphere coordinates.
      */
     private void prepareSphere() {
-        final var length = distance(center, sphereCenter);
+        final var length = center.distanceTo(sphereCenter);
         for (var i = 0; i < SIZE; i++) {
-            direction[i] = (center[i] - sphereCenter[i]) / length;
+            direction[i] = (center.getInhomogeneousCoordinate(i) - sphereCenter.getInhomogeneousCoordinate(i))
+                    / length;
         }
 
         // the axis most orthogonal to the direction gives a well conditioned cross product
@@ -797,9 +827,12 @@ final class AdjustedView {
             tangent1[i] /= norm;
         }
 
-        tangent2[0] = direction[1] * tangent1[2] - direction[2] * tangent1[1];
-        tangent2[1] = direction[2] * tangent1[0] - direction[0] * tangent1[2];
-        tangent2[2] = direction[0] * tangent1[1] - direction[1] * tangent1[0];
+        try {
+            Utils.crossProduct(direction, tangent1, tangent2);
+        } catch (final WrongSizeException e) {
+            // never happens, because all of them have length 3
+            throw new IllegalStateException(e);
+        }
 
         for (var i = 0; i < SIZE; i++) {
             covarianceCenterJacobian[SPHERE_COORDINATES * i] = radius * tangent1[i];
@@ -819,26 +852,42 @@ final class AdjustedView {
         }
 
         System.arraycopy(parameters, 0, cachedParameters, 0, numParameters);
-        System.arraycopy(intrinsics, 0, cachedIntrinsics, 0, NUM_INTRINSICS);
-        System.arraycopy(parameters, 0, cachedIntrinsics, 0, numIntrinsicsParameters);
+        copyIntrinsics(intrinsics, cachedIntrinsics);
+        readIntrinsics(parameters, 0, numIntrinsicsParameters, cachedIntrinsics);
 
         if (poseKind == PoseKind.HELD) {
-            System.arraycopy(rotation, 0, cachedRotation, 0, MATRIX_LENGTH);
-            System.arraycopy(center, 0, cachedCenter, 0, SIZE);
+            rotation.asInhomogeneousMatrix(cachedRotation);
+            copyCoordinates(center, cachedCenter);
         } else {
             System.arraycopy(parameters, numIntrinsicsParameters, increment, 0, SIZE);
-            RotationIncrement.exp(increment, incrementRotation);
-            RotationIncrement.multiply(incrementRotation, rotation, cachedRotation);
+            updateRotation();
             RotationIncrement.leftJacobian(increment, cachedLeftJacobian);
 
             final var offset = numIntrinsicsParameters + SIZE;
             if (poseKind == PoseKind.FREE) {
-                System.arraycopy(parameters, offset, cachedCenter, 0, SIZE);
+                cachedCenter.setInhomogeneousCoordinates(
+                        parameters[offset], parameters[offset + 1], parameters[offset + 2]);
             } else {
                 updateSphereCenter(parameters[offset], parameters[offset + 1]);
             }
         }
         cacheValid = true;
+    }
+
+    /**
+     * Computes the cached rotation, the one of the increment applied to the current rotation.
+     */
+    private void updateRotation() {
+        // Quaternion.rotationVectorToMatrixRotation is not used because it ignores angles up to 1e-7
+        incrementRotation.setAxisAndRotation(increment[0], increment[1], increment[2], Utils.normF(increment));
+        incrementRotation.asInhomogeneousMatrix(incrementMatrix);
+        rotation.asInhomogeneousMatrix(currentRotationMatrix);
+        try {
+            incrementMatrix.multiply(currentRotationMatrix, cachedRotation);
+        } catch (final WrongSizeException e) {
+            // never happens, because all of them are 3x3
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -853,7 +902,7 @@ final class AdjustedView {
         final var scale = radius / norm;
         for (var i = 0; i < SIZE; i++) {
             final var n = (direction[i] + t1 * tangent1[i] + t2 * tangent2[i]) / norm;
-            cachedCenter[i] = sphereCenter[i] + radius * n;
+            cachedCenter.setInhomogeneousCoordinate(i, sphereCenter.getInhomogeneousCoordinate(i) + radius * n);
             // n' tangent_k = t_k / norm
             cachedCenterJacobian[SPHERE_COORDINATES * i] = scale * (tangent1[i] - n * t1 / norm);
             cachedCenterJacobian[SPHERE_COORDINATES * i + 1] = scale * (tangent2[i] - n * t2 / norm);
@@ -861,29 +910,26 @@ final class AdjustedView {
     }
 
     /**
-     * Projects a point, keeping the point in camera coordinates in {@link #cameraPoint}.
+     * Projects a point with the cached values, keeping the point in camera coordinates in {@link #cameraPoint}.
      *
-     * @param k      intrinsic parameters.
-     * @param r      rotation, by rows.
-     * @param c      camera centre.
-     * @param point  point to be projected.
+     * @param point  inhomogeneous coordinates of the point, of length 3.
      * @param result array where the image coordinates are stored.
      * @return true if the projection is finite, false otherwise.
      */
-    private boolean projectPoint(
-            final double[] k, final double[] r, final double[] c, final double[] point, final double[] result) {
-        final var x = point[0] - c[0];
-        final var y = point[1] - c[1];
-        final var z = point[2] - c[2];
+    private boolean projectPoint(final double[] point, final double[] result) {
+        final var x = point[0] - cachedCenter.getInhomX();
+        final var y = point[1] - cachedCenter.getInhomY();
+        final var z = point[2] - cachedCenter.getInhomZ();
         for (var row = 0; row < SIZE; row++) {
-            final var offset = SIZE * row;
-            cameraPoint[row] = r[offset] * x + r[offset + 1] * y + r[offset + 2] * z;
+            cameraPoint.setInhomogeneousCoordinate(row, cachedRotation.getElementAt(row, 0) * x
+                    + cachedRotation.getElementAt(row, 1) * y + cachedRotation.getElementAt(row, 2) * z);
         }
 
-        final var a = cameraPoint[0] / cameraPoint[2];
-        final var b = cameraPoint[1] / cameraPoint[2];
-        result[0] = k[FX] * a + k[SKEW] * b + k[PX];
-        result[1] = k[FY] * b + k[PY];
+        final var a = cameraPoint.getInhomX() / cameraPoint.getInhomZ();
+        final var b = cameraPoint.getInhomY() / cameraPoint.getInhomZ();
+        result[0] = cachedIntrinsics.getHorizontalFocalLength() * a + cachedIntrinsics.getSkewness() * b
+                + cachedIntrinsics.getHorizontalPrincipalPoint();
+        result[1] = cachedIntrinsics.getVerticalFocalLength() * b + cachedIntrinsics.getVerticalPrincipalPoint();
         return Double.isFinite(result[0]) && Double.isFinite(result[1]);
     }
 
@@ -894,14 +940,14 @@ final class AdjustedView {
      * @param pointJacobian  derivatives respect to the point, 2 x 3.
      */
     private void derivatives(final double[] commonJacobian, final double[] pointJacobian) {
-        final var q1 = cameraPoint[0];
-        final var q2 = cameraPoint[1];
-        final var q3 = cameraPoint[2];
+        final var q1 = cameraPoint.getInhomX();
+        final var q2 = cameraPoint.getInhomY();
+        final var q3 = cameraPoint.getInhomZ();
         final var a = q1 / q3;
         final var b = q2 / q3;
-        final var fx = cachedIntrinsics[FX];
-        final var fy = cachedIntrinsics[FY];
-        final var skew = cachedIntrinsics[SKEW];
+        final var fx = cachedIntrinsics.getHorizontalFocalLength();
+        final var fy = cachedIntrinsics.getVerticalFocalLength();
+        final var skew = cachedIntrinsics.getSkewness();
 
         projectionJacobian[0] = fx / q3;
         projectionJacobian[1] = skew / q3;
@@ -918,8 +964,8 @@ final class AdjustedView {
 
             // derivatives respect to the point: J_q R
             for (var column = 0; column < SIZE; column++) {
-                pointJacobian[SIZE * row + column] = g0 * cachedRotation[column]
-                        + g1 * cachedRotation[SIZE + column] + g2 * cachedRotation[2 * SIZE + column];
+                pointJacobian[SIZE * row + column] = g0 * cachedRotation.getElementAt(0, column)
+                        + g1 * cachedRotation.getElementAt(1, column) + g2 * cachedRotation.getElementAt(2, column);
             }
 
             final var rowOffset = numParameters * row;
@@ -971,8 +1017,9 @@ final class AdjustedView {
             final double m0, final double m1, final double m2, final double[] pointJacobian, final int pointOffset,
             final double[] commonJacobian, final int offset) {
         for (var column = 0; column < SIZE; column++) {
-            commonJacobian[offset + column] = m0 * cachedLeftJacobian[column]
-                    + m1 * cachedLeftJacobian[SIZE + column] + m2 * cachedLeftJacobian[2 * SIZE + column];
+            commonJacobian[offset + column] = m0 * cachedLeftJacobian.getElementAt(0, column)
+                    + m1 * cachedLeftJacobian.getElementAt(1, column)
+                    + m2 * cachedLeftJacobian.getElementAt(2, column);
         }
 
         if (poseKind == PoseKind.FREE) {
@@ -991,17 +1038,149 @@ final class AdjustedView {
     }
 
     /**
-     * Computes the distance between two 3D points.
+     * Creates a 3x3 matrix.
      *
-     * @param first  first point.
-     * @param second second point.
-     * @return distance.
+     * @return a new matrix filled with zeros.
      */
-    private static double distance(final double[] first, final double[] second) {
-        final var x = first[0] - second[0];
-        final var y = first[1] - second[1];
-        final var z = first[2] - second[2];
-        return Math.sqrt(x * x + y * y + z * z);
+    private static Matrix newMatrix() {
+        try {
+            return new Matrix(SIZE, SIZE);
+        } catch (final WrongSizeException e) {
+            // never happens, because the size is positive
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Sets the matrix of a rotation, without checking how orthonormal it is.
+     *
+     * @param rotation rotation to be set.
+     * @param matrix   finite 3x3 rotation matrix, which the rotation keeps.
+     */
+    private static void setRotation(final MatrixRotation3D rotation, final Matrix matrix) {
+        try {
+            rotation.fromInhomogeneousMatrix(matrix, Double.POSITIVE_INFINITY);
+        } catch (final InvalidRotationMatrixException e) {
+            // never happens, because the matrix is 3x3 and finite
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Creates a camera that does not share any object with the given ones.
+     *
+     * @param intrinsics intrinsic parameters.
+     * @param rotation   rotation.
+     * @param center     camera centre.
+     * @return a new camera.
+     */
+    private static PinholeCamera createCamera(
+            final PinholeCameraIntrinsicParameters intrinsics, final MatrixRotation3D rotation,
+            final InhomogeneousPoint3D center) {
+        return new PinholeCamera(new PinholeCameraIntrinsicParameters(intrinsics), new MatrixRotation3D(rotation),
+                new InhomogeneousPoint3D(center));
+    }
+
+    /**
+     * Projects a point with a camera.
+     *
+     * @param camera camera.
+     * @param center centre of the camera.
+     * @param point  point to be projected.
+     * @param result point where the image coordinates are stored.
+     * @return true if the projection is finite, false otherwise.
+     */
+    private static boolean projectWith(
+            final PinholeCamera camera, final Point3D center, final Point3D point, final Point2D result) {
+        // rounding errors of the camera matrix could give a finite projection to the centre, which has none
+        if (point.equals(center, 0.0)) {
+            return false;
+        }
+        camera.project(point, result);
+        return Double.isFinite(result.getInhomX()) && Double.isFinite(result.getInhomY());
+    }
+
+    /**
+     * Copies the coordinates of a point.
+     *
+     * @param source point to be copied.
+     * @param result point where the coordinates are stored.
+     */
+    private static void copyCoordinates(final InhomogeneousPoint3D source, final InhomogeneousPoint3D result) {
+        result.setInhomogeneousCoordinates(source.getInhomX(), source.getInhomY(), source.getInhomZ());
+    }
+
+    /**
+     * Copies intrinsic parameters.
+     *
+     * @param source parameters to be copied.
+     * @param result parameters where they are stored.
+     */
+    private static void copyIntrinsics(
+            final PinholeCameraIntrinsicParameters source, final PinholeCameraIntrinsicParameters result) {
+        result.setHorizontalFocalLength(source.getHorizontalFocalLength());
+        result.setVerticalFocalLength(source.getVerticalFocalLength());
+        result.setHorizontalPrincipalPoint(source.getHorizontalPrincipalPoint());
+        result.setVerticalPrincipalPoint(source.getVerticalPrincipalPoint());
+        result.setSkewness(source.getSkewness());
+    }
+
+    /**
+     * Writes intrinsic parameters into their positions within the parameters of the solver.
+     *
+     * @param source     intrinsic parameters.
+     * @param parameters parameters of the solver.
+     * @param offset     position of the first intrinsic parameter.
+     * @param count      number of intrinsic parameters to write, starting with the horizontal focal length.
+     */
+    private static void writeIntrinsics(
+            final PinholeCameraIntrinsicParameters source, final double[] parameters, final int offset,
+            final int count) {
+        for (var i = 0; i < count; i++) {
+            parameters[offset + i] = switch (i) {
+                case FX -> source.getHorizontalFocalLength();
+                case FY -> source.getVerticalFocalLength();
+                case PX -> source.getHorizontalPrincipalPoint();
+                case PY -> source.getVerticalPrincipalPoint();
+                default -> source.getSkewness();
+            };
+        }
+    }
+
+    /**
+     * Reads intrinsic parameters from their positions within the parameters of the solver.
+     *
+     * @param parameters parameters of the solver.
+     * @param offset     position of the first intrinsic parameter.
+     * @param count      number of intrinsic parameters to read, starting with the horizontal focal length. The
+     *                   remaining ones are not modified.
+     * @param result     intrinsic parameters.
+     */
+    private static void readIntrinsics(
+            final double[] parameters, final int offset, final int count,
+            final PinholeCameraIntrinsicParameters result) {
+        for (var i = 0; i < count; i++) {
+            final var value = parameters[offset + i];
+            switch (i) {
+                case FX -> result.setHorizontalFocalLength(value);
+                case FY -> result.setVerticalFocalLength(value);
+                case PX -> result.setHorizontalPrincipalPoint(value);
+                case PY -> result.setVerticalPrincipalPoint(value);
+                default -> result.setSkewness(value);
+            }
+        }
+    }
+
+    /**
+     * Gets intrinsic parameters in the order of the parameters of the solver.
+     *
+     * @param intrinsics intrinsic parameters.
+     * @return a new array of length 5.
+     */
+    private static double[] intrinsicsArray(final PinholeCameraIntrinsicParameters intrinsics) {
+        final var result = new double[NUM_INTRINSICS];
+        writeIntrinsics(intrinsics, result, 0, NUM_INTRINSICS);
+        return result;
     }
 
     /**
