@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ImageOfAbsoluteConicInnerListener.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">ImageOfAbsoluteConicInnerListener.java</span></div><h1>ImageOfAbsoluteConicInnerListener.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.ar.calibration.ImageOfAbsoluteConic;
+import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.MSACRobustEstimatorListener;
+import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
+import com.irurueta.numerical.robust.RobustEstimator;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Listener of the robust estimators of numerical library used to estimate an image of absolute conic (IAC).
+ * A single implementation serves RANSAC, LMedS, MSAC, PROSAC and PROMedS, since the listener of PROMedS and MSAC
+ * algorithms extend the listeners of the rest of algorithms. Properties that are not needed by an algorithm (i.e.
+ * the threshold of LMedS or the quality scores of RANSAC) are ignored by it.
+ * Events are forwarded to the listener of the public estimator, which is reported as their source.
+ */
+class ImageOfAbsoluteConicInnerListener implements PROMedSRobustEstimatorListener&lt;ImageOfAbsoluteConic&gt;,
+        MSACRobustEstimatorListener&lt;ImageOfAbsoluteConic&gt; {
+
+    /**
+     * Public estimator that is notified of events and holds the data to be estimated.
+     */
+    private final ImageOfAbsoluteConicRobustEstimator estimator;
+
+    /**
+     * Threshold to determine whether homographies are inliers or not.
+     */
+    private final double threshold;
+
+    /**
+     * Quality scores corresponding to each homography.
+     */
+    private final double[] qualityScores;
+
+    /**
+     * Subset of homographies picked on each iteration.
+     */
+<span class="fc" id="L57">    private final List&lt;Transformation2D&gt; subsetHomographies = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param estimator     public estimator that is notified of events and holds the data to be estimated.
+     * @param threshold     threshold to determine whether homographies are inliers or not.
+     * @param qualityScores quality scores corresponding to each homography. This is only used by PROSAC and PROMedS
+     *                      and can be null for other algorithms.
+     */
+    ImageOfAbsoluteConicInnerListener(
+            final ImageOfAbsoluteConicRobustEstimator estimator, final double threshold,
+<span class="fc" id="L69">            final double[] qualityScores) {</span>
+<span class="fc" id="L70">        this.estimator = estimator;</span>
+<span class="fc" id="L71">        this.threshold = threshold;</span>
+<span class="fc" id="L72">        this.qualityScores = qualityScores;</span>
+<span class="fc" id="L73">    }</span>
+
+    @Override
+    public double getThreshold() {
+<span class="fc" id="L77">        return threshold;</span>
+    }
+
+    @Override
+    public int getTotalSamples() {
+<span class="fc" id="L82">        return estimator.homographies.size();</span>
+    }
+
+    @Override
+    public int getSubsetSize() {
+<span class="fc" id="L87">        return estimator.iacEstimator.getMinNumberOfRequiredHomographies();</span>
+    }
+
+    @Override
+    public void estimatePreliminarSolutions(final int[] samplesIndices, final List&lt;ImageOfAbsoluteConic&gt; solutions) {
+<span class="fc" id="L92">        subsetHomographies.clear();</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        for (final var samplesIndex : samplesIndices) {</span>
+<span class="fc" id="L94">            subsetHomographies.add(estimator.homographies.get(samplesIndex));</span>
+        }
+
+        try {
+<span class="fc" id="L98">            estimator.iacEstimator.setLMSESolutionAllowed(false);</span>
+<span class="fc" id="L99">            estimator.iacEstimator.setHomographies(subsetHomographies);</span>
+
+<span class="fc" id="L101">            final var iac = estimator.iacEstimator.estimate();</span>
+<span class="fc" id="L102">            solutions.add(iac);</span>
+<span class="nc" id="L103">        } catch (final LockedException | NotReadyException | ImageOfAbsoluteConicEstimatorException</span>
+                | RuntimeException ignored) {
+            // if anything fails, no solution is added
+<span class="fc" id="L106">        }</span>
+<span class="fc" id="L107">    }</span>
+
+    @Override
+    public double computeResidual(final ImageOfAbsoluteConic currentEstimation, final int i) {
+<span class="fc" id="L111">        return estimator.residual(currentEstimation, estimator.homographies.get(i));</span>
+    }
+
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L116">        return estimator.isReady();</span>
+    }
+
+    @Override
+    public void onEstimateStart(final RobustEstimator&lt;ImageOfAbsoluteConic&gt; robustEstimator) {
+<span class="pc bpc" id="L121" title="1 of 2 branches missed.">        if (estimator.listener != null) {</span>
+<span class="fc" id="L122">            estimator.listener.onEstimateStart(estimator);</span>
+        }
+<span class="fc" id="L124">    }</span>
+
+    @Override
+    public void onEstimateEnd(final RobustEstimator&lt;ImageOfAbsoluteConic&gt; robustEstimator) {
+<span class="pc bpc" id="L128" title="1 of 2 branches missed.">        if (estimator.listener != null) {</span>
+<span class="fc" id="L129">            estimator.listener.onEstimateEnd(estimator);</span>
+        }
+<span class="fc" id="L131">    }</span>
+
+    @Override
+    public void onEstimateNextIteration(
+            final RobustEstimator&lt;ImageOfAbsoluteConic&gt; robustEstimator, final int iteration) {
+<span class="pc bpc" id="L136" title="1 of 2 branches missed.">        if (estimator.listener != null) {</span>
+<span class="fc" id="L137">            estimator.listener.onEstimateNextIteration(estimator, iteration);</span>
+        }
+<span class="fc" id="L139">    }</span>
+
+    @Override
+    public void onEstimateProgressChange(
+            final RobustEstimator&lt;ImageOfAbsoluteConic&gt; robustEstimator, final float progress) {
+<span class="pc bpc" id="L144" title="1 of 2 branches missed.">        if (estimator.listener != null) {</span>
+<span class="fc" id="L145">            estimator.listener.onEstimateProgressChange(estimator, progress);</span>
+        }
+<span class="fc" id="L147">    }</span>
+
+    @Override
+    public double[] getQualityScores() {
+<span class="fc" id="L151">        return qualityScores;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

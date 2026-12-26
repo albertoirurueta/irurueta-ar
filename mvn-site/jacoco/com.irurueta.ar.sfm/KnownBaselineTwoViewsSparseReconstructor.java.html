@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KnownBaselineTwoViewsSparseReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">KnownBaselineTwoViewsSparseReconstructor.java</span></div><h1>KnownBaselineTwoViewsSparseReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.NotAvailableException;
+
+/**
+ * Class in charge of estimating cameras and 3D reconstructed points from sparse
+ * image point correspondences in two views and known camera baseline (camera
+ * separation), so that both cameras and reconstructed points are obtained with
+ * exact scale.
+ */
+public class KnownBaselineTwoViewsSparseReconstructor extends
+        BaseTwoViewsSparseReconstructor&lt;KnownBaselineTwoViewsSparseReconstructorConfiguration,
+                KnownBaselineTwoViewsSparseReconstructor, KnownBaselineTwoViewsSparseReconstructorListener&gt; {
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not
+     *                              provided.
+     */
+    public KnownBaselineTwoViewsSparseReconstructor(
+            final KnownBaselineTwoViewsSparseReconstructorConfiguration configuration,
+            final KnownBaselineTwoViewsSparseReconstructorListener listener) {
+<span class="fc" id="L43">        super(configuration, listener);</span>
+<span class="fc" id="L44">    }</span>
+
+    /**
+     * Constructor with default configuration.
+     *
+     * @param listener listener in charge of handling events.
+     * @throws NullPointerException if listener is not provided.
+     */
+    public KnownBaselineTwoViewsSparseReconstructor(final KnownBaselineTwoViewsSparseReconstructorListener listener) {
+<span class="fc" id="L53">        this(new KnownBaselineTwoViewsSparseReconstructorConfiguration(), listener);</span>
+<span class="fc" id="L54">    }</span>
+
+    /**
+     * Called when processing one frame is successfully finished. This can be done to estimate scale on
+     * those implementations where scale can be measured or is already known.
+     *
+     * @return true if post-processing succeeded, false otherwise.
+     */
+    @Override
+    protected boolean postProcessOne() {
+        try {
+            // reconstruction succeeded, so we update scale of cameras and
+            // reconstructed points
+<span class="fc" id="L67">            final var baseline = configuration.getBaseline();</span>
+
+<span class="fc" id="L69">            final var camera1 = estimatedCamera1.getCamera();</span>
+<span class="fc" id="L70">            final var camera2 = estimatedCamera2.getCamera();</span>
+
+<span class="fc" id="L72">            camera1.decompose();</span>
+<span class="fc" id="L73">            camera2.decompose();</span>
+
+<span class="fc" id="L75">            final var center1 = camera1.getCameraCenter();</span>
+<span class="fc" id="L76">            final var center2 = camera2.getCameraCenter();</span>
+
+<span class="fc" id="L78">            final var estimatedBaseline = center1.distanceTo(center2);</span>
+
+<span class="fc" id="L80">            final var scale = baseline / estimatedBaseline;</span>
+
+<span class="fc" id="L82">            final var scaleTransformation = new MetricTransformation3D(scale);</span>
+
+<span class="fc" id="L84">            EuclideanReconstruction.transformInPlace(estimatedCamera1, estimatedCamera2, reconstructedPoints,</span>
+                    scaleTransformation);
+
+<span class="fc" id="L87">            return true;</span>
+<span class="nc" id="L88">        } catch (final AlgebraException | CameraException | NotAvailableException | RuntimeException ignored) {</span>
+<span class="nc" id="L89">            failed = true;</span>
+<span class="nc" id="L90">            listener.onFail(this);</span>
+
+<span class="nc" id="L92">            return false;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

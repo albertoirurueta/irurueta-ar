@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OutlierSelector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">OutlierSelector.java</span></div><h1>OutlierSelector.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.sorting.Sorter;
+
+/**
+ * Finds the outlier samples of a {@link BundleAdjustmentProblem} after each of its adjustments. One instance has to be
+ * used for all the adjustments of a problem, because it remembers which views and points have taken part in any of
+ * them.
+ * &lt;p&gt;
+ * The distance between a sample and the projection of its point is computed with the current state, so that a view or a
+ * point left out of the last adjustment is examined with the value of the last one it took part in. That keeps the
+ * selection from oscillating. A sample is an outlier if its distance is over the outlier factor of the configuration
+ * times the median of the distances of the samples of the last adjustment, and also over
+ * {@value #MIN_OUTLIER_DISTANCE} pixels, so that rounding errors are not outliers when there is no noise. Samples whose
+ * view or point has never taken part in an adjustment are never outliers, since their values have not been adjusted.
+ */
+final class OutlierSelector {
+
+    /**
+     * Distance, in pixels, that a sample has to exceed to be an outlier, whatever the median is.
+     */
+    static final double MIN_OUTLIER_DISTANCE = 1e-6;
+
+    /**
+     * Problem whose samples are examined.
+     */
+    private final BundleAdjustmentProblem problem;
+
+    /**
+     * Indicates which views have taken part in some adjustment.
+     */
+    private final boolean[] adjustedViews;
+
+    /**
+     * Indicates which points have taken part in some adjustment.
+     */
+    private final boolean[] adjustedPoints;
+
+    /**
+     * Constructor.
+     *
+     * @param problem problem whose samples are examined.
+     */
+<span class="fc" id="L59">    OutlierSelector(final BundleAdjustmentProblem problem) {</span>
+<span class="fc" id="L60">        this.problem = problem;</span>
+<span class="fc" id="L61">        adjustedViews = new boolean[problem.getNumberOfViews()];</span>
+<span class="fc" id="L62">        adjustedPoints = new boolean[problem.getNumberOfPoints()];</span>
+<span class="fc" id="L63">    }</span>
+
+    /**
+     * Finds the outliers with the current state of the problem. It has to be called once after each adjustment.
+     *
+     * @param selection elements that have taken part in the last adjustment.
+     * @return a new array with one element for each sample of the problem, which is true for outliers. It can be given
+     * to {@link ParticipationSelector#select(boolean[])} to exclude them from the next adjustment.
+     * @throws IllegalArgumentException if the selection does not have enough data, since there is no adjustment then.
+     */
+    boolean[] select(final ParticipationSelector.Selection selection) {
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        if (!selection.isEnoughData()) {</span>
+<span class="fc" id="L75">            throw new IllegalArgumentException(&quot;there is no adjustment without enough data&quot;);</span>
+        }
+
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        for (var view = 0; view &lt; adjustedViews.length; view++) {</span>
+<span class="fc" id="L79">            adjustedViews[view] |= selection.isViewUsed(view);</span>
+        }
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        for (var point = 0; point &lt; adjustedPoints.length; point++) {</span>
+<span class="fc" id="L82">            adjustedPoints[point] |= selection.isPointUsed(point);</span>
+        }
+
+<span class="fc" id="L85">        final var distances = new double[problem.getNumberOfSamples()];</span>
+<span class="fc" id="L86">        final var used = new double[distances.length];</span>
+<span class="fc" id="L87">        var numberOfUsed = 0;</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">        for (var sample = 0; sample &lt; distances.length; sample++) {</span>
+<span class="fc" id="L89">            distances[sample] = problem.currentDistance(sample);</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            if (selection.isSampleUsed(sample)) {</span>
+<span class="fc" id="L91">                used[numberOfUsed] = distances[sample];</span>
+<span class="fc" id="L92">                numberOfUsed++;</span>
+            }
+        }
+
+<span class="fc" id="L96">        final var median = Sorter.&lt;Double&gt;create().median(used, 0, numberOfUsed);</span>
+<span class="fc" id="L97">        final var threshold = Math.max(problem.getConfiguration().getOutlierFactor() * median, MIN_OUTLIER_DISTANCE);</span>
+
+<span class="fc" id="L99">        final var outliers = new boolean[distances.length];</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        for (var sample = 0; sample &lt; outliers.length; sample++) {</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">            outliers[sample] = adjustedViews[problem.getSampleView(sample)]</span>
+<span class="fc bfc" id="L102" title="All 4 branches covered.">                    &amp;&amp; adjustedPoints[problem.getSamplePoint(sample)] &amp;&amp; distances[sample] &gt; threshold;</span>
+        }
+<span class="fc" id="L104">        return outliers;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

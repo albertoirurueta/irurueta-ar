@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PolarRectifier.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.rectification</a> &gt; <span class="el_source">PolarRectifier.java</span></div><h1>PolarRectifier.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.rectification;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+/**
+ * Rectifies a pair of images using the polar method of Pollefeys et al., which works for any camera motion, including
+ * the cases where an epipole is inside its image, such as forward motion.
+ * &lt;p&gt;
+ * Each row of the rectified images is a half line leaving the epipole, and columns are distances along it. Rows are
+ * spaced so that no pixel of any image is lost, hence the size of the rectified images remains bounded wherever the
+ * epipoles are. Mappings are not homographies.
+ * &lt;p&gt;
+ * The epipolar geometry does not determine which half of an epipolar line matches which half of the other one. That is
+ * taken from the cameras if they are provided, else from the matched points if provided, else it is assumed that the
+ * relative roll of both views is below 90 degrees.
+ */
+public class PolarRectifier extends Rectifier {
+
+    /**
+     * Constructor.
+     */
+    public PolarRectifier() {
+<span class="fc" id="L40">        super();</span>
+<span class="fc" id="L41">    }</span>
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public RectifierMethod getMethod() {
+<span class="fc" id="L48">        return RectifierMethod.POLAR;</span>
+    }
+
+    /**
+     * Computes the rectification of the pair of images.
+     *
+     * @return the rectification.
+     * @throws NotReadyException      if not enough data has been provided.
+     * @throws RectificationException if the computation fails for numerical reasons, or the rectified images would have
+     *                                too many rows.
+     */
+    @Override
+    public Rectification rectify() throws NotReadyException, RectificationException {
+<span class="fc" id="L61">        final var pencil = createPencil();</span>
+<span class="fc" id="L62">        final var left = new PolarImage(pencil.left(), new double[]{1.0, 0.0, 0.0, 1.0});</span>
+<span class="fc" id="L63">        final var right = new PolarImage(pencil.right(), transfer(pencil));</span>
+<span class="fc" id="L64">        final var table = new PolarRowTable(left, right);</span>
+
+        // minimum and maximum columns of both images
+<span class="fc" id="L67">        final var columns = new double[]{Double.MAX_VALUE, -Double.MAX_VALUE};</span>
+<span class="fc" id="L68">        left.extendColumnRange(columns);</span>
+<span class="fc" id="L69">        right.extendColumnRange(columns);</span>
+<span class="fc" id="L70">        final var width = (int) Math.ceil(columns[1] - columns[0]);</span>
+
+<span class="fc" id="L72">        final var reversed = left.pointsLeft();</span>
+<span class="fc" id="L73">        return new Rectification(getMethod(),</span>
+                new PolarRectificationMapping(left, table, columns[0], width, reversed),
+                new PolarRectificationMapping(right, table, columns[0], width, reversed),
+<span class="fc" id="L76">                width, table.getHeight());</span>
+    }
+
+    /**
+     * Gets the matrix relating the half lines of both images.
+     *
+     * @param pencil pencils of epipolar lines.
+     * @return the 2x2 matrix in row order.
+     * @throws RectificationException if the computation fails for numerical reasons.
+     */
+    private double[] transfer(final EpipolarPencil pencil) throws RectificationException {
+<span class="fc" id="L87">        final var orientation = new PolarOrientation(pencil);</span>
+<span class="fc" id="L88">        final var leftCamera = getLeftCamera();</span>
+        try {
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            return leftCamera != null</span>
+<span class="fc" id="L91">                    ? orientation.fromCameras(leftCamera, getRightCamera())</span>
+<span class="fc" id="L92">                    : orientation.fromMatches(getLeftPoints(), getRightPoints());</span>
+<span class="nc" id="L93">        } catch (final AlgebraException | CameraException e) {</span>
+<span class="nc" id="L94">            throw new RectificationException(e);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

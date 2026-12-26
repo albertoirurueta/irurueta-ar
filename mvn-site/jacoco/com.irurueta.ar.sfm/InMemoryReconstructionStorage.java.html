@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InMemoryReconstructionStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">InMemoryReconstructionStorage.java</span></div><h1>InMemoryReconstructionStorage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * Default {@link ReconstructionStorage}, which keeps all data in memory.
+ * &lt;p&gt;
+ * The instances that are put are kept and returned, without being copied. A change made to one of them is therefore
+ * seen when it is retrieved, but the point a sample belongs to is only updated when the sample is put again. The view
+ * id and id of a stored sample or camera, and the id of a stored point, must not be changed.
+ * &lt;p&gt;
+ * Returned lists cannot be modified, and do not change when the storage changes.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ */
+public final class InMemoryReconstructionStorage implements ReconstructionStorage {
+
+    /**
+     * Cameras by view id.
+     */
+<span class="fc" id="L44">    private final NavigableMap&lt;Integer, EstimatedCamera&gt; cameras = new TreeMap&lt;&gt;();</span>
+
+    /**
+     * Points by id, in the order they were first put.
+     */
+<span class="fc" id="L49">    private final Map&lt;String, ReconstructedPoint3D&gt; points = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Samples by view id and sample id. Samples of a view are kept in the order they were first put.
+     */
+<span class="fc" id="L54">    private final Map&lt;Integer, Map&lt;String, Sample2D&gt;&gt; samples = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Id of the point under which each sample is indexed. It is kept apart from the sample, because the point id of a
+     * stored instance can be changed before the sample is put again. Samples without point have no entry.
+     */
+<span class="fc" id="L60">    private final Map&lt;SampleKey, String&gt; indexedPointIds = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Index of samples by point: for each point id, the ids of its samples by view id.
+     */
+<span class="fc" id="L65">    private final Map&lt;String, NavigableMap&lt;Integer, Set&lt;String&gt;&gt;&gt; pointSamples = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Creates an empty storage.
+     */
+<span class="fc" id="L70">    public InMemoryReconstructionStorage() {</span>
+        // fields are initialized at declaration
+<span class="fc" id="L72">    }</span>
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the camera is null.
+     */
+    @Override
+    public void putCamera(final EstimatedCamera camera) {
+<span class="fc" id="L81">        cameras.put(camera.getViewId(), camera);</span>
+<span class="fc" id="L82">    }</span>
+
+    @Override
+    public EstimatedCamera getCamera(final int viewId) {
+<span class="fc" id="L86">        return cameras.get(viewId);</span>
+    }
+
+    @Override
+    public List&lt;Integer&gt; getViewIds() {
+<span class="fc" id="L91">        return List.copyOf(cameras.keySet());</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     * Nothing is stored if any point has no id.
+     *
+     * @throws NullPointerException           if the list or any of its points is null.
+     * @throws ReconstructionStorageException if a point has no id.
+     */
+    @Override
+    public void putPoints(final List&lt;ReconstructedPoint3D&gt; newPoints) {
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        for (final var point : newPoints) {</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">            if (point.getId() == null) {</span>
+<span class="fc" id="L105">                throw new ReconstructionStorageException(&quot;point without id&quot;);</span>
+            }
+<span class="fc" id="L107">        }</span>
+
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        for (final var point : newPoints) {</span>
+<span class="fc" id="L110">            points.put(point.getId(), point);</span>
+<span class="fc" id="L111">        }</span>
+<span class="fc" id="L112">    }</span>
+
+    @Override
+    public void removePoint(final String pointId) {
+<span class="fc" id="L116">        points.remove(pointId);</span>
+<span class="fc" id="L117">    }</span>
+
+    @Override
+    public List&lt;String&gt; getPointIds() {
+<span class="fc" id="L121">        return List.copyOf(points.keySet());</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the list is null.
+     */
+    @Override
+    public List&lt;ReconstructedPoint3D&gt; getPoints(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L131">        return pointIds.stream().map(points::get).toList();</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     * Nothing is stored if any sample has no id.
+     *
+     * @throws NullPointerException           if the list or any of its samples is null.
+     * @throws ReconstructionStorageException if a sample has no id.
+     */
+    @Override
+    public void putSamples(final List&lt;Sample2D&gt; newSamples) {
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        for (final var sample : newSamples) {</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">            if (sample.getId() == null) {</span>
+<span class="fc" id="L145">                throw new ReconstructionStorageException(&quot;sample without id&quot;);</span>
+            }
+<span class="fc" id="L147">        }</span>
+
+<span class="fc" id="L149">        newSamples.forEach(this::putSample);</span>
+<span class="fc" id="L150">    }</span>
+
+    @Override
+    public Sample2D getSample(final int viewId, final String sampleId) {
+<span class="fc" id="L154">        final var viewSamples = samples.get(viewId);</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        return viewSamples != null ? viewSamples.get(sampleId) : null;</span>
+    }
+
+    @Override
+    public List&lt;Sample2D&gt; getViewSamples(final int viewId) {
+<span class="fc" id="L160">        final var viewSamples = samples.get(viewId);</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        return viewSamples != null ? List.copyOf(viewSamples.values()) : List.of();</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the list is null.
+     */
+    @Override
+    public List&lt;List&lt;Sample2D&gt;&gt; getPointSamples(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L171">        return pointIds.stream().map(this::samplesOfPoint).toList();</span>
+    }
+
+    @Override
+    public void clear() {
+<span class="fc" id="L176">        cameras.clear();</span>
+<span class="fc" id="L177">        points.clear();</span>
+<span class="fc" id="L178">        samples.clear();</span>
+<span class="fc" id="L179">        indexedPointIds.clear();</span>
+<span class="fc" id="L180">        pointSamples.clear();</span>
+<span class="fc" id="L181">    }</span>
+
+    /**
+     * Removes all data. The storage can still be used afterwards.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L188">        clear();</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Stores a sample and updates the index of samples by point.
+     *
+     * @param sample sample to be stored, having an id.
+     */
+    private void putSample(final Sample2D sample) {
+<span class="fc" id="L197">        final var viewId = sample.getViewId();</span>
+<span class="fc" id="L198">        final var sampleId = sample.getId();</span>
+<span class="fc" id="L199">        samples.computeIfAbsent(viewId, key -&gt; new LinkedHashMap&lt;&gt;()).put(sampleId, sample);</span>
+
+<span class="fc" id="L201">        final var key = new SampleKey(viewId, sampleId);</span>
+<span class="fc" id="L202">        final var pointId = sample.getPointId();</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        final var previousPointId = pointId != null ? indexedPointIds.put(key, pointId) : indexedPointIds.remove(key);</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">        if (Objects.equals(previousPointId, pointId)) {</span>
+<span class="fc" id="L205">            return;</span>
+        }
+
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (previousPointId != null) {</span>
+<span class="fc" id="L209">            removeFromIndex(previousPointId, key);</span>
+        }
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        if (pointId != null) {</span>
+<span class="fc" id="L212">            pointSamples.computeIfAbsent(pointId, id -&gt; new TreeMap&lt;&gt;())</span>
+<span class="fc" id="L213">                    .computeIfAbsent(viewId, id -&gt; new LinkedHashSet&lt;&gt;())</span>
+<span class="fc" id="L214">                    .add(sampleId);</span>
+        }
+<span class="fc" id="L216">    }</span>
+
+    /**
+     * Removes a sample from the index of a point, dropping the entries that become empty.
+     *
+     * @param pointId id of the point under which the sample is indexed.
+     * @param key     identifies the sample.
+     */
+    private void removeFromIndex(final String pointId, final SampleKey key) {
+<span class="fc" id="L225">        final var views = pointSamples.get(pointId);</span>
+<span class="fc" id="L226">        final var sampleIds = views.get(key.viewId());</span>
+<span class="fc" id="L227">        sampleIds.remove(key.sampleId());</span>
+<span class="pc bpc" id="L228" title="1 of 2 branches missed.">        if (sampleIds.isEmpty()) {</span>
+<span class="fc" id="L229">            views.remove(key.viewId());</span>
+<span class="fc bfc" id="L230" title="All 2 branches covered.">            if (views.isEmpty()) {</span>
+<span class="fc" id="L231">                pointSamples.remove(pointId);</span>
+            }
+        }
+<span class="fc" id="L234">    }</span>
+
+    /**
+     * Gets the samples indexed under a point.
+     *
+     * @param pointId id of the point.
+     * @return samples of the point, in ascending order of view id. Empty if the point has no samples.
+     */
+    private List&lt;Sample2D&gt; samplesOfPoint(final String pointId) {
+<span class="fc" id="L243">        final var views = pointSamples.get(pointId);</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">        if (views == null) {</span>
+<span class="fc" id="L245">            return List.of();</span>
+        }
+
+<span class="fc" id="L248">        return views.entrySet().stream()</span>
+<span class="fc" id="L249">                .flatMap(view -&gt; view.getValue().stream().map(samples.get(view.getKey())::get))</span>
+<span class="fc" id="L250">                .toList();</span>
+    }
+
+    /**
+     * Identifies a sample.
+     *
+     * @param viewId   id of the view of the sample.
+     * @param sampleId id of the sample within the view.
+     */
+<span class="fc" id="L259">    private record SampleKey(int viewId, String sampleId) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

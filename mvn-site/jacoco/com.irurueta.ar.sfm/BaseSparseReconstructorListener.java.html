@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BaseSparseReconstructorListener.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BaseSparseReconstructorListener.java</span></div><h1>BaseSparseReconstructorListener.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import java.util.List;
+
+/**
+ * Listener to retrieve and store required data to compute a 3D reconstruction from
+ * sparse image point correspondences in multiple views.
+ *
+ * @param &lt;R&gt; type of re-constructor.
+ */
+public interface BaseSparseReconstructorListener&lt;R extends BaseSparseReconstructor&lt;?, ?, ?&gt;&gt; {
+
+    /**
+     * Called to determine whether there are more views available to attempt to use for
+     * the reconstruction.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @return true if there are more views available, false otherwise.
+     */
+    boolean hasMoreViewsAvailable(R reconstructor);
+
+    /**
+     * Called when samples containing points of interest for current view must be retrieved.
+     * &lt;p&gt;
+     * Each sample of the current view, either tracked or new, must have an id that no other sample of the view has,
+     * otherwise the view is rejected. The view id of those samples is set by the re-constructor.
+     *
+     * @param reconstructor                  re-constructor raising this event.
+     * @param previousViewId                 id of the last accepted view.
+     * @param currentViewId                  id of current view.
+     * @param previousViewTrackedSamples     tracked samples from previous view.
+     * @param currentViewTrackedSamples      tracked samples from previous view containing points of
+     *                                       interest on current view.
+     * @param currentViewNewlySpawnedSamples new created samples containing points of interest on current
+     *                                       view.
+     */
+    void onRequestSamples(R reconstructor, int previousViewId, int currentViewId,
+                          List&lt;Sample2D&gt; previousViewTrackedSamples,
+                          List&lt;Sample2D&gt; currentViewTrackedSamples,
+                          List&lt;Sample2D&gt; currentViewNewlySpawnedSamples);
+
+    /**
+     * Called when requested samples have been accepted.
+     * This method can be used to determine whether samples can be stored or
+     * not.
+     *
+     * @param reconstructor              re-constructor raising this event.
+     * @param viewId                     id of view whose samples have been accepted.
+     * @param previousViewTrackedSamples accepted tracked samples on previous view.
+     *                                   Might be null on first view.
+     * @param currentViewTrackedSamples  accepted tracked samples on current view.
+     */
+    void onSamplesAccepted(R reconstructor, int viewId,
+                           List&lt;Sample2D&gt; previousViewTrackedSamples,
+                           List&lt;Sample2D&gt; currentViewTrackedSamples);
+
+    /**
+     * Called when requested samples have been rejected.
+     * This method can be used to remove provided samples.
+     *
+     * @param reconstructor              re-constructor raising this event.
+     * @param viewId                     id of view whose samples have been rejected.
+     * @param previousViewTrackedSamples rejected samples on previous view.
+     *                                   Might be null on first view.
+     * @param currentViewTrackedSamples  rejected samples on current view.
+     */
+    void onSamplesRejected(R reconstructor, int viewId,
+                           List&lt;Sample2D&gt; previousViewTrackedSamples,
+                           List&lt;Sample2D&gt; currentViewTrackedSamples);
+
+    /**
+     * Finds matches for provided samples.
+     * Typically, implementations will need to search for closest points of tracked
+     * points in previous view within the whole list of samples in previous view.
+     * The implementation might choose to search for other matches or even include
+     * samples from previous views to increase the accuracy of reconstructed
+     * points.
+     *
+     * &lt;p&gt;
+     * A match gives, at the same positions, samples and the ids of their views. Samples are identified by their view id
+     * and {@link Sample2D#getId()}.
+     * &lt;p&gt;
+     * For the first two views, a match must name one sample of each view. For later views, a match has the sample of the
+     * current view and names at least one of: a reconstructed point, by setting a
+     * {@link MatchedSamples#setReconstructedPoint(ReconstructedPoint3D)} having its id, or samples of earlier views.
+     * Earlier samples only require their id, so they do not need to be kept by the caller. A match naming samples of
+     * two points joins them, and the oldest one remains.
+     * &lt;p&gt;
+     * A match is ignored when it names an unknown sample or point, when it has no sample or several samples of the
+     * current view, or when what it would join has two different samples of the same view.
+     *
+     * @param reconstructor              re-constructor raising this event.
+     * @param allPreviousViewSamples     all samples of the last accepted view. From the third view on, each one has the
+     *                                   id of its point and its metric reconstructed point, when it has one.
+     * @param previousViewTrackedSamples tracked samples on previous view.
+     * @param currentViewTrackedSamples  tracked samples on current view.
+     * @param previousViewId             id of previous view.
+     * @param currentViewId              id of current view.
+     * @param matches                    instance where matches must be stored.
+     */
+    void onRequestMatches(R reconstructor,
+                          List&lt;Sample2D&gt; allPreviousViewSamples,
+                          List&lt;Sample2D&gt; previousViewTrackedSamples,
+                          List&lt;Sample2D&gt; currentViewTrackedSamples,
+                          int previousViewId, int currentViewId,
+                          List&lt;MatchedSamples&gt; matches);
+
+    /**
+     * Called when a fundamental matrix relating two views has been estimated.
+     * This event can be used to store estimated fundamental matrix relating
+     * two views.
+     *
+     * @param reconstructor              re-constructor raising this event.
+     * @param estimatedFundamentalMatrix estimated fundamental matrix.
+     */
+    void onFundamentalMatrixEstimated(R reconstructor,
+                                      EstimatedFundamentalMatrix estimatedFundamentalMatrix);
+
+    /**
+     * Notifies when cameras for provided matched pair of views have been
+     * estimated. Cameras returned on this event are defined in a metric stratum (i.e. up to scale).
+     * This event can be used to store cameras associated to such view.
+     *
+     * @param reconstructor  re-constructor raising this event.
+     * @param previousViewId id of previous view (i.e. first view).
+     * @param currentViewId  id of current view (i.e. second view).
+     * @param previousCamera estimated camera for previous view.
+     * @param currentCamera  estimated camera for current view.
+     */
+    void onMetricCameraEstimated(R reconstructor, int previousViewId, int currentViewId,
+                                 EstimatedCamera previousCamera, EstimatedCamera currentCamera);
+
+    /**
+     * Called when reconstructed points have been estimated from a series of 2D
+     * matches. Reconstructed points returned on this event are defined in a metric stratum (i.e. up to
+     * scale).
+     * This event can be used to store reconstructed points and their associated data.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param matches       2D matches associated to estimated reconstructed points.
+     * @param points        reconstructed 3D points.
+     */
+    void onMetricReconstructedPointsEstimated(R reconstructor, List&lt;MatchedSamples&gt; matches,
+                                              List&lt;ReconstructedPoint3D&gt; points);
+
+    /**
+     * Called when cameras for provided matched pair of views have been estimated in an Euclidean stratum
+     * (when possible and up to a certain accuracy).
+     * Scale is only known when the baseline between cameras is known. Otherwise, scale is arbitrary.
+     *
+     * @param reconstructor  re-constructor raising this event.
+     * @param previousViewId id of previous view (i.e. first view).
+     * @param currentViewId  id of current view (i.e. second view).
+     * @param scale          estimated scale. This will typically converge to a constant value as more
+     *                       views are processed. The smaller the variance of estimated scale, the more
+     *                       accurate the scale will be.
+     * @param previousCamera estimated camera for previous view.
+     * @param currentCamera  estimated camera for current view.
+     */
+    void onEuclideanCameraEstimated(R reconstructor, int previousViewId,
+                                    int currentViewId, double scale,
+                                    EstimatedCamera previousCamera,
+                                    EstimatedCamera currentCamera);
+
+    /**
+     * Called when reconstructed points have been estimated from a series of 2D matches.
+     * Scale is only known when the baseline between cameras is known. Otherwise, scale is arbitrary.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param scale         estimated scale. This will typically converge to a constant value as more views
+     *                      are processed. The smaller the variance of estimated scale, the more accurate
+     *                      the scale will be.
+     * @param points        reconstructed 3D points.
+     */
+    void onEuclideanReconstructedPointsEstimated(R reconstructor, double scale,
+                                                 List&lt;ReconstructedPoint3D&gt; points);
+
+    /**
+     * Called when a local or final bundle adjustment has changed cameras or points. Changed values can be retrieved
+     * from the re-constructor.
+     * &lt;p&gt;
+     * This implementation does nothing.
+     *
+     * @param reconstructor   re-constructor raising this event.
+     * @param finalAdjustment true for the adjustment of the whole reconstruction, false for the one of the last views.
+     * @param viewIds         ids of the views whose camera has changed.
+     * @param pointIds        ids of the points whose coordinates or outlier marks have changed.
+     */
+    default void onReconstructionAdjusted(final R reconstructor, final boolean finalAdjustment,
+                                          final List&lt;Integer&gt; viewIds, final List&lt;String&gt; pointIds) {
+        // listeners that do not use adjustments need not implement this method
+<span class="fc" id="L208">    }</span>
+
+    /**
+     * Called when a local or final bundle adjustment could not be run or gave a result that cannot be used, for
+     * example because the adjuster rejects its configuration for the views available. Cameras and points are kept as
+     * they were, and the reconstruction goes on. It is not called when the adjustment is cancelled, nor when it runs
+     * but does not reduce the error.
+     * &lt;p&gt;
+     * This implementation does nothing.
+     *
+     * @param reconstructor   re-constructor raising this event.
+     * @param finalAdjustment true for the adjustment of the whole reconstruction, false for the one of the last views.
+     */
+    default void onReconstructionAdjustmentFailed(final R reconstructor, final boolean finalAdjustment) {
+        // listeners that do not use adjustments need not implement this method
+<span class="fc" id="L223">    }</span>
+
+    /**
+     * Called when reconstruction starts.
+     *
+     * @param reconstructor re-constructor raising this event.
+     */
+    void onStart(R reconstructor);
+
+    /**
+     * Called when reconstruction stops.
+     *
+     * @param reconstructor re-constructor raising this event.
+     */
+    void onFinish(R reconstructor);
+
+    /**
+     * Called when reconstruction is cancelled before it has finished.
+     *
+     * @param reconstructor re-constructor raising this event.
+     */
+    void onCancel(R reconstructor);
+
+    /**
+     * Called when reconstruction fails.
+     *
+     * @param reconstructor re-constructor raising this event.
+     */
+    void onFail(R reconstructor);
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

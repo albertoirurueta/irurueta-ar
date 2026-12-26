@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CommonReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">CommonReconstructor.java</span></div><h1>CommonReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Base class containing the state shared by all sparse re-constructors: their configuration, their listener and
+ * the flags and counters that describe the progress of the reconstruction.
+ * This class is package-private and only exists to avoid duplicating code among the public re-constructors, whose
+ * public and protected members are inherited from it.
+ *
+ * @param &lt;C&gt; type of configuration.
+ * @param &lt;L&gt; type of listener.
+ */
+abstract class CommonReconstructor&lt;C, L&gt; {
+
+    /**
+     * Configuration for this re-constructor.
+     */
+    protected C configuration;
+
+    /**
+     * Listener in charge of handling events such as when reconstruction starts,
+     * ends, when certain data is needed or when estimation of data has been
+     * computed.
+     */
+    protected L listener;
+
+    /**
+     * Indicates whether reconstruction has failed or not.
+     */
+    protected volatile boolean failed;
+
+    /**
+     * Indicates whether reconstruction is running or not.
+     */
+    protected volatile boolean running;
+
+    /**
+     * Indicates whether reconstruction has been cancelled or not.
+     */
+    private volatile boolean cancelled;
+
+    /**
+     * Counter of number of processed views.
+     */
+<span class="fc" id="L62">    private final AtomicInteger viewCount = new AtomicInteger();</span>
+
+    /**
+     * Indicates whether reconstruction has finished or not.
+     */
+    private volatile boolean finished;
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not provided.
+     */
+<span class="fc" id="L76">    protected CommonReconstructor(final C configuration, final L listener) {</span>
+<span class="fc bfc" id="L77" title="All 4 branches covered.">        if (configuration == null || listener == null) {</span>
+<span class="fc" id="L78">            throw new NullPointerException();</span>
+        }
+<span class="fc" id="L80">        this.configuration = configuration;</span>
+<span class="fc" id="L81">        this.listener = listener;</span>
+<span class="fc" id="L82">    }</span>
+
+    /**
+     * Gets configuration for this re-constructor.
+     *
+     * @return configuration for this re-constructor.
+     */
+    public C getConfiguration() {
+<span class="fc" id="L90">        return configuration;</span>
+    }
+
+    /**
+     * Gets listener in charge of handling events such as when reconstruction starts,
+     * ends, when certain data is needed or when estimation of data has been computed.
+     *
+     * @return listener in charge of handling events.
+     */
+    public L getListener() {
+<span class="fc" id="L100">        return listener;</span>
+    }
+
+    /**
+     * Indicates whether reconstruction is running or not.
+     *
+     * @return true if reconstruction is running, false if reconstruction has stopped
+     * for any reason.
+     */
+    public boolean isRunning() {
+<span class="fc" id="L110">        return running;</span>
+    }
+
+    /**
+     * Indicates whether reconstruction has been cancelled or not.
+     *
+     * @return true if reconstruction has been cancelled, false otherwise.
+     */
+    public boolean isCancelled() {
+<span class="fc" id="L119">        return cancelled;</span>
+    }
+
+    /**
+     * Indicates whether reconstruction has failed or not.
+     *
+     * @return true if reconstruction has failed, false otherwise.
+     */
+    public boolean hasFailed() {
+<span class="fc" id="L128">        return failed;</span>
+    }
+
+    /**
+     * Indicates whether the reconstruction has finished.
+     *
+     * @return true if reconstruction has finished, false otherwise.
+     */
+    public boolean isFinished() {
+<span class="fc" id="L137">        return finished;</span>
+    }
+
+    /**
+     * Gets counter of number of processed views.
+     *
+     * @return number of processed views.
+     */
+    public int getViewCount() {
+<span class="fc" id="L146">        return viewCount.get();</span>
+    }
+
+    /**
+     * Cancels reconstruction.
+     * If reconstruction has already been cancelled, calling this method has no effect.
+     */
+    public void cancel() {
+<span class="fc bfc" id="L154" title="All 2 branches covered.">        if (cancelled) {</span>
+            // already cancelled
+<span class="fc" id="L156">            return;</span>
+        }
+
+<span class="fc" id="L159">        cancelled = true;</span>
+<span class="fc" id="L160">    }</span>
+
+    /**
+     * Sets whether reconstruction has finished.
+     *
+     * @param finished true if reconstruction has finished, false otherwise.
+     */
+    void setFinished(final boolean finished) {
+<span class="fc" id="L168">        this.finished = finished;</span>
+<span class="fc" id="L169">    }</span>
+
+    /**
+     * Increments the counter of number of processed views.
+     *
+     * @param views number of views that have just been processed.
+     */
+    void addProcessedViews(final int views) {
+<span class="fc" id="L177">        viewCount.addAndGet(views);</span>
+<span class="fc" id="L178">    }</span>
+
+    /**
+     * Resets the state of the reconstruction, so that it can be started from the beginning without cancelling
+     * current one.
+     */
+    void resetState() {
+<span class="fc" id="L185">        cancelled = failed = false;</span>
+<span class="fc" id="L186">        viewCount.set(0);</span>
+<span class="fc" id="L187">        running = false;</span>
+<span class="fc" id="L188">        finished = false;</span>
+<span class="fc" id="L189">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,517 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FundamentalMatrixEstimation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">FundamentalMatrixEstimation.java</span></div><h1>FundamentalMatrixEstimation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.ar.calibration.estimators.ImageOfAbsoluteConicEstimatorException;
+import com.irurueta.ar.calibration.estimators.LMSEImageOfAbsoluteConicEstimator;
+import com.irurueta.ar.epipolar.estimators.EightPointsFundamentalMatrixEstimator;
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorException;
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod;
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.LMedSFundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.MSACFundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.PROMedSFundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.PROSACFundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.RANSACFundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.SevenPointsFundamentalMatrixEstimator;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.estimators.LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.estimators.PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.ProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.numerical.robust.InliersData;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * Estimates the fundamental matrix relating two views from their matched samples, either for a general scene or
+ * for a planar one.
+ * This class gathers the code that is common to all sparse re-constructors, which only differ on how the pair of
+ * samples of each match is selected, and on where the result is stored.
+ */
+final class FundamentalMatrixEstimation {
+    /**
+     * Number of samples that a match must have when the pair of views is the only one it refers to.
+     */
+    private static final int NUMBER_OF_VIEWS = 2;
+
+    /**
+     * Constructor.
+     */
+    private FundamentalMatrixEstimation() {
+    }
+
+    /**
+     * Indicates whether the principal point must be taken into account when estimating the fundamental matrix of an
+     * initial pair of views.
+     *
+     * @param method method used to estimate the initial cameras.
+     * @return true if the principal point is used, false otherwise.
+     */
+    static boolean isPrincipalPointUsed(final InitialCamerasEstimatorMethod method) {
+<span class="fc bfc" id="L77" title="All 4 branches covered.">        return method == InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC</span>
+                || method == InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC_AND_ESSENTIAL_MATRIX;
+    }
+
+    /**
+     * Indicates whether there are enough samples to estimate a fundamental matrix.
+     *
+     * @param configuration configuration indicating the type of scenes and estimation methods.
+     * @param samples       samples to check.
+     * @return true if there are enough samples, false otherwise.
+     */
+    static boolean hasEnoughSamples(final CommonReconstructorConfiguration&lt;?&gt; configuration,
+                                    final List&lt;Sample2D&gt; samples) {
+<span class="fc bfc" id="L90" title="All 2 branches covered.">        return hasEnoughSamplesOrMatches(configuration, samples != null ? samples.size() : 0);</span>
+    }
+
+    /**
+     * Indicates whether there are enough matches to estimate a fundamental matrix.
+     *
+     * @param configuration configuration indicating the type of scenes and estimation methods.
+     * @param matches       matches to check.
+     * @return true if there are enough matches, false otherwise.
+     */
+    static boolean hasEnoughMatches(final CommonReconstructorConfiguration&lt;?&gt; configuration,
+                                    final List&lt;MatchedSamples&gt; matches) {
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        return hasEnoughSamplesOrMatches(configuration, matches != null ? matches.size() : 0);</span>
+    }
+
+    /**
+     * Indicates whether there are enough matches or samples to estimate a fundamental matrix.
+     *
+     * @param configuration configuration indicating the type of scenes and estimation methods.
+     * @param count         number of matches or samples.
+     * @return true if there are enough matches or samples, false otherwise.
+     */
+    static boolean hasEnoughSamplesOrMatches(final CommonReconstructorConfiguration&lt;?&gt; configuration,
+                                             final int count) {
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        if (configuration.isGeneralSceneAllowed()) {</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">            if (configuration.getNonRobustFundamentalMatrixEstimatorMethod()</span>
+                    == FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM) {
+<span class="fc bfc" id="L117" title="All 2 branches covered.">                return count &gt;= EightPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS;</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">            } else if (configuration.getNonRobustFundamentalMatrixEstimatorMethod()</span>
+                    == FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM) {
+<span class="fc bfc" id="L120" title="All 2 branches covered.">                return count &gt;= SevenPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS;</span>
+            }
+<span class="fc bfc" id="L122" title="All 2 branches covered.">        } else if (configuration.isPlanarSceneAllowed()) {</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">            return count &gt;= ProjectiveTransformation2DRobustEstimator.MINIMUM_SIZE;</span>
+        }
+<span class="fc" id="L125">        return false;</span>
+    }
+
+    /**
+     * Gathers the samples and points of the matches between two views, where each match can refer to any number of
+     * views.
+     *
+     * @param matches         matches to be gathered.
+     * @param viewId1         id of first view.
+     * @param viewId2         id of second view.
+     * @param principalPointX horizontal principal point to be subtracted from points.
+     * @param principalPointY vertical principal point to be subtracted from points.
+     * @return gathered data, or null if the matches are null or any of them cannot be used.
+     */
+    static Input collect(final List&lt;MatchedSamples&gt; matches, final int viewId1, final int viewId2,
+                         final double principalPointX, final double principalPointY) {
+<span class="fc" id="L141">        return collect(matches, principalPointX, principalPointY, match -&gt; {</span>
+<span class="fc" id="L142">            final var samples = match.getSamples();</span>
+<span class="fc bfc" id="L143" title="All 2 branches covered.">            if (samples.length &lt; BaseSparseReconstructor.MIN_NUMBER_OF_VIEWS) {</span>
+<span class="fc" id="L144">                return null;</span>
+            }
+
+<span class="fc" id="L147">            final var viewIds = match.getViewIds();</span>
+<span class="fc" id="L148">            final var pos1 = getPositionForViewId(viewIds, viewId1);</span>
+<span class="fc bfc" id="L149" title="All 2 branches covered.">            if (pos1 &lt; 0) {</span>
+<span class="fc" id="L150">                return null;</span>
+            }
+
+<span class="fc" id="L153">            final var pos2 = getPositionForViewId(viewIds, viewId2);</span>
+<span class="fc bfc" id="L154" title="All 2 branches covered.">            if (pos2 &lt; 0) {</span>
+<span class="fc" id="L155">                return null;</span>
+            }
+
+<span class="fc" id="L158">            return new Sample2D[]{samples[pos1], samples[pos2]};</span>
+        });
+    }
+
+    /**
+     * Gathers the samples and points of the matches, using provided selector to pick the pair of samples of each
+     * match.
+     *
+     * @param matches         matches to be gathered.
+     * @param principalPointX horizontal principal point to be subtracted from points.
+     * @param principalPointY vertical principal point to be subtracted from points.
+     * @param selector        selects the pair of samples of each match.
+     * @return gathered data, or null if the matches are null or any of them cannot be used.
+     */
+    private static Input collect(final List&lt;MatchedSamples&gt; matches, final double principalPointX,
+                                 final double principalPointY, final PairSelector selector) {
+<span class="fc bfc" id="L174" title="All 2 branches covered.">        if (matches == null) {</span>
+<span class="fc" id="L175">            return null;</span>
+        }
+
+<span class="fc" id="L178">        final var input = new Input(matches.size());</span>
+<span class="fc" id="L179">        var i = 0;</span>
+<span class="fc bfc" id="L180" title="All 2 branches covered.">        for (final var match : matches) {</span>
+<span class="fc" id="L181">            final var pair = selector.select(match);</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">            if (pair == null) {</span>
+<span class="fc" id="L183">                return null;</span>
+            }
+
+<span class="fc" id="L186">            final var leftSample = pair[0];</span>
+<span class="fc" id="L187">            final var rightSample = pair[1];</span>
+<span class="fc" id="L188">            final var p1 = leftSample.getPoint();</span>
+<span class="fc" id="L189">            final var p2 = rightSample.getPoint();</span>
+
+<span class="fc" id="L191">            input.leftSamples.add(leftSample);</span>
+<span class="fc" id="L192">            input.rightSamples.add(rightSample);</span>
+
+<span class="fc" id="L194">            final var leftPoint = Point2D.create();</span>
+<span class="fc" id="L195">            leftPoint.setInhomogeneousCoordinates(p1.getInhomX() - principalPointX,</span>
+<span class="fc" id="L196">                    p1.getInhomY() - principalPointY);</span>
+<span class="fc" id="L197">            input.leftPoints.add(leftPoint);</span>
+
+<span class="fc" id="L199">            final var rightPoint = Point2D.create();</span>
+<span class="fc" id="L200">            rightPoint.setInhomogeneousCoordinates(p2.getInhomX() - principalPointX,</span>
+<span class="fc" id="L201">                    p2.getInhomY() - principalPointY);</span>
+<span class="fc" id="L202">            input.rightPoints.add(rightPoint);</span>
+
+<span class="fc" id="L204">            input.qualityScores[i] = match.getQualityScore();</span>
+<span class="fc" id="L205">            i++;</span>
+<span class="fc" id="L206">        }</span>
+
+<span class="fc" id="L208">        return input;</span>
+    }
+
+    /**
+     * Gathers the samples and points of the matches where each one refers to exactly two views.
+     *
+     * @param matches         matches to be gathered.
+     * @param principalPointX horizontal principal point to be subtracted from points.
+     * @param principalPointY vertical principal point to be subtracted from points.
+     * @return gathered data, or null if the matches are null or any of them cannot be used.
+     */
+    static Input collectPairs(final List&lt;MatchedSamples&gt; matches, final double principalPointX,
+                              final double principalPointY) {
+<span class="fc" id="L221">        return collect(matches, principalPointX, principalPointY, match -&gt; {</span>
+<span class="fc" id="L222">            final var samples = match.getSamples();</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">            if (samples.length != NUMBER_OF_VIEWS) {</span>
+<span class="fc" id="L224">                return null;</span>
+            }
+<span class="fc" id="L226">            return new Sample2D[]{samples[0], samples[1]};</span>
+        });
+    }
+
+    /**
+     * Estimates fundamental matrix when 3D points lay in a general non-degenerate 3D configuration.
+     *
+     * @param configuration configuration containing the estimation settings.
+     * @param input         gathered samples and points.
+     * @param viewId1       id of first view being related by estimated fundamental matrix.
+     * @param viewId2       id of second view being related by estimated fundamental matrix.
+     * @return estimated fundamental matrix, or null if estimation failed.
+     */
+    static EstimatedFundamentalMatrix estimateGeneral(
+            final CommonReconstructorConfiguration&lt;?&gt; configuration, final Input input, final int viewId1,
+            final int viewId2) {
+        try {
+<span class="fc" id="L243">            final var qualityScores = input.qualityScores;</span>
+<span class="fc" id="L244">            final var estimator = FundamentalMatrixRobustEstimator.create(input.leftPoints, input.rightPoints,</span>
+<span class="fc" id="L245">                    qualityScores, configuration.getRobustFundamentalMatrixEstimatorMethod());</span>
+<span class="fc" id="L246">            estimator.setNonRobustFundamentalMatrixEstimatorMethod(</span>
+<span class="fc" id="L247">                    configuration.getNonRobustFundamentalMatrixEstimatorMethod());</span>
+<span class="fc" id="L248">            estimator.setResultRefined(configuration.isFundamentalMatrixRefined());</span>
+<span class="fc" id="L249">            estimator.setCovarianceKept(configuration.isFundamentalMatrixCovarianceKept());</span>
+<span class="fc" id="L250">            estimator.setConfidence(configuration.getFundamentalMatrixConfidence());</span>
+<span class="fc" id="L251">            estimator.setMaxIterations(configuration.getFundamentalMatrixMaxIterations());</span>
+<span class="fc" id="L252">            estimator.setSeed(configuration.getSeed());</span>
+
+<span class="pc bpc" id="L254" title="1 of 6 branches missed.">            switch (configuration.getRobustFundamentalMatrixEstimatorMethod()) {</span>
+<span class="fc" id="L255">                case LMEDS -&gt; ((LMedSFundamentalMatrixRobustEstimator) estimator)</span>
+<span class="fc" id="L256">                        .setStopThreshold(configuration.getFundamentalMatrixThreshold());</span>
+<span class="fc" id="L257">                case MSAC -&gt; ((MSACFundamentalMatrixRobustEstimator) estimator)</span>
+<span class="fc" id="L258">                        .setThreshold(configuration.getFundamentalMatrixThreshold());</span>
+<span class="fc" id="L259">                case PROMEDS -&gt; ((PROMedSFundamentalMatrixRobustEstimator) estimator)</span>
+<span class="fc" id="L260">                        .setStopThreshold(configuration.getFundamentalMatrixThreshold());</span>
+                case PROSAC -&gt; {
+<span class="fc" id="L262">                    final var prosacEstimator = (PROSACFundamentalMatrixRobustEstimator) estimator;</span>
+<span class="fc" id="L263">                    prosacEstimator.setThreshold(configuration.getFundamentalMatrixThreshold());</span>
+<span class="fc" id="L264">                    prosacEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L265">                            configuration.getFundamentalMatrixComputeAndKeepInliers());</span>
+<span class="fc" id="L266">                    prosacEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L267">                            configuration.getFundamentalMatrixComputeAndKeepResiduals());</span>
+<span class="fc" id="L268">                }</span>
+                case RANSAC -&gt; {
+<span class="fc" id="L270">                    final var ransacEstimator = (RANSACFundamentalMatrixRobustEstimator) estimator;</span>
+<span class="fc" id="L271">                    ransacEstimator.setThreshold(configuration.getFundamentalMatrixThreshold());</span>
+<span class="fc" id="L272">                    ransacEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L273">                            configuration.getFundamentalMatrixComputeAndKeepInliers());</span>
+<span class="fc" id="L274">                    ransacEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L275">                            configuration.getFundamentalMatrixComputeAndKeepResiduals());</span>
+<span class="fc" id="L276">                }</span>
+                default -&gt; {
+                    // no additional settings are required
+                }
+            }
+
+<span class="fc" id="L282">            final var fundamentalMatrix = estimator.estimate();</span>
+
+<span class="fc" id="L284">            final var result = new EstimatedFundamentalMatrix();</span>
+<span class="fc" id="L285">            result.setFundamentalMatrix(fundamentalMatrix);</span>
+<span class="fc" id="L286">            result.setViewId1(viewId1);</span>
+<span class="fc" id="L287">            result.setViewId2(viewId2);</span>
+<span class="fc" id="L288">            result.setCovariance(estimator.getCovariance());</span>
+
+            // determine quality score and inliers
+<span class="fc" id="L291">            setQualityScoreAndInliers(result, estimator.getInliersData(), qualityScores);</span>
+
+            // store left/right samples
+<span class="fc" id="L294">            result.setLeftSamples(input.leftSamples);</span>
+<span class="fc" id="L295">            result.setRightSamples(input.rightSamples);</span>
+
+<span class="fc" id="L297">            return result;</span>
+<span class="fc" id="L298">        } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException ignored) {</span>
+<span class="fc" id="L299">            return null;</span>
+        }
+    }
+
+    /**
+     * Estimates fundamental matrix when 3D points lay in a planar 3D scene.
+     *
+     * @param configuration configuration containing the estimation settings.
+     * @param input         gathered samples and points.
+     * @param viewId1       id of first view being related by estimated fundamental matrix.
+     * @param viewId2       id of second view being related by estimated fundamental matrix.
+     * @param intrinsics    supplies the known intrinsic parameters of first and second views as a 2 elements array,
+     *                      where unknown parameters are null. It is invoked once the homography estimator has been
+     *                      set up.
+     * @return estimated fundamental matrix, or null if estimation failed.
+     */
+    static EstimatedFundamentalMatrix estimatePlanar(
+            final CommonReconstructorConfiguration&lt;?&gt; configuration, final Input input, final int viewId1,
+            final int viewId2, final Supplier&lt;PinholeCameraIntrinsicParameters[]&gt; intrinsics) {
+        try {
+<span class="fc" id="L319">            final var qualityScores = input.qualityScores;</span>
+<span class="fc" id="L320">            final var homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(</span>
+<span class="fc" id="L321">                    configuration.getRobustPlanarHomographyEstimatorMethod());</span>
+<span class="fc" id="L322">            homographyEstimator.setResultRefined(configuration.isPlanarHomographyRefined());</span>
+<span class="fc" id="L323">            homographyEstimator.setCovarianceKept(configuration.isPlanarHomographyCovarianceKept());</span>
+<span class="fc" id="L324">            homographyEstimator.setConfidence(configuration.getPlanarHomographyConfidence());</span>
+<span class="fc" id="L325">            homographyEstimator.setMaxIterations(configuration.getPlanarHomographyMaxIterations());</span>
+<span class="fc" id="L326">            homographyEstimator.setSeed(configuration.getSeed());</span>
+
+<span class="pc bpc" id="L328" title="1 of 6 branches missed.">            switch (configuration.getRobustPlanarHomographyEstimatorMethod()) {</span>
+<span class="fc" id="L329">                case LMEDS -&gt; ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)</span>
+<span class="fc" id="L330">                        .setStopThreshold(configuration.getPlanarHomographyThreshold());</span>
+<span class="fc" id="L331">                case MSAC -&gt; ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)</span>
+<span class="fc" id="L332">                        .setThreshold(configuration.getPlanarHomographyThreshold());</span>
+                case PROMEDS -&gt;
+<span class="fc" id="L334">                    ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)</span>
+<span class="fc" id="L335">                            .setStopThreshold(configuration.getPlanarHomographyThreshold());</span>
+                case PROSAC -&gt; {
+<span class="fc" id="L337">                    final var prosacHomographyEstimator =</span>
+                            (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
+
+<span class="fc" id="L340">                    prosacHomographyEstimator.setThreshold(configuration.getPlanarHomographyThreshold());</span>
+<span class="fc" id="L341">                    prosacHomographyEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L342">                            configuration.getPlanarHomographyComputeAndKeepInliers());</span>
+<span class="fc" id="L343">                    prosacHomographyEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L344">                            configuration.getPlanarHomographyComputeAndKeepResiduals());</span>
+<span class="fc" id="L345">                }</span>
+                case RANSAC -&gt; {
+<span class="fc" id="L347">                    final var ransacHomographyEstimator =</span>
+                            (RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator;
+
+<span class="fc" id="L350">                    ransacHomographyEstimator.setThreshold(configuration.getPlanarHomographyThreshold());</span>
+<span class="fc" id="L351">                    ransacHomographyEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L352">                            configuration.getPlanarHomographyComputeAndKeepInliers());</span>
+<span class="fc" id="L353">                    ransacHomographyEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L354">                            configuration.getPlanarHomographyComputeAndKeepResiduals());</span>
+<span class="fc" id="L355">                }</span>
+                default -&gt; {
+                    // no additional settings are required
+                }
+            }
+
+<span class="fc" id="L361">            final var fundamentalMatrixEstimator = new PlanarBestFundamentalMatrixEstimatorAndReconstructor();</span>
+<span class="fc" id="L362">            fundamentalMatrixEstimator.setHomographyEstimator(homographyEstimator);</span>
+<span class="fc" id="L363">            fundamentalMatrixEstimator.setLeftAndRightPoints(input.leftPoints, input.rightPoints);</span>
+<span class="fc" id="L364">            fundamentalMatrixEstimator.setQualityScores(qualityScores);</span>
+
+<span class="fc" id="L366">            final var knownIntrinsics = intrinsics.get();</span>
+<span class="fc" id="L367">            var leftIntrinsic = knownIntrinsics[0];</span>
+<span class="fc" id="L368">            var rightIntrinsic = knownIntrinsics[1];</span>
+<span class="fc bfc" id="L369" title="All 4 branches covered.">            if (leftIntrinsic == null &amp;&amp; rightIntrinsic == null) {</span>
+                // estimate homography
+<span class="fc" id="L371">                final var homography = homographyEstimator.estimate();</span>
+
+                // estimate intrinsic parameters using the Image of Absolute
+                // Conic (IAC)
+<span class="fc" id="L375">                final var homographies = new ArrayList&lt;Transformation2D&gt;();</span>
+<span class="fc" id="L376">                homographies.add(homography);</span>
+
+<span class="fc" id="L378">                final var iacEstimator = new LMSEImageOfAbsoluteConicEstimator(homographies);</span>
+<span class="fc" id="L379">                final var iac = iacEstimator.estimate();</span>
+
+<span class="fc" id="L381">                leftIntrinsic = rightIntrinsic = iac.getIntrinsicParameters();</span>
+
+<span class="fc bfc" id="L383" title="All 2 branches covered.">            } else if (leftIntrinsic == null) {</span>
+                // &amp;&amp; intrinsic2 != null
+<span class="fc" id="L385">                leftIntrinsic = rightIntrinsic;</span>
+<span class="fc bfc" id="L386" title="All 2 branches covered.">            } else if (rightIntrinsic == null) {</span>
+                // &amp;&amp; intrinsic1 != null
+<span class="fc" id="L388">                rightIntrinsic = leftIntrinsic;</span>
+            }
+<span class="fc" id="L390">            fundamentalMatrixEstimator.setLeftIntrinsics(leftIntrinsic);</span>
+<span class="fc" id="L391">            fundamentalMatrixEstimator.setRightIntrinsics(rightIntrinsic);</span>
+
+<span class="fc" id="L393">            fundamentalMatrixEstimator.estimateAndReconstruct();</span>
+
+<span class="fc" id="L395">            final var fundamentalMatrix = fundamentalMatrixEstimator.getFundamentalMatrix();</span>
+
+<span class="fc" id="L397">            final var result = new EstimatedFundamentalMatrix();</span>
+<span class="fc" id="L398">            result.setFundamentalMatrix(fundamentalMatrix);</span>
+<span class="fc" id="L399">            result.setViewId1(viewId1);</span>
+<span class="fc" id="L400">            result.setViewId2(viewId2);</span>
+
+            // determine quality score and inliers
+<span class="fc" id="L403">            setQualityScoreAndInliers(result, homographyEstimator.getInliersData(), qualityScores);</span>
+
+            // store left/right samples
+<span class="fc" id="L406">            result.setLeftSamples(input.leftSamples);</span>
+<span class="fc" id="L407">            result.setRightSamples(input.rightSamples);</span>
+
+<span class="fc" id="L409">            return result;</span>
+<span class="fc" id="L410">        } catch (final LockedException | InvalidPinholeCameraIntrinsicParametersException | NotReadyException</span>
+                | RobustEstimatorException | ImageOfAbsoluteConicEstimatorException
+                | FundamentalMatrixEstimatorException | RuntimeException ignored) {
+<span class="fc" id="L413">            return null;</span>
+        }
+    }
+
+    /**
+     * Gets position of a view id within provided array of view id's.
+     *
+     * @param viewIds array of view IDs where search is done.
+     * @param viewId  view id to be searched.
+     * @return position where view id is found or -1 if not found.
+     */
+    static int getPositionForViewId(final int[] viewIds, final int viewId) {
+<span class="fc" id="L425">        final var length = viewIds.length;</span>
+<span class="fc bfc" id="L426" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">            if (viewIds[i] == viewId) {</span>
+<span class="fc" id="L428">                return i;</span>
+            }
+        }
+<span class="fc" id="L431">        return -1;</span>
+    }
+
+    /**
+     * Sets quality score and inliers of an estimated fundamental matrix.
+     *
+     * @param result        estimated fundamental matrix to be updated.
+     * @param inliersData   inliers data resulting from robust estimation. If null, nothing is updated.
+     * @param qualityScores quality scores of each match.
+     */
+    private static void setQualityScoreAndInliers(
+            final EstimatedFundamentalMatrix result, final InliersData inliersData,
+            final double[] qualityScores) {
+<span class="pc bpc" id="L444" title="1 of 2 branches missed.">        if (inliersData != null) {</span>
+<span class="fc" id="L445">            final var numInliers = inliersData.getNumInliers();</span>
+<span class="fc" id="L446">            final var inliers = inliersData.getInliers();</span>
+<span class="fc" id="L447">            final var length = inliers.length();</span>
+<span class="fc" id="L448">            var fundamentalMatrixQualityScore = 0.0;</span>
+<span class="fc bfc" id="L449" title="All 2 branches covered.">            for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L450" title="All 2 branches covered.">                if (inliers.get(i)) {</span>
+                    // inlier
+<span class="fc" id="L452">                    fundamentalMatrixQualityScore += qualityScores[i] / numInliers;</span>
+                }
+            }
+<span class="fc" id="L455">            result.setQualityScore(fundamentalMatrixQualityScore);</span>
+<span class="fc" id="L456">            result.setInliers(inliers);</span>
+        }
+<span class="fc" id="L458">    }</span>
+
+    /**
+     * Left and right samples and points of the matches being used to estimate a fundamental matrix.
+     */
+    static final class Input {
+        /**
+         * Samples on the left view.
+         */
+        private final List&lt;Sample2D&gt; leftSamples;
+
+        /**
+         * Samples on the right view.
+         */
+        private final List&lt;Sample2D&gt; rightSamples;
+
+        /**
+         * Points on the left view, relative to the principal point.
+         */
+        private final List&lt;Point2D&gt; leftPoints;
+
+        /**
+         * Points on the right view, relative to the principal point.
+         */
+        private final List&lt;Point2D&gt; rightPoints;
+
+        /**
+         * Quality scores of each match.
+         */
+        private final double[] qualityScores;
+
+        /**
+         * Constructor.
+         *
+         * @param count number of matches.
+         */
+<span class="fc" id="L494">        private Input(final int count) {</span>
+<span class="fc" id="L495">            leftSamples = new ArrayList&lt;&gt;(count);</span>
+<span class="fc" id="L496">            rightSamples = new ArrayList&lt;&gt;(count);</span>
+<span class="fc" id="L497">            leftPoints = new ArrayList&lt;&gt;(count);</span>
+<span class="fc" id="L498">            rightPoints = new ArrayList&lt;&gt;(count);</span>
+<span class="fc" id="L499">            qualityScores = new double[count];</span>
+<span class="fc" id="L500">        }</span>
+    }
+
+    /**
+     * Selects the pair of samples of a match to be used to estimate a fundamental matrix.
+     */
+    @FunctionalInterface
+    private interface PairSelector {
+        /**
+         * Selects the pair of samples of a match.
+         *
+         * @param match match containing the samples.
+         * @return array containing the left and right samples, or null if the match cannot be used.
+         */
+        Sample2D[] select(MatchedSamples match);
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

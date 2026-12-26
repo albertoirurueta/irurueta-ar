@@ -1,0 +1,1518 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BaseSparseReconstructorConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BaseSparseReconstructorConfiguration.java</span></div><h1>BaseSparseReconstructorConfiguration.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.estimators.EPnPPointCorrespondencePinholeCameraEstimator;
+import com.irurueta.geometry.estimators.PROSACEPnPPointCorrespondencePinholeCameraRobustEstimator;
+import com.irurueta.geometry.estimators.PinholeCameraRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+/**
+ * Base class containing configuration for a sparse re-constructor supporting multiple views.
+ *
+ * @param &lt;T&gt; an actual implementation of a configuration class.
+ */
+public abstract class BaseSparseReconstructorConfiguration&lt;T extends BaseSparseReconstructorConfiguration&lt;T&gt;&gt;
+        extends InitialCamerasReconstructorConfiguration&lt;T&gt; {
+
+    /**
+     * Default value indicating that additional cameras intrinsics are estimated using the
+     * Dual Absolute Quadric (DAQ).
+     */
+    public static final boolean DEFAULT_USE_DAQ_FOR_ADDITIONAL_CAMERAS_INTRINSICS = true;
+
+    /**
+     * Default value indicating that additional cameras intrinsics are estimated using
+     * the Dual Image of Absolute Conic (DIAC).
+     */
+    public static final boolean DEFAULT_USE_DIAC_FOR_ADDITIONAL_CAMERAS_INTRINSICS = false;
+
+    /**
+     * Default skewness for additional cameras when UPnP (Uncalibrated Perspective-n-Point)
+     * method is used for additional cameras estimation and neither Dual Image of Absolute
+     * Conic (DIAC) or Dual Absolute Quadric (DAQ) are estimated to find intrinsic
+     * parameters when adding new cameras.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_SKEWNESS = 0.0;
+
+    /**
+     * Default horizontal coordinate of principal point for additional cameras when
+     * UPnP (Uncalibrated Perspective-n-Point) method is used for additional cameras
+     * estimation and neither Dual Image of Absolute Conic (DIAC) or Dual Absolute
+     * Quadric (DAQ) are estimated to find intrinsic parameters when adding new
+     * cameras.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT = 0.0;
+
+    /**
+     * Default vertical coordinate of principal point for additional cameras when
+     * UPnP (Uncalibrated Perspective-n-Point) method is used for additional cameras
+     * estimation and neither Dual Image of Absolute Conic (DIAC) or Dual Absolute
+     * Quadric (DAQ) are estimated to find intrinsic parameters when adding new
+     * cameras.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT = 0.0;
+
+    /**
+     * Default aspect ratio for additional cameras.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_ASPECT_RATIO = 1.0;
+
+    /**
+     * Indicates that by default EPnP (Efficient Perspective-n-Point) method is NOT
+     * used for additional cameras' estimation.
+     */
+    public static final boolean DEFAULT_USE_EPNP_FOR_ADDITIONAL_CAMERAS_ESTIMATION = false;
+
+    /**
+     * Indicates that by default UPnP (Uncalibrated Perspective-n-Point) method is
+     * used for additional cameras' estimation.
+     */
+    public static final boolean DEFAULT_USE_UPNP_FOR_ADDITIONAL_CAMERAS_ESTIMATION = true;
+
+    /**
+     * Default robust method to estimate additional cameras.
+     */
+<span class="fc" id="L91">    public static final RobustEstimatorMethod DEFAULT_ADDITIONAL_CAMERAS_ROBUST_ESTIMATION_METHOD =</span>
+            RobustEstimatorMethod.PROSAC;
+
+    /**
+     * Default value indicating that planar configuration is allowed for additional
+     * cameras estimation using either EPnP or UPnP.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_ALLOW_PLANAR_CONFIGURATION =
+            EPnPPointCorrespondencePinholeCameraEstimator.DEFAULT_PLANAR_CONFIGURATION_ALLOWED;
+
+    /**
+     * Default value indicating that dimension 2 null-space is allowed while estimating
+     * additional cameras using either EPnP or UPnP.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_ALLOW_NULLSPACE_DIMENSION2 =
+            EPnPPointCorrespondencePinholeCameraEstimator.DEFAULT_NULLSPACE_DIMENSION2_ALLOWED;
+
+    /**
+     * Default value indicating that dimension 3 null-space is allowed while estimating
+     * additional cameras using EPnP.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_ALLOW_NULLSPACE_DIMENSION3 =
+            EPnPPointCorrespondencePinholeCameraEstimator.DEFAULT_NULLSPACE_DIMENSION3_ALLOWED;
+
+    /**
+     * Default threshold to determine whether 3D matched points to estimate additional
+     * cameras are in a planar configuration.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD =
+            EPnPPointCorrespondencePinholeCameraEstimator.DEFAULT_PLANAR_THRESHOLD;
+
+    /**
+     * Default value indicating that additional cameras are refined to minimize overall
+     * projection error among all found inliers.
+     */
+    public static final boolean DEFAULT_REFINE_ADDITIONAL_CAMERAS = PinholeCameraRobustEstimator.DEFAULT_REFINE_RESULT;
+
+    /**
+     * Default value indicating that covariance is kept after refining results of
+     * additional cameras estimation.
+     */
+    public static final boolean DEFAULT_KEEP_COVARIANCE_ADDITIONAL_CAMERAS = true;
+
+    /**
+     * Default value indicating that fast refinement is used for additional cameras'
+     * estimation.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_USE_FAST_REFINEMENT = true;
+
+    /**
+     * Default confidence of estimated additional cameras, which is 99%. This means
+     * that with a probability of 99% estimation will be accurate because chosen
+     * sub-samples will be inliers.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_CONFIDENCE = PinholeCameraRobustEstimator.DEFAULT_CONFIDENCE;
+
+    /**
+     * Default maximum allowed number of iterations for additional cameras estimation.
+     */
+    public static final int DEFAULT_ADDITIONAL_CAMERAS_MAX_ITERATIONS =
+            PinholeCameraRobustEstimator.DEFAULT_MAX_ITERATIONS;
+
+    /**
+     * Default threshold to determine whether samples for robust pinhole camera estimation are
+     * inliers or not.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_THRESHOLD =
+            PROSACEPnPPointCorrespondencePinholeCameraRobustEstimator.DEFAULT_THRESHOLD;
+
+    /**
+     * Default value indicating that inlier data is kept after additional camera estimation.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_COMPUTE_AND_KEEP_INLIERS = true;
+
+    /**
+     * Default value indicating that residual data is kept after additional camera estimation.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_COMPUTE_AND_KEEP_RESIDUALS = true;
+
+    /**
+     * Default value indicating that skewness is not suggested during additional cameras'
+     * estimation.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_SKEWNESS_VALUE_ENABLED =
+            PinholeCameraRobustEstimator.DEFAULT_SUGGEST_SKEWNESS_VALUE_ENABLED;
+
+    /**
+     * Default value of skewness to be suggested when suggestion is enabled during
+     * additional cameras' estimation.
+     * By default, suggested skewness is zero.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE =
+            PinholeCameraRobustEstimator.DEFAULT_SUGGESTED_SKEWNESS_VALUE;
+
+    /**
+     * Default value indicating whether horizontal focal length value is suggested or not
+     * during additional cameras' estimation. By default, this is disabled.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_HORIZONTAL_FOCAL_LENGTH_ENABLED =
+            PinholeCameraRobustEstimator.DEFAULT_SUGGEST_HORIZONTAL_FOCAL_LENGTH_ENABLED;
+
+    /**
+     * Default value indicating whether vertical focal length value is suggested or not
+     * during additional cameras' estimation. By default, this is disabled.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_VERTICAL_FOCAL_LENGTH_ENABLED =
+            PinholeCameraRobustEstimator.DEFAULT_SUGGEST_VERTICAL_FOCAL_LENGTH_ENABLED;
+
+    /**
+     * Default value indicating whether aspect ratio is suggested or not. By default, this is
+     * disabled.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_ASPECT_RATIO_ENABLED =
+            PinholeCameraRobustEstimator.DEFAULT_SUGGEST_ASPECT_RATIO_ENABLED;
+
+    /**
+     * Default value of aspect ratio to be suggested when suggestion is enabled.
+     * By default, suggested aspect ratio is 1.0, although also -1.0 is a typical value
+     * when vertical coordinates increase downwards.
+     */
+    public static final double DEFAULT_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE =
+            PinholeCameraRobustEstimator.DEFAULT_SUGGESTED_ASPECT_RATIO_VALUE;
+
+    /**
+     * Default value indicating whether principal point is suggested or not. By default,
+     * this is disabled.
+     */
+    public static final boolean DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_PRINCIPAL_POINT_ENABLED =
+            PinholeCameraRobustEstimator.DEFAULT_SUGGEST_PRINCIPAL_POINT_ENABLED;
+
+    /**
+     * Indicates that an homogeneous point triangulator will be used by default.
+     */
+    public static final boolean DEFAULT_USE_HOMOGENEOUS_POINT_TRIANGULATOR =
+            RobustSinglePoint3DTriangulator.DEFAULT_USE_HOMOGENEOUS_SOLUTION;
+
+    /**
+     * Default robust point triangulator method.
+     */
+<span class="fc" id="L230">    public static final RobustEstimatorMethod DEFAULT_ROBUST_POINT_TRIANGULATOR_METHOD =</span>
+            RobustSinglePoint3DTriangulator.DEFAULT_ROBUST_METHOD;
+
+    /**
+     * Default confidence of robustly triangulated points. By default, this is 99%.
+     */
+    public static final double DEFAULT_POINT_TRIANGULATOR_CONFIDENCE =
+            RobustSinglePoint3DTriangulator.DEFAULT_CONFIDENCE;
+
+    /**
+     * Default maximum number of iterations to make while robustly estimating
+     * triangulated points. By default, this is 5000 iterations.
+     */
+    public static final int DEFAULT_POINT_TRIANGULATOR_MAX_ITERATIONS =
+            RobustSinglePoint3DTriangulator.DEFAULT_MAX_ITERATIONS;
+
+    /**
+     * Default threshold to determine whether samples for robust point triangulator are
+     * inliers or not.
+     */
+    public static final double DEFAULT_POINT_TRIANGULATOR_THRESHOLD =
+            PROSACRobustSinglePoint3DTriangulator.DEFAULT_THRESHOLD;
+
+    /**
+     * Default value indicating that no local bundle adjustment is run after adding a view.
+     */
+    public static final boolean DEFAULT_LOCAL_ADJUSTMENT_ENABLED = false;
+
+    /**
+     * Default number of the most recent views whose cameras are refined by a local bundle adjustment.
+     */
+    public static final int DEFAULT_LOCAL_ADJUSTMENT_VIEWS = 5;
+
+    /**
+     * Default value indicating that no final bundle adjustment is run once there are no more views.
+     */
+    public static final boolean DEFAULT_FINAL_ADJUSTMENT_ENABLED = false;
+
+    /**
+     * Minimum number of views of a local bundle adjustment.
+     */
+    private static final int MIN_LOCAL_ADJUSTMENT_VIEWS = 2;
+
+    /**
+     * Indicates that additional cameras intrinsics are estimated using the Dual Absolute
+     * Quadric (DAQ).
+     */
+<span class="fc" id="L277">    private boolean useDAQForAdditionalCamerasIntrinsics = DEFAULT_USE_DAQ_FOR_ADDITIONAL_CAMERAS_INTRINSICS;</span>
+
+    /**
+     * Indicates that additional cameras intrinsics are estimated using the Dual Image of Absolute
+     * Conic (DIAC).
+     */
+<span class="fc" id="L283">    private boolean useDIACForAdditionalCamerasIntrinsics = DEFAULT_USE_DIAC_FOR_ADDITIONAL_CAMERAS_INTRINSICS;</span>
+
+    /**
+     * Intrinsic parameters to use for additional cameras estimation when neither
+     * Dual Image of Absolute Conic (DIAC) nor Dual Absolute Quadric (DAQ) are used
+     * for intrinsic parameters' estimation.
+     */
+    private PinholeCameraIntrinsicParameters additionalCamerasIntrinsics;
+
+    /**
+     * Skewness for additional cameras when UPnP (Uncalibrated Perspective-n-Point) method
+     * is used for additional cameras' estimation.
+     */
+<span class="fc" id="L296">    private double additionalCamerasSkewness = DEFAULT_ADDITIONAL_CAMERAS_SKEWNESS;</span>
+
+    /**
+     * Horizontal coordinate of principal point for additional cameras when UPnP
+     * (Uncalibrated Perspective-n-Point) method is used for additional cameras estimation
+     * and neither Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) are
+     * estimated to find intrinsic parameters when adding new cameras.
+     */
+<span class="fc" id="L304">    private double additionalCamerasHorizontalPrincipalPoint = DEFAULT_ADDITIONAL_CAMERAS_HORIZONTAL_PRINCIPAL_POINT;</span>
+
+    /**
+     * Vertical coordinate of principal point for additional cameras when UPnP (Uncalibrated
+     * Perspective-n-Point) method is used for additional cameras estimation and neither Dual
+     * Image of Absolute Conic (DIAC) nor Dual Absolute Quadric (DAQ) are estimated to find
+     * intrinsic parameters when adding new cameras.
+     */
+<span class="fc" id="L312">    private double additionalCamerasVerticalPrincipalPoint = DEFAULT_ADDITIONAL_CAMERAS_VERTICAL_PRINCIPAL_POINT;</span>
+
+    /**
+     * Aspect ratio for additional cameras.
+     */
+<span class="fc" id="L317">    private double additionalCamerasAspectRatio = DEFAULT_ADDITIONAL_CAMERAS_ASPECT_RATIO;</span>
+
+    /**
+     * Indicates whether EPnP (Efficient Perspective-n-Point) method is used for additional
+     * cameras' estimation. Either EPnP or UPnP must be used for additional cameras'
+     * estimation.
+     */
+<span class="fc" id="L324">    private boolean useEPnPForAdditionalCamerasEstimation = DEFAULT_USE_EPNP_FOR_ADDITIONAL_CAMERAS_ESTIMATION;</span>
+
+    /**
+     * Indicates whether UPnP (Uncalibrated Perspective-n-Point) method is used for
+     * additional cameras' estimation. Either EPnP or UPnP must be used for additional
+     * cameras' estimation.
+     */
+<span class="fc" id="L331">    private boolean useUPnPForAdditionalCamerasEstimation = DEFAULT_USE_UPNP_FOR_ADDITIONAL_CAMERAS_ESTIMATION;</span>
+
+    /**
+     * Robust method to estimate additional cameras.
+     */
+<span class="fc" id="L336">    private RobustEstimatorMethod additionalCamerasRobustEstimationMethod =</span>
+            DEFAULT_ADDITIONAL_CAMERAS_ROBUST_ESTIMATION_METHOD;
+
+    /**
+     * Indicates whether planar configuration is allowed for additional cameras
+     * estimation using either EPnP or UPnP.
+     */
+<span class="fc" id="L343">    private boolean additionalCamerasAllowPlanarConfiguration = DEFAULT_ADDITIONAL_CAMERAS_ALLOW_PLANAR_CONFIGURATION;</span>
+
+    /**
+     * Indicates whether dimension 2 null-space is allowed while estimating additional
+     * cameras using either EPnP or UPnP.
+     */
+<span class="fc" id="L349">    private boolean additionalCamerasAllowNullspaceDimension2 = DEFAULT_ADDITIONAL_CAMERAS_ALLOW_NULLSPACE_DIMENSION2;</span>
+
+    /**
+     * Indicates whether dimension 3 null-space is allowed while estimating additional
+     * cameras using EPnP.
+     */
+<span class="fc" id="L355">    private boolean additionalCamerasAllowNullspaceDimension3 = DEFAULT_ADDITIONAL_CAMERAS_ALLOW_NULLSPACE_DIMENSION3;</span>
+
+    /**
+     * Threshold to determine whether 3D matched points to estimate additional cameras
+     * are in a planar configuration.
+     */
+<span class="fc" id="L361">    private double additionalCamerasPlanarThreshold = DEFAULT_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD;</span>
+
+    /**
+     * Indicates whether additional cameras are refined to minimize overall projection
+     * error among all found inliers.
+     */
+<span class="fc" id="L367">    private boolean refineAdditionalCameras = DEFAULT_REFINE_ADDITIONAL_CAMERAS;</span>
+
+    /**
+     * Indicates whether covariance is kept after refining result of additional
+     * cameras' estimation.
+     */
+<span class="fc" id="L373">    private boolean keepCovarianceAdditionalCameras = DEFAULT_KEEP_COVARIANCE_ADDITIONAL_CAMERAS;</span>
+
+    /**
+     * Value indicating whether fast refinement is used for additional cameras' estimation.
+     */
+<span class="fc" id="L378">    private boolean additionalCamerasUseFastRefinement = DEFAULT_ADDITIONAL_CAMERAS_USE_FAST_REFINEMENT;</span>
+
+    /**
+     * Confidence of estimated additional cameras.
+     */
+<span class="fc" id="L383">    private double additionalCamerasConfidence = DEFAULT_ADDITIONAL_CAMERAS_CONFIDENCE;</span>
+
+    /**
+     * Maximum allowed number of iterations for additional cameras estimation.
+     */
+<span class="fc" id="L388">    private int additionalCamerasMaxIterations = DEFAULT_ADDITIONAL_CAMERAS_MAX_ITERATIONS;</span>
+
+    /**
+     * Threshold to determine whether samples for robust pinhole camera estimation are inliers or not.
+     */
+<span class="fc" id="L393">    private double additionalCamerasThreshold = DEFAULT_ADDITIONAL_CAMERAS_THRESHOLD;</span>
+
+    /**
+     * Indicates whether inliers must be kept during additional camera estimation.
+     */
+<span class="fc" id="L398">    private boolean additionalCamerasComputeAndKeepInliers = DEFAULT_ADDITIONAL_CAMERAS_COMPUTE_AND_KEEP_INLIERS;</span>
+
+    /**
+     * Indicates whether residuals must be computed and kept during additional camera estimation.
+     */
+<span class="fc" id="L403">    private boolean additionalCamerasComputeAndKeepResiduals = DEFAULT_ADDITIONAL_CAMERAS_COMPUTE_AND_KEEP_RESIDUALS;</span>
+
+    /**
+     * Value indicating whether skewness is not suggested during additional cameras'
+     * estimation.
+     */
+<span class="fc" id="L409">    private boolean additionalCamerasSuggestSkewnessValueEnabled =</span>
+            DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_SKEWNESS_VALUE_ENABLED;
+
+    /**
+     * Value of skewness to be suggested when suggestion is enabled during additional
+     * cameras' estimation.
+     */
+<span class="fc" id="L416">    private double additionalCamerasSuggestedSkewnessValue = DEFAULT_ADDITIONAL_CAMERAS_SUGGESTED_SKEWNESS_VALUE;</span>
+
+    /**
+     * Value indicating whether horizontal focal length value is suggested or not
+     * during additional cameras' estimation.
+     */
+<span class="fc" id="L422">    private boolean additionalCamerasSuggestHorizontalFocalLengthEnabled =</span>
+            DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_HORIZONTAL_FOCAL_LENGTH_ENABLED;
+
+    /**
+     * Value of suggested horizontal focal length during additional cameras' estimation.
+     */
+    private double additionalCamerasSuggestedHorizontalFocalLengthValue;
+
+    /**
+     * Value indicating whether vertical focal length value is suggested or not
+     * during additional cameras' estimation.
+     */
+<span class="fc" id="L434">    private boolean additionalCamerasSuggestVerticalFocalLengthEnabled =</span>
+            DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_VERTICAL_FOCAL_LENGTH_ENABLED;
+
+    /**
+     * Value of suggested vertical focal length during additional cameras' estimation.
+     */
+    private double additionalCamerasSuggestedVerticalFocalLengthValue;
+
+    /**
+     * Value indicating whether aspect ratio is suggested or not during
+     * additional cameras' estimation.
+     */
+<span class="fc" id="L446">    private boolean additionalCamerasSuggestAspectRatioEnabled =</span>
+            DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_ASPECT_RATIO_ENABLED;
+
+    /**
+     * Value of aspect ratio to be suggested when suggestion is enabled during
+     * additional cameras' estimation.
+     */
+<span class="fc" id="L453">    private double additionalCamerasSuggestedAspectRatioValue =</span>
+            DEFAULT_ADDITIONAL_CAMERAS_SUGGESTED_ASPECT_RATIO_VALUE;
+
+    /**
+     * Value indicating whether principal point is suggested or not during
+     * additional cameras' estimation.
+     */
+<span class="fc" id="L460">    private boolean additionalCamerasSuggestPrincipalPointEnabled =</span>
+            DEFAULT_ADDITIONAL_CAMERAS_SUGGEST_PRINCIPAL_POINT_ENABLED;
+
+    /**
+     * Value of principal point to be suggested when suggestion is enabled
+     * during additional cameras' estimation.
+     */
+    private InhomogeneousPoint2D additionalCamerasSuggestedPrincipalPointValue;
+
+    /**
+     * Indicates whether homogeneous point triangulator must be used or not to
+     * estimate 3D points when only two matches are available.
+     */
+<span class="fc" id="L473">    private boolean useHomogeneousPointTriangulator = DEFAULT_USE_HOMOGENEOUS_POINT_TRIANGULATOR;</span>
+
+    /**
+     * Robust method for point triangulation when points are matched in more
+     * than two views. {@code null} means that no robust method is used.
+     */
+<span class="fc" id="L479">    private RobustEstimatorMethod robustPointTriangulatorMethod = DEFAULT_ROBUST_POINT_TRIANGULATOR_METHOD;</span>
+
+    /**
+     * Confidence of robustly triangulated points. By default, this is 99%.
+     */
+<span class="fc" id="L484">    private double pointTriangulatorConfidence = DEFAULT_POINT_TRIANGULATOR_CONFIDENCE;</span>
+
+    /**
+     * Maximum number of iterations to make while robustly estimating
+     * triangulated points. By default, this is 5000 iterations.
+     */
+<span class="fc" id="L490">    private int pointTriangulatorMaxIterations = DEFAULT_POINT_TRIANGULATOR_MAX_ITERATIONS;</span>
+
+    /**
+     * Threshold to determine whether samples for robust point triangulator are
+     * inliers or not. It also decides which samples are outliers: those whose
+     * reprojection error exceeds it.
+     */
+<span class="fc" id="L497">    private double pointTriangulatorThreshold = DEFAULT_POINT_TRIANGULATOR_THRESHOLD;</span>
+
+    /**
+     * Indicates whether a local bundle adjustment is run after adding a view.
+     */
+<span class="fc" id="L502">    private boolean localAdjustmentEnabled = DEFAULT_LOCAL_ADJUSTMENT_ENABLED;</span>
+
+    /**
+     * Number of the most recent views whose cameras are refined by a local bundle adjustment.
+     */
+<span class="fc" id="L507">    private int localAdjustmentViews = DEFAULT_LOCAL_ADJUSTMENT_VIEWS;</span>
+
+    /**
+     * Indicates whether a final bundle adjustment is run once there are no more views.
+     */
+<span class="fc" id="L512">    private boolean finalAdjustmentEnabled = DEFAULT_FINAL_ADJUSTMENT_ENABLED;</span>
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L517">    protected BaseSparseReconstructorConfiguration() {</span>
+<span class="fc" id="L518">    }</span>
+
+    /**
+     * Indicates that additional cameras intrinsics are estimated using the Dual Absolute
+     * Quadric (DAQ).
+     *
+     * @return true if additional cameras intrinsics are estimated using the Dual Absolute
+     * Quadric (DAQ), false otherwise.
+     */
+    public boolean getUseDAQForAdditionalCamerasIntrinsics() {
+<span class="fc" id="L528">        return useDAQForAdditionalCamerasIntrinsics;</span>
+    }
+
+    /**
+     * Specifies whether additional cameras intrinsics are estimated using the Dual Absolute
+     * Quadric (DAQ).
+     *
+     * @param useDAQForAdditionalCamerasIntrinics true if additional cameras intrinsics
+     *                                            are estimated using the Dual Absolute
+     *                                            Quadric (DAQ), false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setUseDAQForAdditionalCamerasIntrinics(final boolean useDAQForAdditionalCamerasIntrinics) {
+<span class="fc" id="L541">        useDAQForAdditionalCamerasIntrinsics = useDAQForAdditionalCamerasIntrinics;</span>
+        //noinspection unchecked
+<span class="fc" id="L543">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates that additional cameras intrinsics are estimated using the Dual Image of Absolute
+     * Conic (DIAC).
+     *
+     * @return true if additional cameras intrinsics are estimated using the Dual Image of Absolute Conic
+     * (DIAC), false otherwise.
+     */
+    public boolean getUseDIACForAdditionalCamerasIntrinsics() {
+<span class="fc" id="L554">        return useDIACForAdditionalCamerasIntrinsics;</span>
+    }
+
+    /**
+     * Specifies whether additional cameras intrinsics are estimated using the Dual Image of
+     * Absolute Conic (DIAC).
+     * It is not recommended to enable this setting as it has low accuracy.
+     *
+     * @param newUseDIACForAdditionalCamerasIntrinsics true if additional cameras intrinsics are
+     *                                              estimated using the Dual Image of Absolute
+     *                                              Conic (DIAC), false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setUseDIACForAdditionalCamerasIntrinsics(final boolean newUseDIACForAdditionalCamerasIntrinsics) {
+<span class="fc" id="L568">        this.useDIACForAdditionalCamerasIntrinsics = newUseDIACForAdditionalCamerasIntrinsics;</span>
+        //noinspection unchecked
+<span class="fc" id="L570">        return (T) this;</span>
+    }
+
+    /**
+     * Gets intrinsic parameters to use for additional cameras estimation when neither
+     * Dual Image of Absolute Conic (DIAC) nor Dual Absolute Quadric (DAQ) are used for
+     * estimation of intrinsic parameters.
+     *
+     * @return intrinsic parameters to use for additional estimation of cameras.
+     */
+    public PinholeCameraIntrinsicParameters getAdditionalCamerasIntrinsics() {
+<span class="fc" id="L581">        return additionalCamerasIntrinsics;</span>
+    }
+
+    /**
+     * Sets intrinsic parameters to use for additional cameras estimation when neither
+     * Dual Image of Absolute Conic (DIAC) nor Dual Absolute Quadric (DAQ) are used for
+     * estimation of intrinsic parameters.
+     *
+     * @param newAdditionalCamerasIntrinsics intrinsic parameters to use for additional
+     *                                    estimation of cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasIntrinsics(final PinholeCameraIntrinsicParameters newAdditionalCamerasIntrinsics) {
+<span class="fc" id="L594">        this.additionalCamerasIntrinsics = newAdditionalCamerasIntrinsics;</span>
+        //noinspection unchecked
+<span class="fc" id="L596">        return (T) this;</span>
+    }
+
+    /**
+     * Gets skewness for additional cameras when UPnP (Uncalibrated Perspective-n-Point)
+     * method is used for additional estimation of cameras.
+     *
+     * @return skewness for additional cameras when UPnP method is used for additional
+     * estimation of cameras.
+     */
+    public double getAdditionalCamerasSkewness() {
+<span class="fc" id="L607">        return additionalCamerasSkewness;</span>
+    }
+
+    /**
+     * Sets skewness for additional cameras when UPnP (Uncalibrated Perspective-n-Point)
+     * method is used for additional estimation of cameras.
+     *
+     * @param newAdditionalCamerasSkewness skewness for additional cameras when UPnP method is
+     *                                  used for additional estimation of cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSkewness(final double newAdditionalCamerasSkewness) {
+<span class="fc" id="L619">        this.additionalCamerasSkewness = newAdditionalCamerasSkewness;</span>
+        //noinspection unchecked
+<span class="fc" id="L621">        return (T) this;</span>
+    }
+
+    /**
+     * Gets horizontal coordinate of principal point for additional cameras when UPnP
+     * (Uncalibrated Perspective-n-Point) method is used for additional cameras
+     * estimation and neither Dual Image of Absolute Conic (DIAC) or Dual Absolute
+     * Quadric (DAQ) are estimated to find intrinsic parameters when adding new cameras.
+     *
+     * @return horizontal coordinate of principal point for additional cameras when
+     * UPnP method is used for additional cameras estimation and neither DIAC nor DAQ
+     * are estimated to find intrinsic parameters when adding new cameras.
+     */
+    public double getAdditionalCamerasHorizontalPrincipalPoint() {
+<span class="fc" id="L635">        return additionalCamerasHorizontalPrincipalPoint;</span>
+    }
+
+    /**
+     * Sets horizontal coordinate of principal point for additional cameras when UPnP
+     * (Uncalibrated Perspective-n-Point) method is used for additional cameras estimation
+     * and neither Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) are
+     * estimated to find intrinsic parameters when adding new cameras.
+     *
+     * @param newAdditionalCamerasHorizontalPrincipalPoint horizontal coordinate of principal point
+     *                                                  for additional cameras when UPnP method is
+     *                                                  used for additional cameras estimation and
+     *                                                  neither DIAC nor DAQ are estimated to find
+     *                                                  intrinsic parameters when adding new cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasHorizontalPrincipalPoint(final double newAdditionalCamerasHorizontalPrincipalPoint) {
+<span class="fc" id="L652">        this.additionalCamerasHorizontalPrincipalPoint = newAdditionalCamerasHorizontalPrincipalPoint;</span>
+        //noinspection unchecked
+<span class="fc" id="L654">        return (T) this;</span>
+    }
+
+    /**
+     * Gets vertical coordinate of principal point for additional cameras when UPnP
+     * (Uncalibrated Perspective-n-Point) method is used for additional cameras estimation
+     * and neither Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) are
+     * estimated to find intrinsic parameters when adding new cameras.
+     *
+     * @return vertical coordinate of principal point for additional cameras when UPnP
+     * method is used for additional cameras estimation and neither DIAC nor DAQ are
+     * estimated to find intrinsic parameters when adding new cameras.
+     */
+    public double getAdditionalCamerasVerticalPrincipalPoint() {
+<span class="fc" id="L668">        return additionalCamerasVerticalPrincipalPoint;</span>
+    }
+
+    /**
+     * Sets vertical coordinate of principal point for additional cameras when UPnP
+     * (Uncalibrated Perspective-n-Point) method is used for additional cameras
+     * estimation and neither Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric
+     * (DAQ) are estimated to find intrinsic parameters when adding new cameras.
+     *
+     * @param newAdditionalCamerasVerticalPrincipalPoint vertical coordinate of principal
+     *                                                point for additional cameras when UPnP
+     *                                                method is used for additional cameras
+     *                                                estimation and neither DIAC nor DAQ
+     *                                                are estimated to find intrinsic
+     *                                                parameters when adding new cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasVerticalPrincipalPoint(final double newAdditionalCamerasVerticalPrincipalPoint) {
+<span class="fc" id="L686">        this.additionalCamerasVerticalPrincipalPoint = newAdditionalCamerasVerticalPrincipalPoint;</span>
+        //noinspection unchecked
+<span class="fc" id="L688">        return (T) this;</span>
+    }
+
+    /**
+     * Gets aspect ratio for additional cameras estimation using DAQ or DIAC methods.
+     *
+     * @return aspect ratio for additional cameras using DAQ or DIAC methods.
+     */
+    public double getAdditionalCamerasAspectRatio() {
+<span class="fc" id="L697">        return additionalCamerasAspectRatio;</span>
+    }
+
+    /**
+     * Sets aspect ratio for additional cameras using DAQ or DIAC methods.
+     *
+     * @param newAdditionalCamerasAspectRatio aspect ratio for additional cameras using DAQ or DIAC
+     *                                     methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasAspectRatio(final double newAdditionalCamerasAspectRatio) {
+<span class="fc" id="L708">        this.additionalCamerasAspectRatio = newAdditionalCamerasAspectRatio;</span>
+        //noinspection unchecked
+<span class="fc" id="L710">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether EPnP (Efficient Perspective-n-Point) method is used for additional
+     * estimation of cameras. Either EPnP or UPnP must be used for additional estimation
+     * of cameras.
+     *
+     * @return true if EPnP method is used for additional cameras estimation, false
+     * otherwise.
+     */
+    public boolean getUseEPnPForAdditionalCamerasEstimation() {
+<span class="fc" id="L722">        return useEPnPForAdditionalCamerasEstimation;</span>
+    }
+
+    /**
+     * Specifies whether EPnP (Efficient Perspective-n-Point) method is used for additional
+     * estimation of cameras. Either EPnP or UPnP must be used for additional estimation of cameras.
+     *
+     * @param newUseEPnPForAdditionalCamerasEstimation true if EPnP method is used for additional
+     *                                              cameras estimation, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setUseEPnPForAdditionalCamerasEstimation(final boolean newUseEPnPForAdditionalCamerasEstimation) {
+<span class="fc" id="L734">        this.useEPnPForAdditionalCamerasEstimation = newUseEPnPForAdditionalCamerasEstimation;</span>
+        //noinspection unchecked
+<span class="fc" id="L736">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether UPnP (Uncalibrated Perspective-n-Point) method is used for
+     * additional estimation of cameras. Either EPnP or UPnP must be used for additional
+     * estimation of cameras.
+     *
+     * @return true if UPnP method is used for additional cameras estimation, false
+     * otherwise.
+     */
+    public boolean getUseUPnPForAdditionalCamerasEstimation() {
+<span class="fc" id="L748">        return useUPnPForAdditionalCamerasEstimation;</span>
+    }
+
+    /**
+     * Specifies whether UPnP (Uncalibrated Perspective-n-Point) method is used for
+     * additional estimation of cameras. Either EPnP or UPnP must be used for additional
+     * estimation of cameras.
+     *
+     * @param newUseUPnPForAdditionalCamerasEstimation true if UPnP method is used for
+     *                                              additional cameras estimation, false
+     *                                              otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setUseUPnPForAdditionalCamerasEstimation(final boolean newUseUPnPForAdditionalCamerasEstimation) {
+<span class="fc" id="L762">        this.useUPnPForAdditionalCamerasEstimation = newUseUPnPForAdditionalCamerasEstimation;</span>
+        //noinspection unchecked
+<span class="fc" id="L764">        return (T) this;</span>
+    }
+
+    /**
+     * Gets robust method to estimate additional cameras.
+     *
+     * @return robust method to estimate additional cameras.
+     */
+    public RobustEstimatorMethod getAdditionalCamerasRobustEstimationMethod() {
+<span class="fc" id="L773">        return additionalCamerasRobustEstimationMethod;</span>
+    }
+
+    /**
+     * Sets robust method to estimate additional cameras.
+     *
+     * @param method robust method to estimate additional cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasRobustEstimationMethod(final RobustEstimatorMethod method) {
+<span class="fc" id="L783">        additionalCamerasRobustEstimationMethod = method;</span>
+        //noinspection unchecked
+<span class="fc" id="L785">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether planar configuration is allowed for additional cameras
+     * estimation using either EPnP or UPnP.
+     *
+     * @return true if planar configuration is allowed, false otherwise.
+     */
+    public boolean getAdditionalCamerasAllowPlanarConfiguration() {
+<span class="fc" id="L795">        return additionalCamerasAllowPlanarConfiguration;</span>
+    }
+
+    /**
+     * Specifies whether planar configuration is allowed for additional cameras
+     * estimation using either EPnP or UPnP.
+     *
+     * @param allowPlanarConfiguration true if planar configuration is allowed, false
+     *                                 otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasAllowPlanarConfiguration(final boolean allowPlanarConfiguration) {
+<span class="fc" id="L807">        additionalCamerasAllowPlanarConfiguration = allowPlanarConfiguration;</span>
+        //noinspection unchecked
+<span class="fc" id="L809">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether dimension 2 null-space is allowed while estimating additional
+     * cameras using either EPnP or UPnP.
+     *
+     * @return true if dimension 2 null-space is allowed while estimating additional
+     * cameras, false otherwise.
+     */
+    public boolean getAdditionalCamerasAllowNullspaceDimension2() {
+<span class="fc" id="L820">        return additionalCamerasAllowNullspaceDimension2;</span>
+    }
+
+    /**
+     * Specifies whether dimension 2 null-space is allowed while estimating additional
+     * cameras using either EPnP or UPnP.
+     *
+     * @param allowNullspaceDimension2 true if dimension 2 null-space is allowed while
+     *                                 estimating additional cameras, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasAllowNullspaceDimension2(final boolean allowNullspaceDimension2) {
+<span class="fc" id="L832">        additionalCamerasAllowNullspaceDimension2 = allowNullspaceDimension2;</span>
+        //noinspection unchecked
+<span class="fc" id="L834">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether dimension 3 null-space is allowed while estimating additional
+     * cameras using EPnP.
+     *
+     * @return true if dimension 3 null-space is allowed while estimating additional
+     * cameras, false otherwise.
+     */
+    public boolean getAdditionalCamerasAllowNullspaceDimension3() {
+<span class="fc" id="L845">        return additionalCamerasAllowNullspaceDimension3;</span>
+    }
+
+    /**
+     * Specifies whether dimension 3 null-space is allowed while estimating additional
+     * cameras using either EPnP or UPnP.
+     *
+     * @param allowNullspaceDimension3 true if dimension 3 null-space is allowed while
+     *                                 estimating additional cameras, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasAllowNullspaceDimension3(final boolean allowNullspaceDimension3) {
+<span class="fc" id="L857">        additionalCamerasAllowNullspaceDimension3 = allowNullspaceDimension3;</span>
+        //noinspection unchecked
+<span class="fc" id="L859">        return (T) this;</span>
+    }
+
+    /**
+     * Gets threshold to determine whether 3D matched points to estimate additional
+     * cameras are in a planar configuration.
+     *
+     * @return threshold to determine whether 3D matched points to estimate additional
+     * cameras are in a planar configuration.
+     */
+    public double getAdditionalCamerasPlanarThreshold() {
+<span class="fc" id="L870">        return additionalCamerasPlanarThreshold;</span>
+    }
+
+    /**
+     * Specifies threshold to determine whether 3D matched points to estimate additional
+     * cameras are in a planar configuration.
+     *
+     * @param newAdditionalCamerasPlanarThreshold threshold to determine whether 3D matched
+     *                                         points to estimate additional cameras are
+     *                                         in a planar configuration.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasPlanarThreshold(final double newAdditionalCamerasPlanarThreshold) {
+<span class="fc" id="L883">        this.additionalCamerasPlanarThreshold = newAdditionalCamerasPlanarThreshold;</span>
+        //noinspection unchecked
+<span class="fc" id="L885">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether additional cameras are refined to minimize overall projection
+     * error among all found inliers.
+     *
+     * @return true if additional cameras are refined, false otherwise.
+     */
+    public boolean areAdditionalCamerasRefined() {
+<span class="fc" id="L895">        return refineAdditionalCameras;</span>
+    }
+
+    /**
+     * Specifies whether additional cameras are refined to minimize overall projection
+     * error among all found inliers.
+     *
+     * @param newRefineAdditionalCameras true if additional cameras are refined, false
+     *                                otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasRefined(final boolean newRefineAdditionalCameras) {
+<span class="fc" id="L907">        this.refineAdditionalCameras = newRefineAdditionalCameras;</span>
+        //noinspection unchecked
+<span class="fc" id="L909">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether covariance is kept after refining result of additional
+     * estimation of cameras.
+     *
+     * @return true if covariance is kept, false otherwise.
+     */
+    public boolean isAdditionalCamerasCovarianceKept() {
+<span class="fc" id="L919">        return keepCovarianceAdditionalCameras;</span>
+    }
+
+    /**
+     * Specifies whether covariance is kept after refining result of additional estimation
+     * of cameras.
+     *
+     * @param newKeepCovarianceAdditionalCameras true if covariance is kept, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasCovarianceKept(final boolean newKeepCovarianceAdditionalCameras) {
+<span class="fc" id="L930">        this.keepCovarianceAdditionalCameras = newKeepCovarianceAdditionalCameras;</span>
+        //noinspection unchecked
+<span class="fc" id="L932">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating whether fast refinement is used for additional estimation
+     * of cameras.
+     *
+     * @return true if fast refinement is used for additional cameras estimation,
+     * false otherwise.
+     */
+    public boolean getAdditionalCamerasUseFastRefinement() {
+<span class="fc" id="L943">        return additionalCamerasUseFastRefinement;</span>
+    }
+
+    /**
+     * Sets value indicating whether fast refinement is used for additional estimation
+     * of cameras.
+     *
+     * @param newAdditionalCamerasUseFastRefinement true if fast refinement is used for
+     *                                           additional cameras estimation, false
+     *                                           otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasUseFastRefinement(final boolean newAdditionalCamerasUseFastRefinement) {
+<span class="fc" id="L956">        this.additionalCamerasUseFastRefinement = newAdditionalCamerasUseFastRefinement;</span>
+        //noinspection unchecked
+<span class="fc" id="L958">        return (T) this;</span>
+    }
+
+    /**
+     * Gets confidence of estimated additional cameras.
+     *
+     * @return confidence of estimated additional cameras.
+     */
+    public double getAdditionalCamerasConfidence() {
+<span class="fc" id="L967">        return additionalCamerasConfidence;</span>
+    }
+
+    /**
+     * Sets confidence of estimated additional cameras.
+     *
+     * @param newAdditionalCamerasConfidence confidence of estimated additional cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasConfidence(final double newAdditionalCamerasConfidence) {
+<span class="fc" id="L977">        this.additionalCamerasConfidence = newAdditionalCamerasConfidence;</span>
+        //noinspection unchecked
+<span class="fc" id="L979">        return (T) this;</span>
+    }
+
+    /**
+     * Gets maximum allowed number of iterations for additional cameras estimation.
+     *
+     * @return maximum allowed number of iterations for additional cameras estimation.
+     */
+    public int getAdditionalCamerasMaxIterations() {
+<span class="fc" id="L988">        return additionalCamerasMaxIterations;</span>
+    }
+
+    /**
+     * Sets maximum allowed number of iterations for additional cameras estimation.
+     *
+     * @param newAdditionalCamerasMaxIterations maximum allowed number of iterations for
+     *                                       additional cameras estimation.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasMaxIterations(final int newAdditionalCamerasMaxIterations) {
+<span class="fc" id="L999">        this.additionalCamerasMaxIterations = newAdditionalCamerasMaxIterations;</span>
+        //noinspection unchecked
+<span class="fc" id="L1001">        return (T) this;</span>
+    }
+
+    /**
+     * Gets threshold to determine whether samples for robust pinhole camera estimation are inliers or not.
+     *
+     * @return threshold to determine whether samples for robust pinhole camera estimation are inliers or
+     * not.
+     */
+    public double getAdditionalCamerasThreshold() {
+<span class="fc" id="L1011">        return additionalCamerasThreshold;</span>
+    }
+
+    /**
+     * Sets threshold to determine whether samples for robust pinhole camera estimation are inliers or not.
+     *
+     * @param newAdditionalCamerasThreshold threshold to determine whether samples for robust pinhole camera
+     *                                   estimation are inliers or not.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasThreshold(final double newAdditionalCamerasThreshold) {
+<span class="fc" id="L1022">        this.additionalCamerasThreshold = newAdditionalCamerasThreshold;</span>
+        //noinspection unchecked
+<span class="fc" id="L1024">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether inliers must be kept during additional camera estimation.
+     *
+     * @return true if inliers must be kept during additional camera estimation, false
+     * otherwise.
+     */
+    public boolean getAdditionalCamerasComputeAndKeepInliers() {
+<span class="fc" id="L1034">        return additionalCamerasComputeAndKeepInliers;</span>
+    }
+
+    /**
+     * Specifies whether inliers must be kept during additional camera estimation.
+     *
+     * @param newAdditionalCamerasComputeAndKeepInliers true if inliers must be kept during additional camera
+     *                                               estimation, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasComputeAndKeepInliers(final boolean newAdditionalCamerasComputeAndKeepInliers) {
+<span class="fc" id="L1045">        this.additionalCamerasComputeAndKeepInliers = newAdditionalCamerasComputeAndKeepInliers;</span>
+        //noinspection unchecked
+<span class="fc" id="L1047">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether residuals must be computed and kept during additional camera estimation.
+     *
+     * @return true if residuals must be computed and kept, false otherwise.
+     */
+    public boolean getAdditionalCamerasComputeAndKeepResiduals() {
+<span class="fc" id="L1056">        return additionalCamerasComputeAndKeepResiduals;</span>
+    }
+
+    /**
+     * Specifies whether residuals must be computed and kept during additional camera estimation.
+     *
+     * @param newAdditionalCamerasComputeAndKeepResiduals true if residuals must be computed and kept, false
+     *                                                 otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasComputeAndKeepResiduals(final boolean newAdditionalCamerasComputeAndKeepResiduals) {
+<span class="fc" id="L1067">        this.additionalCamerasComputeAndKeepResiduals = newAdditionalCamerasComputeAndKeepResiduals;</span>
+        //noinspection unchecked
+<span class="fc" id="L1069">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating whether skewness is not suggested during additional
+     * estimation of cameras.
+     *
+     * @return true if skewness is suggested, false otherwise.
+     */
+    public boolean isAdditionalCamerasSuggestSkewnessValueEnabled() {
+<span class="fc" id="L1079">        return additionalCamerasSuggestSkewnessValueEnabled;</span>
+    }
+
+    /**
+     * Sets value indicating whether skewness is not suggested during additional
+     * estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestSkewnessValueEnabled true if skewness is suggested,
+     *                                                     false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestSkewnessValueEnabled(
+            final boolean newAdditionalCamerasSuggestSkewnessValueEnabled) {
+<span class="fc" id="L1092">        this.additionalCamerasSuggestSkewnessValueEnabled = newAdditionalCamerasSuggestSkewnessValueEnabled;</span>
+        //noinspection unchecked
+<span class="fc" id="L1094">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value of skewness to be suggested when suggestion is enabled during
+     * additional estimation of cameras.
+     *
+     * @return value of skewness to be suggested when suggestion is enabled during
+     * additional estimation of cameras.
+     */
+    public double getAdditionalCamerasSuggestedSkewnessValue() {
+<span class="fc" id="L1105">        return additionalCamerasSuggestedSkewnessValue;</span>
+    }
+
+    /**
+     * Sets value of skewness to be suggested when suggestion is enabled during additional
+     * estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestedSkewnessValue value of skewness to be suggested
+     *                                                when suggestion is enabled during
+     *                                                additional estimation of cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestedSkewnessValue(final double newAdditionalCamerasSuggestedSkewnessValue) {
+<span class="fc" id="L1118">        this.additionalCamerasSuggestedSkewnessValue = newAdditionalCamerasSuggestedSkewnessValue;</span>
+        //noinspection unchecked
+<span class="fc" id="L1120">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether horizontal focal length value is suggested or not during
+     * additional estimation of cameras.
+     *
+     * @return true if horizontal focal length value is suggested, false otherwise.
+     */
+    public boolean isAdditionalCamerasSuggestHorizontalFocalLengthEnabled() {
+<span class="fc" id="L1130">        return additionalCamerasSuggestHorizontalFocalLengthEnabled;</span>
+    }
+
+    /**
+     * Specifies whether horizontal focal length value is suggested or not during additional
+     * estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestHorizontalFocalLengthEnabled true if horizontal focal
+     *                                                             length value is suggested, false
+     *                                                             otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestHorizontalFocalLengthEnabled(
+            final boolean newAdditionalCamerasSuggestHorizontalFocalLengthEnabled) {
+<span class="fc" id="L1144">        this.additionalCamerasSuggestHorizontalFocalLengthEnabled =</span>
+                newAdditionalCamerasSuggestHorizontalFocalLengthEnabled;
+        //noinspection unchecked
+<span class="fc" id="L1147">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value of suggested horizontal focal length during additional estimation
+     * of cameras.
+     *
+     * @return value of suggested horizontal focal length during additional estimation
+     * of cameras.
+     */
+    public double getAdditionalCamerasSuggestedHorizontalFocalLengthValue() {
+<span class="fc" id="L1158">        return additionalCamerasSuggestedHorizontalFocalLengthValue;</span>
+    }
+
+    /**
+     * Sets value of suggested horizontal focal length during additional estimation
+     * of cameras.
+     *
+     * @param newAdditionalCamerasSuggestedHorizontalFocalLengthValue value of suggested
+     *                                                             horizontal focal length during
+     *                                                             additional estimation of cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestedHorizontalFocalLengthValue(
+            final double newAdditionalCamerasSuggestedHorizontalFocalLengthValue) {
+<span class="fc" id="L1172">        this.additionalCamerasSuggestedHorizontalFocalLengthValue =</span>
+                newAdditionalCamerasSuggestedHorizontalFocalLengthValue;
+        //noinspection unchecked
+<span class="fc" id="L1175">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating whether vertical focal length value is suggested or not
+     * during additional estimation of cameras.
+     *
+     * @return true if vertical focal length value is suggested, false otherwise.
+     */
+    public boolean isAdditionalCamerasSuggestVerticalFocalLengthEnabled() {
+<span class="fc" id="L1185">        return additionalCamerasSuggestVerticalFocalLengthEnabled;</span>
+    }
+
+    /**
+     * Sets value indicating whether vertical focal length value is suggested or not
+     * during additional estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestVerticalFocalLengthEnabled true if vertical focal
+     *                                                           length is suggested, false
+     *                                                           otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestVerticalFocalLengthEnabled(
+            final boolean newAdditionalCamerasSuggestVerticalFocalLengthEnabled) {
+<span class="fc" id="L1199">        this.additionalCamerasSuggestVerticalFocalLengthEnabled = newAdditionalCamerasSuggestVerticalFocalLengthEnabled;</span>
+        //noinspection unchecked
+<span class="fc" id="L1201">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value of suggested vertical focal length during additional estimation of cameras.
+     *
+     * @return value of suggested vertical focal length during additional estimation of cameras.
+     */
+    public double getAdditionalCamerasSuggestedVerticalFocalLengthValue() {
+<span class="fc" id="L1210">        return additionalCamerasSuggestedVerticalFocalLengthValue;</span>
+    }
+
+    /**
+     * Sets value of suggested vertical focal length during additional estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestedVerticalFocalLengthValue value of suggested vertical
+     *                                                           focal length during additional
+     *                                                           estimation of cameras.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestedVerticalFocalLengthValue(
+            final double newAdditionalCamerasSuggestedVerticalFocalLengthValue) {
+<span class="fc" id="L1223">        this.additionalCamerasSuggestedVerticalFocalLengthValue = newAdditionalCamerasSuggestedVerticalFocalLengthValue;</span>
+        //noinspection unchecked
+<span class="fc" id="L1225">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating whether aspect ratio is suggested or not during additional
+     * estimation of cameras.
+     *
+     * @return true if aspect ratio is suggested, false otherwise.
+     */
+    public boolean isAdditionalCamerasSuggestAspectRatioEnabled() {
+<span class="fc" id="L1235">        return additionalCamerasSuggestAspectRatioEnabled;</span>
+    }
+
+    /**
+     * Sets value indicating whether aspect ratio is suggested or not during additional
+     * estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestAspectRatioEnabled true if aspect ratio is suggested,
+     *                                                   false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestAspectRatioEnabled(
+            final boolean newAdditionalCamerasSuggestAspectRatioEnabled) {
+<span class="fc" id="L1248">        this.additionalCamerasSuggestAspectRatioEnabled = newAdditionalCamerasSuggestAspectRatioEnabled;</span>
+        //noinspection unchecked
+<span class="fc" id="L1250">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value of aspect ratio to be suggested when suggestion is enabled during
+     * additional estimation of cameras.
+     *
+     * @return value of aspect ratio to be suggested.
+     */
+    public double getAdditionalCamerasSuggestedAspectRatioValue() {
+<span class="fc" id="L1260">        return additionalCamerasSuggestedAspectRatioValue;</span>
+    }
+
+    /**
+     * Sets value of aspect ratio to be suggested when suggestion is enabled during
+     * additional estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestedAspectRatioValue value of aspect ratio to be
+     *                                                   suggested.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestedAspectRatioValue(final double newAdditionalCamerasSuggestedAspectRatioValue) {
+<span class="fc" id="L1272">        this.additionalCamerasSuggestedAspectRatioValue = newAdditionalCamerasSuggestedAspectRatioValue;</span>
+        //noinspection unchecked
+<span class="fc" id="L1274">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating whether principal point is suggested or not during
+     * additional estimation of cameras.
+     *
+     * @return true if principal point is suggested, false otherwise.
+     */
+    public boolean isAdditionalCamerasSuggestPrincipalPointEnabled() {
+<span class="fc" id="L1284">        return additionalCamerasSuggestPrincipalPointEnabled;</span>
+    }
+
+    /**
+     * Sets value indicating whether principal point is suggested or not during additional
+     * estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestPrincipalPointEnabled true if principal point is
+     *                                                      suggested, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestPrincipalPointEnabled(
+            final boolean newAdditionalCamerasSuggestPrincipalPointEnabled) {
+<span class="fc" id="L1297">        this.additionalCamerasSuggestPrincipalPointEnabled = newAdditionalCamerasSuggestPrincipalPointEnabled;</span>
+        //noinspection unchecked
+<span class="fc" id="L1299">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value of principal point to be suggested when suggestion is enabled during
+     * additional estimation of cameras.
+     *
+     * @return principal point to be suggested.
+     */
+    public InhomogeneousPoint2D getAdditionalCamerasSuggestedPrincipalPointValue() {
+<span class="fc" id="L1309">        return additionalCamerasSuggestedPrincipalPointValue;</span>
+    }
+
+    /**
+     * Sets value of principal point to be suggested when suggestion is enabled during
+     * additional estimation of cameras.
+     *
+     * @param newAdditionalCamerasSuggestedPrincipalPointValue principal point to be
+     *                                                      suggested.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setAdditionalCamerasSuggestedPrincipalPointValue(
+            final InhomogeneousPoint2D newAdditionalCamerasSuggestedPrincipalPointValue) {
+<span class="fc" id="L1322">        this.additionalCamerasSuggestedPrincipalPointValue = newAdditionalCamerasSuggestedPrincipalPointValue;</span>
+        //noinspection unchecked
+<span class="fc" id="L1324">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether homogeneous point triangulator must be used or not to estimate
+     * 3D points when only two matches are available.
+     *
+     * @return true if homogeneous point triangulator must be used, false otherwise.
+     */
+    public boolean isHomogeneousPointTriangulatorUsed() {
+<span class="fc" id="L1334">        return useHomogeneousPointTriangulator;</span>
+    }
+
+    /**
+     * Specifies whether homogeneous point triangulator must be used or not to estimate
+     * 3D points when only two matches are available.
+     *
+     * @param newUseHomogeneousPointTriangulator true if homogeneous point triangulator must
+     *                                        be used, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setHomogeneousPointTriangulatorUsed(final boolean newUseHomogeneousPointTriangulator) {
+<span class="fc" id="L1346">        this.useHomogeneousPointTriangulator = newUseHomogeneousPointTriangulator;</span>
+        //noinspection unchecked
+<span class="fc" id="L1348">        return (T) this;</span>
+    }
+
+    /**
+     * Gets robust method for point triangulation when points are matched in more
+     * than two views.
+     *
+     * @return robust method for point triangulation, or {@code null} if no robust
+     * method is used.
+     */
+    public RobustEstimatorMethod getRobustPointTriangulatorMethod() {
+<span class="fc" id="L1359">        return robustPointTriangulatorMethod;</span>
+    }
+
+    /**
+     * Sets robust method for point triangulation when points are matched in more
+     * than two views.
+     *
+     * @param newRobustPointTriangulatorMethod robust method for point triangulation, or
+     *                                          {@code null} to use no robust method.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setRobustPointTriangulatorMethod(final RobustEstimatorMethod newRobustPointTriangulatorMethod) {
+<span class="fc" id="L1371">        this.robustPointTriangulatorMethod = newRobustPointTriangulatorMethod;</span>
+        //noinspection unchecked
+<span class="fc" id="L1373">        return (T) this;</span>
+    }
+
+    /**
+     * Gets confidence of robustly triangulated points. By default, this is 99%.
+     *
+     * @return confidence of robustly triangulated points.
+     */
+    public double getPointTriangulatorConfidence() {
+<span class="fc" id="L1382">        return pointTriangulatorConfidence;</span>
+    }
+
+    /**
+     * Sets confidence of robustly triangulated points. By default, this is 99%.
+     *
+     * @param newPointTriangulatorConfidence confidence of robustly triangulated points.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPointTriangulatorConfidence(final double newPointTriangulatorConfidence) {
+<span class="fc" id="L1392">        this.pointTriangulatorConfidence = newPointTriangulatorConfidence;</span>
+        //noinspection unchecked
+<span class="fc" id="L1394">        return (T) this;</span>
+    }
+
+    /**
+     * Gets maximum number of iterations to make while robustly estimating triangulated
+     * points. By default, this is 5000 iterations.
+     *
+     * @return maximum number of iterations to make while robustly estimating
+     * triangulated points.
+     */
+    public int getPointTriangulatorMaxIterations() {
+<span class="fc" id="L1405">        return pointTriangulatorMaxIterations;</span>
+    }
+
+    /**
+     * Sets maximum number of iterations to make while robustly estimating triangulated
+     * points. By default, this is 5000 iterations.
+     *
+     * @param newPointTriangulatorMaxIterations maximum number of iterations to make while
+     *                                       robustly estimating triangulated points.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPointTriangulatorMaxIterations(final int newPointTriangulatorMaxIterations) {
+<span class="fc" id="L1417">        this.pointTriangulatorMaxIterations = newPointTriangulatorMaxIterations;</span>
+        //noinspection unchecked
+<span class="fc" id="L1419">        return (T) this;</span>
+    }
+
+    /**
+     * Gets threshold to determine whether samples for robust point triangulator are
+     * inliers or not. This threshold also decides which samples are outliers: those
+     * whose reprojection error exceeds it.
+     *
+     * @return threshold to determine whether samples for robust point triangulator
+     * are inliers or not.
+     */
+    public double getPointTriangulatorThreshold() {
+<span class="fc" id="L1431">        return pointTriangulatorThreshold;</span>
+    }
+
+    /**
+     * Sets threshold to determine whether samples for robust point triangulator are
+     * inliers or not. This threshold also decides which samples are outliers: those
+     * whose reprojection error exceeds it.
+     *
+     * @param newPointTriangulatorThreshold threshold to determine whether samples for
+     *                                   robust point triangulator are inliers or not.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPointTriangulatorThreshold(final double newPointTriangulatorThreshold) {
+<span class="fc" id="L1444">        this.pointTriangulatorThreshold = newPointTriangulatorThreshold;</span>
+        //noinspection unchecked
+<span class="fc" id="L1446">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether a local bundle adjustment is run after adding a view.
+     *
+     * @return true if local adjustments are run, false otherwise.
+     */
+    public boolean isLocalAdjustmentEnabled() {
+<span class="fc" id="L1455">        return localAdjustmentEnabled;</span>
+    }
+
+    /**
+     * Specifies whether a local bundle adjustment is run after adding a view.
+     *
+     * @param newLocalAdjustmentEnabled true to run local adjustments, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setLocalAdjustmentEnabled(final boolean newLocalAdjustmentEnabled) {
+<span class="fc" id="L1465">        localAdjustmentEnabled = newLocalAdjustmentEnabled;</span>
+        //noinspection unchecked
+<span class="fc" id="L1467">        return (T) this;</span>
+    }
+
+    /**
+     * Gets the number of the most recent views whose cameras are refined by a local
+     * bundle adjustment. By default, this is 5 views.
+     *
+     * @return number of views of a local adjustment.
+     */
+    public int getLocalAdjustmentViews() {
+<span class="fc" id="L1477">        return localAdjustmentViews;</span>
+    }
+
+    /**
+     * Sets the number of the most recent views whose cameras are refined by a local
+     * bundle adjustment. By default, this is 5 views.
+     *
+     * @param newLocalAdjustmentViews number of views of a local adjustment, 2 or greater.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is less than 2.
+     */
+    public T setLocalAdjustmentViews(final int newLocalAdjustmentViews) {
+<span class="fc bfc" id="L1489" title="All 2 branches covered.">        if (newLocalAdjustmentViews &lt; MIN_LOCAL_ADJUSTMENT_VIEWS) {</span>
+<span class="fc" id="L1490">            throw new IllegalArgumentException(&quot;localAdjustmentViews must be 2 or greater&quot;);</span>
+        }
+<span class="fc" id="L1492">        localAdjustmentViews = newLocalAdjustmentViews;</span>
+        //noinspection unchecked
+<span class="fc" id="L1494">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether a final bundle adjustment is run once there are no more views.
+     *
+     * @return true if the final adjustment is run, false otherwise.
+     */
+    public boolean isFinalAdjustmentEnabled() {
+<span class="fc" id="L1503">        return finalAdjustmentEnabled;</span>
+    }
+
+    /**
+     * Specifies whether a final bundle adjustment is run once there are no more views.
+     *
+     * @param newFinalAdjustmentEnabled true to run the final adjustment, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFinalAdjustmentEnabled(final boolean newFinalAdjustmentEnabled) {
+<span class="fc" id="L1513">        finalAdjustmentEnabled = newFinalAdjustmentEnabled;</span>
+        //noinspection unchecked
+<span class="fc" id="L1515">        return (T) this;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

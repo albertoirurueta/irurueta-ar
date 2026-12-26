@@ -1,0 +1,543 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SevenPointsFundamentalMatrixEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.estimators</a> &gt; <span class="el_source">SevenPointsFundamentalMatrixEstimator.java</span></div><h1>SevenPointsFundamentalMatrixEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.estimators;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Complex;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NormalizerException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.NumericalException;
+import com.irurueta.numerical.roots.FirstDegreePolynomialRootsEstimator;
+import com.irurueta.numerical.roots.SecondDegreePolynomialRootsEstimator;
+import com.irurueta.numerical.roots.ThirdDegreePolynomialRootsEstimator;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Non-robust fundamental matrix estimator that uses 7 matched 2D points on
+ * left and right views.
+ * Although this algorithm requires one less point than the 8 points algorithm,
+ * it might return up to three different fundamental matrices that must be
+ * later checked (i.e. using a robust algorithm to maximize inliers) so that
+ * the correct solution is picked.
+ * If the correct solution is found, it typically obtains results with higher
+ * accuracy than the 8 points algorithm, because rank-2 is not approximated
+ * using SVD, and rather it is accurately enforced.
+ */
+public class SevenPointsFundamentalMatrixEstimator extends LinearFundamentalMatrixEstimator {
+
+    /**
+     * Constant indicating that by default an LMSE solution is not allowed.
+     */
+    public static final boolean DEFAULT_ALLOW_LMSE_SOLUTION = false;
+
+    /**
+     * Minimum number of matched 2D points to start the estimation.
+     */
+    public static final int MIN_REQUIRED_POINTS = 7;
+
+    /**
+     * Indicates if by default provided point correspondences are normalized to
+     * increase the accuracy of the estimation.
+     */
+    public static final boolean DEFAULT_NORMALIZE_POINT_CORRESPONDENCES = true;
+
+    /**
+     * Tiniest value closest to zero.
+     */
+    public static final double EPS = Double.MIN_VALUE;
+
+    /**
+     * Number of coefficients of the third degree polynomial obtained by enforcing det(F) = 0.
+     */
+    private static final int POLYNOMIAL_COEFFICIENTS = 4;
+
+    /**
+     * Index of the coefficient of the third degree term of the polynomial, when coefficients are stored in
+     * ascending order of degree.
+     */
+    private static final int CUBIC_COEFFICIENT_INDEX = POLYNOMIAL_COEFFICIENTS - 1;
+
+    /**
+     * Factor of the terms of the third degree expansion that are multiplied by three.
+     */
+    private static final double CUBIC_EXPANSION_FACTOR = 3.0;
+
+    /**
+     * Constructor.
+     */
+    public SevenPointsFundamentalMatrixEstimator() {
+<span class="fc" id="L90">        super();</span>
+<span class="fc" id="L91">    }</span>
+
+    /**
+     * Constructor with matched 2D points.
+     *
+     * @param leftPoints  2D points on left view.
+     * @param rightPoints 2D points on right view.
+     * @throws IllegalArgumentException if provided list of points do not
+     *                                  have the same length.
+     */
+    public SevenPointsFundamentalMatrixEstimator(final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L102">        super(leftPoints, rightPoints);</span>
+<span class="fc" id="L103">    }</span>
+
+    /**
+     * Estimates all possible fundamental matrices found using provided points.
+     * Because the algorithm uses 7 points and enforces rank 2 by solving a
+     * third degree polynomial, the algorithm might return 1 real solution
+     * (and 2 imaginary ones which are discarded), 3 real solutions, or 1 real
+     * solution with triple multiplicity.
+     *
+     * @return all possible fundamental matrices found using provided points.
+     * @throws LockedException                     if estimator is locked doing an estimation.
+     * @throws NotReadyException                   if estimator is not ready because required
+     *                                             input points have not already been provided.
+     * @throws FundamentalMatrixEstimatorException if configuration of provided
+     *                                             2D points is degenerate and fundamental matrix
+     *                                             estimation fails.
+     */
+    public List&lt;FundamentalMatrix&gt; estimateAll() throws LockedException, NotReadyException,
+            FundamentalMatrixEstimatorException {
+<span class="fc" id="L122">        final var result = new ArrayList&lt;FundamentalMatrix&gt;();</span>
+<span class="fc" id="L123">        estimateAll(result);</span>
+<span class="fc" id="L124">        return result;</span>
+    }
+
+    /**
+     * Estimates all possible fundamental matrices found using provided points
+     * and adds the result to provided result list.
+     * Because the algorithm uses 7 points and enforces rank 2 by solving a
+     * third degree polynomial, the algorithm might return 1 real solution
+     * (and 2 imaginary ones which are discarded), 3 real solutions, or 1 real
+     * solution with triple multiplicity.
+     *
+     * @param result list where results will be stored.
+     * @throws LockedException                     if estimator is locked doing an estimation.
+     * @throws NotReadyException                   if estimator is not ready because required
+     *                                             input points have not already been provided.
+     * @throws FundamentalMatrixEstimatorException if configuration of provided
+     *                                             2D points is degenerate and fundamental matrix
+     *                                             estimation fails.
+     */
+    public void estimateAll(final List&lt;FundamentalMatrix&gt; result) throws LockedException, NotReadyException,
+            FundamentalMatrixEstimatorException {
+
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L147">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L149" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L150">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L153">        locked = true;</span>
+
+<span class="fc" id="L155">        result.clear();</span>
+
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L158">            listener.onEstimateStart(this);</span>
+        }
+
+        try {
+<span class="fc" id="L162">            final var points = normalizeInputPoints();</span>
+<span class="fc" id="L163">            final var a = buildLinearSystem(points, 9, LinearFundamentalMatrixEstimator::fillFullRow);</span>
+
+<span class="fc" id="L165">            final var decomposer = new SingularValueDecomposer(a);</span>
+
+<span class="fc" id="L167">            decomposer.decompose();</span>
+
+            // having 7 points for 9 variables means that rank can be as high as
+            // 7, and nullity must be 2, so that the final fundamental matrix
+            // can be found as a linear combination of the null-space.
+            // If nullity is bigger than 2, then geometry is degenerate, usually
+            // due to co-linearities or co-planarities on projected image points.
+            // In this case we throw an exception
+<span class="fc bfc" id="L175" title="All 2 branches covered.">            if (decomposer.getNullity() &gt; 2) {</span>
+<span class="fc" id="L176">                throw new FundamentalMatrixEstimatorException();</span>
+            }
+
+<span class="fc" id="L179">            final var v = decomposer.getV();</span>
+
+            // The last two column vectors of V contain the &quot;base&quot; matrices
+            // to be used for the retrieval of the true fundamental matrix, since
+            // the fundamental matrix we are looking for will be a linear
+            // combination of such matrices after reshaping the vectors into 3x3
+            // matrices.
+            // If points were normalized, the matrices are denormalized
+<span class="fc" id="L187">            final var fundMatrix1 = denormalize(reshapeColumn(v, 8), points);</span>
+<span class="fc" id="L188">            final var fundMatrix2 = denormalize(reshapeColumn(v, 7), points);</span>
+
+            // because fundMatrix1, and fundMatrix2 have been obtained as
+            // columns of V, then its Frobenius norm will be 1 because SVD
+            // already returns normalized singular vectors, and there is no need
+            // to normalize by Frobenius norm if points are NOT normalized
+
+            // The last thing we need to do is to enforce rank 2 on fundamental
+            // matrix, since we know it is always a rank 2 matrix. For that
+            // reason we know that det(F) = 0.
+            // Since the fundamental matrix F is a linear combination of the
+            // two matrices F1, F2 we have found then: F = b * F1 + (1.0 - b) *F2
+            // where b will range from 0 to 1.
+            // Hence: det(b * F1 + (1.0 - b) * F2) = 0
+            // This produces a third degree polynomial as follows:
+
+            // coefficients of polynomial: a*x^3 + b*x^2 + c*x + d
+<span class="fc" id="L205">            var aPoly = 0.0;</span>
+<span class="fc" id="L206">            var bPoly = 0.0;</span>
+<span class="fc" id="L207">            var cPoly = 0.0;</span>
+<span class="fc" id="L208">            var dPoly = 0.0;</span>
+<span class="fc" id="L209">            final var params = new double[POLYNOMIAL_COEFFICIENTS];</span>
+
+<span class="fc" id="L211">            computeParams(fundMatrix1.getElementAt(0, 0),</span>
+<span class="fc" id="L212">                    fundMatrix2.getElementAt(0, 0),</span>
+<span class="fc" id="L213">                    fundMatrix1.getElementAt(1, 1),</span>
+<span class="fc" id="L214">                    fundMatrix2.getElementAt(1, 1),</span>
+<span class="fc" id="L215">                    fundMatrix1.getElementAt(2, 2),</span>
+<span class="fc" id="L216">                    fundMatrix2.getElementAt(2, 2), params);</span>
+
+<span class="fc" id="L218">            aPoly += params[0];</span>
+<span class="fc" id="L219">            bPoly += params[1];</span>
+<span class="fc" id="L220">            cPoly += params[2];</span>
+<span class="fc" id="L221">            dPoly += params[CUBIC_COEFFICIENT_INDEX];</span>
+
+<span class="fc" id="L223">            computeParams(fundMatrix1.getElementAt(2, 1),</span>
+<span class="fc" id="L224">                    fundMatrix2.getElementAt(2, 1),</span>
+<span class="fc" id="L225">                    fundMatrix1.getElementAt(1, 0),</span>
+<span class="fc" id="L226">                    fundMatrix2.getElementAt(1, 0),</span>
+<span class="fc" id="L227">                    fundMatrix1.getElementAt(0, 2),</span>
+<span class="fc" id="L228">                    fundMatrix2.getElementAt(0, 2), params);</span>
+
+<span class="fc" id="L230">            aPoly += params[0];</span>
+<span class="fc" id="L231">            bPoly += params[1];</span>
+<span class="fc" id="L232">            cPoly += params[2];</span>
+<span class="fc" id="L233">            dPoly += params[CUBIC_COEFFICIENT_INDEX];</span>
+
+<span class="fc" id="L235">            computeParams(fundMatrix1.getElementAt(2, 0),</span>
+<span class="fc" id="L236">                    fundMatrix2.getElementAt(2, 0),</span>
+<span class="fc" id="L237">                    fundMatrix1.getElementAt(0, 1),</span>
+<span class="fc" id="L238">                    fundMatrix2.getElementAt(0, 1),</span>
+<span class="fc" id="L239">                    fundMatrix1.getElementAt(1, 2),</span>
+<span class="fc" id="L240">                    fundMatrix2.getElementAt(1, 2), params);</span>
+
+<span class="fc" id="L242">            aPoly += params[0];</span>
+<span class="fc" id="L243">            bPoly += params[1];</span>
+<span class="fc" id="L244">            cPoly += params[2];</span>
+<span class="fc" id="L245">            dPoly += params[CUBIC_COEFFICIENT_INDEX];</span>
+
+<span class="fc" id="L247">            computeParams(fundMatrix1.getElementAt(2, 0),</span>
+<span class="fc" id="L248">                    fundMatrix2.getElementAt(2, 0),</span>
+<span class="fc" id="L249">                    fundMatrix1.getElementAt(1, 1),</span>
+<span class="fc" id="L250">                    fundMatrix2.getElementAt(1, 1),</span>
+<span class="fc" id="L251">                    fundMatrix1.getElementAt(0, 2),</span>
+<span class="fc" id="L252">                    fundMatrix2.getElementAt(0, 2), params);</span>
+
+<span class="fc" id="L254">            aPoly -= params[0];</span>
+<span class="fc" id="L255">            bPoly -= params[1];</span>
+<span class="fc" id="L256">            cPoly -= params[2];</span>
+<span class="fc" id="L257">            dPoly -= params[CUBIC_COEFFICIENT_INDEX];</span>
+
+<span class="fc" id="L259">            computeParams(fundMatrix1.getElementAt(1, 2),</span>
+<span class="fc" id="L260">                    fundMatrix2.getElementAt(1, 2),</span>
+<span class="fc" id="L261">                    fundMatrix1.getElementAt(2, 1),</span>
+<span class="fc" id="L262">                    fundMatrix2.getElementAt(2, 1),</span>
+<span class="fc" id="L263">                    fundMatrix1.getElementAt(0, 0),</span>
+<span class="fc" id="L264">                    fundMatrix2.getElementAt(0, 0), params);</span>
+
+<span class="fc" id="L266">            aPoly -= params[0];</span>
+<span class="fc" id="L267">            bPoly -= params[1];</span>
+<span class="fc" id="L268">            cPoly -= params[2];</span>
+<span class="fc" id="L269">            dPoly -= params[CUBIC_COEFFICIENT_INDEX];</span>
+
+<span class="fc" id="L271">            computeParams(fundMatrix1.getElementAt(1, 0),</span>
+<span class="fc" id="L272">                    fundMatrix2.getElementAt(1, 0),</span>
+<span class="fc" id="L273">                    fundMatrix1.getElementAt(0, 1),</span>
+<span class="fc" id="L274">                    fundMatrix2.getElementAt(0, 1),</span>
+<span class="fc" id="L275">                    fundMatrix1.getElementAt(2, 2),</span>
+<span class="fc" id="L276">                    fundMatrix2.getElementAt(2, 2), params);</span>
+
+<span class="fc" id="L278">            aPoly -= params[0];</span>
+<span class="fc" id="L279">            bPoly -= params[1];</span>
+<span class="fc" id="L280">            cPoly -= params[2];</span>
+<span class="fc" id="L281">            dPoly -= params[CUBIC_COEFFICIENT_INDEX];</span>
+
+            // normalize polynomial coefficients to increase accuracy
+<span class="fc" id="L284">            final var coeffNorm = Math.sqrt(Math.pow(aPoly, 2.0)</span>
+<span class="fc" id="L285">                    + Math.pow(bPoly, 2.0) + Math.pow(cPoly, 2.0)</span>
+<span class="fc" id="L286">                    + Math.pow(dPoly, 2.0));</span>
+<span class="fc" id="L287">            aPoly /= coeffNorm;</span>
+<span class="fc" id="L288">            bPoly /= coeffNorm;</span>
+<span class="fc" id="L289">            cPoly /= coeffNorm;</span>
+<span class="fc" id="L290">            dPoly /= coeffNorm;</span>
+
+            // store polynomial coefficients into array and find its roots to
+            // enforce det(F) = 0. The solution must be unique and real!
+<span class="fc" id="L294">            params[0] = dPoly;</span>
+<span class="fc" id="L295">            params[1] = cPoly;</span>
+<span class="fc" id="L296">            params[2] = bPoly;</span>
+<span class="fc" id="L297">            params[CUBIC_COEFFICIENT_INDEX] = aPoly;</span>
+
+<span class="fc" id="L299">            var beta1 = 0.0;</span>
+<span class="fc" id="L300">            var beta2 = 0.0;</span>
+<span class="fc" id="L301">            var beta3 = 0.0;</span>
+<span class="fc" id="L302">            var beta1Available = false;</span>
+<span class="fc" id="L303">            var beta2Available = false;</span>
+<span class="fc" id="L304">            var beta3Available = false;</span>
+            final Complex[] roots;
+            final Complex root1;
+            final Complex root2;
+            final Complex root3;
+
+<span class="pc bpc" id="L310" title="1 of 2 branches missed.">            if (ThirdDegreePolynomialRootsEstimator.isThirdDegree(params)) {</span>
+                // solve third degree polynomial
+<span class="fc" id="L312">                final var estimator = new ThirdDegreePolynomialRootsEstimator(params);</span>
+<span class="fc" id="L313">                estimator.estimate();</span>
+<span class="fc" id="L314">                roots = estimator.getRoots();</span>
+<span class="fc" id="L315">                root1 = roots[0];</span>
+<span class="fc" id="L316">                root2 = roots[1];</span>
+<span class="fc" id="L317">                root3 = roots[2];</span>
+
+<span class="fc bfc" id="L319" title="All 2 branches covered.">                if (Math.abs(root1.getImaginary()) &lt;= EPS) {</span>
+                    // 1st root is real, so we keep it
+<span class="fc" id="L321">                    beta1 = root1.getReal();</span>
+<span class="fc" id="L322">                    beta1Available = true;</span>
+                }
+<span class="fc bfc" id="L324" title="All 2 branches covered.">                if (Math.abs(root2.getImaginary()) &lt;= EPS) {</span>
+                    // 2nd root is real, so we keep it
+<span class="fc" id="L326">                    beta2 = root2.getReal();</span>
+<span class="fc" id="L327">                    beta2Available = true;</span>
+                }
+<span class="fc bfc" id="L329" title="All 2 branches covered.">                if (Math.abs(root3.getImaginary()) &lt;= EPS) {</span>
+                    // 3rd root is real, so we keep it
+<span class="fc" id="L331">                    beta3 = root3.getReal();</span>
+<span class="fc" id="L332">                    beta3Available = true;</span>
+                }
+<span class="pc bnc" id="L334" title="All 2 branches missed.">            } else if (SecondDegreePolynomialRootsEstimator.isSecondDegree(params)) {</span>
+                // solve second degree polynomial
+<span class="nc" id="L336">                final var estimator = new SecondDegreePolynomialRootsEstimator(params);</span>
+<span class="nc" id="L337">                estimator.estimate();</span>
+<span class="nc" id="L338">                roots = estimator.getRoots();</span>
+<span class="nc" id="L339">                root1 = roots[0];</span>
+<span class="nc" id="L340">                root2 = roots[1];</span>
+<span class="nc bnc" id="L341" title="All 2 branches missed.">                if (Math.abs(root1.getImaginary()) &lt;= EPS) {</span>
+                    // 1st root is real, so we keep it
+<span class="nc" id="L343">                    beta1 = root1.getReal();</span>
+<span class="nc" id="L344">                    beta1Available = true;</span>
+                }
+<span class="nc bnc" id="L346" title="All 2 branches missed.">                if (Math.abs(root2.getImaginary()) &lt;= EPS) {</span>
+                    // 2nd root is real, so we keep it
+<span class="nc" id="L348">                    beta2 = root2.getReal();</span>
+<span class="nc" id="L349">                    beta2Available = true;</span>
+                }
+<span class="nc bnc" id="L351" title="All 2 branches missed.">            } else if (FirstDegreePolynomialRootsEstimator.isFirstDegree(params)) {</span>
+                // solve first degree polynomial
+<span class="nc" id="L353">                final var estimator = new FirstDegreePolynomialRootsEstimator(params);</span>
+<span class="nc" id="L354">                estimator.estimate();</span>
+<span class="nc" id="L355">                roots = estimator.getRoots();</span>
+                // this is the only solution and is real
+                // because coefficients are real
+<span class="nc" id="L358">                root1 = roots[0];</span>
+<span class="nc" id="L359">                beta1 = root1.getReal();</span>
+<span class="nc" id="L360">                beta1Available = true;</span>
+<span class="nc" id="L361">            } else {</span>
+                // invalid polynomial degree
+<span class="nc" id="L363">                throw new FundamentalMatrixEstimatorException();</span>
+            }
+
+<span class="pc bpc" id="L366" title="2 of 6 branches missed.">            if (!beta1Available &amp;&amp; !beta2Available &amp;&amp; !beta3Available) {</span>
+                // No solution was found
+<span class="nc" id="L368">                throw new FundamentalMatrixEstimatorException();</span>
+            }
+
+            // Once the polynomial is solved we compute the linear combination
+            // F = b * F1 + (1 - b) * F2 which has rank 2 using all available
+            // solutions
+            Matrix fundMatrix;
+            FundamentalMatrix f;
+            // clear previous values
+<span class="fc" id="L377">            result.clear();</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">            if (beta1Available) {</span>
+<span class="fc" id="L379">                fundMatrix = fundMatrix1.multiplyByScalarAndReturnNew(beta1).addAndReturnNew(</span>
+<span class="fc" id="L380">                        fundMatrix2.multiplyByScalarAndReturnNew(1.0 - beta1));</span>
+<span class="pc bpc" id="L381" title="1 of 2 branches missed.">                if (enforceRank2(fundMatrix, decomposer)) {</span>
+<span class="nc" id="L382">                    throw new FundamentalMatrixEstimatorException();</span>
+                }
+
+<span class="fc" id="L385">                f = new FundamentalMatrix(fundMatrix);</span>
+<span class="fc" id="L386">                result.add(f);</span>
+            }
+<span class="fc bfc" id="L388" title="All 2 branches covered.">            if (beta2Available) {</span>
+<span class="fc" id="L389">                fundMatrix = fundMatrix1.multiplyByScalarAndReturnNew(beta2).addAndReturnNew(</span>
+<span class="fc" id="L390">                        fundMatrix2.multiplyByScalarAndReturnNew(1.0 - beta2));</span>
+<span class="pc bpc" id="L391" title="1 of 2 branches missed.">                if (enforceRank2(fundMatrix, decomposer)) {</span>
+<span class="nc" id="L392">                    throw new FundamentalMatrixEstimatorException();</span>
+                }
+
+<span class="fc" id="L395">                f = new FundamentalMatrix(fundMatrix);</span>
+<span class="fc" id="L396">                result.add(f);</span>
+            }
+<span class="fc bfc" id="L398" title="All 2 branches covered.">            if (beta3Available) {</span>
+<span class="fc" id="L399">                fundMatrix = fundMatrix1.multiplyByScalarAndReturnNew(beta3).addAndReturnNew(</span>
+<span class="fc" id="L400">                        fundMatrix2.multiplyByScalarAndReturnNew(1.0 - beta3));</span>
+<span class="pc bpc" id="L401" title="1 of 2 branches missed.">                if (enforceRank2(fundMatrix, decomposer)) {</span>
+<span class="nc" id="L402">                    throw new FundamentalMatrixEstimatorException();</span>
+                }
+
+<span class="fc" id="L405">                f = new FundamentalMatrix(fundMatrix);</span>
+<span class="fc" id="L406">                result.add(f);</span>
+            }
+
+<span class="fc bfc" id="L409" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L410">                listener.onEstimateEnd(this, result.getFirst());</span>
+            }
+
+<span class="nc" id="L413">        } catch (final InvalidFundamentalMatrixException | AlgebraException | NumericalException</span>
+                       | NormalizerException e) {
+<span class="nc" id="L415">            throw new FundamentalMatrixEstimatorException(e);</span>
+        } finally {
+<span class="fc" id="L417">            locked = false;</span>
+        }
+<span class="fc" id="L419">    }</span>
+
+    /**
+     * Estimates a fundamental matrix using provided lists of matched points on
+     * left and right views.
+     * This method returns a solution only if one possible solution exists.
+     * If more than one solution is available, this method will fail.
+     * Because this algorithm might return more than one solution, it is highly
+     * encouraged to use estimateAll method instead.
+     *
+     * @return a fundamental matrix.
+     * @throws LockedException                     if estimator is locked doing an estimation.
+     * @throws NotReadyException                   if estimator is not ready because required
+     *                                             input points have not already been provided.
+     * @throws FundamentalMatrixEstimatorException if configuration of provided
+     *                                             2D points is degenerate and fundamental matrix
+     *                                             estimation fails or more than one solution exists.
+     */
+    @Override
+    public FundamentalMatrix estimate() throws LockedException, NotReadyException, FundamentalMatrixEstimatorException {
+<span class="fc" id="L439">        final var list = estimateAll();</span>
+<span class="pc bpc" id="L440" title="1 of 2 branches missed.">        if (list.size() &gt; 1) {</span>
+<span class="fc" id="L441">            throw new FundamentalMatrixEstimatorException();</span>
+        }
+
+<span class="nc" id="L444">        return list.getFirst();</span>
+    }
+
+    /**
+     * Returns method of non-robust fundamental matrix estimator.
+     *
+     * @return method of fundamental matrix estimator.
+     */
+    @Override
+    public FundamentalMatrixEstimatorMethod getMethod() {
+<span class="fc" id="L454">        return FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM;</span>
+    }
+
+    /**
+     * Returns minimum number of matched pair of points required to start
+     * the estimation. This implementation requires a minimum of 7 points.
+     *
+     * @return minimum number of matched pair of points required to start
+     * the estimation. Always returns 7.
+     */
+    @Override
+    public int getMinRequiredPoints() {
+<span class="fc" id="L466">        return MIN_REQUIRED_POINTS;</span>
+    }
+
+    /**
+     * Enforces rank 2 into provided matrix.
+     * This method modifies provided matrix.
+     *
+     * @param matrix     matrix to be enforced to have rank 2.
+     * @param decomposer an SVD decomposer.
+     * @return false if rank was successfully enforced, true otherwise.
+     * @throws AlgebraException if an error occurs during SVD decomposition
+     *                          because of numerical instabilities.
+     */
+    private boolean enforceRank2(final Matrix matrix, final SingularValueDecomposer decomposer)
+            throws AlgebraException {
+
+<span class="fc" id="L482">        decomposer.setInputMatrix(matrix);</span>
+<span class="fc" id="L483">        decomposer.decompose();</span>
+
+<span class="fc" id="L485">        final var rank = decomposer.getRank();</span>
+<span class="pc bpc" id="L486" title="1 of 2 branches missed.">        if (rank &gt; FundamentalMatrix.FUNDAMENTAL_MATRIX_RANK) {</span>
+            // rank needs to be reduced
+<span class="nc" id="L488">            final var u = decomposer.getU();</span>
+<span class="nc" id="L489">            final var w = decomposer.getW();</span>
+<span class="nc" id="L490">            final var v = decomposer.getV();</span>
+
+            // transpose V
+<span class="nc" id="L493">            v.transpose();</span>
+
+            // set last singular value to zero to enforce rank 2
+<span class="nc" id="L496">            w.setElementAt(2, 2, 0.0);</span>
+
+            // compute matrix = U * W * V'
+<span class="nc" id="L499">            w.multiply(v);</span>
+<span class="nc" id="L500">            u.multiply(w);</span>
+<span class="nc" id="L501">            matrix.copyFrom(u);</span>
+<span class="nc" id="L502">            return false;</span>
+        } else {
+            // if rank is 2, rank is ok, otherwise rank is lower than fundamental
+            // matrix rank (rank 1) and estimation has failed because of
+            // co-planarities
+<span class="pc bpc" id="L507" title="1 of 2 branches missed.">            return rank != FundamentalMatrix.FUNDAMENTAL_MATRIX_RANK;</span>
+        }
+    }
+
+    /**
+     * Computes parameters of third degree polynomial to obtain possible
+     * solutions.
+     *
+     * @param a   1st param.
+     * @param b   2nd param.
+     * @param c   3rd param.
+     * @param d   4th param.
+     * @param e   5th param.
+     * @param f   6th param.
+     * @param out array of length 4 where partial parameters of third degree
+     *            polynomial are stored.
+     */
+    private void computeParams(
+            final double a, final double b, final double c, final double d, final double e, final double f,
+            final double[] out) {
+
+<span class="fc" id="L528">        final var ace = a * c * e;</span>
+<span class="fc" id="L529">        final var ade = a * d * e;</span>
+<span class="fc" id="L530">        final var bce = b * c * e;</span>
+<span class="fc" id="L531">        final var bde = b * d * e;</span>
+<span class="fc" id="L532">        final var acf = a * c * f;</span>
+<span class="fc" id="L533">        final var adf = a * d * f;</span>
+<span class="fc" id="L534">        final var bcf = b * c * f;</span>
+<span class="fc" id="L535">        final var bdf = b * d * f;</span>
+
+<span class="fc" id="L537">        out[0] = ace - ade - bce + bde - acf + adf + bcf - bdf;</span>
+<span class="fc" id="L538">        out[1] = ade + bce - 2.0 * bde + acf - 2.0 * adf - 2.0 * bcf + CUBIC_EXPANSION_FACTOR * bdf;</span>
+<span class="fc" id="L539">        out[2] = bde + adf + bcf - CUBIC_EXPANSION_FACTOR * bdf;</span>
+<span class="fc" id="L540">        out[CUBIC_COEFFICIENT_INDEX] = bdf;</span>
+<span class="fc" id="L541">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,721 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HomographyDecomposer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.estimators</a> &gt; <span class="el_source">HomographyDecomposer.java</span></div><h1>HomographyDecomposer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.estimators;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.geometry.EuclideanTransformation3D;
+import com.irurueta.geometry.InvalidRotationMatrixException;
+import com.irurueta.geometry.MatrixRotation3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Decomposes a 2D homography to extract its internal geometry structure. There
+ * are four possible solutions, with two that are physically possible. The
+ * physically possible solution can be found by imposing a positive depth
+ * constraint (reconstructed points must lie in front of the cameras).
+ * An homography matrix is defined as H = (R + (1/d)*T*N&lt;sup&gt;T&lt;/sup&gt;), where R
+ * is a 3x3 rotation matrix, d is the distance of the plane, N is the plane's
+ * normal, T is the translation vector. The decomposition works by computing the
+ * SVD of H&lt;sup&gt;T&lt;/sup&gt;H and then following the procedure defined in
+ * O. Faugeras, Motion and structure from motion in a piecewise planar
+ * environment.
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public class HomographyDecomposer extends HomographyViewsSettings {
+
+    /**
+     * Number of inhomogeneous coordinates in 3D.
+     */
+    public static final int NUM_COORDS_3D = 3;
+
+    /**
+     * Threshold to determine that two singular values are equal.
+     */
+    public static final double EQUAL_SINGULAR_VALUE_THRESHOLD = 1e-12;
+
+    /**
+     * Error message: undefined plane normal.
+     */
+    private static final String UNDEFINED_PLANE_NORMAL = &quot;undefined plane normal&quot;;
+
+    /**
+     * Listener to handle events raised by this instance.
+     */
+    private HomographyDecomposerListener listener;
+
+    /**
+     * Indicates whether decomposer is locked while computing decomposition.
+     */
+    private boolean locked;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L75">    public HomographyDecomposer() {</span>
+<span class="fc" id="L76">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param homography      2D transformation relating two views (left view to
+     *                        right view).
+     * @param leftIntrinsics  intrinsic parameters to be used on left view.
+     * @param rightIntrinsics intrinsic parameters to be used on right view.
+     */
+    public HomographyDecomposer(final Transformation2D homography,
+                                final PinholeCameraIntrinsicParameters leftIntrinsics,
+                                final PinholeCameraIntrinsicParameters rightIntrinsics) {
+<span class="fc" id="L89">        super(homography, leftIntrinsics, rightIntrinsics);</span>
+<span class="fc" id="L90">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param homography      2D transformation relating two views (left view to
+     *                        right view).
+     * @param leftIntrinsics  intrinsic parameters to be used on left view.
+     * @param rightIntrinsics intrinsic parameters to be used on right view.
+     * @param listener        listener to attend events generated by this instance.
+     */
+    public HomographyDecomposer(final Transformation2D homography,
+                                final PinholeCameraIntrinsicParameters leftIntrinsics,
+                                final PinholeCameraIntrinsicParameters rightIntrinsics,
+                                final HomographyDecomposerListener listener) {
+<span class="fc" id="L105">        this(homography, leftIntrinsics, rightIntrinsics);</span>
+<span class="fc" id="L106">        this.listener = listener;</span>
+<span class="fc" id="L107">    }</span>
+
+    /**
+     * Gets listener to handle events raised by this instance.
+     *
+     * @return listener to handle events raised by this instance.
+     */
+    public HomographyDecomposerListener getListener() {
+<span class="fc" id="L115">        return listener;</span>
+    }
+
+    /**
+     * Sets listener to handle events raised by this instance.
+     *
+     * @param listener listener to handle events raised by this instance.
+     */
+    public void setListener(final HomographyDecomposerListener listener) {
+<span class="fc" id="L124">        this.listener = listener;</span>
+<span class="fc" id="L125">    }</span>
+
+    /**
+     * Indicates whether estimator is locked while computing decomposition.
+     *
+     * @return true if decomposer is locked, false otherwise.
+     */
+    @Override
+    public boolean isLocked() {
+<span class="fc" id="L134">        return locked;</span>
+    }
+
+    /**
+     * Decomposes homography into possible solutions containing possible 3D
+     * rotation, 3D translation and normal and distance of the plane relating
+     * two views via provided homography.
+     *
+     * @return possible solutions.
+     * @throws LockedException               if decomposer is locked.
+     * @throws NotReadyException             if decomposer is not ready.
+     * @throws HomographyDecomposerException if decomposition fails for some
+     *                                       other reason (i.e. numerical instabilities).
+     */
+    public List&lt;HomographyDecomposition&gt; decompose() throws LockedException, NotReadyException,
+            HomographyDecomposerException {
+<span class="fc" id="L150">        final var result = new ArrayList&lt;HomographyDecomposition&gt;();</span>
+<span class="fc" id="L151">        decompose(result);</span>
+<span class="fc" id="L152">        return result;</span>
+    }
+
+    /**
+     * Decomposes homography into possible solutions containing possible 3D
+     * rotation, 3D translation and normal and distance of the plane relating
+     * two views via provided homography.
+     *
+     * @param result instance where possible solutions will be stored.
+     * @throws LockedException               if decomposer is locked.
+     * @throws NotReadyException             if decomposer is not ready.
+     * @throws HomographyDecomposerException if decomposition fails for some
+     *                                       other reason (i.e. numerical instabilities).
+     */
+    public void decompose(final List&lt;HomographyDecomposition&gt; result) throws LockedException, NotReadyException,
+            HomographyDecomposerException {
+<span class="pc bpc" id="L168" title="1 of 2 branches missed.">        if (isLocked()) {</span>
+<span class="nc" id="L169">            throw new LockedException();</span>
+        }
+
+<span class="pc bpc" id="L172" title="1 of 2 branches missed.">        if (!isReady()) {</span>
+<span class="nc" id="L173">            throw new NotReadyException();</span>
+        }
+
+        try {
+<span class="fc" id="L177">            locked = true;</span>
+<span class="fc" id="L178">            result.clear();</span>
+
+<span class="fc bfc" id="L180" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L181">                listener.onDecomposeStart(this);</span>
+            }
+
+<span class="fc" id="L184">            final var h = computeNormalizedCoordinatesHomographyMatrix();</span>
+
+            // Homography matrix H can be expressed as:
+            // H = d*R + t*n^T
+            // where d is the distance to the plane used to relate both views, R
+            // is a rotation relating both views so that R*R^T = I and
+            // det(R) = 1, t is the translation relating both views and n is the
+            // normal of the plane relating both views.
+
+            // By using SVD decomposition, we get:
+            // H = U*A'*V^T
+
+            // where U and V are orthonormal matrices and A' is a diagonal matrix
+            // containing singular values in decreasing order d1 &gt;= d2 &gt;= d3
+
+            // Hence A' can also be expressed similarly to H as:
+            // A' = d'*R' + t'*n'^T, and the relation to d, R, t and n is as
+            // follows:
+            // H = U*(d'*R' + t'*n'^T)*V^T = d'*U*R'*V^T + U*t'*n'^T*V^T
+            // d = d'
+            // R = U*R'*V^T
+            // t = U*t'
+            // n^T = n'T*V^T --&gt; n = V*n'
+
+<span class="fc" id="L208">            final var svdDecomposer = new SingularValueDecomposer(h);</span>
+<span class="fc" id="L209">            svdDecomposer.decompose();</span>
+<span class="fc" id="L210">            final var u = svdDecomposer.getU();</span>
+<span class="fc" id="L211">            final var singularValues = svdDecomposer.getSingularValues();</span>
+<span class="fc" id="L212">            final var v = svdDecomposer.getV();</span>
+
+<span class="fc" id="L214">            final var n = new ArrayList&lt;double[]&gt;();</span>
+<span class="fc" id="L215">            final var r = new ArrayList&lt;Matrix&gt;();</span>
+<span class="fc" id="L216">            final var t = new ArrayList&lt;double[]&gt;();</span>
+<span class="fc" id="L217">            final var d = new ArrayList&lt;Double&gt;();</span>
+<span class="fc" id="L218">            final var numSolutions = decomposeAllFromSingularValues(singularValues, n, r, t, d);</span>
+
+<span class="fc" id="L220">            final var transV = v.transposeAndReturnNew();</span>
+<span class="fc" id="L221">            final var translationMatrix = new Matrix(NUM_COORDS_3D, 1);</span>
+<span class="fc" id="L222">            final var planeNormalMatrix = new Matrix(NUM_COORDS_3D, 1);</span>
+
+<span class="fc bfc" id="L224" title="All 2 branches covered.">            for (var i = 0; i &lt; numSolutions; i++) {</span>
+                // undo U, V decomposition
+
+                // R = U*R'*V^T
+<span class="fc" id="L228">                final var denormalizedR = new Matrix(u);</span>
+<span class="fc" id="L229">                denormalizedR.multiply(r.get(i));</span>
+<span class="fc" id="L230">                denormalizedR.multiply(transV);</span>
+
+                // t = U*t'
+<span class="fc" id="L233">                translationMatrix.fromArray(t.get(i), true);</span>
+<span class="fc" id="L234">                final var denormalizedTranslationMatrix = u.multiplyAndReturnNew(translationMatrix);</span>
+
+                // n = V*n'
+<span class="fc" id="L237">                planeNormalMatrix.fromArray(n.get(i));</span>
+<span class="fc" id="L238">                final var denormalizedPlaneNormalMatrix = v.multiplyAndReturnNew(planeNormalMatrix);</span>
+
+<span class="fc" id="L240">                final var denormalizedPlaneDistance = d.get(i);</span>
+
+                // rotation
+<span class="fc" id="L243">                final var denormalizedRotation = new MatrixRotation3D(denormalizedR);</span>
+<span class="fc" id="L244">                final var denormalizedTranslation = denormalizedTranslationMatrix.getBuffer();</span>
+<span class="fc" id="L245">                final var denormalizedPlaneNormal = denormalizedPlaneNormalMatrix.getBuffer();</span>
+
+                // set rotation and translation
+<span class="fc" id="L248">                final var transformation = new EuclideanTransformation3D(denormalizedRotation, denormalizedTranslation);</span>
+
+<span class="fc" id="L250">                result.add(new HomographyDecomposition(transformation, denormalizedPlaneNormal,</span>
+<span class="fc" id="L251">                        denormalizedPlaneDistance));</span>
+            }
+<span class="nc" id="L253">        } catch (final InvalidRotationMatrixException | AlgebraException e) {</span>
+<span class="nc" id="L254">            throw new HomographyDecomposerException(e);</span>
+        } finally {
+<span class="fc bfc" id="L256" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L257">                listener.onDecomposeEnd(this, result);</span>
+            }
+<span class="fc" id="L259">            locked = false;</span>
+        }
+<span class="fc" id="L261">    }</span>
+
+    /**
+     * Decompose solutions from singular values.
+     *
+     * @param singularValues input singular values.
+     * @param n              list containing possible plane normals.
+     * @param r              list containing possible camera rotations.
+     * @param t              list containing possible camera translations.
+     * @param d              list of distances to plane.
+     * @return number of solutions.
+     * @throws HomographyDecomposerException if decomposition fails (i.e. numerical instabilities, etc).
+     */
+    private int decomposeAllFromSingularValues(
+            final double[] singularValues,
+            final List&lt;double[]&gt; n,
+            final List&lt;Matrix&gt; r,
+            final List&lt;double[]&gt; t,
+            final List&lt;Double&gt; d)
+            throws HomographyDecomposerException {
+
+<span class="fc" id="L282">        n.clear();</span>
+<span class="fc" id="L283">        r.clear();</span>
+<span class="fc" id="L284">        t.clear();</span>
+<span class="fc" id="L285">        d.clear();</span>
+
+<span class="pc bpc" id="L287" title="1 of 2 branches missed.">        if (areThreeDifferentSingularValues(singularValues)) {</span>
+            // Three different singular values
+<span class="fc" id="L289">            final var n1 = new double[NUM_COORDS_3D];</span>
+<span class="fc" id="L290">            final var n2 = new double[NUM_COORDS_3D];</span>
+<span class="fc" id="L291">            final var n3 = new double[NUM_COORDS_3D];</span>
+<span class="fc" id="L292">            final var n4 = new double[NUM_COORDS_3D];</span>
+<span class="fc" id="L293">            Matrix r1 = null;</span>
+<span class="fc" id="L294">            Matrix r2 = null;</span>
+<span class="fc" id="L295">            Matrix r3 = null;</span>
+<span class="fc" id="L296">            Matrix r4 = null;</span>
+            try {
+<span class="fc" id="L298">                r1 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);</span>
+<span class="fc" id="L299">                r2 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);</span>
+<span class="fc" id="L300">                r3 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);</span>
+<span class="fc" id="L301">                r4 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);</span>
+<span class="nc" id="L302">            } catch (final AlgebraException ignored) {</span>
+                // never thrown
+<span class="fc" id="L304">            }</span>
+
+<span class="fc" id="L306">            final var t1 = new double[NUM_COORDS_3D];</span>
+<span class="fc" id="L307">            final var t2 = new double[NUM_COORDS_3D];</span>
+<span class="fc" id="L308">            final var t3 = new double[NUM_COORDS_3D];</span>
+<span class="fc" id="L309">            final var t4 = new double[NUM_COORDS_3D];</span>
+
+<span class="fc" id="L311">            final var planeDistance1 = decomposeFromSingularValues(singularValues, n1, r1, t1, true,</span>
+                    true);
+<span class="fc" id="L313">            final var planeDistance2 = decomposeFromSingularValues(singularValues, n2, r2, t2, false,</span>
+                    true);
+<span class="fc" id="L315">            final var planeDistance3 = decomposeFromSingularValues(singularValues, n3, r3, t3, true,</span>
+                    false);
+<span class="fc" id="L317">            final var planeDistance4 = decomposeFromSingularValues(singularValues, n4, r4, t4, false,</span>
+                    false);
+
+<span class="fc" id="L320">            n.add(n1);</span>
+<span class="fc" id="L321">            n.add(n2);</span>
+<span class="fc" id="L322">            n.add(n3);</span>
+<span class="fc" id="L323">            n.add(n4);</span>
+
+<span class="fc" id="L325">            r.add(r1);</span>
+<span class="fc" id="L326">            r.add(r2);</span>
+<span class="fc" id="L327">            r.add(r3);</span>
+<span class="fc" id="L328">            r.add(r4);</span>
+
+<span class="fc" id="L330">            t.add(t1);</span>
+<span class="fc" id="L331">            t.add(t2);</span>
+<span class="fc" id="L332">            t.add(t3);</span>
+<span class="fc" id="L333">            t.add(t4);</span>
+
+<span class="fc" id="L335">            d.add(planeDistance1);</span>
+<span class="fc" id="L336">            d.add(planeDistance2);</span>
+<span class="fc" id="L337">            d.add(planeDistance3);</span>
+<span class="fc" id="L338">            d.add(planeDistance4);</span>
+
+<span class="fc" id="L340">            return n.size();</span>
+
+<span class="nc bnc" id="L342" title="All 2 branches missed.">        } else if (areTwoEqualSingularValues(singularValues)) {</span>
+            // Two different singular values
+<span class="nc" id="L344">            final var n1 = new double[NUM_COORDS_3D];</span>
+<span class="nc" id="L345">            final var n2 = new double[NUM_COORDS_3D];</span>
+<span class="nc" id="L346">            Matrix r1 = null;</span>
+<span class="nc" id="L347">            Matrix r2 = null;</span>
+            try {
+<span class="nc" id="L349">                r1 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);</span>
+<span class="nc" id="L350">                r2 = new Matrix(NUM_COORDS_3D, NUM_COORDS_3D);</span>
+<span class="nc" id="L351">            } catch (final AlgebraException ignored) {</span>
+                // never thrown
+<span class="nc" id="L353">            }</span>
+
+<span class="nc" id="L355">            final var t1 = new double[NUM_COORDS_3D];</span>
+<span class="nc" id="L356">            final var t2 = new double[NUM_COORDS_3D];</span>
+
+<span class="nc" id="L358">            final var planeDistance1 = decomposeFromSingularValues(singularValues, n1, r1, t1, true,</span>
+                    true);
+<span class="nc" id="L360">            final var planeDistance2 = decomposeFromSingularValues(singularValues, n2, r2, t2, true,</span>
+                    false);
+
+<span class="nc" id="L363">            n.add(n1);</span>
+<span class="nc" id="L364">            n.add(n2);</span>
+
+<span class="nc" id="L366">            r.add(r1);</span>
+<span class="nc" id="L367">            r.add(r2);</span>
+
+<span class="nc" id="L369">            t.add(t1);</span>
+<span class="nc" id="L370">            t.add(t2);</span>
+
+<span class="nc" id="L372">            d.add(planeDistance1);</span>
+<span class="nc" id="L373">            d.add(planeDistance2);</span>
+
+<span class="nc" id="L375">            return n.size();</span>
+
+        } else {
+            // Three equal singular values
+<span class="nc" id="L379">            throw new HomographyDecomposerException(UNDEFINED_PLANE_NORMAL);</span>
+        }
+    }
+
+    /**
+     * Determines whether there are three different singular values or not.
+     *
+     * @param singularValues singular values to be checked.
+     * @return true if there are three different singular values, false
+     * otherwise.
+     */
+    private static boolean areThreeDifferentSingularValues(final double[] singularValues) {
+<span class="fc" id="L391">        final var d1 = singularValues[0];</span>
+<span class="fc" id="L392">        final var d2 = singularValues[1];</span>
+<span class="fc" id="L393">        final var d3 = singularValues[2];</span>
+
+<span class="pc bpc" id="L395" title="1 of 2 branches missed.">        return (Math.abs(d1 - d2) &gt; EQUAL_SINGULAR_VALUE_THRESHOLD)</span>
+<span class="pc bpc" id="L396" title="1 of 2 branches missed.">                &amp;&amp; (Math.abs(d2 - d3) &gt; EQUAL_SINGULAR_VALUE_THRESHOLD);</span>
+    }
+
+    /**
+     * Determines whether there are two equal singular values or not.
+     *
+     * @param singularValues singular values to be checked.
+     * @return true if there are two equal singular values, false otherwise.
+     */
+    private static boolean areTwoEqualSingularValues(final double[] singularValues) {
+<span class="nc" id="L406">        final var d1 = singularValues[0];</span>
+<span class="nc" id="L407">        final var d2 = singularValues[1];</span>
+<span class="nc" id="L408">        final var d3 = singularValues[2];</span>
+
+<span class="nc bnc" id="L410" title="All 2 branches missed.">        return ((Math.abs(d1 - d2) &lt;= EQUAL_SINGULAR_VALUE_THRESHOLD)</span>
+<span class="nc bnc" id="L411" title="All 2 branches missed.">                &amp;&amp; (Math.abs(d2 - d3) &gt; EQUAL_SINGULAR_VALUE_THRESHOLD))</span>
+<span class="nc bnc" id="L412" title="All 2 branches missed.">                || ((Math.abs(d1 - d2) &gt; EQUAL_SINGULAR_VALUE_THRESHOLD)</span>
+<span class="nc bnc" id="L413" title="All 2 branches missed.">                &amp;&amp; (Math.abs(d2 - d3) &lt;= EQUAL_SINGULAR_VALUE_THRESHOLD));</span>
+    }
+
+    /**
+     * Decomposes one possible solution using provided singular values and signs.
+     *
+     * @param singularValues singular values to use for
+     * @param n              array where plane normal will be store.
+     * @param r              matrix where rotation will be stored.
+     * @param t              array where translation will be stored.
+     * @param positive1      sign of 1st coordinate of plane normal.
+     * @param positive3      sign of 2nd coordinate of plane normal.
+     * @return plane distance.
+     * @throws HomographyDecomposerException if decomposition is undetermined
+     *                                       when all three singular values are equal.
+     */
+    private double decomposeFromSingularValues(
+            final double[] singularValues, final double[] n, final Matrix r, final double[] t, final boolean positive1,
+            final boolean positive3) throws HomographyDecomposerException {
+<span class="fc" id="L432">        final var d1 = singularValues[0];</span>
+<span class="fc" id="L433">        final var d2 = singularValues[1];</span>
+<span class="fc" id="L434">        final var d3 = singularValues[2];</span>
+
+<span class="pc bpc" id="L436" title="1 of 2 branches missed.">        if (areThreeDifferentSingularValues(singularValues)) {</span>
+            // Three different singular values
+<span class="pc bpc" id="L438" title="1 of 2 branches missed.">            if (d2 &gt; 0.0) {</span>
+                // Three different singular values d1 != d2 != d3 and d'= d2 &gt; 0
+<span class="fc" id="L440">                return decomposeFromThreeDifferentSingularValuesPositive(</span>
+                        new SingularValues(d1, d2, d3), n, r, t, positive1, positive3);
+            } else {
+                // Three different singular values and d' = d2 &lt; 0
+<span class="nc" id="L444">                return decomposeFromThreeDifferentSingularValuesNegative(</span>
+                        new SingularValues(d1, d2, d3), n, r, t, positive1, positive3);
+            }
+        }
+<span class="nc bnc" id="L448" title="All 2 branches missed.">        if (areTwoEqualSingularValues(singularValues)) {</span>
+            // Two different singular values
+<span class="nc bnc" id="L450" title="All 2 branches missed.">            if (d2 &gt; 0.0) {</span>
+                // Two different singular values d1 = d2 != d3 or d1 != d2 = d3
+                // and d2 &gt; 0
+<span class="nc" id="L453">                return decomposeFromTwoDifferentSingularValuesPositive(d1, d2, d3, n, r, t, positive3);</span>
+            } else {
+                // Two different singular values d1 = d2 != d3 or d1 != d2 = d3
+                // and d2 &lt; 0
+<span class="nc" id="L457">                return decomposeFromTwoDifferentSingularValuesNegative(d1, d2, d3, n, r, t, positive3);</span>
+            }
+        } else {
+            // Three equal singular values
+<span class="nc" id="L461">            throw new HomographyDecomposerException(UNDEFINED_PLANE_NORMAL);</span>
+        }
+    }
+
+    /**
+     * Generates one homography decomposition using provided singular values and
+     * assuming that there are two equal singular values and that d2 is
+     * negative.
+     *
+     * @param d1        1st singular value.
+     * @param d2        2nd singular value.
+     * @param d3        3rd singular value.
+     * @param n         plane normal.
+     * @param r         rotation.
+     * @param t         translation.
+     * @param positive3 true to assume positive x3, false otherwise.
+     * @return distance to plane.
+     */
+    private double decomposeFromTwoDifferentSingularValuesNegative(
+            final double d1, final double d2, final double d3, final double[] n, final Matrix r, final double[] t,
+            final boolean positive3) {
+
+        // fill plane normal solution
+<span class="nc" id="L484">        n[0] = 0.0;</span>
+<span class="nc" id="L485">        n[1] = 0.0;</span>
+<span class="nc bnc" id="L486" title="All 2 branches missed.">        n[2] = positive3 ? 1.0 : -1.0;</span>
+
+        // compute rotation
+
+        // fill rotation matrix
+<span class="nc" id="L491">        r.setElementAt(0, 0, -1.0);</span>
+<span class="nc" id="L492">        r.setElementAt(1, 0, 0.0);</span>
+<span class="nc" id="L493">        r.setElementAt(2, 0, 0.0);</span>
+
+<span class="nc" id="L495">        r.setElementAt(0, 1, 0.0);</span>
+<span class="nc" id="L496">        r.setElementAt(1, 1, -1.0);</span>
+<span class="nc" id="L497">        r.setElementAt(2, 1, 0.0);</span>
+
+<span class="nc" id="L499">        r.setElementAt(0, 2, 0.0);</span>
+<span class="nc" id="L500">        r.setElementAt(1, 2, 0.0);</span>
+<span class="nc" id="L501">        r.setElementAt(2, 2, 1.0);</span>
+
+        // compute translation
+<span class="nc" id="L504">        final var sum = d3 + d1;</span>
+<span class="nc" id="L505">        t[0] = 0.0;</span>
+<span class="nc" id="L506">        t[1] = 0.0;</span>
+<span class="nc" id="L507">        t[2] = sum * n[2];</span>
+
+        // plane distance
+<span class="nc" id="L510">        return d2;</span>
+    }
+
+    /**
+     * Generates one homography decomposition using provided singular values and
+     * assuming that there are two equal singular values and that d2 is
+     * positive.
+     *
+     * @param d1        1st singular value.
+     * @param d2        2nd singular value.
+     * @param d3        3rd singular value.
+     * @param n         plane normal.
+     * @param r         rotation.
+     * @param t         translation.
+     * @param positive3 true to assume positive x3, false otherwise.
+     * @return distance to plane.
+     */
+    private double decomposeFromTwoDifferentSingularValuesPositive(
+            final double d1, final double d2, final double d3, final double[] n, final Matrix r, final double[] t,
+            final boolean positive3) {
+
+        // fill plane normal solution
+<span class="nc" id="L532">        n[0] = 0.0;</span>
+<span class="nc" id="L533">        n[1] = 0.0;</span>
+<span class="nc bnc" id="L534" title="All 2 branches missed.">        n[2] = positive3 ? 1.0 : -1.0;</span>
+
+        // compute rotation
+
+        //fill rotation matrix
+<span class="nc" id="L539">        r.setElementAt(0, 0, 1.0);</span>
+<span class="nc" id="L540">        r.setElementAt(1, 0, 0.0);</span>
+<span class="nc" id="L541">        r.setElementAt(2, 0, 0.0);</span>
+
+<span class="nc" id="L543">        r.setElementAt(0, 1, 0.0);</span>
+<span class="nc" id="L544">        r.setElementAt(1, 1, 1.0);</span>
+<span class="nc" id="L545">        r.setElementAt(2, 1, 0.0);</span>
+
+<span class="nc" id="L547">        r.setElementAt(0, 2, 0.0);</span>
+<span class="nc" id="L548">        r.setElementAt(1, 2, 0.0);</span>
+<span class="nc" id="L549">        r.setElementAt(2, 2, 1.0);</span>
+
+        // compute translation
+<span class="nc" id="L552">        final var diff = d1 - d3;</span>
+<span class="nc" id="L553">        t[0] = 0.0;</span>
+<span class="nc" id="L554">        t[1] = 0.0;</span>
+<span class="nc" id="L555">        t[2] = -diff * n[2];</span>
+
+        // plane distance
+<span class="nc" id="L558">        return d2;</span>
+    }
+
+    /**
+     * Generates one homography decomposition using provided singular values and
+     * assuming that there are three different singular values and that d2 is
+     * negative.
+     *
+     * @param values    three different singular values.
+     * @param n         plane normal.
+     * @param r         rotation.
+     * @param t         translation.
+     * @param positive1 true to assume positive x1, false otherwise.
+     * @param positive3 true to assume positive x3, false otherwise.
+     * @return distance to plane.
+     */
+    private double decomposeFromThreeDifferentSingularValuesNegative(
+            final SingularValues values, final double[] n, final Matrix r, final double[] t,
+            final boolean positive1, final boolean positive3) {
+<span class="nc" id="L577">        return decomposeFromThreeDifferentSingularValues(values, n, r, t, positive1, positive3, true);</span>
+    }
+
+    /**
+     * Generates one homography decomposition using provided singular values and
+     * assuming that there are three different singular values and that d2 is
+     * positive.
+     *
+     * @param values    three different singular values.
+     * @param n         plane normal.
+     * @param r         rotation.
+     * @param t         translation.
+     * @param positive1 true to assume positive x1, false otherwise.
+     * @param positive3 true to assume positive x3, false otherwise.
+     * @return distance to plane.
+     */
+    private double decomposeFromThreeDifferentSingularValuesPositive(
+            final SingularValues values, final double[] n, final Matrix r, final double[] t,
+            final boolean positive1, final boolean positive3) {
+<span class="fc" id="L596">        return decomposeFromThreeDifferentSingularValues(values, n, r, t, positive1, positive3, false);</span>
+    }
+
+    /**
+     * Generates one homography decomposition using provided singular values and
+     * assuming that there are three different singular values.
+     *
+     * @param values    three different singular values.
+     * @param n         plane normal.
+     * @param r         rotation.
+     * @param t         translation.
+     * @param positive1 true to assume positive x1, false otherwise.
+     * @param positive3 true to assume positive x3, false otherwise.
+     * @param negative  true to assume that d2 is negative, false to assume that it is positive.
+     * @return distance to plane.
+     */
+    private static double decomposeFromThreeDifferentSingularValues(
+            final SingularValues values, final double[] n, final Matrix r, final double[] t,
+            final boolean positive1, final boolean positive3, final boolean negative) {
+<span class="fc" id="L615">        final var d1 = values.d1();</span>
+<span class="fc" id="L616">        final var d2 = values.d2();</span>
+<span class="fc" id="L617">        final var d3 = values.d3();</span>
+<span class="fc" id="L618">        final var d1Sqr = d1 * d1;</span>
+<span class="fc" id="L619">        final var d2Sqr = d2 * d2;</span>
+<span class="fc" id="L620">        final var d3Sqr = d3 * d3;</span>
+
+        // compute plane normal
+<span class="fc" id="L623">        final var denom = d1Sqr - d3Sqr;</span>
+
+<span class="fc" id="L625">        var x1 = Math.sqrt((d1Sqr - d2Sqr) / denom);</span>
+<span class="fc bfc" id="L626" title="All 2 branches covered.">        if (!positive1) {</span>
+<span class="fc" id="L627">            x1 = -x1;</span>
+        }
+
+<span class="fc" id="L630">        final var x2 = 0.0;</span>
+
+<span class="fc" id="L632">        var x3 = Math.sqrt((d2Sqr - d3Sqr) / denom);</span>
+<span class="fc bfc" id="L633" title="All 2 branches covered.">        if (!positive3) {</span>
+<span class="fc" id="L634">            x3 = -x3;</span>
+        }
+
+        // fill plane normal solution
+<span class="fc" id="L638">        n[0] = x1;</span>
+<span class="fc" id="L639">        n[1] = x2;</span>
+<span class="fc" id="L640">        n[2] = x3;</span>
+
+        // compute rotation
+<span class="fc" id="L643">        final var x1Sqr = x1 * x1;</span>
+<span class="fc" id="L644">        final var x3Sqr = x3 * x3;</span>
+
+        final double sinTheta;
+        final double cosTheta;
+<span class="pc bpc" id="L648" title="1 of 2 branches missed.">        if (negative) {</span>
+<span class="nc" id="L649">            sinTheta = (d1 + d3) * x1 * x3 / d2;</span>
+<span class="nc" id="L650">            cosTheta = (d3 * x1Sqr - d1 * x3Sqr) / d2;</span>
+        } else {
+<span class="fc" id="L652">            sinTheta = (d1 - d3) * x1 * x3 / d2;</span>
+<span class="fc" id="L653">            cosTheta = (d1 * x3Sqr + d3 * x1Sqr) / d2;</span>
+        }
+
+        // fill rotation matrix
+<span class="fc" id="L657">        r.setElementAt(0, 0, cosTheta);</span>
+<span class="fc" id="L658">        r.setElementAt(1, 0, 0.0);</span>
+<span class="fc" id="L659">        r.setElementAt(2, 0, sinTheta);</span>
+
+<span class="fc" id="L661">        r.setElementAt(0, 1, 0.0);</span>
+<span class="fc" id="L662">        r.setElementAt(1, 1, 1.0);</span>
+<span class="fc" id="L663">        r.setElementAt(2, 1, 0.0);</span>
+
+<span class="fc" id="L665">        r.setElementAt(0, 2, -sinTheta);</span>
+<span class="fc" id="L666">        r.setElementAt(1, 2, 0.0);</span>
+<span class="fc" id="L667">        r.setElementAt(2, 2, cosTheta);</span>
+
+        // compute translation
+<span class="pc bpc" id="L670" title="1 of 2 branches missed.">        final var factor = negative ? d1 + d3 : d1 - d3;</span>
+<span class="fc" id="L671">        t[0] = factor * x1;</span>
+<span class="fc" id="L672">        t[1] = 0.0;</span>
+<span class="pc bpc" id="L673" title="1 of 2 branches missed.">        t[2] = negative ? factor * x3 : -factor * x3;</span>
+
+        // plane distance
+<span class="fc" id="L676">        return d2;</span>
+    }
+
+    /**
+     * Computes homography matrix in terms of normalized point coordinates by
+     * taking into account intrinsic camera parameters on left and right views.
+     *
+     * @return normalized homography matrix
+     * @throws AlgebraException if there are numerical instabilities.
+     */
+    private Matrix computeNormalizedCoordinatesHomographyMatrix() throws AlgebraException {
+        // we know that point p1 in the left view is related to point p2
+        // in the right view by homography G so that:
+        // p2 = G*p1
+        // where:
+        // p1 = K1*m1
+        // p2 = K2*m2
+        // where K1 and K2 are intrinsic parameters on left and right views
+        // and m1, m2 are normalized point coordinates on left and right
+        // views.
+        // Hence:
+        // K2*m2 = G*K1*m1 --&gt; m2 = K2^-1*G*K1*m1
+        // and so we obtain:
+        // H = K2^-1*G*K1, which is an homography in normalized coordinates
+
+<span class="fc" id="L701">        final var k1 = getLeftIntrinsics().getInternalMatrix();</span>
+<span class="fc" id="L702">        final var invK2 = getRightIntrinsics().getInverseInternalMatrix();</span>
+<span class="fc" id="L703">        final var g = getHomography().asMatrix();</span>
+
+        // compute H = K2^-1*G*K1
+<span class="fc" id="L706">        g.multiply(k1);</span>
+<span class="fc" id="L707">        invK2.multiply(g);</span>
+<span class="fc" id="L708">        return invK2;</span>
+    }
+
+    /**
+     * Three different singular values.
+     *
+     * @param d1 1st singular value.
+     * @param d2 2nd singular value.
+     * @param d3 3rd singular value.
+     */
+<span class="fc" id="L718">    private record SingularValues(double d1, double d2, double d3) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,311 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BasePairedViewsSparseReconstructorConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BasePairedViewsSparseReconstructorConfiguration.java</span></div><h1>BasePairedViewsSparseReconstructorConfiguration.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.ar.epipolar.CorrectorType;
+
+/**
+ * Base class containing configuration for a paired view based sparse re-constructor.
+ *
+ * @param &lt;T&gt; an actual implementation of a configuration class.
+ */
+public abstract class BasePairedViewsSparseReconstructorConfiguration&lt;
+        T extends BasePairedViewsSparseReconstructorConfiguration&lt;T&gt;&gt;
+        extends CommonReconstructorConfiguration&lt;T&gt; {
+
+    /**
+     * Default method to use for paired cameras' estimation.
+     * Each pair of cameras is computed as an initial pair of cameras, however they are
+     * appended to the last pair of cameras using the last known camera location and rotation.
+     */
+<span class="fc" id="L34">    public static final InitialCamerasEstimatorMethod DEFAULT_PAIRED_CAMERAS_ESTIMATOR_METHOD =</span>
+            InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC_AND_ESSENTIAL_MATRIX;
+
+    /**
+     * Default aspect ratio for paired cameras.
+     */
+    public static final double DEFAULT_PAIRED_CAMERAS_ASPECT_RATIO = 1.0;
+
+    /**
+     * Default horizontal principal point value to use for paired cameras estimation
+     * using Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) methods.
+     */
+    public static final double DEFAULT_PAIRED_CAMERAS_PRINCIPAL_POINT_X = 0.0;
+
+    /**
+     * Default vertical principal point value to use for paired cameras estimation
+     * using Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) methods.
+     */
+    public static final double DEFAULT_PAIRED_CAMERAS_PRINCIPAL_POINT_Y = 0.0;
+
+    /**
+     * Default corrector type to use for point triangulation when pairs of cameras
+     * are being estimated using either Dual Image of Absolute Conic (DIAC), Dual Absolute
+     * Quadric (DAQ) or essential matrix methods.
+     */
+<span class="fc" id="L59">    public static final CorrectorType DEFAULT_PAIRED_CAMERAS_CORRECTOR_TYPE = CorrectorType.SAMPSON_CORRECTOR;</span>
+
+    /**
+     * Default value indicating whether valid triangulated points are marked during
+     * paired cameras estimation using either Dual Image of Absolute Conic (DIAC) or essential
+     * matrix methods.
+     */
+    public static final boolean DEFAULT_PAIRED_CAMERAS_MARK_VALID_TRIANGULATED_POINTS = true;
+
+    /**
+     * Indicates whether intrinsic parameters are known by default.
+     * When intrinsic parameters are known, essential matrix method is used for paired
+     * camera estimation.
+     * If intrinsic parameters are unknown, pairs of cameras are auto-calibrated using
+     * either DAQ (Dual Absolute Quadric) or DIAC (Dual Image of Absolute Conic) methods.
+     */
+    public static final boolean DEFAULT_KNOWN_INTRINSIC_PARAMETERS = false;
+
+    /**
+     * Method to use for paired cameras' estimation.
+     */
+<span class="fc" id="L80">    private InitialCamerasEstimatorMethod pairedCamerasEstimatorMethod = DEFAULT_PAIRED_CAMERAS_ESTIMATOR_METHOD;</span>
+
+    /**
+     * Aspect ratio for paired cameras.
+     */
+<span class="fc" id="L85">    private double pairedCamerasAspectRatio = DEFAULT_PAIRED_CAMERAS_ASPECT_RATIO;</span>
+
+    /**
+     * Horizontal principal point value to use for paired cameras estimation
+     * using Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ)
+     * methods.
+     */
+<span class="fc" id="L92">    private double principalPointX = DEFAULT_PAIRED_CAMERAS_PRINCIPAL_POINT_X;</span>
+
+    /**
+     * Vertical principal point value to use for paired cameras estimation
+     * using Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ)
+     * methods.
+     */
+<span class="fc" id="L99">    private double principalPointY = DEFAULT_PAIRED_CAMERAS_PRINCIPAL_POINT_Y;</span>
+
+    /**
+     * Corrector type to use for point triangulation when pairs of cameras are
+     * being estimated using either Dual Image of Absolute Conic (DIAC) or
+     * essential matrix methods or null if no corrector is used.
+     */
+<span class="fc" id="L106">    private CorrectorType pairedCamerasCorrectorType = DEFAULT_PAIRED_CAMERAS_CORRECTOR_TYPE;</span>
+
+    /**
+     * Value indicating whether valid triangulated points are marked during
+     * paired cameras estimation using either Dual Image of Absolute Conic
+     * (DIAC) or essential matrix methods.
+     */
+<span class="fc" id="L113">    private boolean pairedCamerasMarkValidTriangulatedPoints = DEFAULT_PAIRED_CAMERAS_MARK_VALID_TRIANGULATED_POINTS;</span>
+
+    /**
+     * Indicates whether intrinsic parameters are known.
+     * When intrinsic parameters are known, essential matrix method is used for paired
+     * camera estimation.
+     * If intrinsic parameters are unknown, pairs of cameras are auto-calibrated using
+     * either DAQ (Dual Absolute Quadric) or DIAC (Dual Image of Absolute Conic) methods.
+     */
+<span class="fc" id="L122">    private boolean knownIntrinsicParameters = DEFAULT_KNOWN_INTRINSIC_PARAMETERS;</span>
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L127">    protected BasePairedViewsSparseReconstructorConfiguration() {</span>
+<span class="fc" id="L128">    }</span>
+
+    /**
+     * Gets method to use for paired cameras' estimation.
+     *
+     * @return method to use for paired cameras' estimation.
+     */
+    public InitialCamerasEstimatorMethod getPairedCamerasEstimatorMethod() {
+<span class="fc" id="L136">        return pairedCamerasEstimatorMethod;</span>
+    }
+
+    /**
+     * Sets method to use for paired cameras' estimation.
+     *
+     * @param method method to use for paired cameras' estimation.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPairedCamerasEstimatorMethod(final InitialCamerasEstimatorMethod method) {
+<span class="fc" id="L146">        pairedCamerasEstimatorMethod = method;</span>
+        //noinspection unchecked
+<span class="fc" id="L148">        return (T) this;</span>
+    }
+
+    /**
+     * Gets aspect ratio for paired cameras estimation using DAQ or DIAC methods.
+     *
+     * @return aspect ratio for initial cameras using DAQ or DIAC methods.
+     */
+    public double getPairedCamerasAspectRatio() {
+<span class="fc" id="L157">        return pairedCamerasAspectRatio;</span>
+    }
+
+    /**
+     * Sets aspect ratio for paired cameras estimation using DAQ or DIAC methods.
+     *
+     * @param newPairedCamerasAspectRatio aspect ratio for paired cameras using DAQ or
+     *                                 DIAC methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPairedCamerasAspectRatio(final double newPairedCamerasAspectRatio) {
+<span class="fc" id="L168">        this.pairedCamerasAspectRatio = newPairedCamerasAspectRatio;</span>
+        //noinspection unchecked
+<span class="fc" id="L170">        return (T) this;</span>
+    }
+
+    /**
+     * Gets horizontal principal point value to use for paired cameras estimation using
+     * Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) methods.
+     *
+     * @return horizontal principal point value to use for paired cameras estimation
+     * using DIAC or DAQ methods.
+     */
+    public double getPrincipalPointX() {
+<span class="fc" id="L181">        return principalPointX;</span>
+    }
+
+    /**
+     * Sets horizontal principal point value to use for paired cameras estimation using
+     * DIAC or DAQ methods.
+     *
+     * @param newPrincipalPointX horizontal principal point value to use for paired cameras
+     *                        estimation using DIAC or DAQ methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPrincipalPointX(final double newPrincipalPointX) {
+<span class="fc" id="L193">        this.principalPointX = newPrincipalPointX;</span>
+        //noinspection unchecked
+<span class="fc" id="L195">        return (T) this;</span>
+    }
+
+    /**
+     * Gets vertical principal point value to use for paired cameras estimation
+     * using DIAC or DAQ methods.
+     *
+     * @return vertical principal point value to use for paired cameras estimation
+     * using DIAC or DAQ methods.
+     */
+    public double getPrincipalPointY() {
+<span class="fc" id="L206">        return principalPointY;</span>
+    }
+
+    /**
+     * Sets vertical principal point value to use for paired cameras estimation using
+     * DIAC or DAQ methods.
+     *
+     * @param newPrincipalPointY vertical principal point value to use for initial cameras
+     *                        estimation using DIAC or DAQ methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPrincipalPointY(final double newPrincipalPointY) {
+<span class="fc" id="L218">        this.principalPointY = newPrincipalPointY;</span>
+        //noinspection unchecked
+<span class="fc" id="L220">        return (T) this;</span>
+    }
+
+    /**
+     * Gets corrector type to use for point triangulation when pairs of cameras are
+     * being estimated using either DIAC or essential matrix methods or null if no
+     * corrector is used.
+     *
+     * @return corrector type to use for point triangulation when initial cameras are
+     * being estimated using either DIAC or essential matrix methods or null if no
+     * corrector is used.
+     */
+    public CorrectorType getPairedCamerasCorrectorType() {
+<span class="fc" id="L233">        return pairedCamerasCorrectorType;</span>
+    }
+
+    /**
+     * Sets corrector type to use for point triangulation when pairs of cameras are
+     * being estimated using either DIAC or essential matrix methods or null if no
+     * corrector is used.
+     *
+     * @param type corrector type to use for point triangulation when pairs of cameras
+     *             are being estimated using either DIAC or essential matrix methods
+     *             or null if no corrector is used.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPairedCamerasCorrectorType(final CorrectorType type) {
+<span class="fc" id="L247">        pairedCamerasCorrectorType = type;</span>
+        //noinspection unchecked
+<span class="fc" id="L249">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating whether valid triangulated points are marked during paired
+     * cameras estimation using either DIAC or essential matrix methods.
+     *
+     * @return value indicating whether valid triangulated points are marked during
+     * paired cameras estimation using either DIAC or essential matrix methods.
+     */
+    public boolean getPairedCamerasMarkValidTriangulatedPoints() {
+<span class="fc" id="L260">        return pairedCamerasMarkValidTriangulatedPoints;</span>
+    }
+
+    /**
+     * Sets value indicating whether valid triangulated points are marked during paired
+     * cameras estimation using either DIAC or essential matrix methods.
+     *
+     * @param newPairedCamerasMarkValidTriangulatedPoints value indicating whether valid
+     *                                                 triangulated points are marked during
+     *                                                 paired cameras estimation using either
+     *                                                 DIAC or essential matrix methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPairedCamerasMarkValidTriangulatedPoints(final boolean newPairedCamerasMarkValidTriangulatedPoints) {
+<span class="fc" id="L274">        this.pairedCamerasMarkValidTriangulatedPoints = newPairedCamerasMarkValidTriangulatedPoints;</span>
+        //noinspection unchecked
+<span class="fc" id="L276">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether intrinsic parameters are known.
+     * When instrinsic parameters are known, essential matrix method can be used for
+     * paired camera estimation.
+     * If intrinsic parameters are unknown, pairs of cameras should be auto-calibrated
+     * using either DAQ (Dual Absolute Quadric) or DIAC (Dual Image of Absolute Conic)
+     * methods.
+     *
+     * @return true if intrinsic parameters are known, false otherwise.
+     */
+    public boolean areIntrinsicParametersKnown() {
+<span class="fc" id="L290">        return knownIntrinsicParameters;</span>
+    }
+
+    /**
+     * Specifies whether intrinsic parameters are known.
+     * When intrinsic parameters are known, essential matrix method can be used for
+     * paired camera estimation.
+     * If intrinsic parameters are unknown, pairs of cameras should be auto-calibrated
+     * using either DAQ (Dual Absolute Quadric) or DIAC (Dual Image of Absolute Conic)
+     * methods.
+     *
+     * @param intrinsicParametersKnown true if intrinsic parameters are known, false
+     *                                 otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setIntrinsicParametersKnown(final boolean intrinsicParametersKnown) {
+<span class="fc" id="L306">        knownIntrinsicParameters = intrinsicParametersKnown;</span>
+        //noinspection unchecked
+<span class="fc" id="L308">        return (T) this;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

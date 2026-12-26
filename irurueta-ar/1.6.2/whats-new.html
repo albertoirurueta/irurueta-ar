@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>What&#8217;s New :: Irurueta AR</title>
+    <meta name="description" content="Release notes for irurueta-ar, including the 1.6.2 release: updated irurueta-numerical and irurueta-geometry dependencies.">
+    <meta name="keywords" content="release notes, changelog, what's new, irurueta-ar, version history, Java 21">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta AR" class="navbar-brand-logo">Irurueta AR</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-ar" data-version="1.6.2">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta AR</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Estimation</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="estimation/robust-vs-nonrobust.html">Robust vs. non-robust estimation</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Epipolar geometry</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="epipolar/fundamental-matrix.html">Fundamental matrix estimation</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="epipolar/essential-matrix.html">Essential matrix</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="epipolar/point-correction.html">Point correction</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="epipolar/rectification.html">Image rectification</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Calibration</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="calibration/self-calibration.html">Self-calibration</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="calibration/camera-calibration.html">Pattern-based calibration and radial distortion</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Structure from Motion</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="sfm/structure-from-motion.html">Structure from Motion</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="sfm/bundle-adjustment.html">Bundle adjustment</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta AR</span>
+    <span class="version">1.6.2</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta AR</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.6.2</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta AR</a></li>
+    <li><a href="whats-new.html">What&#8217;s New</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-ar/edit/develop/docs/modules/ROOT/pages/whats-new.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta AR" hidden></span>
+<h1 class="page">What&#8217;s New</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_unreleased"><a class="anchor" href="#_unreleased"></a>Unreleased</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>✨ <code>SparseReconstructor</code> and <code>KnownBaselineSparseReconstructor</code> keep the whole reconstruction in a replaceable
+<code>ReconstructionStorage</code>, give points stable ids, mark outliers, and can run local and final bundle adjustments. See
+<a href="sfm/structure-from-motion.html#_sequences_of_views" class="xref page">Sequences of views</a>.</p>
+</li>
+<li>
+<p>🐛 Fixed in those re-constructors: the previous view id passed for the third view, points triangulated with the robust
+method of the cameras, repeated point ids, a failed or cancelled process that kept requesting views, <code>onFail</code> called
+twice with a known baseline, and a rejected first view that blocked the process.</p>
+</li>
+<li>
+<p>✨ Added <a href="sfm/bundle-adjustment.html" class="xref page">bundle adjustment</a> of cameras and 3D points in <code>com.irurueta.ar.sfm</code>:
+<code>InMemoryBundleAdjuster</code> refines them together by minimizing the reprojection error, keeping position, orientation and
+scale, with optional refinement of intrinsic parameters, outlier rejection, covariances, progress and cancellation.</p>
+</li>
+<li>
+<p>⚡ <code>ErrorOptimizationCameraCalibrator</code> now fits with the block (Schur complement) Levenberg-Marquardt solver of
+<code>irurueta-numerical</code>, whose cost per pass grows linearly with the number of views: on one machine, a 500 views
+calibration of the circles pattern converged in 9.4 s. It converges about as often as the dense solver did, and
+views with fewer than 3 usable markers are now left out of the fit. See
+<a href="calibration/camera-calibration.html#_performance_and_convergence" class="xref page">Performance and convergence</a>.</p>
+</li>
+<li>
+<p>♻️ Updated <code>irurueta-numerical</code> to 1.9.0-SNAPSHOT, <code>irurueta-algebra</code> to 1.8.0-SNAPSHOT, and <code>irurueta-statistics</code>
+and <code>irurueta-sorting</code> to 1.5.0-SNAPSHOT.</p>
+</li>
+<li>
+<p>✨ Added <a href="epipolar/rectification.html" class="xref page">image rectification</a> in the new package
+<code>com.irurueta.ar.epipolar.rectification</code>: mappings that put corresponding points of two images on the same row, with
+Hartley, calibrated, polar and automatic methods.</p>
+</li>
+<li>
+<p>✨ Added <code>getSeed()</code> / <code>setSeed(Long)</code> to the robust estimators and to <code>CameraCalibrator</code> (which seeds its homography,
+image of the absolute conic and radial distortion estimators), <code>null</code> by default. A seeded calibration on the same
+data is reproducible; to retry a non-converged fit, change the seed or set it to <code>null</code>.</p>
+</li>
+<li>
+<p>✨ Added <code>getSeed()</code> / <code>setSeed(Long)</code> to the configuration of the sparse re-constructors, <code>null</code> by default. The seed
+reaches all the robust estimators they use, so a seeded reconstruction on the same data is reproducible.</p>
+</li>
+<li>
+<p>✨ Added the opt-in benchmark <code>ErrorOptimizationCameraCalibratorBenchmarkTest</code> (<code>-Dbenchmark=true</code>) and a
+"Performance and convergence" section in the camera calibration page, with measured times, the measurements behind the defaults and
+the non-convergence rate of <code>ErrorOptimizationCameraCalibrator</code>.</p>
+</li>
+<li>
+<p>♻️ <code>ErrorOptimizationCameraCalibrator</code> now compares the sum of squared distances when the fit does not converge, its
+fitting progress follows convergence and restarts for the outlier re-fit, and an <code>ignoreOutliers</code> pass runs before the
+fit. Its default tolerance changed from 1e-12 to 1e-4 (same accuracy with fewer passes in the benchmark).</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_breaking_changes_of_the_sequence_re_constructors"><a class="anchor" href="#_breaking_changes_of_the_sequence_re_constructors"></a>Breaking changes of the sequence re-constructors</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Change</th>
+<th class="tableblock halign-left valign-top">How to migrate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Samples need an id, unique in their view, otherwise the view is rejected.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Call <code>setId</code> on every sample of <code>onRequestSamples</code>, with the same id for a feature while you track it.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Matches identify samples and points by id, and <code>MatchedSamples.getCameras()</code> / <code>setCameras()</code> are removed.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name earlier samples by view id and sample id, or the point by its id. Remove the code that kept cameras.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Point ids no longer restart at "0" on each view.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Use them as keys of the point for the whole reconstruction.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Samples and points are marked as outliers (<code>isInlier()</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Filter on the marks. Set <code>pointTriangulatorThreshold</code> for your noise, and enable the local adjustment with noisy data.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>onRequestSamples</code> receives the id of the last accepted view as previous view id.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Remove any workaround for the value 0 on the third view.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Points are triangulated with <code>robustPointTriangulatorMethod</code> (<code>PROMEDS</code>), not with the method of the cameras.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set it if you relied on the previous one, or to <code>null</code> for no robust method.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Finished, cancelled and failed are final states.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Call <code>reset()</code> before processing views again.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">With EPnP and no intrinsic parameters the view is rejected.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>additionalCamerasIntrinsics</code>, or enable DIAC or DAQ to estimate them.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Before, the caller kept earlier samples and cameras to build a match:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">match.setSamples(new Sample2D[]{previousSample, currentSample});
+match.setViewIds(new int[]{previousViewId, currentViewId});
+match.setCameras(new EstimatedCamera[]{previousCamera, currentCamera});</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>After, ids are enough:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">currentSample.setId(featureId); // in onRequestSamples
+
+final var previousSample = new Sample2D(); // in onRequestMatches
+previousSample.setId(featureId);
+
+final var match = new MatchedSamples();
+match.setSamples(new Sample2D[]{previousSample, currentSample});
+match.setViewIds(new int[]{previousViewId, currentViewId});</code></pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_6_2"><a class="anchor" href="#_1_6_2"></a>1.6.2</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>♻️ Updated <code>irurueta-numerical</code> dependency to 1.7.1 and <code>irurueta-geometry</code> dependency to 1.6.2.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_6_1"><a class="anchor" href="#_1_6_1"></a>1.6.1</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>♻️ Updated <code>irurueta-numerical</code> and <code>irurueta-geometry</code> dependencies to 1.6.1, and <code>irurueta-statistics</code>,
+<code>irurueta-sorting</code>, and <code>irurueta-algebra</code> dependencies to 1.4.1.</p>
+</li>
+<li>
+<p>♻️ Rewrote documentation pages and figures for calibration, self-calibration, epipolar geometry, robust
+estimation, structure from motion and the reference page, with page descriptions, keywords, and links from code
+examples to source and Javadoc.</p>
+</li>
+<li>
+<p>🐛 Fixed documentation vector/matrix notation, epipolar and calibration figures, and unreachable bibliography
+links (now pointing to official DOI/publisher pages).</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_1_6_0"><a class="anchor" href="#_1_6_0"></a>1.6.0</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>✨ Published new project documentation as an Antora site (<code>docs/</code>), covering camera calibration,
+self-calibration, epipolar geometry (essential/fundamental matrices, point correction), robust vs. non-robust
+estimation, and structure-from-motion/SLAM reconstruction, plus an expanded <code>README.md</code> with a usage example
+and updated project/documentation links.</p>
+</li>
+<li>
+<p>♻️ Raised the minimum Java version from 17 to 21 (compiler source/target, CI workflows, and SonarCloud
+analysis).</p>
+</li>
+<li>
+<p>♻️ Updated <code>irurueta-numerical</code> and <code>irurueta-geometry</code> dependencies to 1.6.0, and <code>irurueta-statistics</code>,
+<code>irurueta-sorting</code>, and <code>irurueta-algebra</code> dependencies to 1.4.0.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

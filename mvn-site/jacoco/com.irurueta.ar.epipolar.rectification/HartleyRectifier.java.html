@@ -1,0 +1,473 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HartleyRectifier.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.rectification</a> &gt; <span class="el_source">HartleyRectifier.java</span></div><h1>HartleyRectifier.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.rectification;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.algebra.Utils;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Planar rectification of a pair of images using only their epipolar geometry, following the method of Hartley (1999).
+ * &lt;p&gt;
+ * Both images are transformed with homographies which send their epipoles to infinity along the horizontal direction, so
+ * that corresponding points lie on the same row. It can be used with any of the inputs accepted by {@link Rectifier}.
+ * &lt;p&gt;
+ * The pair of corresponding epipolar lines which are sent to infinity must not intersect their images. Hence, this method
+ * cannot be used when an epipole is inside its image, and it can also fail when both epipoles are very close to their
+ * images.
+ * &lt;p&gt;
+ * Matched points are optional. When at least three of them are provided, they are only used to reduce the horizontal
+ * disparity between both rectified images, without changing rows. When fitting them would strongly distort the right image,
+ * only their mean disparity is removed.
+ */
+public class HartleyRectifier extends Rectifier {
+
+    /**
+     * Number of homogeneous coordinates of a 2D point or line.
+     */
+    private static final int SIZE = 3;
+
+    /**
+     * Minimum width, in radians, of a range of angles of epipolar lines to be taken into account.
+     */
+    private static final double MIN_INTERVAL_WIDTH = 1e-9;
+
+    /**
+     * Fraction of a range of free angles which is avoided at each of its ends.
+     */
+    private static final double INTERVAL_MARGIN = 0.1;
+
+    /**
+     * Factor to obtain half of a length.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * Minimum number of matched points required to reduce the disparity with a least squares fit.
+     */
+    private static final int MIN_MATCHES = 3;
+
+    /**
+     * Smallest ratio between the smallest and the largest singular values of a least squares system which is not
+     * considered to be singular.
+     */
+    private static final double SINGULAR_THRESHOLD = 1e-9;
+
+    /**
+     * Smallest horizontal scale of the right image, relative to the vertical one, accepted from a least squares fit.
+     */
+    private static final double MIN_HORIZONTAL_SCALE = 0.5;
+
+    /**
+     * Largest horizontal scale of the right image, relative to the vertical one, accepted from a least squares fit.
+     */
+    private static final double MAX_HORIZONTAL_SCALE = 2.0;
+
+    /**
+     * Largest absolute horizontal displacement per row of the right image accepted from a least squares fit.
+     */
+    private static final double MAX_SHEAR = 1.0;
+
+    /**
+     * Constructor.
+     */
+    public HartleyRectifier() {
+<span class="fc" id="L96">        super();</span>
+<span class="fc" id="L97">    }</span>
+
+    /**
+     * Gets the method of this rectifier.
+     *
+     * @return {@link RectifierMethod#HARTLEY}.
+     */
+    @Override
+    public RectifierMethod getMethod() {
+<span class="fc" id="L106">        return RectifierMethod.HARTLEY;</span>
+    }
+
+    /**
+     * Computes the rectification of the pair of images.
+     *
+     * @return the rectification.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if not enough data has been provided.
+     * @throws EpipoleInsideImageException                        if any epipole is inside its image.
+     * @throws RectificationException                             if there is no pair of corresponding epipolar lines
+     *                                                            missing both images, or the computation fails.
+     */
+    @Override
+    public PlanarRectification rectify() throws NotReadyException, RectificationException {
+<span class="fc" id="L120">        final var pencil = createPencil();</span>
+<span class="fc" id="L121">        PlanarFrame.requireEpipolesOutside(pencil);</span>
+<span class="fc" id="L122">        final var angle = selectAngle(pencil);</span>
+
+        try {
+<span class="fc" id="L125">            final var leftRows = leftRows(pencil.left(), angle);</span>
+<span class="fc" id="L126">            final var rightRows = rightRows(pencil.getFundamentalMatrix().getInternalMatrix(), leftRows);</span>
+<span class="fc" id="L127">            reduceDisparity(leftRows, rightRows, pencil);</span>
+
+<span class="fc" id="L129">            final var scale = pencil.left().getScale();</span>
+<span class="fc" id="L130">            final var frame = new PlanarFrame(homography(leftRows, pencil.left(), scale),</span>
+<span class="fc" id="L131">                    homography(rightRows, pencil.right(), scale), pencil);</span>
+<span class="fc" id="L132">            return new PlanarRectification(getMethod(), frame.createLeftMapping(), frame.createRightMapping(),</span>
+<span class="fc" id="L133">                    frame.getWidth(), frame.getHeight());</span>
+<span class="nc" id="L134">        } catch (final AlgebraException | NotAvailableException e) {</span>
+<span class="nc" id="L135">            throw new RectificationException(e);</span>
+        }
+    }
+
+    /**
+     * Selects the angle of the left epipolar line which is sent to infinity, so that neither that line nor its
+     * corresponding right line intersect their images. The angle preferred by Hartley, which gives the least distortion
+     * at the center of the image, is used when it is possible.
+     *
+     * @param pencil pencils of epipolar lines.
+     * @return the selected angle.
+     * @throws RectificationException if every pair of corresponding epipolar lines intersects an image.
+     */
+    private static double selectAngle(final EpipolarPencil pencil) throws RectificationException {
+<span class="fc" id="L149">        final var preferred = preferredAngle(pencil.left());</span>
+<span class="fc" id="L150">        final var angles = criticalAngles(pencil);</span>
+
+<span class="fc" id="L152">        var widest = 0.0;</span>
+<span class="fc" id="L153">        var middleOfWidest = 0.0;</span>
+<span class="fc" id="L154">        var clamped = Double.NaN;</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        for (var i = 0; i &lt; angles.length - 1; i++) {</span>
+<span class="fc" id="L156">            final var start = angles[i];</span>
+<span class="fc" id="L157">            final var end = angles[i + 1];</span>
+<span class="fc" id="L158">            final var width = end - start;</span>
+<span class="fc" id="L159">            final var middle = HALF * (start + end);</span>
+<span class="fc bfc" id="L160" title="All 4 branches covered.">            if (width &lt; MIN_INTERVAL_WIDTH || !isFree(pencil, middle)) {</span>
+<span class="fc" id="L161">                continue;</span>
+            }
+
+<span class="pc bpc" id="L164" title="1 of 2 branches missed.">            if (width &gt; widest) {</span>
+<span class="fc" id="L165">                widest = width;</span>
+<span class="fc" id="L166">                middleOfWidest = middle;</span>
+            }
+
+            // angles have period pi, and the last range goes beyond pi
+<span class="fc bfc" id="L170" title="All 2 branches covered.">            final var candidate = preferred &gt; start ? preferred : preferred + Math.PI;</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">            if (candidate &lt; end) {</span>
+<span class="fc" id="L172">                final var margin = INTERVAL_MARGIN * width;</span>
+<span class="fc" id="L173">                clamped = Math.min(Math.max(candidate, start + margin), end - margin);</span>
+            }
+        }
+
+<span class="fc bfc" id="L177" title="All 2 branches covered.">        if (widest == 0.0) {</span>
+<span class="fc" id="L178">            throw new RectificationException(&quot;Every pair of corresponding epipolar lines intersects an image&quot;);</span>
+        }
+<span class="fc bfc" id="L180" title="All 2 branches covered.">        return Double.isNaN(clamped) ? middleOfWidest : clamped;</span>
+    }
+
+    /**
+     * Gets the angle of the line through the epipole which is perpendicular to the direction from the center of the image
+     * to the epipole.
+     *
+     * @param view left image.
+     * @return the angle, in the range [0, pi).
+     */
+    private static double preferredAngle(final EpipolarPencil.View view) {
+<span class="fc" id="L191">        final var e = view.getEpipole();</span>
+<span class="fc" id="L192">        final var line = new double[]{e[0] * e[2], e[1] * e[2], -(e[0] * e[0] + e[1] * e[1])};</span>
+<span class="fc" id="L193">        final var coefficients = view.coefficients(line);</span>
+<span class="fc" id="L194">        return modPi(Math.atan2(coefficients[1], coefficients[0]));</span>
+    }
+
+    /**
+     * Gets the angles at which a left epipolar line, or its corresponding right line, goes through a corner of its image.
+     *
+     * @param pencil pencils of epipolar lines.
+     * @return the angles sorted in the range [0, pi), followed by the first one increased by pi.
+     */
+    private static double[] criticalAngles(final EpipolarPencil pencil) {
+<span class="fc" id="L204">        final var a = pencil.left().getBasisA();</span>
+<span class="fc" id="L205">        final var b = pencil.left().getBasisB();</span>
+
+<span class="fc" id="L207">        final var angles = new ArrayList&lt;Double&gt;();</span>
+<span class="fc" id="L208">        addCriticalAngles(angles, a, b, pencil.left());</span>
+<span class="fc" id="L209">        addCriticalAngles(angles, pencil.correspondingRightLine(a), pencil.correspondingRightLine(b), pencil.right());</span>
+
+<span class="fc" id="L211">        final var result = new double[angles.size() + 1];</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        for (var i = 0; i &lt; angles.size(); i++) {</span>
+<span class="fc" id="L213">            result[i] = angles.get(i);</span>
+        }
+<span class="fc" id="L215">        Arrays.sort(result, 0, angles.size());</span>
+<span class="fc" id="L216">        result[angles.size()] = result[0] + Math.PI;</span>
+<span class="fc" id="L217">        return result;</span>
+    }
+
+    /**
+     * Adds the angles at which the line cos(angle) * first + sin(angle) * second goes through a corner of an image.
+     *
+     * @param angles list where the angles are added.
+     * @param first  line at angle 0.
+     * @param second line at angle pi / 2.
+     * @param view   image.
+     */
+    private static void addCriticalAngles(final List&lt;Double&gt; angles, final double[] first, final double[] second,
+                                          final EpipolarPencil.View view) {
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        for (final var corner : view.getCorners()) {</span>
+<span class="fc" id="L231">            angles.add(modPi(Math.atan2(-Utils.dotProduct(first, corner), Utils.dotProduct(second, corner))));</span>
+        }
+<span class="fc" id="L233">    }</span>
+
+    /**
+     * Indicates whether neither the left epipolar line at an angle nor its corresponding right line intersect their
+     * images.
+     *
+     * @param pencil pencils of epipolar lines.
+     * @param angle  angle of the left line.
+     * @return true if both lines miss their images.
+     */
+    private static boolean isFree(final EpipolarPencil pencil, final double angle) {
+<span class="fc" id="L244">        final var line = pencil.left().line(Math.cos(angle), Math.sin(angle));</span>
+<span class="fc bfc" id="L245" title="All 4 branches covered.">        return misses(line, pencil.left()) &amp;&amp; misses(pencil.correspondingRightLine(line), pencil.right());</span>
+    }
+
+    /**
+     * Indicates whether a line does not intersect an image, which happens when all corners of the image are on the same
+     * side of the line.
+     *
+     * @param line line in normalized coordinates.
+     * @param view image.
+     * @return true if the line misses the image.
+     */
+    private static boolean misses(final double[] line, final EpipolarPencil.View view) {
+<span class="fc" id="L257">        var positive = 0;</span>
+<span class="fc" id="L258">        var negative = 0;</span>
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        for (final var corner : view.getCorners()) {</span>
+<span class="fc" id="L260">            final var value = Utils.dotProduct(line, corner);</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">            if (value &gt; 0.0) {</span>
+<span class="fc" id="L262">                positive++;</span>
+<span class="pc bpc" id="L263" title="1 of 2 branches missed.">            } else if (value &lt; 0.0) {</span>
+<span class="fc" id="L264">                negative++;</span>
+            }
+        }
+<span class="fc" id="L267">        final var corners = view.getCorners().length;</span>
+<span class="fc bfc" id="L268" title="All 4 branches covered.">        return positive == corners || negative == corners;</span>
+    }
+
+    /**
+     * Gets an angle modulo pi.
+     *
+     * @param angle angle.
+     * @return the equivalent angle in the range [0, pi).
+     */
+    private static double modPi(final double angle) {
+<span class="fc" id="L278">        final var result = angle % Math.PI;</span>
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        return result &lt; 0.0 ? result + Math.PI : result;</span>
+    }
+
+    /**
+     * Computes the rows of the transformation of the left image, in normalized coordinates. The transformation is a
+     * rotation near the center of the image.
+     *
+     * @param view  left image.
+     * @param angle angle of the line sent to infinity.
+     * @return the three rows.
+     * @throws WrongSizeException never thrown.
+     */
+    private static double[][] leftRows(final EpipolarPencil.View view, final double angle) throws WrongSizeException {
+<span class="fc" id="L292">        final var h3 = view.line(Math.cos(angle), Math.sin(angle));</span>
+        // the line misses the image, hence it does not go through its center and its third coordinate is not zero
+<span class="fc" id="L294">        divide(h3, h3[2]);</span>
+
+<span class="fc" id="L296">        final var h2 = Utils.crossProduct(view.getEpipole(), new double[]{0.0, 0.0, 1.0});</span>
+<span class="fc" id="L297">        final var norm = Math.hypot(h2[0], h2[1]);</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        divide(h2, h2[1] &lt; 0.0 ? -norm : norm);</span>
+
+<span class="fc" id="L300">        final var h1 = new double[]{h2[1], -h2[0], 0.0};</span>
+<span class="fc" id="L301">        return new double[][]{h1, h2, h3};</span>
+    }
+
+    /**
+     * Computes the rows of the transformation of the right image matching the one of the left image, in normalized
+     * coordinates, so that corresponding points have equal rows.
+     *
+     * @param fundamentalMatrix fundamental matrix in normalized coordinates.
+     * @param leftRows          rows of the transformation of the left image.
+     * @return the three rows.
+     * @throws WrongSizeException never thrown.
+     */
+    private static double[][] rightRows(final Matrix fundamentalMatrix, final double[][] leftRows)
+            throws WrongSizeException {
+<span class="fc" id="L315">        final var h2 = leftRows[1];</span>
+<span class="fc" id="L316">        final var h3 = leftRows[2];</span>
+<span class="fc" id="L317">        final var u = fundamentalMatrix.multiplyAndReturnNew(Matrix.newFromArray(h2)).toArray();</span>
+<span class="fc" id="L318">        final var v = fundamentalMatrix.multiplyAndReturnNew(Matrix.newFromArray(h3)).toArray();</span>
+
+        // f = [h3', -h2'] P^T with P = [h2, h3], solved as [h3', -h2'] = f P (P^T P)^-1
+<span class="fc" id="L321">        final var a = Utils.dotProduct(h2, h2);</span>
+<span class="fc" id="L322">        final var b = Utils.dotProduct(h2, h3);</span>
+<span class="fc" id="L323">        final var d = Utils.dotProduct(h3, h3);</span>
+<span class="fc" id="L324">        final var determinant = a * d - b * b;</span>
+
+<span class="fc" id="L326">        final var rightH2 = new double[SIZE];</span>
+<span class="fc" id="L327">        final var rightH3 = new double[SIZE];</span>
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        for (var i = 0; i &lt; SIZE; i++) {</span>
+<span class="fc" id="L329">            rightH3[i] = (u[i] * d - v[i] * b) / determinant;</span>
+<span class="fc" id="L330">            rightH2[i] = (u[i] * b - v[i] * a) / determinant;</span>
+        }
+<span class="fc" id="L332">        final var scale = rightH3[2];</span>
+<span class="fc" id="L333">        divide(rightH2, scale);</span>
+<span class="fc" id="L334">        divide(rightH3, scale);</span>
+
+        // gradient of the row at the center of the image
+<span class="fc" id="L337">        final var gx = rightH2[0] - rightH2[2] * rightH3[0];</span>
+<span class="fc" id="L338">        final var gy = rightH2[1] - rightH2[2] * rightH3[1];</span>
+<span class="fc" id="L339">        final var rightH1 = new double[]{gy, -gx, 0.0};</span>
+<span class="fc" id="L340">        return new double[][]{rightH1, rightH2, rightH3};</span>
+    }
+
+    /**
+     * Modifies the first row of the transformation of the right image to reduce the horizontal disparity of matched
+     * points, if they are available.
+     * &lt;p&gt;
+     * With enough matches, the horizontal coordinate of rectified right points is replaced by the affine function of
+     * their rectified coordinates which is closest to the one of the left points. If that function cannot be computed,
+     * or would mirror or strongly distort the image, only the mean disparity is removed. With too few matches, the row is
+     * not modified.
+     *
+     * @param leftRows  rows of the transformation of the left image.
+     * @param rightRows rows of the transformation of the right image, whose first row is modified.
+     * @param pencil    pencils of epipolar lines.
+     * @throws AlgebraException if the least squares system cannot be solved.
+     */
+    private void reduceDisparity(final double[][] leftRows, final double[][] rightRows, final EpipolarPencil pencil)
+            throws AlgebraException {
+<span class="fc" id="L359">        final var leftPoints = getLeftPoints();</span>
+<span class="fc" id="L360">        final var rightPoints = getRightPoints();</span>
+<span class="fc bfc" id="L361" title="All 4 branches covered.">        if (leftPoints == null || leftPoints.size() &lt; MIN_MATCHES) {</span>
+<span class="fc" id="L362">            return;</span>
+        }
+
+<span class="fc" id="L365">        final var size = leftPoints.size();</span>
+<span class="fc" id="L366">        final var system = new Matrix(size, SIZE);</span>
+<span class="fc" id="L367">        final var target = new double[size];</span>
+<span class="fc" id="L368">        var meanDisparity = 0.0;</span>
+<span class="fc bfc" id="L369" title="All 2 branches covered.">        for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc" id="L370">            final var leftPoint = leftPoints.get(i);</span>
+<span class="fc" id="L371">            final var rightPoint = rightPoints.get(i);</span>
+<span class="fc" id="L372">            final var left = transform(leftRows,</span>
+<span class="fc" id="L373">                    pencil.left().normalize(leftPoint.getInhomX(), leftPoint.getInhomY()));</span>
+<span class="fc" id="L374">            final var right = transform(rightRows,</span>
+<span class="fc" id="L375">                    pencil.right().normalize(rightPoint.getInhomX(), rightPoint.getInhomY()));</span>
+
+<span class="fc" id="L377">            system.setElementAt(i, 0, right[0]);</span>
+<span class="fc" id="L378">            system.setElementAt(i, 1, right[1]);</span>
+<span class="fc" id="L379">            system.setElementAt(i, 2, 1.0);</span>
+<span class="fc" id="L380">            target[i] = left[0];</span>
+<span class="fc" id="L381">            meanDisparity += (left[0] - right[0]) / size;</span>
+        }
+
+<span class="fc" id="L384">        var coefficients = fit(system, target);</span>
+<span class="fc bfc" id="L385" title="All 4 branches covered.">        if (coefficients == null || !isAcceptable(coefficients)) {</span>
+<span class="fc" id="L386">            coefficients = new double[]{1.0, 0.0, meanDisparity};</span>
+        }
+
+<span class="fc" id="L389">        final var h1 = rightRows[0];</span>
+<span class="fc" id="L390">        final var result = new double[SIZE];</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">        for (var i = 0; i &lt; SIZE; i++) {</span>
+<span class="fc" id="L392">            result[i] = coefficients[0] * h1[i] + coefficients[1] * rightRows[1][i] + coefficients[2] * rightRows[2][i];</span>
+        }
+<span class="fc" id="L394">        rightRows[0] = result;</span>
+<span class="fc" id="L395">    }</span>
+
+    /**
+     * Solves a system of linear equations with three unknowns in the least squares sense.
+     *
+     * @param system matrix of the system.
+     * @param target independent terms.
+     * @return the solution, or null if the system is singular.
+     * @throws AlgebraException if the system cannot be decomposed, for instance, because it contains values which are not
+     *                          finite.
+     */
+    private static double[] fit(final Matrix system, final double[] target) throws AlgebraException {
+<span class="fc" id="L407">        final var decomposer = new SingularValueDecomposer(system);</span>
+<span class="fc" id="L408">        decomposer.decompose();</span>
+<span class="fc" id="L409">        final var singularValues = decomposer.getSingularValues();</span>
+<span class="fc" id="L410">        final var threshold = SINGULAR_THRESHOLD * singularValues[0];</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        return decomposer.getRank(threshold) &lt; SIZE ? null : decomposer.solve(target);</span>
+    }
+
+    /**
+     * Indicates whether a fitted function keeps the shape of the right image. Matches which are almost aligned, or whose
+     * disparities mostly depend on their depths, can be fitted by a function which collapses, mirrors or shears the
+     * image.
+     *
+     * @param coefficients horizontal scale, horizontal displacement per row and translation.
+     * @return true if the function can be used.
+     */
+    private static boolean isAcceptable(final double[] coefficients) {
+<span class="pc bpc" id="L423" title="1 of 4 branches missed.">        return coefficients[0] &gt;= MIN_HORIZONTAL_SCALE &amp;&amp; coefficients[0] &lt;= MAX_HORIZONTAL_SCALE</span>
+<span class="fc bfc" id="L424" title="All 2 branches covered.">                &amp;&amp; Math.abs(coefficients[1]) &lt;= MAX_SHEAR;</span>
+    }
+
+    /**
+     * Applies a transformation to a point.
+     *
+     * @param rows  rows of the transformation.
+     * @param point homogeneous coordinates of the point.
+     * @return the inhomogeneous coordinates of the transformed point.
+     */
+    private static double[] transform(final double[][] rows, final double[] point) {
+<span class="fc" id="L435">        final var w = Utils.dotProduct(rows[2], point);</span>
+<span class="fc" id="L436">        return new double[]{Utils.dotProduct(rows[0], point) / w, Utils.dotProduct(rows[1], point) / w};</span>
+    }
+
+    /**
+     * Computes the homography from pixels to rectified pixels of an image.
+     *
+     * @param rows  rows of the transformation in normalized coordinates.
+     * @param view  image.
+     * @param scale scale of the normalization of the left image, which defines the size of the rectified pixels of both
+     *              images.
+     * @return the homography.
+     * @throws WrongSizeException never thrown.
+     */
+    private static Matrix homography(final double[][] rows, final EpipolarPencil.View view, final double scale)
+            throws WrongSizeException {
+<span class="fc" id="L451">        final var matrix = new Matrix(SIZE, SIZE);</span>
+<span class="fc bfc" id="L452" title="All 2 branches covered.">        for (var i = 0; i &lt; SIZE; i++) {</span>
+<span class="fc bfc" id="L453" title="All 2 branches covered.">            final var factor = i &lt; 2 ? 1.0 / scale : 1.0;</span>
+<span class="fc bfc" id="L454" title="All 2 branches covered.">            for (var j = 0; j &lt; SIZE; j++) {</span>
+<span class="fc" id="L455">                matrix.setElementAt(i, j, factor * rows[i][j]);</span>
+            }
+        }
+<span class="fc" id="L458">        return matrix.multiplyAndReturnNew(view.getNormalization());</span>
+    }
+
+    /**
+     * Divides all the elements of a vector by a value.
+     *
+     * @param vector vector, which is modified.
+     * @param value  divisor.
+     */
+    private static void divide(final double[] vector, final double value) {
+<span class="fc bfc" id="L468" title="All 2 branches covered.">        for (var i = 0; i &lt; vector.length; i++) {</span>
+<span class="fc" id="L469">            vector[i] /= value;</span>
+        }
+<span class="fc" id="L471">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

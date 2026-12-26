@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PairedViewsSparseReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">PairedViewsSparseReconstructor.java</span></div><h1>PairedViewsSparseReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.Point3D;
+
+/**
+ * Class in charge of estimating pairs of cameras and 3D reconstruction points from
+ * sparse image point correspondences.
+ */
+public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconstructor&lt;
+        PairedViewsSparseReconstructorConfiguration, PairedViewsSparseReconstructor,
+        PairedViewsSparseReconstructorListener&gt; {
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not provided.
+     */
+    public PairedViewsSparseReconstructor(
+            final PairedViewsSparseReconstructorConfiguration configuration,
+            final PairedViewsSparseReconstructorListener listener) {
+<span class="fc" id="L40">        super(configuration, listener);</span>
+<span class="fc" id="L41">    }</span>
+
+    /**
+     * Constructor with default configuration.
+     *
+     * @param listener listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not provided.
+     */
+    public PairedViewsSparseReconstructor(final PairedViewsSparseReconstructorListener listener) {
+<span class="fc" id="L50">        this(new PairedViewsSparseReconstructorConfiguration(), listener);</span>
+<span class="fc" id="L51">    }</span>
+
+    /**
+     * Transforms metric cameras on current pair of views so that they are referred to
+     * last kept location and rotation.
+     *
+     * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
+     * @return true if cameras were successfully transformed.
+     */
+    @Override
+    protected boolean transformPairOfCamerasAndPoints(final boolean isInitialPairOfViews) {
+<span class="fc" id="L62">        final var previousMetricCamera = previousMetricEstimatedCamera.getCamera();</span>
+<span class="fc" id="L63">        final var currentMetricCamera = currentMetricEstimatedCamera.getCamera();</span>
+<span class="pc bpc" id="L64" title="2 of 4 branches missed.">        if (previousMetricCamera == null || currentMetricCamera == null) {</span>
+<span class="nc" id="L65">            return false;</span>
+        }
+
+<span class="fc" id="L68">        currentScale = listener.onBaselineRequested(this, previousViewId, currentViewId,</span>
+                previousMetricEstimatedCamera, currentMetricEstimatedCamera);
+<span class="fc" id="L70">        final var sqrScale = currentScale * currentScale;</span>
+
+<span class="fc" id="L72">        final var scaleTransformation = new MetricTransformation3D(currentScale);</span>
+
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        if (isInitialPairOfViews) {</span>
+            // the first pair of views does not require setting translation and rotation
+<span class="fc" id="L76">            referenceEuclideanTransformation = scaleTransformation;</span>
+        } else {
+            // additional pairs also need to translate and rotate
+<span class="fc" id="L79">            final var invRot = lastEuclideanCameraRotation.inverseRotationAndReturnNew();</span>
+<span class="fc" id="L80">            final var translation = new double[Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH];</span>
+<span class="fc" id="L81">            translation[0] = lastEuclideanCameraCenter.getInhomX();</span>
+<span class="fc" id="L82">            translation[1] = lastEuclideanCameraCenter.getInhomY();</span>
+<span class="fc" id="L83">            translation[2] = lastEuclideanCameraCenter.getInhomZ();</span>
+<span class="fc" id="L84">            referenceEuclideanTransformation = scaleTransformation.combineAndReturnNew(</span>
+                    new MetricTransformation3D(invRot, translation, 1.0));
+<span class="fc" id="L86">            referenceEuclideanTransformation.setRotation(invRot);</span>
+<span class="fc" id="L87">            referenceEuclideanTransformation.setTranslation(lastEuclideanCameraCenter);</span>
+        }
+
+<span class="pc bpc" id="L90" title="1 of 2 branches missed.">        if (!upgradeToEuclidean(sqrScale)) {</span>
+<span class="nc" id="L91">            return false;</span>
+        }
+
+<span class="fc" id="L94">        return super.transformPairOfCamerasAndPoints(isInitialPairOfViews);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

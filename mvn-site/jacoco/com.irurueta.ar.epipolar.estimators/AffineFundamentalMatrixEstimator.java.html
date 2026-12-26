@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AffineFundamentalMatrixEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.estimators</a> &gt; <span class="el_source">AffineFundamentalMatrixEstimator.java</span></div><h1>AffineFundamentalMatrixEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.estimators;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NormalizerException;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+import java.util.List;
+
+/**
+ * Non-robust fundamental matrix estimator for Affine camera projection model.
+ * This implementation uses 4 matched 2D points on left and right views.
+ */
+public class AffineFundamentalMatrixEstimator extends LinearFundamentalMatrixEstimator {
+
+    /**
+     * Constant indicating that by default an LMSE solution is not allowed.
+     */
+    public static final boolean DEFAULT_ALLOW_LMSE_SOLUTION = false;
+
+    /**
+     * Minimum number of matched 2D points to start the estimation.
+     */
+    public static final int MIN_REQUIRED_POINTS = 4;
+
+    /**
+     * Indicates if by default provided point correspondences are normalized to
+     * increase the accuracy of the estimation.
+     */
+    public static final boolean DEFAULT_NORMALIZE_POINT_CORRESPONDENCES = true;
+
+    /**
+     * Number of unknowns of the linear system, which are the elements of the fundamental matrix that are not zero for affine cameras.
+     */
+    private static final int AFFINE_UNKNOWNS = 5;
+
+    /**
+     * Column of V (of the SVD decomposition) containing the solution of the linear system.
+     */
+    private static final int AFFINE_NULL_SPACE_COLUMN = AFFINE_UNKNOWNS - 1;
+
+    /**
+     * Index of the unknown corresponding to element (1, 3) of the fundamental matrix.
+     */
+    private static final int AFFINE_F13_INDEX = 0;
+
+    /**
+     * Index of the unknown corresponding to element (2, 3) of the fundamental matrix.
+     */
+    private static final int AFFINE_F23_INDEX = AFFINE_F13_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 1) of the fundamental matrix.
+     */
+    private static final int AFFINE_F31_INDEX = AFFINE_F23_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 2) of the fundamental matrix.
+     */
+    private static final int AFFINE_F32_INDEX = AFFINE_F31_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 3) of the fundamental matrix.
+     */
+    private static final int AFFINE_F33_INDEX = AFFINE_F32_INDEX + 1;
+
+    /**
+     * Constructor.
+     */
+    public AffineFundamentalMatrixEstimator() {
+<span class="fc" id="L90">        super();</span>
+<span class="fc" id="L91">    }</span>
+
+    /**
+     * Constructor with matched 2D points.
+     *
+     * @param leftPoints  2D points on left view.
+     * @param rightPoints 2D points on right view.
+     * @throws IllegalArgumentException if provided list of points do not
+     *                                  have the same length.
+     */
+    public AffineFundamentalMatrixEstimator(final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L102">        super(leftPoints, rightPoints);</span>
+<span class="fc" id="L103">    }</span>
+
+    /**
+     * Estimates a fundamental matrix using provided lists of matched points on
+     * left and right views.
+     *
+     * @return a fundamental matrix.
+     * @throws LockedException                     if estimator is locked doing an estimation.
+     * @throws NotReadyException                   if estimator is not ready because required
+     *                                             input points have not already been provided.
+     * @throws FundamentalMatrixEstimatorException if configuration of provided
+     *                                             2D points is degenerate and fundamental matrix
+     *                                             estimation fails.
+     */
+    @Override
+    public FundamentalMatrix estimate() throws LockedException, NotReadyException, FundamentalMatrixEstimatorException {
+<span class="fc bfc" id="L119" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L120">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L122" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L123">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L126">        locked = true;</span>
+
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L129">            listener.onEstimateStart(this);</span>
+        }
+
+        try {
+<span class="fc" id="L133">            final var points = normalizeInputPoints();</span>
+<span class="fc" id="L134">            final var a = buildLinearSystem(points, AFFINE_UNKNOWNS, (</span>
+                    leftX, leftY, leftW, rightX, rightY, rightW, values) -&gt; {
+<span class="fc" id="L136">                values[AFFINE_F13_INDEX] = leftW * rightX;</span>
+<span class="fc" id="L137">                values[AFFINE_F23_INDEX] = leftW * rightY;</span>
+<span class="fc" id="L138">                values[AFFINE_F31_INDEX] = leftX * rightW;</span>
+<span class="fc" id="L139">                values[AFFINE_F32_INDEX] = leftY * rightW;</span>
+<span class="fc" id="L140">                values[AFFINE_F33_INDEX] = leftW * rightW;</span>
+<span class="fc" id="L141">            });</span>
+<span class="fc" id="L142">            final var result = solveSingleNullSpace(a, points, v -&gt; {</span>
+<span class="fc" id="L143">                final var fundMatrix = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,</span>
+                        FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
+<span class="fc" id="L145">                fundMatrix.setElementAt(0, 2, v.getElementAt(AFFINE_F13_INDEX, AFFINE_NULL_SPACE_COLUMN));</span>
+<span class="fc" id="L146">                fundMatrix.setElementAt(1, 2, v.getElementAt(AFFINE_F23_INDEX, AFFINE_NULL_SPACE_COLUMN));</span>
+<span class="fc" id="L147">                fundMatrix.setElementAt(2, 0, v.getElementAt(AFFINE_F31_INDEX, AFFINE_NULL_SPACE_COLUMN));</span>
+<span class="fc" id="L148">                fundMatrix.setElementAt(2, 1, v.getElementAt(AFFINE_F32_INDEX, AFFINE_NULL_SPACE_COLUMN));</span>
+<span class="fc" id="L149">                fundMatrix.setElementAt(2, 2, v.getElementAt(AFFINE_F33_INDEX, AFFINE_NULL_SPACE_COLUMN));</span>
+<span class="fc" id="L150">                return fundMatrix;</span>
+            });
+
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L154">                listener.onEstimateEnd(this, result);</span>
+            }
+
+<span class="fc" id="L157">            return result;</span>
+
+<span class="nc" id="L159">        } catch (final InvalidFundamentalMatrixException | AlgebraException | NormalizerException e) {</span>
+<span class="nc" id="L160">            throw new FundamentalMatrixEstimatorException(e);</span>
+        } finally {
+<span class="fc" id="L162">            locked = false;</span>
+        }
+    }
+
+    /**
+     * Returns method of non-robust fundamental matrix estimator.
+     *
+     * @return method of fundamental matrix estimator.
+     */
+    @Override
+    public FundamentalMatrixEstimatorMethod getMethod() {
+<span class="fc" id="L173">        return FundamentalMatrixEstimatorMethod.AFFINE_ALGORITHM;</span>
+    }
+
+    /**
+     * Returns minimum number of matched pair of points required to start
+     * the estimation. This implementation requires a minimum of 4 points
+     *
+     * @return minimum number of matched pair of points required to start
+     * the estimation. Always returns 4.
+     */
+    @Override
+    public int getMinRequiredPoints() {
+<span class="fc" id="L185">        return MIN_REQUIRED_POINTS;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

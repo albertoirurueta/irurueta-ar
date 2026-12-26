@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BaseTwoViewsSparseReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BaseTwoViewsSparseReconstructor.java</span></div><h1>BaseTwoViewsSparseReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Base class in charge of estimating cameras and 3D reconstructed points from
+ * sparse image point correspondences in two views.
+ *
+ * @param &lt;C&gt; type of configuration.
+ * @param &lt;R&gt; type of re-constructor.
+ * @param &lt;L&gt; type of listener.
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public abstract class BaseTwoViewsSparseReconstructor&lt;
+        C extends BaseTwoViewsSparseReconstructorConfiguration&lt;C&gt;,
+        R extends BaseTwoViewsSparseReconstructor&lt;C, R, L&gt;,
+        L extends BaseTwoViewsSparseReconstructorListener&lt;R&gt;&gt;
+        extends CommonReconstructor&lt;C, L&gt; {
+    /**
+     * Number of views.
+     */
+    public static final int NUMBER_OF_VIEWS = 2;
+
+    /**
+     * Estimated fundamental matrix.
+     */
+    protected EstimatedFundamentalMatrix estimatedFundamentalMatrix;
+
+    /**
+     * Estimated first camera.
+     */
+    protected EstimatedCamera estimatedCamera1;
+
+    /**
+     * Estimated second camera.
+     */
+    protected EstimatedCamera estimatedCamera2;
+
+    /**
+     * Reconstructed 3D points.
+     */
+    protected List&lt;ReconstructedPoint3D&gt; reconstructedPoints;
+
+    /**
+     * Samples on first view.
+     */
+    private List&lt;Sample2D&gt; firstViewSamples;
+
+    /**
+     * Samples on last processed view (i.e. current view).
+     */
+    private List&lt;Sample2D&gt; currentViewSamples;
+
+    /**
+     * Matches between first and current view.
+     */
+<span class="fc" id="L76">    private final List&lt;MatchedSamples&gt; matches = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * ID of first view.
+     */
+    private int firstViewId;
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not provided.
+     */
+    protected BaseTwoViewsSparseReconstructor(final C configuration, final L listener) {
+<span class="fc" id="L91">        super(configuration, listener);</span>
+<span class="fc" id="L92">    }</span>
+
+    /**
+     * Gets estimated fundamental matrix.
+     *
+     * @return estimated fundamental matrix.
+     */
+    public EstimatedFundamentalMatrix getEstimatedFundamentalMatrix() {
+<span class="fc" id="L100">        return estimatedFundamentalMatrix;</span>
+    }
+
+    /**
+     * Gets estimated first camera.
+     *
+     * @return estimated first camera.
+     */
+    public EstimatedCamera getEstimatedCamera1() {
+<span class="fc" id="L109">        return estimatedCamera1;</span>
+    }
+
+    /**
+     * Gets estimated second camera.
+     *
+     * @return estimated second camera.
+     */
+    public EstimatedCamera getEstimatedCamera2() {
+<span class="fc" id="L118">        return estimatedCamera2;</span>
+    }
+
+    /**
+     * Gets reconstructed 3D points.
+     *
+     * @return reconstructed 3D points.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getReconstructedPoints() {
+<span class="fc" id="L127">        return reconstructedPoints;</span>
+    }
+
+    /**
+     * Process one view of all the available data during the reconstruction.
+     * This method can be called multiple times instead of {@link #start()} to build the reconstruction
+     * step by step, one view at a time.
+     *
+     * @return true if more views can be processed, false when reconstruction has finished.
+     */
+    public boolean processOneView() {
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        if (getViewCount() == 0) {</span>
+<span class="fc bfc" id="L139" title="All 2 branches covered.">            if (running) {</span>
+                // already started
+<span class="fc" id="L141">                return true;</span>
+            }
+
+<span class="fc" id="L144">            reset();</span>
+<span class="fc" id="L145">            running = true;</span>
+
+            //noinspection unchecked
+<span class="fc" id="L148">            listener.onStart((R) this);</span>
+        }
+
+        //noinspection unchecked
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (!listener.hasMoreViewsAvailable((R) this)) {</span>
+<span class="fc" id="L153">            return false;</span>
+        }
+
+<span class="fc" id="L156">        estimatedFundamentalMatrix = null;</span>
+<span class="fc" id="L157">        currentViewSamples = new ArrayList&lt;&gt;();</span>
+        //noinspection unchecked
+<span class="fc" id="L159">        listener.onRequestSamplesForCurrentView((R) this, getViewCount(), currentViewSamples);</span>
+
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        if (firstViewSamples == null) {</span>
+            // for first view we simply keep samples (if enough are provided)
+<span class="fc bfc" id="L163" title="All 2 branches covered.">            if (FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewSamples)) {</span>
+                //noinspection unchecked
+<span class="fc" id="L165">                listener.onSamplesAccepted((R) this, getViewCount(), currentViewSamples);</span>
+<span class="fc" id="L166">                firstViewSamples = currentViewSamples;</span>
+<span class="fc" id="L167">                firstViewId = getViewCount();</span>
+            }
+
+        } else {
+
+            // for second view, check that we have enough samples
+<span class="pc bpc" id="L173" title="1 of 2 branches missed.">            if (FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewSamples)) {</span>
+
+                // find matches
+<span class="fc" id="L176">                matches.clear();</span>
+                //noinspection unchecked
+<span class="fc" id="L178">                listener.onRequestMatches((R) this, firstViewSamples, currentViewSamples, firstViewId, getViewCount(),</span>
+                        matches);
+
+<span class="fc bfc" id="L181" title="All 2 branches covered.">                if (FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {</span>
+                    // if enough matches are retrieved, attempt to compute
+                    // fundamental matrix
+<span class="fc bfc" id="L184" title="All 2 branches covered.">                    if ((configuration.isGeneralSceneAllowed()</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">                            &amp;&amp; estimateFundamentalMatrix(matches, firstViewId, getViewCount()))</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">                            || (configuration.isPlanarSceneAllowed()</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">                            &amp;&amp; estimatePlanarFundamentalMatrix(matches, firstViewId, getViewCount()))) {</span>
+                        // fundamental matrix could be estimated
+                        //noinspection unchecked
+<span class="fc" id="L190">                        listener.onSamplesAccepted((R) this, getViewCount(), currentViewSamples);</span>
+<span class="fc" id="L191">                        final var secondViewId = getViewCount();</span>
+
+                        //noinspection unchecked
+<span class="fc" id="L194">                        listener.onFundamentalMatrixEstimated((R) this, estimatedFundamentalMatrix);</span>
+
+<span class="fc bfc" id="L196" title="All 2 branches covered.">                        if (estimateInitialCamerasAndPoints()) {</span>
+                            // cameras and points have been estimated
+                            //noinspection unchecked
+<span class="fc" id="L199">                            listener.onCamerasEstimated((R) this, firstViewId, secondViewId, estimatedCamera1,</span>
+                                    estimatedCamera2);
+                            //noinspection unchecked
+<span class="fc" id="L202">                            listener.onReconstructedPointsEstimated((R) this, matches, reconstructedPoints);</span>
+<span class="pc bpc" id="L203" title="1 of 2 branches missed.">                            if (postProcessOne()) {</span>
+                                //noinspection unchecked
+<span class="fc" id="L205">                                listener.onFinish((R) this);</span>
+<span class="fc" id="L206">                                running = false;</span>
+<span class="fc" id="L207">                                setFinished(true);</span>
+                            }
+                        } else {
+                            // initial cameras failed
+<span class="fc" id="L211">                            failed = true;</span>
+                            //noinspection unchecked
+<span class="fc" id="L213">                            listener.onFail((R) this);</span>
+                        }
+<span class="fc" id="L215">                    } else {</span>
+                        // estimation of fundamental matrix failed
+                        //noinspection unchecked
+<span class="fc" id="L218">                        listener.onSamplesRejected((R) this, getViewCount(), currentViewSamples);</span>
+                    }
+                }
+            }
+        }
+
+<span class="fc" id="L224">        addProcessedViews(1);</span>
+
+<span class="fc bfc" id="L226" title="All 2 branches covered.">        if (isCancelled()) {</span>
+            //noinspection unchecked
+<span class="fc" id="L228">            listener.onCancel((R) this);</span>
+        }
+
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        return !isFinished();</span>
+    }
+
+    /**
+     * Starts reconstruction of all available data to reconstruct the whole scene.
+     * If reconstruction has already started and is running, calling this method
+     * has no effect.
+     */
+    public void start() {
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        while (processOneView()) {</span>
+<span class="fc bfc" id="L241" title="All 2 branches covered.">            if (isCancelled()) {</span>
+<span class="fc" id="L242">                break;</span>
+            }
+        }
+<span class="fc" id="L245">    }</span>
+
+    /**
+     * Resets this instance so that a reconstruction can be started from the beginning without cancelling
+     * current one.
+     */
+    public void reset() {
+<span class="fc" id="L252">        firstViewSamples = currentViewSamples = null;</span>
+
+<span class="fc" id="L254">        resetState();</span>
+
+<span class="fc" id="L256">        estimatedFundamentalMatrix = null;</span>
+<span class="fc" id="L257">        estimatedCamera1 = estimatedCamera2 = null;</span>
+<span class="fc" id="L258">        reconstructedPoints = null;</span>
+
+<span class="fc" id="L260">    }</span>
+
+    /**
+     * Called when processing one frame is successfully finished. This can be done to estimate scale on
+     * those implementations where scale can be measured or is already known.
+     *
+     * @return true if post-processing succeeded, false otherwise.
+     */
+    protected abstract boolean postProcessOne();
+
+    /**
+     * Estimates fundamental matrix for provided newMatches, when 3D points lay in
+     * a general non-degenerate 3D configuration.
+     *
+     * @param newMatches pairs of newMatches to find fundamental matrix.
+     * @param viewId1 id of first view.
+     * @param viewId2 id of second view.
+     * @return true if estimation succeeded, false otherwise.
+     */
+    private boolean estimateFundamentalMatrix(final List&lt;MatchedSamples&gt; newMatches, final int viewId1,
+                                              final int viewId2) {
+<span class="fc" id="L281">        final var input = collectMatches(newMatches);</span>
+<span class="pc bpc" id="L282" title="1 of 2 branches missed.">        if (input == null) {</span>
+<span class="nc" id="L283">            return false;</span>
+        }
+
+<span class="fc" id="L286">        final var estimated = FundamentalMatrixEstimation.estimateGeneral(configuration, input, viewId1, viewId2);</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        if (estimated == null) {</span>
+<span class="fc" id="L288">            return false;</span>
+        }
+
+<span class="fc" id="L291">        estimatedFundamentalMatrix = estimated;</span>
+<span class="fc" id="L292">        return true;</span>
+    }
+
+    /**
+     * Estimates fundamental matrix for provided newMatches, when 3D points lay in
+     * a planar 3D scene.
+     *
+     * @param newMatches pairs of newMatches to find fundamental matrix.
+     * @param viewId1 id of first view.
+     * @param viewId2 id of second view.
+     * @return true if estimation succeeded, false otherwise.
+     */
+    private boolean estimatePlanarFundamentalMatrix(final List&lt;MatchedSamples&gt; newMatches, final int viewId1,
+                                                    final int viewId2) {
+<span class="fc" id="L306">        final var input = collectMatches(newMatches);</span>
+<span class="pc bpc" id="L307" title="1 of 2 branches missed.">        if (input == null) {</span>
+<span class="nc" id="L308">            return false;</span>
+        }
+
+<span class="fc" id="L311">        final var estimated = FundamentalMatrixEstimation.estimatePlanar(configuration, input, viewId1, viewId2,</span>
+<span class="fc" id="L312">                () -&gt; new PinholeCameraIntrinsicParameters[]{</span>
+<span class="fc" id="L313">                        configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic1()});</span>
+<span class="fc bfc" id="L314" title="All 2 branches covered.">        if (estimated == null) {</span>
+<span class="fc" id="L315">            return false;</span>
+        }
+
+<span class="fc" id="L318">        estimatedFundamentalMatrix = estimated;</span>
+<span class="fc" id="L319">        return true;</span>
+    }
+
+    /**
+     * Gathers the samples and points of provided newMatches.
+     *
+     * @param newMatches pairs of newMatches to find fundamental matrix.
+     * @return gathered data or null if it cannot be gathered.
+     */
+    private FundamentalMatrixEstimation.Input collectMatches(final List&lt;MatchedSamples&gt; newMatches) {
+        final double principalPointX;
+        final double principalPointY;
+<span class="fc bfc" id="L331" title="All 2 branches covered.">        if (FundamentalMatrixEstimation.isPrincipalPointUsed(configuration.getInitialCamerasEstimatorMethod())) {</span>
+<span class="fc" id="L332">            principalPointX = configuration.getPrincipalPointX();</span>
+<span class="fc" id="L333">            principalPointY = configuration.getPrincipalPointY();</span>
+        } else {
+<span class="fc" id="L335">            principalPointX = principalPointY = 0.0;</span>
+        }
+
+<span class="fc" id="L338">        return FundamentalMatrixEstimation.collectPairs(newMatches, principalPointX, principalPointY);</span>
+    }
+
+    /**
+     * Estimates initial cameras and reconstructed points.
+     *
+     * @return true if cameras and points could be estimated, false if something
+     * failed.
+     */
+    private boolean estimateInitialCamerasAndPoints() {
+<span class="fc" id="L348">        final var settings = new InitialCamerasEstimation.Settings(configuration.getInitialCamerasAspectRatio(),</span>
+<span class="fc" id="L349">                configuration.getPrincipalPointX(), configuration.getPrincipalPointY(),</span>
+<span class="fc" id="L350">                configuration.getInitialCamerasCorrectorType(),</span>
+<span class="fc" id="L351">                configuration.getInitialCamerasMarkValidTriangulatedPoints(),</span>
+<span class="fc" id="L352">                configuration.getDaqUseHomogeneousPointTriangulator());</span>
+<span class="fc" id="L353">        final var wiring = new InitialCamerasEstimation.Wiring(null, null, null);</span>
+<span class="fc bfc" id="L354" title="All 4 branches covered.">        final var result = switch (configuration.getInitialCamerasEstimatorMethod()) {</span>
+<span class="fc" id="L355">            case ESSENTIAL_MATRIX -&gt; InitialCamerasEstimation.estimateEssential(estimatedFundamentalMatrix,</span>
+<span class="fc" id="L356">                    configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic2(), settings, wiring);</span>
+            case DUAL_IMAGE_OF_ABSOLUTE_CONIC -&gt;
+<span class="fc" id="L358">                    InitialCamerasEstimation.estimateDIAC(estimatedFundamentalMatrix, settings, wiring);</span>
+            case DUAL_ABSOLUTE_QUADRIC -&gt;
+<span class="fc" id="L360">                    InitialCamerasEstimation.estimateDAQ(estimatedFundamentalMatrix, settings, wiring);</span>
+<span class="fc" id="L361">            default -&gt; InitialCamerasEstimation.estimateDAQAndEssential(estimatedFundamentalMatrix, settings,</span>
+                    wiring);
+        };
+<span class="fc bfc" id="L364" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L365">            return false;</span>
+        }
+
+<span class="fc" id="L368">        estimatedCamera1 = result.previousCamera();</span>
+<span class="fc" id="L369">        estimatedCamera2 = result.currentCamera();</span>
+<span class="fc" id="L370">        reconstructedPoints = result.points();</span>
+<span class="fc" id="L371">        return true;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

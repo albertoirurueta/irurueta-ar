@@ -1,0 +1,456 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BundleAdjusterConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BundleAdjusterConfiguration.java</span></div><h1>BundleAdjusterConfiguration.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+
+import java.io.Serializable;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Contains configuration of a bundle adjustment of cameras and 3D points.
+ */
+<span class="fc" id="L27">public final class BundleAdjusterConfiguration implements Serializable {</span>
+
+    /**
+     * Default value of maximum number of iterations of an adjustment.
+     */
+    public static final int DEFAULT_MAX_ITERATIONS = 100;
+
+    /**
+     * Default value of the tolerance on the reduced chi square used to decide convergence. A change smaller than
+     * {@code max(tolerance, tolerance * chiSquare)} is not significant.
+     */
+    public static final double DEFAULT_CONVERGENCE_TOLERANCE = 1e-9;
+
+    /**
+     * Default value of whether quality scores of samples are used to weigh them.
+     */
+    public static final boolean DEFAULT_QUALITY_SCORES_USED = false;
+
+    /**
+     * Default value of how intrinsic parameters of cameras are treated.
+     */
+<span class="fc" id="L48">    public static final BundleAdjusterIntrinsicsMode DEFAULT_INTRINSICS_MODE = BundleAdjusterIntrinsicsMode.FIXED;</span>
+
+    /**
+     * Default value of whether skewness is refined along with the other intrinsic parameters.
+     */
+    public static final boolean DEFAULT_SKEWNESS_REFINED = false;
+
+    /**
+     * Default value of whether outlier samples are left out of the adjustment.
+     */
+    public static final boolean DEFAULT_OUTLIERS_IGNORED = false;
+
+    /**
+     * Default value of factor determining how large the error of a sample must be to consider it an outlier.
+     */
+    public static final double DEFAULT_OUTLIER_FACTOR = 14.0;
+
+    /**
+     * Default value of maximum number of times the adjustment is repeated to leave outliers out.
+     */
+    public static final int DEFAULT_MAX_OUTLIER_REPETITIONS = 10;
+
+    /**
+     * Default value of whether covariances of cameras and points are computed and kept.
+     */
+    public static final boolean DEFAULT_COVARIANCES_KEPT = false;
+
+    /**
+     * Maximum number of iterations of an adjustment.
+     */
+<span class="fc" id="L78">    private int maxIterations = DEFAULT_MAX_ITERATIONS;</span>
+
+    /**
+     * Tolerance on the reduced chi square used to decide convergence: absolute, in squared pixels, while the reduced
+     * chi square is below 1, and relative to it above.
+     */
+<span class="fc" id="L84">    private double convergenceTolerance = DEFAULT_CONVERGENCE_TOLERANCE;</span>
+
+    /**
+     * Whether quality scores of samples are used to weigh them.
+     */
+<span class="fc" id="L89">    private boolean qualityScoresUsed = DEFAULT_QUALITY_SCORES_USED;</span>
+
+    /**
+     * How intrinsic parameters of cameras are treated.
+     */
+<span class="fc" id="L94">    private BundleAdjusterIntrinsicsMode intrinsicsMode = DEFAULT_INTRINSICS_MODE;</span>
+
+    /**
+     * Whether skewness is refined along with the other intrinsic parameters.
+     */
+<span class="fc" id="L99">    private boolean skewnessRefined = DEFAULT_SKEWNESS_REFINED;</span>
+
+    /**
+     * Initial intrinsic parameters, only used in {@link BundleAdjusterIntrinsicsMode#SHARED} mode.
+     */
+    private PinholeCameraIntrinsicParameters initialIntrinsics;
+
+    /**
+     * Whether outlier samples are left out of the adjustment.
+     */
+<span class="fc" id="L109">    private boolean outliersIgnored = DEFAULT_OUTLIERS_IGNORED;</span>
+
+    /**
+     * Factor determining how large the error of a sample must be to consider it an outlier.
+     */
+<span class="fc" id="L114">    private double outlierFactor = DEFAULT_OUTLIER_FACTOR;</span>
+
+    /**
+     * Maximum number of times the adjustment is repeated to leave outliers out.
+     */
+<span class="fc" id="L119">    private int maxOutlierRepetitions = DEFAULT_MAX_OUTLIER_REPETITIONS;</span>
+
+    /**
+     * Whether covariances of cameras and points are computed and kept.
+     */
+<span class="fc" id="L124">    private boolean covariancesKept = DEFAULT_COVARIANCES_KEPT;</span>
+
+    /**
+     * Ids of the views whose cameras are held during the adjustment.
+     */
+<span class="fc" id="L129">    private Set&lt;Integer&gt; heldViewIds = Set.of();</span>
+
+    /**
+     * Positions in the input of the points held during the adjustment.
+     */
+<span class="fc" id="L134">    private Set&lt;Integer&gt; heldPoints = Set.of();</span>
+
+    /**
+     * Creates a configuration with default values.
+     *
+     * @return configuration instance.
+     */
+    public static BundleAdjusterConfiguration make() {
+<span class="fc" id="L142">        return new BundleAdjusterConfiguration();</span>
+    }
+
+    /**
+     * Creates a copy of this configuration having every option with the same value.
+     * &lt;p&gt;
+     * Changing options of either instance does not affect the other one. Initial intrinsic parameters are kept by
+     * reference, as done by {@link #setInitialIntrinsics(PinholeCameraIntrinsicParameters)}, hence both instances share
+     * them.
+     *
+     * @return a new configuration with the same options.
+     */
+    public BundleAdjusterConfiguration copy() {
+<span class="fc" id="L155">        final var result = new BundleAdjusterConfiguration();</span>
+<span class="fc" id="L156">        result.maxIterations = maxIterations;</span>
+<span class="fc" id="L157">        result.convergenceTolerance = convergenceTolerance;</span>
+<span class="fc" id="L158">        result.qualityScoresUsed = qualityScoresUsed;</span>
+<span class="fc" id="L159">        result.intrinsicsMode = intrinsicsMode;</span>
+<span class="fc" id="L160">        result.skewnessRefined = skewnessRefined;</span>
+<span class="fc" id="L161">        result.initialIntrinsics = initialIntrinsics;</span>
+<span class="fc" id="L162">        result.outliersIgnored = outliersIgnored;</span>
+<span class="fc" id="L163">        result.outlierFactor = outlierFactor;</span>
+<span class="fc" id="L164">        result.maxOutlierRepetitions = maxOutlierRepetitions;</span>
+<span class="fc" id="L165">        result.covariancesKept = covariancesKept;</span>
+        // held sets are unmodifiable, so they can be shared
+<span class="fc" id="L167">        result.heldViewIds = heldViewIds;</span>
+<span class="fc" id="L168">        result.heldPoints = heldPoints;</span>
+<span class="fc" id="L169">        return result;</span>
+    }
+
+    /**
+     * Gets maximum number of iterations of an adjustment.
+     *
+     * @return maximum number of iterations of an adjustment.
+     */
+    public int getMaxIterations() {
+<span class="fc" id="L178">        return maxIterations;</span>
+    }
+
+    /**
+     * Sets maximum number of iterations of an adjustment.
+     * Must be 1 or greater.
+     *
+     * @param maxIterations maximum number of iterations of an adjustment.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if it is less than 1.
+     */
+    public BundleAdjusterConfiguration setMaxIterations(final int maxIterations) {
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (maxIterations &lt; 1) {</span>
+<span class="fc" id="L191">            throw new IllegalArgumentException(&quot;maxIterations must be 1 or greater&quot;);</span>
+        }
+<span class="fc" id="L193">        this.maxIterations = maxIterations;</span>
+<span class="fc" id="L194">        return this;</span>
+    }
+
+    /**
+     * Gets tolerance on the reduced chi square used to decide convergence: absolute, in squared pixels, while the
+     * reduced chi square is below 1, and relative to it above.
+     *
+     * @return tolerance on the reduced chi square used to decide convergence.
+     */
+    public double getConvergenceTolerance() {
+<span class="fc" id="L204">        return convergenceTolerance;</span>
+    }
+
+    /**
+     * Sets tolerance on the reduced chi square used to decide convergence: absolute, in squared pixels, while the
+     * reduced chi square is below 1, and relative to it above.
+     * Must be greater than 0.
+     *
+     * @param convergenceTolerance tolerance on the reduced chi square used to decide convergence.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if it is not greater than 0.
+     */
+    public BundleAdjusterConfiguration setConvergenceTolerance(final double convergenceTolerance) {
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        if (!(convergenceTolerance &gt; 0.0)) {</span>
+<span class="fc" id="L218">            throw new IllegalArgumentException(&quot;convergenceTolerance must be greater than 0&quot;);</span>
+        }
+<span class="fc" id="L220">        this.convergenceTolerance = convergenceTolerance;</span>
+<span class="fc" id="L221">        return this;</span>
+    }
+
+    /**
+     * Gets whether quality scores of samples are used to weigh them.
+     *
+     * @return whether quality scores of samples are used to weigh them.
+     */
+    public boolean isQualityScoresUsed() {
+<span class="fc" id="L230">        return qualityScoresUsed;</span>
+    }
+
+    /**
+     * Sets whether quality scores of samples are used to weigh them.
+     *
+     * @param qualityScoresUsed whether quality scores of samples are used to weigh them.
+     * @return this instance so that methods can be easily chained.
+     */
+    public BundleAdjusterConfiguration setQualityScoresUsed(final boolean qualityScoresUsed) {
+<span class="fc" id="L240">        this.qualityScoresUsed = qualityScoresUsed;</span>
+<span class="fc" id="L241">        return this;</span>
+    }
+
+    /**
+     * Gets how intrinsic parameters of cameras are treated.
+     *
+     * @return how intrinsic parameters of cameras are treated.
+     */
+    public BundleAdjusterIntrinsicsMode getIntrinsicsMode() {
+<span class="fc" id="L250">        return intrinsicsMode;</span>
+    }
+
+    /**
+     * Sets how intrinsic parameters of cameras are treated.
+     * Must not be {@code null}.
+     *
+     * @param intrinsicsMode how intrinsic parameters of cameras are treated.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if it is {@code null}.
+     */
+    public BundleAdjusterConfiguration setIntrinsicsMode(final BundleAdjusterIntrinsicsMode intrinsicsMode) {
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        if (intrinsicsMode == null) {</span>
+<span class="fc" id="L263">            throw new IllegalArgumentException(&quot;intrinsicsMode must not be null&quot;);</span>
+        }
+<span class="fc" id="L265">        this.intrinsicsMode = intrinsicsMode;</span>
+<span class="fc" id="L266">        return this;</span>
+    }
+
+    /**
+     * Gets whether skewness is refined along with the other intrinsic parameters.
+     *
+     * @return whether skewness is refined along with the other intrinsic parameters.
+     */
+    public boolean isSkewnessRefined() {
+<span class="fc" id="L275">        return skewnessRefined;</span>
+    }
+
+    /**
+     * Sets whether skewness is refined along with the other intrinsic parameters.
+     *
+     * @param skewnessRefined whether skewness is refined along with the other intrinsic parameters.
+     * @return this instance so that methods can be easily chained.
+     */
+    public BundleAdjusterConfiguration setSkewnessRefined(final boolean skewnessRefined) {
+<span class="fc" id="L285">        this.skewnessRefined = skewnessRefined;</span>
+<span class="fc" id="L286">        return this;</span>
+    }
+
+    /**
+     * Gets initial intrinsic parameters, only used in {@link BundleAdjusterIntrinsicsMode#SHARED} mode.
+     *
+     * @return initial intrinsic parameters, only used in {@link BundleAdjusterIntrinsicsMode#SHARED} mode, or
+     * {@code null} if not set.
+     */
+    public PinholeCameraIntrinsicParameters getInitialIntrinsics() {
+<span class="fc" id="L296">        return initialIntrinsics;</span>
+    }
+
+    /**
+     * Sets initial intrinsic parameters, only used in {@link BundleAdjusterIntrinsicsMode#SHARED} mode.
+     * It can be {@code null}. The instance is kept by reference.
+     *
+     * @param initialIntrinsics initial intrinsic parameters, only used in {@link
+     * BundleAdjusterIntrinsicsMode#SHARED} mode.
+     * @return this instance so that methods can be easily chained.
+     */
+    public BundleAdjusterConfiguration setInitialIntrinsics(final PinholeCameraIntrinsicParameters initialIntrinsics) {
+<span class="fc" id="L308">        this.initialIntrinsics = initialIntrinsics;</span>
+<span class="fc" id="L309">        return this;</span>
+    }
+
+    /**
+     * Gets whether outlier samples are left out of the adjustment.
+     *
+     * @return whether outlier samples are left out of the adjustment.
+     */
+    public boolean isOutliersIgnored() {
+<span class="fc" id="L318">        return outliersIgnored;</span>
+    }
+
+    /**
+     * Sets whether outlier samples are left out of the adjustment.
+     *
+     * @param outliersIgnored whether outlier samples are left out of the adjustment.
+     * @return this instance so that methods can be easily chained.
+     */
+    public BundleAdjusterConfiguration setOutliersIgnored(final boolean outliersIgnored) {
+<span class="fc" id="L328">        this.outliersIgnored = outliersIgnored;</span>
+<span class="fc" id="L329">        return this;</span>
+    }
+
+    /**
+     * Gets factor determining how large the error of a sample must be to consider it an outlier.
+     *
+     * @return factor determining how large the error of a sample must be to consider it an outlier.
+     */
+    public double getOutlierFactor() {
+<span class="fc" id="L338">        return outlierFactor;</span>
+    }
+
+    /**
+     * Sets factor determining how large the error of a sample must be to consider it an outlier.
+     * Must be greater than 0.
+     *
+     * @param outlierFactor factor determining how large the error of a sample must be to consider it an
+     * outlier.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if it is not greater than 0.
+     */
+    public BundleAdjusterConfiguration setOutlierFactor(final double outlierFactor) {
+<span class="fc bfc" id="L351" title="All 2 branches covered.">        if (!(outlierFactor &gt; 0.0)) {</span>
+<span class="fc" id="L352">            throw new IllegalArgumentException(&quot;outlierFactor must be greater than 0&quot;);</span>
+        }
+<span class="fc" id="L354">        this.outlierFactor = outlierFactor;</span>
+<span class="fc" id="L355">        return this;</span>
+    }
+
+    /**
+     * Gets maximum number of times the adjustment is repeated to leave outliers out.
+     *
+     * @return maximum number of times the adjustment is repeated to leave outliers out.
+     */
+    public int getMaxOutlierRepetitions() {
+<span class="fc" id="L364">        return maxOutlierRepetitions;</span>
+    }
+
+    /**
+     * Sets maximum number of times the adjustment is repeated to leave outliers out.
+     * Must be 1 or greater.
+     *
+     * @param maxOutlierRepetitions maximum number of times the adjustment is repeated to leave outliers out.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if it is less than 1.
+     */
+    public BundleAdjusterConfiguration setMaxOutlierRepetitions(final int maxOutlierRepetitions) {
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        if (maxOutlierRepetitions &lt; 1) {</span>
+<span class="fc" id="L377">            throw new IllegalArgumentException(&quot;maxOutlierRepetitions must be 1 or greater&quot;);</span>
+        }
+<span class="fc" id="L379">        this.maxOutlierRepetitions = maxOutlierRepetitions;</span>
+<span class="fc" id="L380">        return this;</span>
+    }
+
+    /**
+     * Gets whether covariances of cameras and points are computed and kept.
+     *
+     * @return whether covariances of cameras and points are computed and kept.
+     */
+    public boolean isCovariancesKept() {
+<span class="fc" id="L389">        return covariancesKept;</span>
+    }
+
+    /**
+     * Sets whether covariances of cameras and points are computed and kept.
+     *
+     * @param covariancesKept whether covariances of cameras and points are computed and kept.
+     * @return this instance so that methods can be easily chained.
+     */
+    public BundleAdjusterConfiguration setCovariancesKept(final boolean covariancesKept) {
+<span class="fc" id="L399">        this.covariancesKept = covariancesKept;</span>
+<span class="fc" id="L400">        return this;</span>
+    }
+
+    /**
+     * Gets ids of the views whose cameras are held during the adjustment.
+     *
+     * @return unmodifiable set with ids of the views whose cameras are held during the adjustment, empty by
+     * default.
+     */
+    public Set&lt;Integer&gt; getHeldViewIds() {
+<span class="fc" id="L410">        return heldViewIds;</span>
+    }
+
+    /**
+     * Sets ids of the views whose cameras are held during the adjustment.
+     * The set is copied, and must not be {@code null} nor contain {@code null} elements.
+     *
+     * @param heldViewIds ids of the views whose cameras are held during the adjustment.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if the set is {@code null} or contains a {@code null} element.
+     */
+    public BundleAdjusterConfiguration setHeldViewIds(final Set&lt;Integer&gt; heldViewIds) {
+<span class="fc bfc" id="L422" title="All 4 branches covered.">        if (heldViewIds == null || heldViewIds.stream().anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L423">            throw new IllegalArgumentException(&quot;heldViewIds must not be null nor contain null elements&quot;);</span>
+        }
+<span class="fc" id="L425">        this.heldViewIds = Set.copyOf(heldViewIds);</span>
+<span class="fc" id="L426">        return this;</span>
+    }
+
+    /**
+     * Gets positions in the input of the points held during the adjustment.
+     *
+     * @return unmodifiable set with positions in the input of the points held during the adjustment, empty by
+     * default.
+     */
+    public Set&lt;Integer&gt; getHeldPoints() {
+<span class="fc" id="L436">        return heldPoints;</span>
+    }
+
+    /**
+     * Sets positions in the input of the points held during the adjustment.
+     * The set is copied, and must not be {@code null} nor contain {@code null} or negative elements.
+     *
+     * @param heldPoints positions in the input of the points held during the adjustment.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if the set is {@code null} or contains a {@code null} or negative
+     * element.
+     */
+    public BundleAdjusterConfiguration setHeldPoints(final Set&lt;Integer&gt; heldPoints) {
+<span class="fc bfc" id="L449" title="All 8 branches covered.">        if (heldPoints == null || heldPoints.stream().anyMatch(position -&gt; position == null || position &lt; 0)) {</span>
+<span class="fc" id="L450">            throw new IllegalArgumentException(&quot;heldPoints must not be null nor contain null or negative elements&quot;);</span>
+        }
+<span class="fc" id="L452">        this.heldPoints = Set.copyOf(heldPoints);</span>
+<span class="fc" id="L453">        return this;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

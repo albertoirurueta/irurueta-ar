@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GuardedReconstructionStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">GuardedReconstructionStorage.java</span></div><h1>GuardedReconstructionStorage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * Decorator of a {@link ReconstructionStorage}, through which the sparse re-constructors access their storage.
+ * &lt;p&gt;
+ * Any {@link RuntimeException} thrown by the wrapped storage is turned into a {@link ReconstructionStorageException},
+ * and the first one is remembered until the storage is cleared. This way a storage failure is noticed even if the code
+ * that accessed the storage hides the exception.
+ */
+final class GuardedReconstructionStorage implements ReconstructionStorage {
+
+    /**
+     * Wrapped storage.
+     */
+    private final ReconstructionStorage storage;
+
+    /**
+     * First failure of the wrapped storage since the last time it was cleared, or null if there is none.
+     */
+    private ReconstructionStorageException failure;
+
+    /**
+     * Constructor.
+     *
+     * @param storage storage to be wrapped.
+     */
+<span class="fc" id="L45">    GuardedReconstructionStorage(final ReconstructionStorage storage) {</span>
+<span class="fc" id="L46">        this.storage = storage;</span>
+<span class="fc" id="L47">    }</span>
+
+    @Override
+    public void putCamera(final EstimatedCamera camera) {
+<span class="fc" id="L51">        run(() -&gt; storage.putCamera(camera));</span>
+<span class="fc" id="L52">    }</span>
+
+    @Override
+    public EstimatedCamera getCamera(final int viewId) {
+<span class="fc" id="L56">        return call(() -&gt; storage.getCamera(viewId));</span>
+    }
+
+    @Override
+    public List&lt;Integer&gt; getViewIds() {
+<span class="fc" id="L61">        return call(storage::getViewIds);</span>
+    }
+
+    @Override
+    public void putPoints(final List&lt;ReconstructedPoint3D&gt; points) {
+<span class="fc" id="L66">        run(() -&gt; storage.putPoints(points));</span>
+<span class="fc" id="L67">    }</span>
+
+    @Override
+    public void removePoint(final String pointId) {
+<span class="fc" id="L71">        run(() -&gt; storage.removePoint(pointId));</span>
+<span class="fc" id="L72">    }</span>
+
+    @Override
+    public List&lt;String&gt; getPointIds() {
+<span class="fc" id="L76">        return call(storage::getPointIds);</span>
+    }
+
+    @Override
+    public List&lt;ReconstructedPoint3D&gt; getPoints(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L81">        return call(() -&gt; storage.getPoints(pointIds));</span>
+    }
+
+    @Override
+    public void putSamples(final List&lt;Sample2D&gt; samples) {
+<span class="fc" id="L86">        run(() -&gt; storage.putSamples(samples));</span>
+<span class="fc" id="L87">    }</span>
+
+    @Override
+    public Sample2D getSample(final int viewId, final String sampleId) {
+<span class="fc" id="L91">        return call(() -&gt; storage.getSample(viewId, sampleId));</span>
+    }
+
+    @Override
+    public List&lt;Sample2D&gt; getViewSamples(final int viewId) {
+<span class="fc" id="L96">        return call(() -&gt; storage.getViewSamples(viewId));</span>
+    }
+
+    @Override
+    public List&lt;List&lt;Sample2D&gt;&gt; getPointSamples(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L101">        return call(() -&gt; storage.getPointSamples(pointIds));</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     * The remembered failure is forgotten before clearing the wrapped storage.
+     */
+    @Override
+    public void clear() {
+<span class="fc" id="L110">        failure = null;</span>
+<span class="fc" id="L111">        run(storage::clear);</span>
+<span class="fc" id="L112">    }</span>
+
+    @Override
+    public void close() {
+<span class="fc" id="L116">        run(storage::close);</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Gets the first failure of the wrapped storage since the last time it was cleared.
+     *
+     * @return the first failure, or null if there is none.
+     */
+    ReconstructionStorageException getFailure() {
+<span class="fc" id="L125">        return failure;</span>
+    }
+
+    /**
+     * Executes an operation of the wrapped storage that returns no value.
+     *
+     * @param operation operation to be executed.
+     * @throws ReconstructionStorageException if the operation fails.
+     */
+    private void run(final Runnable operation) {
+<span class="fc" id="L135">        call(() -&gt; {</span>
+<span class="fc" id="L136">            operation.run();</span>
+<span class="fc" id="L137">            return null;</span>
+        });
+<span class="fc" id="L139">    }</span>
+
+    /**
+     * Executes an operation of the wrapped storage.
+     *
+     * @param &lt;T&gt;       type of the result.
+     * @param operation operation to be executed.
+     * @return result of the operation.
+     * @throws ReconstructionStorageException if the operation fails.
+     */
+    private &lt;T&gt; T call(final Supplier&lt;T&gt; operation) {
+        try {
+<span class="fc" id="L151">            return operation.get();</span>
+<span class="fc" id="L152">        } catch (final RuntimeException e) {</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            final var exception = e instanceof ReconstructionStorageException storageException</span>
+<span class="fc" id="L154">                    ? storageException</span>
+<span class="fc" id="L155">                    : new ReconstructionStorageException(e);</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">            if (failure == null) {</span>
+<span class="fc" id="L157">                failure = exception;</span>
+            }
+<span class="fc" id="L159">            throw exception;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

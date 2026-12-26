@@ -1,0 +1,606 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ImageOfAbsoluteConicRobustEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">ImageOfAbsoluteConicRobustEstimator.java</span></div><h1>ImageOfAbsoluteConicRobustEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.ArrayUtils;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.calibration.ImageOfAbsoluteConic;
+import com.irurueta.geometry.ProjectiveTransformation2D;
+import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.List;
+
+/**
+ * This is an abstract class for algorithms to robustly find the best
+ * ImageOfAbsoluteConic (IAC) for provided collection of 2D homographies.
+ * Implementions of this class should be able to detect and discard outliers
+ * in order to find the best solution.
+ */
+public abstract class ImageOfAbsoluteConicRobustEstimator
+        extends RobustEstimatorBase&lt;ImageOfAbsoluteConicRobustEstimatorListener&gt; {
+    /**
+     * Default robust estimator method when none is provided.
+     * In general for IAC estimation is best to use PROSAC or RANSAC than
+     * any other method, as it provides more robust results.
+     */
+<span class="fc" id="L44">    public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.PROSAC;</span>
+
+    /**
+     * Factor to compute the mean of the two errors of a homography.
+     */
+    private static final double MEAN_FACTOR = 0.5;
+
+    /**
+     * Homographies to estimate image of absolute conic (IAC).
+     */
+    protected List&lt;Transformation2D&gt; homographies;
+
+    /**
+     * Internal non-robust estimator of IAC.
+     */
+    protected final LMSEImageOfAbsoluteConicEstimator iacEstimator;
+
+    // internal members to compute residuals
+
+    /**
+     * IAC matrix for one iteration of the robust estimator.
+     * This is used during residuals estimation.
+     * This instance is reused for performance reasons.
+     */
+    private Matrix iacMatrix;
+
+    /**
+     * Matrix representation of an homography.
+     * This is used during residuals estimation.
+     * This instance is reused for performance reasons.
+     */
+    private Matrix homMatrix;
+
+    /**
+     * Sub-matrix of homography used as the left term on a matrix multiplication.
+     * This is used during residuals estimation.
+     * This instance is reused for performance reasons.
+     */
+    private double[] subMatrixLeft;
+
+    /**
+     * Sub-matrix of homography used as the right term on a matrix
+     * multiplication.
+     * This is used during residuals estimation.
+     * This instance is reused for performance reasons.
+     */
+    private Matrix subMatrixRight;
+
+    /**
+     * Product multiplication of IAC by the right term.
+     * This is used during residuals estimation.
+     * This instance is reused for performance reasons.
+     */
+    private Matrix mult1;
+
+    /**
+     * Constructor.
+     */
+    protected ImageOfAbsoluteConicRobustEstimator() {
+<span class="fc" id="L103">        super();</span>
+<span class="fc" id="L104">        iacEstimator = new LMSEImageOfAbsoluteConicEstimator();</span>
+<span class="fc" id="L105">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of events such as when
+     *                 estimation starts, ends or its progress significantly changes.
+     */
+    protected ImageOfAbsoluteConicRobustEstimator(final ImageOfAbsoluteConicRobustEstimatorListener listener) {
+<span class="fc" id="L114">        this();</span>
+<span class="fc" id="L115">        this.listener = listener;</span>
+<span class="fc" id="L116">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param homographies list of homographies (2D transformations) used to
+     *                     estimate the image of absolute conic (IAC), which can be used to obtain
+     *                     pinhole camera intrinsic parameters.
+     * @throws IllegalArgumentException if not enough homographies are provided
+     *                                  for default settings. Hence, at least 1 homography must be provided.
+     */
+    protected ImageOfAbsoluteConicRobustEstimator(final List&lt;Transformation2D&gt; homographies) {
+<span class="fc" id="L128">        this();</span>
+<span class="fc" id="L129">        internalSetHomographies(homographies);</span>
+<span class="fc" id="L130">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param homographies list of homographies (2D transformations) used to
+     *                     estimate the image of absolute conic (IAC), which can be used to obtain
+     *                     pinhole camera intrinsic parameters.
+     * @param listener     listener to be notified of events such as when estimation
+     *                     starts, ends or estimation progress changes.
+     * @throws IllegalArgumentException if not enough homographies are provided
+     *                                  for default settings. Hence, at least 1 homography must be provided.
+     */
+    protected ImageOfAbsoluteConicRobustEstimator(
+            final List&lt;Transformation2D&gt; homographies, final ImageOfAbsoluteConicRobustEstimatorListener listener) {
+<span class="fc" id="L145">        this(listener);</span>
+<span class="fc" id="L146">        internalSetHomographies(homographies);</span>
+<span class="fc" id="L147">    }</span>
+
+    /**
+     * Returns boolean indicating whether camera skewness is assumed to be zero
+     * or not.
+     * Skewness determines whether LCD sensor cells are properly aligned or not,
+     * where zero indicates perfect alignment.
+     * Typically, skewness is a value equal or very close to zero.
+     *
+     * @return true if camera skewness is assumed to be zero, otherwise camera
+     * skewness is estimated.
+     */
+    public boolean isZeroSkewness() {
+<span class="fc" id="L160">        return iacEstimator.isZeroSkewness();</span>
+    }
+
+    /**
+     * Sets boolean indicating whether camera skewness is assumed to be zero or
+     * not.
+     * Skewness determines whether LCD sensor cells are properly aligned or not,
+     * where zero indicates perfect alignment.
+     * Typically, skewness is a value equal or very close to zero.
+     *
+     * @param zeroSkewness true if camera skewness is assumed to be zero,
+     *                     otherwise camera skewness is estimated.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setZeroSkewness(final boolean zeroSkewness) throws LockedException {
+<span class="fc" id="L175">        checkNotLocked();</span>
+<span class="fc" id="L176">        iacEstimator.setZeroSkewness(zeroSkewness);</span>
+<span class="fc" id="L177">    }</span>
+
+    /**
+     * Returns boolean indicating whether principal point is assumed to be at
+     * origin of coordinates or not.
+     * Typically principal point is located at image center (origin of
+     * coordinates), and usually matches the center of radial distortion if
+     * it is taken into account.
+     *
+     * @return true if principal point is assumed to be at origin of
+     * coordinates, false if principal point must be estimated.
+     */
+    public boolean isPrincipalPointAtOrigin() {
+<span class="fc" id="L190">        return iacEstimator.isPrincipalPointAtOrigin();</span>
+    }
+
+    /**
+     * Sets boolean indicating whether principal point is assumed to be at
+     * origin of coordinates or not.
+     * Typically principal point is located at image center (origin of
+     * coordinates), and usually matches the center of radial distortion if it
+     * is taken into account.
+     *
+     * @param principalPointAtOrigin true if principal point is assumed to bet
+     *                               at origin of coordinates, false if principal point must be estimated
+     * @throws LockedException if estimator is locked.
+     */
+    public void setPrincipalPointAtOrigin(final boolean principalPointAtOrigin) throws LockedException {
+<span class="fc" id="L205">        checkNotLocked();</span>
+<span class="fc" id="L206">        iacEstimator.setPrincipalPointAtOrigin(principalPointAtOrigin);</span>
+<span class="fc" id="L207">    }</span>
+
+    /**
+     * Returns boolean indicating whether aspect ratio of focal distances (i.e.
+     * vertical focal distance divided by horizontal focal distance) is known or
+     * not.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
+     * ratio of focal distances is known and equal to 1.
+     * This value is only taken into account if skewness is assumed to be zero,
+     * otherwise it is ignored.
+     *
+     * @return true if focal distance aspect ratio is known, false otherwise.
+     */
+    public boolean isFocalDistanceAspectRatioKnown() {
+<span class="fc" id="L222">        return iacEstimator.isFocalDistanceAspectRatioKnown();</span>
+    }
+
+    /**
+     * Sets boolean indicating whether aspect ratio of focal distances (i.e.
+     * vertical focal distance divided by horizontal focal distance) is known or
+     * not.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
+     * ratio of focal distances is known and equal to 1.
+     * This value is only taken into account if skewness is assumed to be zero,
+     * otherwise it is ignored.
+     *
+     * @param focalDistanceAspectRatioKnown true if focal distance aspect ratio
+     *                                      is known, false otherwise.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setFocalDistanceAspectRatioKnown(final boolean focalDistanceAspectRatioKnown) throws LockedException {
+<span class="fc" id="L240">        checkNotLocked();</span>
+<span class="fc" id="L241">        iacEstimator.setFocalDistanceAspectRatioKnown(focalDistanceAspectRatioKnown);</span>
+<span class="fc" id="L242">    }</span>
+
+    /**
+     * Returns aspect ratio of focal distances (i.e. vertical focal distance
+     * divided by horizontal focal distance).
+     * This value is only taken into account if skewness is assumed to be zero
+     * and focal distance aspect ratio is marked as known, otherwise it is
+     * ignored.
+     * By default, this is 1.0, since it is taken into account that typically
+     * LCD sensor cells are square and hence aspect ratio focal distances is
+     * known and equal to 1.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio.
+     * Notice that a negative aspect ratio indicates that vertical axis is
+     * reversed. This can be useful in some situations where image vertical
+     * coordinates are reversed respect to the physical world (i.e. in computer
+     * graphics typically image vertical coordinates go downwards, while in
+     * physical world they go upwards).
+     *
+     * @return aspect ratio of focal distances.
+     */
+    public double getFocalDistanceAspectRatio() {
+<span class="fc" id="L264">        return iacEstimator.getFocalDistanceAspectRatio();</span>
+    }
+
+    /**
+     * Sets aspect ratio of focal distances (i.e. vertical focal distance
+     * divided by horizontal focal distance).
+     * This value is only taken into account if skewness is assumed to be zero
+     * and focal distance aspect ratio is marked as known, otherwise it is
+     * ignored.
+     * By default, this is 1.0, since it is taken into account that typically
+     * LCD sensor cells are square and hence aspect ratio focal distances is
+     * known and equal to 1.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio.
+     * Notice that a negative aspect ratio indicates that vertical axis is
+     * reversed. This can be useful in some situations where image vertical
+     * coordinates are reversed respect to the physical world (i.e. in computer
+     * graphics typically image vertical coordinates go downwards, while in
+     * physical world they go upwards).
+     *
+     * @param focalDistanceAspectRatio aspect ratio of focal distances to be set
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if focal distance aspect ratio is too
+     *                                  close to zero, as it might produce numerical instabilities.
+     */
+    public void setFocalDistanceAspectRatio(final double focalDistanceAspectRatio) throws LockedException {
+<span class="fc" id="L290">        checkNotLocked();</span>
+<span class="fc" id="L291">        iacEstimator.setFocalDistanceAspectRatio(focalDistanceAspectRatio);</span>
+<span class="fc" id="L292">    }</span>
+
+    /**
+     * Gets list of homographies to estimate IAC.
+     *
+     * @return list of homographies to estimate IAC.
+     */
+    public List&lt;Transformation2D&gt; getHomographies() {
+<span class="fc" id="L300">        return homographies;</span>
+    }
+
+    /**
+     * Sets list of homographies to estimate IAC.
+     *
+     * @param homographies list of homographies to estimate IAC.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if provided list of homographies does
+     *                                  not contain enough elements to estimate the DIAC using current
+     *                                  settings.
+     */
+    public void setHomographies(final List&lt;Transformation2D&gt; homographies) throws LockedException {
+<span class="fc" id="L313">        checkNotLocked();</span>
+<span class="fc" id="L314">        internalSetHomographies(homographies);</span>
+<span class="fc" id="L315">    }</span>
+
+    /**
+     * Returns minimum number of required homographies needed to estimate the
+     * Imag eof Absolute Conic (IAC).
+     * If no constraints are imposed, then at least 3 homographies are required.
+     * For each constraint imposed, one less equation will be required, hence
+     * if skewness is assumed to be known (by using its typical value of zero),
+     * then only 4 equations will be needed.
+     * If also the horizontal and vertical coordinates of the principal point
+     * are assumed to be known (by being placed at the 2D origin of coordinates,
+     * which is a typical value), then only 2 equations will be needed
+     * (1 homography).
+     *
+     * @return minimum number of required homographies required to estimate the
+     * IAC.
+     */
+    public int getMinNumberOfRequiredHomographies() {
+<span class="fc" id="L333">        return iacEstimator.getMinNumberOfRequiredHomographies();</span>
+    }
+
+    /**
+     * Returns value indicating whether required data has been provided so that
+     * IAC estimation can start.
+     * If true, estimator is ready to compute the IAC, otherwise more data needs
+     * to be provided.
+     *
+     * @return true if estimator is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="pc bpc" id="L346" title="1 of 4 branches missed.">        return homographies != null &amp;&amp; homographies.size() &gt;= getMinNumberOfRequiredHomographies();</span>
+    }
+
+    /**
+     * Returns quality scores corresponding to each homography.
+     * The larger the score value the better the quality of the homography.
+     * This implementation always returns null.
+     * Subclasses using quality scores must implement proper behaviour.
+     *
+     * @return quality scores corresponding to each homography.
+     */
+    public double[] getQualityScores() {
+<span class="fc" id="L358">        return null;</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each homography.
+     * The larger the score value the better the quality of the homography.
+     * This implementation makes no action.
+     * Subclasses using quality scores must implement proper behaviour.
+     *
+     * @param qualityScores quality scores corresponding to each homography.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than minimum required number of homographies.
+     */
+    public void setQualityScores(final double[] qualityScores) throws LockedException {
+<span class="fc" id="L374">    }</span>
+
+    /**
+     * Estimates Image of Absolute Conic (IAC).
+     *
+     * @return estimated IAC.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws NotReadyException        if provided input data is not enough to start
+     *                                  the estimation.
+     * @throws RobustEstimatorException if estimation fails for any reason
+     *                                  (i.e. numerical instability, no solution available, etc).
+     */
+    public abstract ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException,
+            RobustEstimatorException;
+
+    /**
+     * Returns method being used for robust estimation.
+     *
+     * @return method being used for robust estimation.
+     */
+    public abstract RobustEstimatorMethod getMethod();
+
+    /**
+     * Creates an image of absolute conic robust estimator using provided
+     * method.
+     *
+     * @param method method of a robust estimator algorithm to estimate best
+     *               IAC.
+     * @return an instance of an image of absolute conic robust estimator.
+     */
+    public static ImageOfAbsoluteConicRobustEstimator create(final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L406" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L407">            case LMEDS -&gt; new LMedSImageOfAbsoluteConicRobustEstimator();</span>
+<span class="fc" id="L408">            case MSAC -&gt; new MSACImageOfAbsoluteConicRobustEstimator();</span>
+<span class="fc" id="L409">            case PROSAC -&gt; new PROSACImageOfAbsoluteConicRobustEstimator();</span>
+<span class="fc" id="L410">            case PROMEDS -&gt; new PROMedSImageOfAbsoluteConicRobustEstimator();</span>
+<span class="fc" id="L411">            default -&gt; new RANSACImageOfAbsoluteConicRobustEstimator();</span>
+        };
+    }
+
+    /**
+     * Creates an image of absolute conic robust estimator using provided
+     * homographies.
+     *
+     * @param homographies  list of homographies.
+     * @param qualityScores quality scores corresponding to each homography.
+     * @param method        method of a robust estimator algorithm to estimate
+     *                      best IAC.
+     * @return an instance of an image of absolute conic robust estimator.
+     * @throws IllegalArgumentException if provided list of homographies and
+     *                                  quality scores don't have the same size or size is too short.
+     */
+    public static ImageOfAbsoluteConicRobustEstimator create(
+            final List&lt;Transformation2D&gt; homographies, final double[] qualityScores,
+            final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L430" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L431">            case LMEDS -&gt; new LMedSImageOfAbsoluteConicRobustEstimator(homographies);</span>
+<span class="fc" id="L432">            case MSAC -&gt; new MSACImageOfAbsoluteConicRobustEstimator(homographies);</span>
+<span class="fc" id="L433">            case PROSAC -&gt; new PROSACImageOfAbsoluteConicRobustEstimator(homographies, qualityScores);</span>
+<span class="fc" id="L434">            case PROMEDS -&gt; new PROMedSImageOfAbsoluteConicRobustEstimator(homographies, qualityScores);</span>
+<span class="fc" id="L435">            default -&gt; new RANSACImageOfAbsoluteConicRobustEstimator(homographies);</span>
+        };
+    }
+
+    /**
+     * Creates an image of absolute conic robust estimator using provided
+     * homographies.
+     *
+     * @param homographies list of homographies.
+     * @param method       method of a robust estimator algorithm to estimate
+     *                     best IAC.
+     * @return an instance of an image of absolute conic robust estimator.
+     * @throws IllegalArgumentException if provided list of homographies is too
+     *                                  short.
+     */
+    public static ImageOfAbsoluteConicRobustEstimator create(
+            final List&lt;Transformation2D&gt; homographies, final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L452" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L453">            case LMEDS -&gt; new LMedSImageOfAbsoluteConicRobustEstimator(homographies);</span>
+<span class="fc" id="L454">            case MSAC -&gt; new MSACImageOfAbsoluteConicRobustEstimator(homographies);</span>
+<span class="fc" id="L455">            case PROSAC -&gt; new PROSACImageOfAbsoluteConicRobustEstimator(homographies);</span>
+<span class="fc" id="L456">            case PROMEDS -&gt; new PROMedSImageOfAbsoluteConicRobustEstimator(homographies);</span>
+<span class="fc" id="L457">            default -&gt; new RANSACImageOfAbsoluteConicRobustEstimator(homographies);</span>
+        };
+    }
+
+    /**
+     * Creates an image of absolute conic robust estimator using default
+     * method.
+     *
+     * @return an instance of an image of absolute conic robust estimator.
+     */
+    public static ImageOfAbsoluteConicRobustEstimator create() {
+<span class="fc" id="L468">        return create(DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Creates an image of absolute conic robust estimator using provided
+     * homographies.
+     *
+     * @param homographies  list of homographies.
+     * @param qualityScores quality scores corresponding to each point.
+     * @return an instance of an image of absolute conic robust estimator.
+     * @throws IllegalArgumentException if provided list of homographies and
+     *                                  quality scores don't have the same size or size is too short.
+     */
+    public static ImageOfAbsoluteConicRobustEstimator create(
+            final List&lt;Transformation2D&gt; homographies, final double[] qualityScores) {
+<span class="fc" id="L483">        return create(homographies, qualityScores, DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Creates an image of absolute conic robust estimator using provided
+     * homographies.
+     *
+     * @param homographies list of homographies.
+     * @return an instance of an image of absolute conic robust estimator.
+     * @throws IllegalArgumentException if provided list of homographies and
+     *                                  is too short.
+     */
+    public static ImageOfAbsoluteConicRobustEstimator create(final List&lt;Transformation2D&gt; homographies) {
+<span class="fc" id="L496">        return create(homographies, DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Computes the residual between an image of absolute conic (IAC) and
+     * a 2D transformation (homography).
+     * Residual is derived from the fact that rotation matrices are
+     * orthonormal (i.e. h1'*IAC*h2 = 0 and
+     * h1'*IAC*h1 = h2'*IAC*h2 --&amp;lt; h1'*IAC*h1 - h2'*IAC*h2 = 0).
+     * The residual will be the average error of those two equations.
+     *
+     * @param iac        the matrix of an image of absolute conic (IAC)
+     * @param homography 2D transformation (homography)
+     * @return residual.
+     */
+    protected double residual(final ImageOfAbsoluteConic iac, final Transformation2D homography) {
+
+<span class="fc" id="L513">        iac.normalize();</span>
+<span class="pc bpc" id="L514" title="1 of 2 branches missed.">        if (homography instanceof ProjectiveTransformation2D projectiveTransformation2D) {</span>
+<span class="fc" id="L515">            projectiveTransformation2D.normalize();</span>
+        }
+
+        try {
+<span class="fc bfc" id="L519" title="All 2 branches covered.">            if (iacMatrix == null) {</span>
+<span class="fc" id="L520">                iacMatrix = iac.asMatrix();</span>
+            } else {
+<span class="fc" id="L522">                iac.asMatrix(iacMatrix);</span>
+            }
+
+<span class="fc bfc" id="L525" title="All 2 branches covered.">            if (homMatrix == null) {</span>
+<span class="fc" id="L526">                homMatrix = homography.asMatrix();</span>
+            } else {
+<span class="fc" id="L528">                homography.asMatrix(homMatrix);</span>
+            }
+
+<span class="fc bfc" id="L531" title="All 2 branches covered.">            if (subMatrixLeft == null) {</span>
+<span class="fc" id="L532">                subMatrixLeft = new double[ProjectiveTransformation2D.HOM_COORDS];</span>
+            }
+<span class="fc bfc" id="L534" title="All 2 branches covered.">            if (subMatrixRight == null) {</span>
+<span class="fc" id="L535">                subMatrixRight = new Matrix(ProjectiveTransformation2D.HOM_COORDS, 1);</span>
+            }
+<span class="fc bfc" id="L537" title="All 2 branches covered.">            if (mult1 == null) {</span>
+<span class="fc" id="L538">                mult1 = new Matrix(ProjectiveTransformation2D.HOM_COORDS, 1);</span>
+            }
+
+            // 1st equation h1'*IAC*h2 = 0
+
+            // 1st column of homography
+<span class="fc" id="L544">            homMatrix.getSubmatrixAsArray(0, 0,</span>
+                    ProjectiveTransformation2D.HOM_COORDS - 1, 0, subMatrixLeft);
+            // 2nd column of homography
+<span class="fc" id="L547">            homMatrix.getSubmatrix(0, 1,</span>
+                    ProjectiveTransformation2D.HOM_COORDS - 1, 1, subMatrixRight);
+
+            // IAC * h2
+<span class="fc" id="L551">            iacMatrix.multiply(subMatrixRight, mult1);</span>
+
+            // h1' * (IAC * h2)
+<span class="fc" id="L554">            final var error1 = Math.abs(ArrayUtils.dotProduct(subMatrixLeft, mult1.getBuffer()));</span>
+
+            // 2nd equation h1'*IAC*h1 - h2'*IAC*h2 = 0
+
+            // 1st column of homography
+<span class="fc" id="L559">            homMatrix.getSubmatrixAsArray(0, 0,</span>
+                    ProjectiveTransformation2D.HOM_COORDS - 1, 0, subMatrixLeft);
+<span class="fc" id="L561">            homMatrix.getSubmatrix(0, 0,</span>
+                    ProjectiveTransformation2D.HOM_COORDS - 1, 0, subMatrixRight);
+
+            // IAC * h1
+<span class="fc" id="L565">            iacMatrix.multiply(subMatrixRight, mult1);</span>
+
+            // h1' * (IAC * h1)
+<span class="fc" id="L568">            final var error2a = ArrayUtils.dotProduct(subMatrixLeft, mult1.getBuffer());</span>
+
+            // 2nd column of homography
+<span class="fc" id="L571">            homMatrix.getSubmatrixAsArray(0, 1,</span>
+                    ProjectiveTransformation2D.HOM_COORDS - 1, 1, subMatrixLeft);
+<span class="fc" id="L573">            homMatrix.getSubmatrix(0, 1,</span>
+                    ProjectiveTransformation2D.HOM_COORDS - 1, 1, subMatrixRight);
+
+            // IAC * h2
+<span class="fc" id="L577">            iacMatrix.multiply(subMatrixRight, mult1);</span>
+
+            // h2' * (IAC * h1)
+<span class="fc" id="L580">            final var error2b = ArrayUtils.dotProduct(subMatrixLeft, mult1.getBuffer());</span>
+
+<span class="fc" id="L582">            final var error2 = Math.abs(error2a - error2b);</span>
+
+<span class="fc" id="L584">            return MEAN_FACTOR * (error1 + error2);</span>
+<span class="nc" id="L585">        } catch (final AlgebraException e) {</span>
+<span class="nc" id="L586">            return Double.MAX_VALUE;</span>
+        }
+    }
+
+    /**
+     * Sets list of newHomographies.
+     * This method does not check whether estimator is locked.
+     *
+     * @param newHomographies list of newHomographies to estimate IAC.
+     * @throws IllegalArgumentException if provided list of newHomographies is null
+     *                                  or too small.
+     */
+    private void internalSetHomographies(final List&lt;Transformation2D&gt; newHomographies) {
+<span class="fc bfc" id="L599" title="All 4 branches covered.">        if (newHomographies == null || newHomographies.size() &lt; getMinNumberOfRequiredHomographies()) {</span>
+<span class="fc" id="L600">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L603">        this.homographies = newHomographies;</span>
+<span class="fc" id="L604">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

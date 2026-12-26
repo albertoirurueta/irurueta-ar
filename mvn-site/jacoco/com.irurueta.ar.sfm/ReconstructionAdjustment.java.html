@@ -1,0 +1,424 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReconstructionAdjustment.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ReconstructionAdjustment.java</span></div><h1>ReconstructionAdjustment.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+/**
+ * Runs bundle adjustments on the cameras and points of a reconstruction, and stores what they improve.
+ * &lt;p&gt;
+ * Adjustments only use the inlier samples of inlier points. After an adjustment, points and samples are marked again, so
+ * that a sample can be recovered.
+ * &lt;p&gt;
+ * The configuration of the adjuster is used to build the one of each adjustment, and it is restored afterwards. The held
+ * views and points of the adjuster configuration are replaced, since other references could change the scale of the
+ * reconstruction.
+ * &lt;p&gt;
+ * An adjustment changes nothing when it fails, when the reconstruction is cancelled, when its result does not match
+ * what was adjusted, or when it does not reduce the error. A failure of the storage is always thrown.
+ */
+final class ReconstructionAdjustment {
+
+    /**
+     * Number of points read or written at once.
+     */
+    private static final int BLOCK_SIZE = StorageBundleAdjusterInput.POINTS_PER_GROUP;
+
+    /**
+     * Minimum number of older cameras that are held. With fewer, older cameras do not take part.
+     */
+    private static final int MIN_HELD_VIEWS = 2;
+
+    /**
+     * Adjuster of cameras and points.
+     */
+    private final BundleAdjuster adjuster;
+
+    /**
+     * Reconstruction being adjusted.
+     */
+    private final SparseReconstruction reconstruction;
+
+    /**
+     * Indicates whether the reconstruction has been cancelled.
+     */
+    private final BooleanSupplier cancellation;
+
+    /**
+     * Constructor.
+     *
+     * @param adjuster       adjuster of cameras and points.
+     * @param reconstruction reconstruction to be adjusted.
+     * @param cancellation   returns true once the reconstruction has been cancelled.
+     */
+    ReconstructionAdjustment(final BundleAdjuster adjuster, final SparseReconstruction reconstruction,
+<span class="fc" id="L80">                             final BooleanSupplier cancellation) {</span>
+<span class="fc" id="L81">        this.adjuster = adjuster;</span>
+<span class="fc" id="L82">        this.reconstruction = reconstruction;</span>
+<span class="fc" id="L83">        this.cancellation = cancellation;</span>
+<span class="fc" id="L84">    }</span>
+
+    /**
+     * Adjusts the cameras of the last views and the points that they see. The intrinsic parameters are fixed.
+     * &lt;p&gt;
+     * The window is made of the last views, and its points are the inlier points having an inlier sample in the window.
+     * Older cameras that see those points take part and are held when there are 2 or more of them, otherwise they are
+     * left out, so that the oldest 2 cameras of the window are the reference of the adjustment.
+     *
+     * @param views number of views of the window, at least 2. All views are used if there are fewer.
+     * @return what has changed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    Changes adjustLocal(final int views) {
+<span class="fc" id="L98">        final var storage = reconstruction.getStorage();</span>
+<span class="fc" id="L99">        final var viewIds = storage.getViewIds();</span>
+<span class="fc" id="L100">        final var window = viewIds.subList(Math.max(0, viewIds.size() - views), viewIds.size());</span>
+
+<span class="fc" id="L102">        final var pointIds = inlierPointIds(window.stream()</span>
+<span class="fc" id="L103">                .flatMap(viewId -&gt; storage.getViewSamples(viewId).stream())</span>
+<span class="fc" id="L104">                .filter(Sample2D::isInlier)</span>
+<span class="fc" id="L105">                .map(Sample2D::getPointId)</span>
+<span class="fc" id="L106">                .filter(Objects::nonNull)</span>
+<span class="fc" id="L107">                .distinct()</span>
+<span class="fc" id="L108">                .toList());</span>
+<span class="fc" id="L109">        final var older = olderViewIds(pointIds, Set.copyOf(window));</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">        final Set&lt;Integer&gt; held = older.size() &gt;= MIN_HELD_VIEWS ? older : Set.of();</span>
+
+<span class="fc" id="L112">        final var adjustedViewIds = new ArrayList&lt;&gt;(held);</span>
+<span class="fc" id="L113">        adjustedViewIds.addAll(window);</span>
+
+<span class="fc" id="L115">        final var configuration = adjuster.getConfiguration().copy()</span>
+<span class="fc" id="L116">                .setIntrinsicsMode(BundleAdjusterIntrinsicsMode.FIXED)</span>
+                // skewness is only refined along with shared intrinsic parameters
+<span class="fc" id="L118">                .setSkewnessRefined(false)</span>
+<span class="fc" id="L119">                .setHeldViewIds(held);</span>
+<span class="fc" id="L120">        return adjust(configuration, adjustedViewIds, pointIds);</span>
+    }
+
+    /**
+     * Adjusts all cameras and inlier points, holding none of them and refining the intrinsic parameters as set in the
+     * configuration of the adjuster.
+     *
+     * @return what has changed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    Changes adjustAll() {
+<span class="fc" id="L131">        final var storage = reconstruction.getStorage();</span>
+<span class="fc" id="L132">        final var configuration = adjuster.getConfiguration().copy().setHeldViewIds(Set.of());</span>
+<span class="fc" id="L133">        return adjust(configuration, storage.getViewIds(), inlierPointIds(storage.getPointIds()));</span>
+    }
+
+    /**
+     * Keeps the ids of the points that are inliers.
+     *
+     * @param pointIds ids of points.
+     * @return ids of the stored inlier points, in the same order.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;String&gt; inlierPointIds(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L144">        return blocks(pointIds.size())</span>
+<span class="fc" id="L145">                .mapToObj(start -&gt; block(pointIds, start))</span>
+<span class="fc" id="L146">                .flatMap(block -&gt; reconstruction.getStorage().getPoints(block).stream())</span>
+<span class="pc bpc" id="L147" title="1 of 4 branches missed.">                .filter(point -&gt; point != null &amp;&amp; point.isInlier())</span>
+<span class="fc" id="L148">                .map(ReconstructedPoint3D::getId)</span>
+<span class="fc" id="L149">                .toList();</span>
+    }
+
+    /**
+     * Gets the views out of the window that have inlier samples of some points.
+     *
+     * @param pointIds ids of the points.
+     * @param window   ids of the views of the window.
+     * @return ids of the older views, in ascending order.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Set&lt;Integer&gt; olderViewIds(final List&lt;String&gt; pointIds, final Set&lt;Integer&gt; window) {
+<span class="fc" id="L161">        return blocks(pointIds.size())</span>
+<span class="fc" id="L162">                .mapToObj(start -&gt; block(pointIds, start))</span>
+<span class="fc" id="L163">                .flatMap(block -&gt; reconstruction.getStorage().getPointSamples(block).stream())</span>
+<span class="fc" id="L164">                .flatMap(List::stream)</span>
+<span class="fc" id="L165">                .filter(Sample2D::isInlier)</span>
+<span class="fc" id="L166">                .map(Sample2D::getViewId)</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">                .filter(viewId -&gt; !window.contains(viewId))</span>
+<span class="fc" id="L168">                .collect(Collectors.toCollection(TreeSet::new));</span>
+    }
+
+    /**
+     * Runs an adjustment and, if it is accepted, stores what has changed.
+     *
+     * @param configuration configuration of the adjustment, whose held points are replaced.
+     * @param viewIds       ids of the views taking part.
+     * @param pointIds      ids of the points taking part.
+     * @return what has changed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Changes adjust(final BundleAdjusterConfiguration configuration, final List&lt;Integer&gt; viewIds,
+                           final List&lt;String&gt; pointIds) {
+        // the adjuster rejects an adjustment without points
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        if (pointIds.isEmpty()) {</span>
+<span class="fc" id="L184">            return Changes.NONE;</span>
+        }
+
+<span class="fc" id="L187">        configuration.setHeldPoints(Set.of());</span>
+<span class="fc" id="L188">        final var storage = reconstruction.getStorage();</span>
+<span class="fc" id="L189">        final var input = new StorageBundleAdjusterInput(storage, viewIds, pointIds, cancellation);</span>
+<span class="fc" id="L190">        final var result = run(configuration, input);</span>
+
+        // the adjuster could have hidden a failure of the storage
+<span class="fc" id="L193">        final var failure = storage.getFailure();</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        if (failure != null) {</span>
+<span class="fc" id="L195">            throw failure;</span>
+        }
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        if (cancellation.getAsBoolean()) {</span>
+<span class="fc" id="L198">            return Changes.NONE;</span>
+        }
+<span class="fc bfc" id="L200" title="All 2 branches covered.">        if (!isUsable(result, viewIds.size(), pointIds.size())) {</span>
+<span class="fc" id="L201">            return Changes.FAILED;</span>
+        }
+        // a NaN error is not an improvement
+<span class="fc bfc" id="L204" title="All 2 branches covered.">        if (!(result.getFinalError() &lt; result.getInitialError())) {</span>
+<span class="fc" id="L205">            return Changes.NONE;</span>
+        }
+
+<span class="fc" id="L208">        final var changedViewIds = storeCameras(result.getCameras(), viewIds, configuration.getHeldViewIds());</span>
+<span class="fc" id="L209">        final var changedPointIds = new LinkedHashSet&lt;&gt;(storePoints(result.getPoints(), pointIds));</span>
+<span class="fc" id="L210">        changedPointIds.addAll(reconstruction.reclassify(viewIds.stream()</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">                .filter(viewId -&gt; !configuration.getHeldViewIds().contains(viewId))</span>
+<span class="fc" id="L212">                .toList()));</span>
+<span class="fc" id="L213">        return new Changes(changedViewIds, List.copyOf(changedPointIds), false);</span>
+    }
+
+    /**
+     * Runs the adjuster with a configuration, restoring its previous one afterwards.
+     *
+     * @param configuration configuration of the adjustment.
+     * @param input         input of the adjustment.
+     * @return result of the adjustment, or null if it fails.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private BundleAdjusterResult run(final BundleAdjusterConfiguration configuration,
+                                     final BundleAdjusterInput input) {
+        try {
+<span class="fc" id="L227">            final var previous = adjuster.getConfiguration();</span>
+<span class="fc" id="L228">            adjuster.setConfiguration(configuration);</span>
+            try {
+<span class="fc" id="L230">                return adjuster.adjust(input);</span>
+            } finally {
+<span class="fc" id="L232">                adjuster.setConfiguration(previous);</span>
+            }
+<span class="fc" id="L234">        } catch (final ReconstructionStorageException e) {</span>
+<span class="fc" id="L235">            throw e;</span>
+<span class="fc" id="L236">        } catch (final LockedException | ReconstructionException | RuntimeException e) {</span>
+            // cameras and points are kept as they were
+<span class="fc" id="L238">            return null;</span>
+        }
+    }
+
+    /**
+     * Stores the cameras that have changed.
+     *
+     * @param cameras adjusted cameras, in the order of the view ids.
+     * @param viewIds ids of the views taking part.
+     * @param held    ids of the held views, whose cameras are never stored.
+     * @return ids of the views whose camera has changed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;Integer&gt; storeCameras(
+            final List&lt;EstimatedCamera&gt; cameras, final List&lt;Integer&gt; viewIds, final Set&lt;Integer&gt; held) {
+<span class="fc" id="L253">        final var storage = reconstruction.getStorage();</span>
+<span class="fc" id="L254">        final var changed = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        for (var i = 0; i &lt; viewIds.size(); i++) {</span>
+<span class="fc" id="L256">            final var viewId = viewIds.get(i);</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">            if (held.contains(viewId)) {</span>
+<span class="fc" id="L258">                continue;</span>
+            }
+
+<span class="fc" id="L261">            final var previous = storage.getCamera(viewId);</span>
+<span class="fc" id="L262">            final var adjusted = cameras.get(i);</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">            if (!adjusted.getCamera().getInternalMatrix().equals(previous.getCamera().getInternalMatrix())) {</span>
+<span class="fc" id="L264">                final var camera = new EstimatedCamera();</span>
+<span class="fc" id="L265">                camera.setId(previous.getId());</span>
+<span class="fc" id="L266">                camera.setViewId(viewId);</span>
+<span class="fc" id="L267">                camera.setCamera(adjusted.getCamera());</span>
+<span class="fc" id="L268">                camera.setQualityScore(previous.getQualityScore());</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">                camera.setCovariance(adjusted.getCovariance() != null</span>
+<span class="fc" id="L270">                        ? adjusted.getCovariance() : previous.getCovariance());</span>
+<span class="fc" id="L271">                storage.putCamera(camera);</span>
+<span class="fc" id="L272">                changed.add(viewId);</span>
+            }
+        }
+<span class="fc" id="L275">        return changed;</span>
+    }
+
+    /**
+     * Stores the points that have changed.
+     *
+     * @param points   adjusted points, in the order of the point ids.
+     * @param pointIds ids of the points taking part.
+     * @return ids of the points that have changed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;String&gt; storePoints(final List&lt;ReconstructedPoint3D&gt; points, final List&lt;String&gt; pointIds) {
+<span class="fc" id="L287">        final var storage = reconstruction.getStorage();</span>
+<span class="fc" id="L288">        final var changed = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L289">        blocks(pointIds.size()).forEach(start -&gt; {</span>
+<span class="fc" id="L290">            final var previousPoints = storage.getPoints(block(pointIds, start));</span>
+<span class="fc" id="L291">            final var updated = new ArrayList&lt;ReconstructedPoint3D&gt;();</span>
+<span class="fc bfc" id="L292" title="All 2 branches covered.">            for (var i = 0; i &lt; previousPoints.size(); i++) {</span>
+<span class="fc" id="L293">                final var previous = previousPoints.get(i);</span>
+<span class="fc" id="L294">                final var adjusted = points.get(start + i);</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">                if (!Arrays.equals(coordinates(previous.getPoint()), coordinates(adjusted.getPoint()))) {</span>
+<span class="fc" id="L296">                    final var point = SparseReconstruction.copy(previous);</span>
+<span class="fc" id="L297">                    point.setPoint(adjusted.getPoint());</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">                    if (adjusted.getCovariance() != null) {</span>
+<span class="fc" id="L299">                        point.setCovariance(adjusted.getCovariance());</span>
+                    }
+<span class="fc" id="L301">                    updated.add(point);</span>
+<span class="fc" id="L302">                    changed.add(point.getId());</span>
+                }
+            }
+<span class="fc bfc" id="L305" title="All 2 branches covered.">            if (!updated.isEmpty()) {</span>
+<span class="fc" id="L306">                storage.putPoints(updated);</span>
+            }
+<span class="fc" id="L308">        });</span>
+<span class="fc" id="L309">        return changed;</span>
+    }
+
+    /**
+     * Indicates whether an adjustment has given a result that could be stored.
+     *
+     * @param result         result of an adjustment, or null if it failed.
+     * @param numberOfViews  number of views taking part.
+     * @param numberOfPoints number of points taking part.
+     * @return true if the result has all cameras and points with finite values.
+     */
+    private static boolean isUsable(
+            final BundleAdjusterResult result, final int numberOfViews, final int numberOfPoints) {
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        return result != null</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">                &amp;&amp; result.getCameras().size() == numberOfViews</span>
+<span class="fc bfc" id="L324" title="All 2 branches covered.">                &amp;&amp; result.getPoints().size() == numberOfPoints</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">                &amp;&amp; result.getCameras().stream().allMatch(ReconstructionAdjustment::isValid)</span>
+<span class="fc bfc" id="L326" title="All 2 branches covered.">                &amp;&amp; result.getPoints().stream().allMatch(ReconstructionAdjustment::isValid);</span>
+    }
+
+    /**
+     * Indicates whether an adjusted camera can be stored.
+     *
+     * @param camera an adjusted camera.
+     * @return true if it has a camera whose matrix is finite.
+     */
+    private static boolean isValid(final EstimatedCamera camera) {
+<span class="fc bfc" id="L336" title="All 2 branches covered.">        if (camera.getCamera() == null) {</span>
+<span class="fc" id="L337">            return false;</span>
+        }
+
+<span class="fc" id="L340">        final var matrix = camera.getCamera().getInternalMatrix();</span>
+<span class="fc" id="L341">        return IntStream.range(0, matrix.getRows() * matrix.getColumns())</span>
+<span class="fc" id="L342">                .allMatch(i -&gt; Double.isFinite(matrix.getElementAtIndex(i)));</span>
+    }
+
+    /**
+     * Indicates whether an adjusted point can be stored.
+     *
+     * @param point an adjusted point.
+     * @return true if it has finite coordinates.
+     */
+    private static boolean isValid(final ReconstructedPoint3D point) {
+<span class="fc bfc" id="L352" title="All 4 branches covered.">        return point.getPoint() != null &amp;&amp; Arrays.stream(coordinates(point.getPoint())).allMatch(Double::isFinite);</span>
+    }
+
+    /**
+     * Gets the inhomogeneous coordinates of a point.
+     *
+     * @param point a point.
+     * @return its coordinates.
+     */
+    private static double[] coordinates(final Point3D point) {
+<span class="fc" id="L362">        return new double[]{point.getInhomX(), point.getInhomY(), point.getInhomZ()};</span>
+    }
+
+    /**
+     * Gets the positions where the blocks of a list start.
+     *
+     * @param size size of the list.
+     * @return the start of each block.
+     */
+    private static IntStream blocks(final int size) {
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        return IntStream.iterate(0, start -&gt; start &lt; size, start -&gt; start + BLOCK_SIZE);</span>
+    }
+
+    /**
+     * Gets a block of a list.
+     *
+     * @param pointIds a list.
+     * @param start    position where the block starts.
+     * @return the block.
+     */
+    private static List&lt;String&gt; block(final List&lt;String&gt; pointIds, final int start) {
+<span class="fc" id="L383">        return pointIds.subList(start, Math.min(start + BLOCK_SIZE, pointIds.size()));</span>
+    }
+
+    /**
+     * What an adjustment has changed.
+     *
+     * @param viewIds  ids of the views whose camera has changed.
+     * @param pointIds ids of the points whose coordinates or mark, or the mark of any of their samples, have changed.
+     * @param failed   true if the adjustment could not be run or its result cannot be used, in which case nothing has
+     *                 changed.
+     */
+    record Changes(List&lt;Integer&gt; viewIds, List&lt;String&gt; pointIds, boolean failed) {
+
+        /**
+         * Nothing has changed.
+         */
+<span class="fc" id="L399">        static final Changes NONE = new Changes(List.of(), List.of(), false);</span>
+
+        /**
+         * Nothing has changed because the adjustment could not be run or its result cannot be used.
+         */
+<span class="fc" id="L404">        static final Changes FAILED = new Changes(List.of(), List.of(), true);</span>
+
+        /**
+         * Copies the lists.
+         */
+<span class="fc" id="L409">        Changes {</span>
+<span class="fc" id="L410">            viewIds = List.copyOf(viewIds);</span>
+<span class="fc" id="L411">            pointIds = List.copyOf(pointIds);</span>
+<span class="fc" id="L412">        }</span>
+
+        /**
+         * Indicates whether nothing has changed.
+         *
+         * @return true if no view and no point has changed.
+         */
+        boolean isEmpty() {
+<span class="fc bfc" id="L420" title="All 4 branches covered.">            return viewIds.isEmpty() &amp;&amp; pointIds.isEmpty();</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

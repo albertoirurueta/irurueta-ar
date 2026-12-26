@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TriangulationEquations.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">TriangulationEquations.java</span></div><h1>TriangulationEquations.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Plane;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+
+/**
+ * Builds and solves the linear systems of equations used to triangulate a 3D point from matched 2D points and
+ * their cameras, both when solving a homogeneous system (i.e. A * M = 0) and when solving an inhomogeneous one
+ * (i.e. A * M = b).
+ * This class gathers the code that is common to the LMSE and weighted triangulators.
+ */
+final class TriangulationEquations {
+
+    /**
+     * Number of columns of the matrix of a homogeneous system of equations.
+     */
+    private static final int HOMOGENEOUS_COLUMNS = 4;
+
+    /**
+     * Number of columns of the matrix of an inhomogeneous system of equations.
+     */
+    private static final int INHOMOGENEOUS_COLUMNS = 3;
+
+    /**
+     * Column of V (of the SVD decomposition) containing the homogeneous coordinates of the triangulated point.
+     */
+    private static final int NULL_SPACE_COLUMN = HOMOGENEOUS_COLUMNS - 1;
+
+    /**
+     * Index of the homogeneous w coordinate of the triangulated point.
+     */
+    private static final int HOMOGENEOUS_W_INDEX = HOMOGENEOUS_COLUMNS - 1;
+
+    /**
+     * Column of the coefficient D of the planes defining an equation of a homogeneous system.
+     */
+    private static final int PLANE_D_COLUMN = INHOMOGENEOUS_COLUMNS;
+
+    /**
+     * Constructor.
+     */
+    private TriangulationEquations() {
+    }
+
+    /**
+     * Adds the 2 equations of a view to a homogeneous system of equations.
+     * Both point and camera must have been normalized beforehand.
+     * Notice that, as it has always been, the row of the 2nd equation is the one returned, so it is also the row
+     * where the 1st equation of the next view is stored.
+     *
+     * @param a      matrix of the system of equations.
+     * @param row    row where the 1st equation is stored.
+     * @param point  2D point on the view.
+     * @param camera camera of the view.
+     * @return row where the 2nd equation has been stored.
+     */
+    static int addHomogeneousEquations(final Matrix a, final int row, final Point2D point,
+                                       final PinholeCamera camera) {
+<span class="fc" id="L80">        final var planes = new Planes(camera);</span>
+
+        // 1st equation
+<span class="fc" id="L83">        setEquation(a, row, point.getHomX(), point.getHomW(), planes.principalPlane, planes.verticalAxisPlane,</span>
+                HOMOGENEOUS_COLUMNS);
+
+        // normalize row (equation) to increase accuracy
+<span class="fc" id="L87">        normalizeRow(a, row, HOMOGENEOUS_COLUMNS);</span>
+
+        // 2nd equation
+<span class="fc" id="L90">        final var secondRow = row + 1;</span>
+
+<span class="fc" id="L92">        setEquation(a, secondRow, point.getHomY(), point.getHomW(), planes.principalPlane,</span>
+                planes.horizontalAxisPlane, HOMOGENEOUS_COLUMNS);
+
+        // normalize row (equation) to increase accuracy
+<span class="fc" id="L96">        normalizeRow(a, secondRow, HOMOGENEOUS_COLUMNS);</span>
+
+<span class="fc" id="L98">        return secondRow;</span>
+    }
+
+    /**
+     * Adds the 2 equations of a view to an inhomogeneous system of equations.
+     * Both point and camera must have been normalized beforehand.
+     * Notice that, as it has always been, the row of the 2nd equation is the one returned, so it is also the row
+     * where the 1st equation of the next view is stored.
+     *
+     * @param a      matrix of the system of equations.
+     * @param b      array of independent terms of the system of equations.
+     * @param row    row where the 1st equation is stored.
+     * @param point  2D point on the view.
+     * @param camera camera of the view.
+     * @return row where the 2nd equation has been stored.
+     */
+    static int addInhomogeneousEquations(final Matrix a, final double[] b, final int row, final Point2D point,
+                                         final PinholeCamera camera) {
+<span class="fc" id="L116">        final var planes = new Planes(camera);</span>
+<span class="fc" id="L117">        final var homW = point.getHomW();</span>
+
+        // 1st equation
+<span class="fc" id="L120">        setEquation(a, row, point.getHomX(), homW, planes.principalPlane, planes.verticalAxisPlane,</span>
+                INHOMOGENEOUS_COLUMNS);
+
+<span class="fc" id="L123">        b[row] = homW * planes.verticalAxisPlane.getD() - point.getHomX() * planes.principalPlane.getD();</span>
+
+        // normalize equation to increase accuracy
+<span class="fc" id="L126">        b[row] /= normalizeRow(a, row, INHOMOGENEOUS_COLUMNS);</span>
+
+        // 2nd equation
+<span class="fc" id="L129">        final var secondRow = row + 1;</span>
+
+<span class="fc" id="L131">        setEquation(a, secondRow, point.getHomY(), homW, planes.principalPlane, planes.horizontalAxisPlane,</span>
+                INHOMOGENEOUS_COLUMNS);
+
+<span class="fc" id="L134">        b[secondRow] = homW * planes.horizontalAxisPlane.getD() - point.getHomY() * planes.principalPlane.getD();</span>
+
+        // normalize equation to increase accuracy
+<span class="fc" id="L137">        b[secondRow] /= normalizeRow(a, secondRow, INHOMOGENEOUS_COLUMNS);</span>
+
+<span class="fc" id="L139">        return secondRow;</span>
+    }
+
+    /**
+     * Solves a homogeneous system of equations A * M = 0 and stores the solution into provided point.
+     *
+     * @param a      matrix of the system of equations.
+     * @param result point where solution is stored.
+     * @throws AlgebraException              if decomposition fails.
+     * @throws Point3DTriangulationException if there is not a unique solution up to scale (i.e. degenerate case).
+     */
+    static void solveHomogeneous(final Matrix a, final Point3D result)
+            throws AlgebraException, Point3DTriangulationException {
+        // make SVD to find solution of A * M = 0
+<span class="fc" id="L153">        final var decomposer = new SingularValueDecomposer(a);</span>
+<span class="fc" id="L154">        decomposer.decompose();</span>
+
+<span class="pc bpc" id="L156" title="1 of 2 branches missed.">        if (decomposer.getNullity() &gt; 1) {</span>
+            // degenerate case. Unique solution (up to scale) cannot be found
+<span class="nc" id="L158">            throw new Point3DTriangulationException();</span>
+        }
+
+<span class="fc" id="L161">        final var v = decomposer.getV();</span>
+
+        // last column of v will contain homogeneous coordinates of
+        // triangulated point
+<span class="fc" id="L165">        result.setHomogeneousCoordinates(v.getElementAt(0, NULL_SPACE_COLUMN),</span>
+<span class="fc" id="L166">                v.getElementAt(1, NULL_SPACE_COLUMN), v.getElementAt(2, NULL_SPACE_COLUMN),</span>
+<span class="fc" id="L167">                v.getElementAt(HOMOGENEOUS_W_INDEX, NULL_SPACE_COLUMN));</span>
+<span class="fc" id="L168">    }</span>
+
+    /**
+     * Solves an inhomogeneous system of equations A * M = b and stores the solution into provided point.
+     *
+     * @param a      matrix of the system of equations.
+     * @param b      array of independent terms of the system of equations.
+     * @param result point where solution is stored.
+     * @throws AlgebraException if decomposition or solution fails.
+     */
+    static void solveInhomogeneous(final Matrix a, final double[] b, final Point3D result) throws AlgebraException {
+        // make SVD to find solution of A * M = b
+<span class="fc" id="L180">        final var decomposer = new SingularValueDecomposer(a);</span>
+
+<span class="fc" id="L182">        decomposer.decompose();</span>
+
+        // solve linear system of equations to obtain inhomogeneous
+        // coordinates of triangulated point
+<span class="fc" id="L186">        final var solution = decomposer.solve(b);</span>
+
+<span class="fc" id="L188">        result.setInhomogeneousCoordinates(solution[0], solution[1], solution[2]);</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Sets the coefficients of an equation, which are computed as hom * principal - homW * other for each plane
+     * coefficient.
+     *
+     * @param a         matrix of the system of equations.
+     * @param row       row where the equation is stored.
+     * @param hom       homogeneous coordinate of the 2D point (either x or y) that defines the equation.
+     * @param homW      homogeneous w coordinate of the 2D point.
+     * @param principal principal plane of the camera.
+     * @param other     plane (either vertical or horizontal) that defines the equation.
+     * @param columns   number of coefficients of the equation.
+     */
+    private static void setEquation(final Matrix a, final int row, final double hom, final double homW,
+                                    final Plane principal, final Plane other, final int columns) {
+<span class="fc" id="L205">        a.setElementAt(row, 0, hom * principal.getA() - homW * other.getA());</span>
+<span class="fc" id="L206">        a.setElementAt(row, 1, hom * principal.getB() - homW * other.getB());</span>
+<span class="fc" id="L207">        a.setElementAt(row, 2, hom * principal.getC() - homW * other.getC());</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (columns == HOMOGENEOUS_COLUMNS) {</span>
+<span class="fc" id="L209">            a.setElementAt(row, PLANE_D_COLUMN, hom * principal.getD() - homW * other.getD());</span>
+        }
+<span class="fc" id="L211">    }</span>
+
+    /**
+     * Normalizes a row (equation) to increase accuracy.
+     *
+     * @param a       matrix of the system of equations.
+     * @param row     row to be normalized.
+     * @param columns number of columns of the matrix.
+     * @return norm of the row before being normalized.
+     */
+    private static double normalizeRow(final Matrix a, final int row, final int columns) {
+<span class="fc" id="L222">        var sqrNorm = Math.pow(a.getElementAt(row, 0), 2.0);</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        for (var column = 1; column &lt; columns; column++) {</span>
+<span class="fc" id="L224">            sqrNorm += Math.pow(a.getElementAt(row, column), 2.0);</span>
+        }
+<span class="fc" id="L226">        final var rowNorm = Math.sqrt(sqrNorm);</span>
+
+<span class="fc bfc" id="L228" title="All 2 branches covered.">        for (var column = 0; column &lt; columns; column++) {</span>
+<span class="fc" id="L229">            a.setElementAt(row, column, a.getElementAt(row, column) / rowNorm);</span>
+        }
+<span class="fc" id="L231">        return rowNorm;</span>
+    }
+
+    /**
+     * Planes defined by the rows of a camera.
+     */
+    private static final class Planes {
+        /**
+         * Plane defined by the 1st camera row (p1T).
+         */
+<span class="fc" id="L241">        private final Plane verticalAxisPlane = new Plane();</span>
+
+        /**
+         * Plane defined by the 2nd camera row (p2T).
+         */
+<span class="fc" id="L246">        private final Plane horizontalAxisPlane = new Plane();</span>
+
+        /**
+         * Plane defined by the 3rd camera row (p3T).
+         */
+<span class="fc" id="L251">        private final Plane principalPlane = new Plane();</span>
+
+        /**
+         * Constructor.
+         * Planes are not normalized, as it would introduce errors.
+         *
+         * @param camera camera whose rows are picked.
+         */
+<span class="fc" id="L259">        private Planes(final PinholeCamera camera) {</span>
+<span class="fc" id="L260">            camera.verticalAxisPlane(verticalAxisPlane);</span>
+<span class="fc" id="L261">            camera.horizontalAxisPlane(horizontalAxisPlane);</span>
+<span class="fc" id="L262">            camera.principalPlane(principalPlane);</span>
+<span class="fc" id="L263">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

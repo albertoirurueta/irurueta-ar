@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PointEstimation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">PointEstimation.java</span></div><h1>PointEstimation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.List;
+import java.util.stream.IntStream;
+
+/**
+ * Triangulates a 3D point from its samples on several views, and decides which samples and points are inliers,
+ * using the point triangulation settings of the configuration of the sparse re-constructors.
+ * The samples and cameras given to the methods are aligned: the camera at a position is the one of the view of the
+ * sample at the same position.
+ */
+final class PointEstimation {
+    /**
+     * Minimum number of inlier samples of an inlier point.
+     */
+    private static final int MIN_INLIER_SAMPLES = 2;
+
+    /**
+     * Configuration of the re-constructor.
+     */
+    private final BaseSparseReconstructorConfiguration&lt;?&gt; configuration;
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration of the re-constructor.
+     */
+<span class="fc" id="L53">    PointEstimation(final BaseSparseReconstructorConfiguration&lt;?&gt; configuration) {</span>
+<span class="fc" id="L54">        this.configuration = configuration;</span>
+<span class="fc" id="L55">    }</span>
+
+    /**
+     * Triangulates a point. The robust method of the configuration for points is used, or the non-robust triangulator
+     * when it is null.
+     *
+     * &lt;p&gt;
+     * The non-robust triangulator cannot tell wrong samples apart, so it only uses the samples currently marked as
+     * inliers when there are 2 or more of them. A robust method uses all samples, so that a sample marked as outlier
+     * can be recovered.
+     *
+     * @param samples samples of the point.
+     * @param cameras camera of each sample.
+     * @return the triangulated point, or null if there are fewer than 2 samples, the triangulation fails or its
+     * result is not finite.
+     */
+    Point3D triangulate(final List&lt;Sample2D&gt; samples, final List&lt;PinholeCamera&gt; cameras) {
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        if (samples.size() &lt; SinglePoint3DTriangulator.MIN_REQUIRED_VIEWS) {</span>
+<span class="fc" id="L73">            return null;</span>
+        }
+
+        try {
+<span class="fc" id="L77">            final var method = configuration.getRobustPointTriangulatorMethod();</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            if (method != null) {</span>
+<span class="fc" id="L79">                final var points = samples.stream().map(Sample2D::getPoint).toList();</span>
+<span class="fc" id="L80">                final var point = triangulateRobust(method, samples, points, cameras);</span>
+<span class="pc bpc" id="L81" title="1 of 2 branches missed.">                return isFinite(point) ? point : null;</span>
+            }
+
+<span class="fc" id="L84">            final var inliers = IntStream.range(0, samples.size())</span>
+<span class="fc" id="L85">                    .filter(i -&gt; samples.get(i).isInlier())</span>
+<span class="fc" id="L86">                    .boxed()</span>
+<span class="fc" id="L87">                    .toList();</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">            final var used = inliers.size() &gt;= SinglePoint3DTriangulator.MIN_REQUIRED_VIEWS</span>
+<span class="fc" id="L89">                    ? inliers : IntStream.range(0, samples.size()).boxed().toList();</span>
+<span class="fc" id="L90">            final var point = triangulateNonRobust(</span>
+<span class="fc" id="L91">                    used.stream().map(i -&gt; samples.get(i).getPoint()).toList(),</span>
+<span class="fc" id="L92">                    used.stream().map(cameras::get).toList());</span>
+<span class="pc bpc" id="L93" title="1 of 2 branches missed.">            return isFinite(point) ? point : null;</span>
+
+<span class="fc" id="L95">        } catch (final LockedException | NotReadyException | RobustEstimatorException | Point3DTriangulationException</span>
+                       | RuntimeException e) {
+            // point cannot be triangulated
+<span class="fc" id="L98">            return null;</span>
+        }
+    }
+
+    /**
+     * Marks each sample of a point as inlier when the distance between it and the projection of the point is at most
+     * the point triangulator threshold, and indicates whether the point is an inlier.
+     *
+     * @param point   point.
+     * @param samples samples of the point, whose inlier mark is updated.
+     * @param cameras camera of each sample.
+     * @return true if the point has at least 2 inlier samples and is in front of the cameras of all its samples,
+     * outlier samples included.
+     */
+    boolean classify(final Point3D point, final List&lt;Sample2D&gt; samples, final List&lt;PinholeCamera&gt; cameras) {
+<span class="fc" id="L113">        final var threshold = configuration.getPointTriangulatorThreshold();</span>
+<span class="fc" id="L114">        var inliers = 0;</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">        for (var i = 0; i &lt; samples.size(); i++) {</span>
+<span class="fc" id="L116">            final var sample = samples.get(i);</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">            final var inlier = cameras.get(i).project(point).distanceTo(sample.getPoint()) &lt;= threshold;</span>
+<span class="fc" id="L118">            sample.setInlier(inlier);</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            if (inlier) {</span>
+<span class="fc" id="L120">                inliers++;</span>
+            }
+        }
+
+<span class="fc bfc" id="L124" title="All 4 branches covered.">        return inliers &gt;= MIN_INLIER_SAMPLES &amp;&amp; cameras.stream().allMatch(camera -&gt; isInFront(camera, point));</span>
+    }
+
+    /**
+     * Triangulates a point with a robust method.
+     *
+     * @param method  robust method.
+     * @param samples samples of the point, whose quality scores are used by PROSAC and PROMedS.
+     * @param points  coordinates of the samples.
+     * @param cameras camera of each sample.
+     * @return the triangulated point.
+     * @throws LockedException          if triangulator is locked.
+     * @throws NotReadyException        if triangulator is not ready.
+     * @throws RobustEstimatorException if robust estimation fails.
+     */
+    private Point3D triangulateRobust(
+            final RobustEstimatorMethod method, final List&lt;Sample2D&gt; samples, final List&lt;Point2D&gt; points,
+            final List&lt;PinholeCamera&gt; cameras) throws LockedException, NotReadyException, RobustEstimatorException {
+<span class="fc" id="L142">        final var triangulator = RobustSinglePoint3DTriangulator.create(method);</span>
+<span class="fc" id="L143">        triangulator.setPointsAndCameras(points, cameras);</span>
+<span class="fc" id="L144">        triangulator.setConfidence(configuration.getPointTriangulatorConfidence());</span>
+<span class="fc" id="L145">        triangulator.setMaxIterations(configuration.getPointTriangulatorMaxIterations());</span>
+<span class="fc" id="L146">        triangulator.setSeed(configuration.getSeed());</span>
+
+<span class="fc" id="L148">        final var threshold = configuration.getPointTriangulatorThreshold();</span>
+<span class="pc bpc" id="L149" title="1 of 6 branches missed.">        switch (method) {</span>
+<span class="fc" id="L150">            case LMEDS -&gt; ((LMedSRobustSinglePoint3DTriangulator) triangulator).setStopThreshold(threshold);</span>
+<span class="fc" id="L151">            case MSAC -&gt; ((MSACRobustSinglePoint3DTriangulator) triangulator).setThreshold(threshold);</span>
+<span class="fc" id="L152">            case PROMEDS -&gt; ((PROMedSRobustSinglePoint3DTriangulator) triangulator).setStopThreshold(threshold);</span>
+<span class="fc" id="L153">            case PROSAC -&gt; ((PROSACRobustSinglePoint3DTriangulator) triangulator).setThreshold(threshold);</span>
+<span class="fc" id="L154">            case RANSAC -&gt; ((RANSACRobustSinglePoint3DTriangulator) triangulator).setThreshold(threshold);</span>
+            default -&gt; {
+                // no additional settings are required
+            }
+        }
+
+<span class="fc bfc" id="L160" title="All 4 branches covered.">        if (method == RobustEstimatorMethod.PROSAC || method == RobustEstimatorMethod.PROMEDS) {</span>
+<span class="fc" id="L161">            triangulator.setQualityScores(samples.stream().mapToDouble(Sample2D::getQualityScore).toArray());</span>
+        }
+
+<span class="fc" id="L164">        return triangulator.triangulate();</span>
+    }
+
+    /**
+     * Triangulates a point with the non-robust triangulator.
+     *
+     * @param points  coordinates of the samples.
+     * @param cameras camera of each sample.
+     * @return the triangulated point.
+     * @throws LockedException               if triangulator is locked.
+     * @throws NotReadyException             if triangulator is not ready.
+     * @throws Point3DTriangulationException if triangulation fails.
+     */
+    private Point3D triangulateNonRobust(final List&lt;Point2D&gt; points, final List&lt;PinholeCamera&gt; cameras)
+            throws LockedException, NotReadyException, Point3DTriangulationException {
+<span class="fc bfc" id="L179" title="All 2 branches covered.">        final var triangulator = SinglePoint3DTriangulator.create(configuration.isHomogeneousPointTriangulatorUsed()</span>
+<span class="fc" id="L180">                ? Point3DTriangulatorType.LMSE_HOMOGENEOUS_TRIANGULATOR</span>
+<span class="fc" id="L181">                : Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR);</span>
+<span class="fc" id="L182">        triangulator.setPointsAndCameras(points, cameras);</span>
+<span class="fc" id="L183">        return triangulator.triangulate();</span>
+    }
+
+    /**
+     * Indicates whether all the inhomogeneous coordinates of a point are finite.
+     *
+     * @param point point.
+     * @return true if all coordinates are finite, false otherwise.
+     */
+    private static boolean isFinite(final Point3D point) {
+<span class="pc bpc" id="L193" title="2 of 4 branches missed.">        return Double.isFinite(point.getInhomX()) &amp;&amp; Double.isFinite(point.getInhomY())</span>
+<span class="pc bpc" id="L194" title="1 of 2 branches missed.">                &amp;&amp; Double.isFinite(point.getInhomZ());</span>
+    }
+
+    /**
+     * Indicates whether a point is in front of a camera.
+     *
+     * @param camera camera.
+     * @param point  point.
+     * @return true if the point is in front of the camera, false if it is not or it cannot be determined.
+     */
+    private static boolean isInFront(final PinholeCamera camera, final Point3D point) {
+        try {
+<span class="fc" id="L206">            return camera.isPointInFrontOfCamera(point);</span>
+<span class="nc" id="L207">        } catch (final CameraException e) {</span>
+<span class="nc" id="L208">            return false;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RobustSinglePoint3DTriangulatorInnerListener.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">RobustSinglePoint3DTriangulatorInnerListener.java</span></div><h1>RobustSinglePoint3DTriangulatorInnerListener.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.CoordinatesType;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.MSACRobustEstimatorListener;
+import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
+import com.irurueta.numerical.robust.RobustEstimator;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Listener of the robust estimators of numerical library used to triangulate a single 3D point.
+ * A single implementation serves RANSAC, LMedS, MSAC, PROSAC and PROMedS, since the listener of PROMedS and MSAC
+ * algorithms extend the listeners of the rest of algorithms. Properties that are not needed by an algorithm (i.e.
+ * the threshold of LMedS or the quality scores of RANSAC) are ignored by it.
+ * Events are forwarded to the listener of the public triangulator, which is reported as their source.
+ */
+class RobustSinglePoint3DTriangulatorInnerListener implements PROMedSRobustEstimatorListener&lt;Point3D&gt;,
+        MSACRobustEstimatorListener&lt;Point3D&gt; {
+
+    /**
+     * Public triangulator that is notified of events and holds the data to be triangulated.
+     */
+    private final RobustSinglePoint3DTriangulator triangulator;
+
+    /**
+     * Threshold to determine whether views are inliers or not.
+     */
+    private final double threshold;
+
+    /**
+     * Quality scores corresponding to each view.
+     */
+    private final double[] qualityScores;
+
+    /**
+     * Point to be reused when computing residuals.
+     */
+<span class="fc" id="L59">    private final Point2D testPoint = Point2D.create(CoordinatesType.HOMOGENEOUS_COORDINATES);</span>
+
+    /**
+     * Non-robust 3D point triangulator.
+     */
+    private final SinglePoint3DTriangulator nonRobustTriangulator;
+
+    /**
+     * Subset of 2D points.
+     */
+<span class="fc" id="L69">    private final List&lt;Point2D&gt; subsetPoints = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Subset of cameras.
+     */
+<span class="fc" id="L74">    private final List&lt;PinholeCamera&gt; subsetCameras = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param triangulator  public triangulator that is notified of events and holds the data to be triangulated.
+     * @param threshold     threshold to determine whether views are inliers or not.
+     * @param qualityScores quality scores corresponding to each view. This is only used by PROSAC and PROMedS and
+     *                      can be null for other algorithms.
+     */
+    RobustSinglePoint3DTriangulatorInnerListener(
+            final RobustSinglePoint3DTriangulator triangulator, final double threshold,
+<span class="fc" id="L86">            final double[] qualityScores) {</span>
+<span class="fc" id="L87">        this.triangulator = triangulator;</span>
+<span class="fc" id="L88">        this.threshold = threshold;</span>
+<span class="fc" id="L89">        this.qualityScores = qualityScores;</span>
+<span class="fc" id="L90">        nonRobustTriangulator = SinglePoint3DTriangulator.create(</span>
+<span class="pc bpc" id="L91" title="1 of 2 branches missed.">                triangulator.useHomogeneousSolution ? Point3DTriangulatorType.LMSE_HOMOGENEOUS_TRIANGULATOR</span>
+<span class="nc" id="L92">                        : Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR);</span>
+<span class="fc" id="L93">    }</span>
+
+    @Override
+    public double getThreshold() {
+<span class="fc" id="L97">        return threshold;</span>
+    }
+
+    @Override
+    public int getTotalSamples() {
+<span class="fc" id="L102">        return triangulator.points2D.size();</span>
+    }
+
+    @Override
+    public int getSubsetSize() {
+<span class="fc" id="L107">        return RobustSinglePoint3DTriangulator.MIN_REQUIRED_VIEWS;</span>
+    }
+
+    @Override
+    public void estimatePreliminarSolutions(final int[] samplesIndices, final List&lt;Point3D&gt; solutions) {
+<span class="fc" id="L112">        subsetPoints.clear();</span>
+<span class="fc" id="L113">        subsetPoints.add(triangulator.points2D.get(samplesIndices[0]));</span>
+<span class="fc" id="L114">        subsetPoints.add(triangulator.points2D.get(samplesIndices[1]));</span>
+
+<span class="fc" id="L116">        subsetCameras.clear();</span>
+<span class="fc" id="L117">        subsetCameras.add(triangulator.cameras.get(samplesIndices[0]));</span>
+<span class="fc" id="L118">        subsetCameras.add(triangulator.cameras.get(samplesIndices[1]));</span>
+
+        try {
+<span class="fc" id="L121">            nonRobustTriangulator.setPointsAndCameras(subsetPoints, subsetCameras);</span>
+<span class="fc" id="L122">            final var triangulated = nonRobustTriangulator.triangulate();</span>
+<span class="fc" id="L123">            solutions.add(triangulated);</span>
+<span class="fc" id="L124">        } catch (final LockedException | NotReadyException | Point3DTriangulationException | RuntimeException ignored) {</span>
+            // if anything fails, no solution is added
+<span class="fc" id="L126">        }</span>
+<span class="fc" id="L127">    }</span>
+
+    @Override
+    public double computeResidual(final Point3D currentEstimation, final int i) {
+<span class="fc" id="L131">        final var point2D = triangulator.points2D.get(i);</span>
+<span class="fc" id="L132">        final var camera = triangulator.cameras.get(i);</span>
+
+        // project estimated point with camera
+<span class="fc" id="L135">        camera.project(currentEstimation, testPoint);</span>
+
+        // return distance of projected point respect to the original one
+        // as a residual
+<span class="fc" id="L139">        return testPoint.distanceTo(point2D);</span>
+    }
+
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L144">        return triangulator.isReady();</span>
+    }
+
+    @Override
+    public void onEstimateStart(final RobustEstimator&lt;Point3D&gt; robustEstimator) {
+<span class="fc bfc" id="L149" title="All 2 branches covered.">        if (triangulator.listener != null) {</span>
+<span class="fc" id="L150">            triangulator.listener.onTriangulateStart(triangulator);</span>
+        }
+<span class="fc" id="L152">    }</span>
+
+    @Override
+    public void onEstimateEnd(final RobustEstimator&lt;Point3D&gt; robustEstimator) {
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (triangulator.listener != null) {</span>
+<span class="fc" id="L157">            triangulator.listener.onTriangulateEnd(triangulator);</span>
+        }
+<span class="fc" id="L159">    }</span>
+
+    @Override
+    public void onEstimateNextIteration(final RobustEstimator&lt;Point3D&gt; robustEstimator, final int iteration) {
+<span class="fc bfc" id="L163" title="All 2 branches covered.">        if (triangulator.listener != null) {</span>
+<span class="fc" id="L164">            triangulator.listener.onTriangulateNextIteration(triangulator, iteration);</span>
+        }
+<span class="fc" id="L166">    }</span>
+
+    @Override
+    public void onEstimateProgressChange(final RobustEstimator&lt;Point3D&gt; robustEstimator, final float progress) {
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        if (triangulator.listener != null) {</span>
+<span class="fc" id="L171">            triangulator.listener.onTriangulateProgressChange(triangulator, progress);</span>
+        }
+<span class="fc" id="L173">    }</span>
+
+    @Override
+    public double[] getQualityScores() {
+<span class="fc" id="L177">        return qualityScores;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

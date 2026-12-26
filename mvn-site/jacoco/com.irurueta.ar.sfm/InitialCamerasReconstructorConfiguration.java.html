@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InitialCamerasReconstructorConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">InitialCamerasReconstructorConfiguration.java</span></div><h1>InitialCamerasReconstructorConfiguration.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.ar.epipolar.CorrectorType;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+
+/**
+ * Base class containing the configuration shared by sparse re-constructors that estimate initial cameras:
+ * initial cameras estimation and initial intrinsic parameters.
+ * This class avoids duplicating those properties among the public configuration classes.
+ *
+ * @param &lt;T&gt; an actual implementation of a configuration class.
+ */
+abstract class InitialCamerasReconstructorConfiguration&lt;T extends InitialCamerasReconstructorConfiguration&lt;T&gt;&gt;
+        extends CommonReconstructorConfiguration&lt;T&gt; {
+
+    /**
+     * Default method to use for initial cameras' estimation.
+     */
+<span class="fc" id="L34">    public static final InitialCamerasEstimatorMethod DEFAULT_INITIAL_CAMERAS_ESTIMATOR_METHOD =</span>
+            InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC_AND_ESSENTIAL_MATRIX;
+
+    /**
+     * Default aspect ratio for initial cameras.
+     */
+    public static final double DEFAULT_INITIAL_CAMERAS_ASPECT_RATIO = 1.0;
+
+    /**
+     * Default horizontal principal point value to use for initial cameras estimation using
+     * Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) methods.
+     */
+    public static final double DEFAULT_INITIAL_CAMERAS_PRINCIPAL_POINT_X = 0.0;
+
+    /**
+     * Default vertical principal point value to use for initial cameras estimation using
+     * Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) methods.
+     */
+    public static final double DEFAULT_INITIAL_CAMERAS_PRINCIPAL_POINT_Y = 0.0;
+
+    /**
+     * Default corrector type to use for point triangulation when initial cameras are
+     * being estimated using either Dual Image of Absolute Conic (DIAC), Dual Absolute Quadric
+     * (DAQ) or essential matrix methods.
+     */
+<span class="fc" id="L59">    public static final CorrectorType DEFAULT_INITIAL_CAMERAS_CORRECTOR_TYPE = CorrectorType.SAMPSON_CORRECTOR;</span>
+
+    /**
+     * Default value indicating whether valid triangulated points are marked during initial
+     * cameras estimation using either Dual Image of Absolute Conic (DIAC) or essential matrix
+     * methods.
+     */
+    public static final boolean DEFAULT_INITIAL_CAMERAS_MARK_VALID_TRIANGULATED_POINTS = true;
+
+    /**
+     * Method to use for initial cameras' estimation.
+     */
+<span class="fc" id="L71">    private InitialCamerasEstimatorMethod initialCamerasEstimatorMethod = DEFAULT_INITIAL_CAMERAS_ESTIMATOR_METHOD;</span>
+
+    /**
+     * Aspect ratio for initial cameras.
+     */
+<span class="fc" id="L76">    private double initialCamerasAspectRatio = DEFAULT_INITIAL_CAMERAS_ASPECT_RATIO;</span>
+
+    /**
+     * Horizontal principal point value to use for initial cameras estimation using
+     * Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAQ) methods.
+     */
+<span class="fc" id="L82">    private double principalPointX = DEFAULT_INITIAL_CAMERAS_PRINCIPAL_POINT_X;</span>
+
+    /**
+     * Vertical principal point value to use for initial cameras estimation using
+     * Dual Image of Absolute Conic (DIAC) or Dual Absolute Quadric (DAC) methods.
+     */
+<span class="fc" id="L88">    private double principalPointY = DEFAULT_INITIAL_CAMERAS_PRINCIPAL_POINT_Y;</span>
+
+    /**
+     * Corrector type to use for point triangulation when initial cameras are being estimated
+     * using either Dual Image of Absolute Conic (DIAC) or essential matrix methods or null
+     * if no corrector is used.
+     */
+<span class="fc" id="L95">    private CorrectorType initialCamerasCorrectorType = DEFAULT_INITIAL_CAMERAS_CORRECTOR_TYPE;</span>
+
+    /**
+     * Value indicating whether valid triangulated points are marked during initial
+     * cameras estimation using either Dual Image of Absolute Conic (DIAC) or essential
+     * matrix methods.
+     */
+<span class="fc" id="L102">    private boolean initialCamerasMarkValidTriangulatedPoints = DEFAULT_INITIAL_CAMERAS_MARK_VALID_TRIANGULATED_POINTS;</span>
+
+    /**
+     * Intrinsic parameters of first camera estimated using the essential matrix
+     * method.
+     */
+    private PinholeCameraIntrinsicParameters initialIntrinsic1;
+
+    /**
+     * Intrinsic parameters of second camera estimated using the essential matrix
+     * method.
+     */
+    private PinholeCameraIntrinsicParameters initialIntrinsic2;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L119">    protected InitialCamerasReconstructorConfiguration() {</span>
+<span class="fc" id="L120">    }</span>
+
+    /**
+     * Gets method to use for initial cameras' estimation.
+     *
+     * @return method to use for initial cameras' estimation.
+     */
+    public InitialCamerasEstimatorMethod getInitialCamerasEstimatorMethod() {
+<span class="fc" id="L128">        return initialCamerasEstimatorMethod;</span>
+    }
+
+    /**
+     * Sets method to use for initial cameras' estimation.
+     *
+     * @param method method to use for initial cameras' estimation.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setInitialCamerasEstimatorMethod(final InitialCamerasEstimatorMethod method) {
+<span class="fc" id="L138">        initialCamerasEstimatorMethod = method;</span>
+        //noinspection unchecked
+<span class="fc" id="L140">        return (T) this;</span>
+    }
+
+    /**
+     * Gets aspect ratio for initial cameras estimation using DAQ or DIAC methods.
+     *
+     * @return aspect ratio for initial cameras using DAQ or DIAC methods.
+     */
+    public double getInitialCamerasAspectRatio() {
+<span class="fc" id="L149">        return initialCamerasAspectRatio;</span>
+    }
+
+    /**
+     * Sets aspect ratio for initial cameras using DAQ or DIAC methods.
+     *
+     * @param newInitialCamerasAspectRatio aspect ratio for initial cameras using DAQ or DIAC
+     *                                  methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setInitialCamerasAspectRatio(final double newInitialCamerasAspectRatio) {
+<span class="fc" id="L160">        this.initialCamerasAspectRatio = newInitialCamerasAspectRatio;</span>
+        //noinspection unchecked
+<span class="fc" id="L162">        return (T) this;</span>
+    }
+
+    /**
+     * Gets horizontal principal point value to use for initial cameras estimation
+     * using DIAC or DAQ methods.
+     *
+     * @return horizontal principal point value to use for initial cameras estimation
+     * using DIAC or DAQ methods.
+     */
+    public double getPrincipalPointX() {
+<span class="fc" id="L173">        return principalPointX;</span>
+    }
+
+    /**
+     * Sets horizontal principal point value to use for initial cameras estimation
+     * using DIAC or DAQ methods.
+     *
+     * @param newPrincipalPointX horizontal principal point value to use for initial
+     *                        cameras estimation using DIAC or DAQ methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPrincipalPointX(final double newPrincipalPointX) {
+<span class="fc" id="L185">        this.principalPointX = newPrincipalPointX;</span>
+        //noinspection unchecked
+<span class="fc" id="L187">        return (T) this;</span>
+    }
+
+    /**
+     * Gets vertical principal point value to use for initial cameras estimation
+     * using DIAC or DAQ methods.
+     *
+     * @return vertical principal point value to use for initial cameras
+     * estimation using DIAC or DAQ methods.
+     */
+    public double getPrincipalPointY() {
+<span class="fc" id="L198">        return principalPointY;</span>
+    }
+
+    /**
+     * Sets vertical principal point value to use for initial cameras estimation using
+     * DIAC or DAQ methods.
+     *
+     * @param newPrincipalPointY vertical principal point value to use for initial cameras
+     *                        estimation using DIAC or DAQ methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPrincipalPointY(final double newPrincipalPointY) {
+<span class="fc" id="L210">        this.principalPointY = newPrincipalPointY;</span>
+        //noinspection unchecked
+<span class="fc" id="L212">        return (T) this;</span>
+    }
+
+    /**
+     * Gets corrector type to use for point triangulation when initial cameras are being
+     * estimated using either DIAC or essential matrix methods or null if no corrector is
+     * used.
+     *
+     * @return corrector type to use for point triangulation when initial cameras are
+     * being estimated using either DIAC or essential matrix methods or null if no
+     * corrector is used.
+     */
+    public CorrectorType getInitialCamerasCorrectorType() {
+<span class="fc" id="L225">        return initialCamerasCorrectorType;</span>
+    }
+
+    /**
+     * Sets corrector type to use for point triangulation when initial cameras are being
+     * estimated using either DIAC or essential matrix methods or null if no corrector
+     * is used.
+     *
+     * @param type corrector type to use for point triangulation when initial cameras
+     *             are being estimated using either DIAC or essential matrix methods
+     *             or null if no corrector is used.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setInitialCamerasCorrectorType(final CorrectorType type) {
+<span class="fc" id="L239">        initialCamerasCorrectorType = type;</span>
+        //noinspection unchecked
+<span class="fc" id="L241">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating whether valid triangulated points are marked during initial
+     * cameras estimation using either DIAC or essential matrix methods.
+     *
+     * @return value indicating whether valid triangulated points are marked during
+     * initial cameras estimation using either DIAC or essential matrix methods.
+     */
+    public boolean getInitialCamerasMarkValidTriangulatedPoints() {
+<span class="fc" id="L252">        return initialCamerasMarkValidTriangulatedPoints;</span>
+    }
+
+    /**
+     * Sets value indicating whether valid triangulated points are marked during initial
+     * cameras estimation using either DIAC or essential matrix methods.
+     *
+     * @param newInitialCamerasMarkValidTriangulatedPoints value indicating whether valid
+     *                                                  triangulated points are marked during
+     *                                                  initial cameras estimation using
+     *                                                  either DIAC or essential matrix
+     *                                                  methods.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setInitialCamerasMarkValidTriangulatedPoints(final boolean newInitialCamerasMarkValidTriangulatedPoints) {
+<span class="fc" id="L267">        this.initialCamerasMarkValidTriangulatedPoints = newInitialCamerasMarkValidTriangulatedPoints;</span>
+        //noinspection unchecked
+<span class="fc" id="L269">        return (T) this;</span>
+    }
+
+    /**
+     * Intrinsic parameters of first camera estimated using the essential matrix method.
+     *
+     * @return parameters of first camera estimated using the essential matrix method.
+     */
+    public PinholeCameraIntrinsicParameters getInitialIntrinsic1() {
+<span class="fc" id="L278">        return initialIntrinsic1;</span>
+    }
+
+    /**
+     * Sets intrinsic parameters of first camera estimated using the essential matrix
+     * method.
+     *
+     * @param newInitialIntrinsic1 parameters of first camera estimated using the essential
+     *                          matrix method.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setInitialIntrinsic1(final PinholeCameraIntrinsicParameters newInitialIntrinsic1) {
+<span class="fc" id="L290">        this.initialIntrinsic1 = newInitialIntrinsic1;</span>
+        //noinspection unchecked
+<span class="fc" id="L292">        return (T) this;</span>
+    }
+
+    /**
+     * Intrinsic parameters of second camera estimated using the essential matrix method.
+     *
+     * @return parameters of second camera estimated using the essential matrix method.
+     */
+    public PinholeCameraIntrinsicParameters getInitialIntrinsic2() {
+<span class="fc" id="L301">        return initialIntrinsic2;</span>
+    }
+
+    /**
+     * Sets intrinsic parameters of second camera estimated using the essential matrix
+     * method.
+     *
+     * @param newInitialIntrinsic2 parameters of second camera estimated using the essential
+     *                          matrix method.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setInitialIntrinsic2(final PinholeCameraIntrinsicParameters newInitialIntrinsic2) {
+<span class="fc" id="L313">        this.initialIntrinsic2 = newInitialIntrinsic2;</span>
+        //noinspection unchecked
+<span class="fc" id="L315">        return (T) this;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,482 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LinearFundamentalMatrixEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.estimators</a> &gt; <span class="el_source">LinearFundamentalMatrixEstimator.java</span></div><h1>LinearFundamentalMatrixEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.estimators;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.algebra.Utils;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.ProjectiveTransformation2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NormalizerException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.estimators.Point2DNormalizer;
+
+import java.util.List;
+
+/**
+ * Base class of the non-robust fundamental matrix estimators that solve a homogeneous linear system built from
+ * (optionally normalized) matched 2D points.
+ * It holds the settings shared by the affine, seven points and eight points estimators, and the point
+ * normalization and linear system set-up they have in common.
+ * This class is package-private on purpose: all its public members are reachable through the public estimators.
+ */
+abstract class LinearFundamentalMatrixEstimator extends FundamentalMatrixEstimator {
+
+    /**
+     * Default value indicating whether an LMSE solution is allowed.
+     */
+    static final boolean DEFAULT_ALLOW_LMSE_SOLUTION = false;
+
+    /**
+     * Default value indicating whether point correspondences are normalized.
+     */
+    static final boolean DEFAULT_NORMALIZE_POINT_CORRESPONDENCES = true;
+
+    /**
+     * Number of unknowns of the full linear system, which are the elements of the fundamental matrix stored by rows.
+     */
+    static final int FULL_UNKNOWNS =
+            FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS * FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS;
+
+    /**
+     * Column of V (of the SVD decomposition) containing the solution of the full linear system.
+     */
+    static final int NULL_SPACE_COLUMN = FULL_UNKNOWNS - 1;
+
+    /**
+     * Index of the unknown corresponding to element (1, 1) of the fundamental matrix in the full linear system.
+     */
+    static final int F11_INDEX = 0;
+
+    /**
+     * Index of the unknown corresponding to element (1, 2) of the fundamental matrix in the full linear system.
+     */
+    static final int F12_INDEX = F11_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (1, 3) of the fundamental matrix in the full linear system.
+     */
+    static final int F13_INDEX = F12_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (2, 1) of the fundamental matrix in the full linear system.
+     */
+    static final int F21_INDEX = F13_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (2, 2) of the fundamental matrix in the full linear system.
+     */
+    static final int F22_INDEX = F21_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (2, 3) of the fundamental matrix in the full linear system.
+     */
+    static final int F23_INDEX = F22_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 1) of the fundamental matrix in the full linear system.
+     */
+    static final int F31_INDEX = F23_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 2) of the fundamental matrix in the full linear system.
+     */
+    static final int F32_INDEX = F31_INDEX + 1;
+
+    /**
+     * Index of the unknown corresponding to element (3, 3) of the fundamental matrix in the full linear system.
+     */
+    static final int F33_INDEX = F32_INDEX + 1;
+
+    /**
+     * Indicates whether an LMSE (the Least Mean Square Error) solution is allowed or not. When an LMSE solution is
+     * allowed, more than the minimum number of matched points can be used for fundamental matrix estimation.
+     * If LMSE solution is not allowed then only the former matched points required by the algorithm will be taken
+     * into account.
+     */
+<span class="fc" id="L114">    private boolean allowLMSESolution = DEFAULT_ALLOW_LMSE_SOLUTION;</span>
+
+    /**
+     * Indicates whether provided matched 2D points must be normalized to increase the accuracy of the estimation.
+     */
+<span class="fc" id="L119">    private boolean normalizePoints = DEFAULT_NORMALIZE_POINT_CORRESPONDENCES;</span>
+
+    /**
+     * Constructor.
+     */
+    LinearFundamentalMatrixEstimator() {
+<span class="fc" id="L125">        super();</span>
+<span class="fc" id="L126">    }</span>
+
+    /**
+     * Constructor with matched 2D points.
+     *
+     * @param leftPoints  2D points on left view.
+     * @param rightPoints 2D points on right view.
+     * @throws IllegalArgumentException if provided list of points do not have the same length.
+     */
+    LinearFundamentalMatrixEstimator(final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L136">        super(leftPoints, rightPoints);</span>
+<span class="fc" id="L137">    }</span>
+
+    /**
+     * Returns boolean indicating whether an LMSE (the Least Mean Square Error) solution is allowed or not.
+     * When an LMSE solution is allowed, more than the minimum number of matched points can be used for fundamental
+     * matrix estimation. If LMSE solution is not allowed then only the former matched points required by the
+     * algorithm will be taken into account.
+     *
+     * @return true if an LMSE solution is allowed, false otherwise.
+     */
+    public boolean isLMSESolutionAllowed() {
+<span class="fc" id="L148">        return allowLMSESolution;</span>
+    }
+
+    /**
+     * Sets boolean indicating whether an LMSE (the Least Mean Square Error) solution is allowed or not.
+     * When an LMSE solution is allowed, more than the minimum number of matched points can be used for fundamental
+     * matrix estimation. If LMSE solution is not allowed then only the former matched points required by the
+     * algorithm will be taken into account.
+     *
+     * @param allowed true if an LMSE solution is allowed, false otherwise.
+     * @throws LockedException if this instance is locked because an estimation is in progress.
+     */
+    public void setLMSESolutionAllowed(final boolean allowed) throws LockedException {
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L162">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L165">        allowLMSESolution = allowed;</span>
+<span class="fc" id="L166">    }</span>
+
+    /**
+     * Indicates whether provided matched 2D points must be normalized to increase the accuracy of the estimation.
+     *
+     * @return true if points must be normalized, false otherwise.
+     */
+    public boolean arePointsNormalized() {
+<span class="fc" id="L174">        return normalizePoints;</span>
+    }
+
+    /**
+     * Sets boolean indicating whether provided matched 2D points must be normalized to increase the accuracy of the
+     * estimation.
+     *
+     * @param newNormalizePoints true if points must be normalized, false otherwise.
+     * @throws LockedException if this instance is locked because an estimation is in progress.
+     */
+    public void setPointsNormalized(final boolean newNormalizePoints) throws LockedException {
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L186">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L189">        this.normalizePoints = newNormalizePoints;</span>
+<span class="fc" id="L190">    }</span>
+
+    /**
+     * Returns boolean indicating whether estimator is ready to start the fundamental matrix estimation.
+     * This is true when the required minimum number of matched points is provided to obtain a solution and both
+     * left and right views have the same number of matched points.
+     *
+     * @return true if estimator is ready to start the fundamental matrix estimation, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="pc bpc" id="L201" title="2 of 6 branches missed.">        return leftPoints != null &amp;&amp; rightPoints != null &amp;&amp; leftPoints.size() == rightPoints.size()</span>
+<span class="pc bpc" id="L202" title="1 of 2 branches missed.">                &amp;&amp; leftPoints.size() &gt;= getMinRequiredPoints();</span>
+    }
+
+    /**
+     * Normalizes the points of both views if normalization is enabled, otherwise the original points are used.
+     *
+     * @return points to be used to build the linear system and the transformations used to normalize them (null
+     * when points are not normalized).
+     * @throws NormalizerException if normalization fails.
+     * @throws LockedException     if the normalizer is locked.
+     * @throws NotReadyException   if the normalizer is not ready.
+     */
+    NormalizedPoints normalizeInputPoints() throws NormalizerException, LockedException, NotReadyException {
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        if (!normalizePoints) {</span>
+<span class="fc" id="L216">            return new NormalizedPoints(leftPoints, rightPoints, null, null);</span>
+        }
+
+        // normalize points on left view
+<span class="fc" id="L220">        final var normalizer = new Point2DNormalizer(leftPoints);</span>
+<span class="fc" id="L221">        normalizer.compute();</span>
+
+<span class="fc" id="L223">        final var leftNormalization = normalizer.getTransformation();</span>
+
+        // normalize points on right view
+<span class="fc" id="L226">        normalizer.setPoints(rightPoints);</span>
+<span class="fc" id="L227">        normalizer.compute();</span>
+
+<span class="fc" id="L229">        final var rightNormalization = normalizer.getTransformation();</span>
+
+        // normalize to increase accuracy
+<span class="fc" id="L232">        leftNormalization.normalize();</span>
+<span class="fc" id="L233">        rightNormalization.normalize();</span>
+
+<span class="fc" id="L235">        return new NormalizedPoints(leftNormalization.transformPointsAndReturnNew(leftPoints),</span>
+<span class="fc" id="L236">                rightNormalization.transformPointsAndReturnNew(rightPoints), leftNormalization, rightNormalization);</span>
+    }
+
+    /**
+     * Builds the linear system whose null-space contains the fundamental matrix. Each row is normalized to
+     * increase accuracy.
+     *
+     * @param points  points to be used (normalized or not).
+     * @param columns number of columns of the system.
+     * @param filler  fills the values of a row from the homogeneous coordinates of a pair of points.
+     * @return linear system.
+     * @throws AlgebraException if the system cannot be built.
+     */
+    Matrix buildLinearSystem(final NormalizedPoints points, final int columns, final RowFiller filler)
+            throws AlgebraException {
+<span class="fc" id="L251">        final var nPoints = leftPoints.size();</span>
+        final Matrix a;
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        if (isLMSESolutionAllowed()) {</span>
+<span class="fc" id="L254">            a = new Matrix(nPoints, columns);</span>
+        } else {
+<span class="fc" id="L256">            a = new Matrix(getMinRequiredPoints(), columns);</span>
+        }
+
+<span class="fc" id="L259">        final var values = new double[columns];</span>
+<span class="fc bfc" id="L260" title="All 2 branches covered.">        for (var i = 0; i &lt; nPoints; i++) {</span>
+<span class="fc" id="L261">            final var leftPoint = points.left().get(i);</span>
+<span class="fc" id="L262">            final var rightPoint = points.right().get(i);</span>
+
+            // normalize points to increase accuracy
+<span class="fc" id="L265">            leftPoint.normalize();</span>
+<span class="fc" id="L266">            rightPoint.normalize();</span>
+
+            // set a row values
+<span class="fc" id="L269">            filler.fill(leftPoint.getHomX(), leftPoint.getHomY(), leftPoint.getHomW(),</span>
+<span class="fc" id="L270">                    rightPoint.getHomX(), rightPoint.getHomY(), rightPoint.getHomW(), values);</span>
+
+            // normalize row to increase accuracy
+<span class="fc" id="L273">            var squares = Math.pow(values[0], 2.0);</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">            for (var j = 1; j &lt; columns; j++) {</span>
+<span class="fc" id="L275">                squares += Math.pow(values[j], 2.0);</span>
+            }
+<span class="fc" id="L277">            final var rowNorm = Math.sqrt(squares);</span>
+
+<span class="fc bfc" id="L279" title="All 2 branches covered.">            for (var j = 0; j &lt; columns; j++) {</span>
+<span class="fc" id="L280">                a.setElementAt(i, j, values[j] / rowNorm);</span>
+            }
+
+<span class="fc bfc" id="L283" title="All 4 branches covered.">            if (!isLMSESolutionAllowed() &amp;&amp; i == (getMinRequiredPoints() - 1)) {</span>
+<span class="fc" id="L284">                break;</span>
+            }
+        }
+
+<span class="fc" id="L288">        return a;</span>
+    }
+
+    /**
+     * Fills the 9 values of a row of the linear system of the full (non-affine) epipolar constraint.
+     *
+     * @param leftX  homogeneous x coordinate of left point.
+     * @param leftY  homogeneous y coordinate of left point.
+     * @param leftW  homogeneous w coordinate of left point.
+     * @param rightX homogeneous x coordinate of right point.
+     * @param rightY homogeneous y coordinate of right point.
+     * @param rightW homogeneous w coordinate of right point.
+     * @param values array of length 9 where the values are stored.
+     */
+    static void fillFullRow(final double leftX, final double leftY, final double leftW,
+                            final double rightX, final double rightY, final double rightW, final double[] values) {
+<span class="fc" id="L304">        values[F11_INDEX] = leftX * rightX;</span>
+<span class="fc" id="L305">        values[F12_INDEX] = leftY * rightX;</span>
+<span class="fc" id="L306">        values[F13_INDEX] = leftW * rightX;</span>
+
+<span class="fc" id="L308">        values[F21_INDEX] = leftX * rightY;</span>
+<span class="fc" id="L309">        values[F22_INDEX] = leftY * rightY;</span>
+<span class="fc" id="L310">        values[F23_INDEX] = leftW * rightY;</span>
+
+<span class="fc" id="L312">        values[F31_INDEX] = leftX * rightW;</span>
+<span class="fc" id="L313">        values[F32_INDEX] = leftY * rightW;</span>
+<span class="fc" id="L314">        values[F33_INDEX] = leftW * rightW;</span>
+<span class="fc" id="L315">    }</span>
+
+    /**
+     * Reshapes the vector stored on a column of provided matrix (typically V of an SVD decomposition) into a 3x3
+     * matrix by rows.
+     *
+     * @param v      matrix having 9 rows.
+     * @param column column containing the vector.
+     * @return reshaped 3x3 matrix.
+     * @throws AlgebraException if the matrix cannot be built.
+     */
+    static Matrix reshapeColumn(final Matrix v, final int column) throws AlgebraException {
+<span class="fc" id="L327">        final var result = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,</span>
+                FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
+<span class="fc" id="L329">        result.setElementAt(0, 0, v.getElementAt(F11_INDEX, column));</span>
+<span class="fc" id="L330">        result.setElementAt(0, 1, v.getElementAt(F12_INDEX, column));</span>
+<span class="fc" id="L331">        result.setElementAt(0, 2, v.getElementAt(F13_INDEX, column));</span>
+<span class="fc" id="L332">        result.setElementAt(1, 0, v.getElementAt(F21_INDEX, column));</span>
+<span class="fc" id="L333">        result.setElementAt(1, 1, v.getElementAt(F22_INDEX, column));</span>
+<span class="fc" id="L334">        result.setElementAt(1, 2, v.getElementAt(F23_INDEX, column));</span>
+<span class="fc" id="L335">        result.setElementAt(2, 0, v.getElementAt(F31_INDEX, column));</span>
+<span class="fc" id="L336">        result.setElementAt(2, 1, v.getElementAt(F32_INDEX, column));</span>
+<span class="fc" id="L337">        result.setElementAt(2, 2, v.getElementAt(F33_INDEX, column));</span>
+<span class="fc" id="L338">        return result;</span>
+    }
+
+    /**
+     * Denormalizes provided matrix when points were normalized, and normalizes the result by its Frobenius norm to
+     * increase accuracy.
+     * Provided matrix is modified when points were normalized.
+     *
+     * @param fundMatrix matrix to be denormalized.
+     * @param points     normalized points and their transformations.
+     * @return denormalized matrix (provided one if points were not normalized).
+     * @throws AlgebraException if matrix sizes are wrong.
+     */
+    static Matrix denormalize(final Matrix fundMatrix, final NormalizedPoints points) throws AlgebraException {
+<span class="fc" id="L352">        final var leftNormalization = points.leftNormalization();</span>
+<span class="fc bfc" id="L353" title="All 2 branches covered.">        if (leftNormalization == null) {</span>
+<span class="fc" id="L354">            return fundMatrix;</span>
+        }
+
+        // denormalize fundMatrix
+<span class="fc" id="L358">        final var transposedRightTransformationMatrix =</span>
+<span class="fc" id="L359">                points.rightNormalization().asMatrix().transposeAndReturnNew();</span>
+<span class="fc" id="L360">        final var leftTransformationMatrix = leftNormalization.asMatrix();</span>
+
+        // compute fundMatrix = transposedRightTransformationMatrix * fundMatrix * leftTransformationMatrix
+<span class="fc" id="L363">        fundMatrix.multiply(leftTransformationMatrix);</span>
+<span class="fc" id="L364">        final var result = transposedRightTransformationMatrix.multiplyAndReturnNew(fundMatrix);</span>
+
+        // normalize by Frobenius norm to increase accuracy after point de-normalization
+<span class="fc" id="L367">        final var norm = Utils.normF(result);</span>
+<span class="fc" id="L368">        result.multiplyByScalar(1.0 / norm);</span>
+<span class="fc" id="L369">        return result;</span>
+    }
+
+    /**
+     * Solves the linear system when its null-space must have dimension 1, and enforces rank 2 on the solution.
+     *
+     * @param a        linear system.
+     * @param points   points used to build the system.
+     * @param reshaper obtains the fundamental matrix from matrix V of the SVD decomposition of the system.
+     * @return estimated fundamental matrix.
+     * @throws AlgebraException                     if decomposition fails.
+     * @throws InvalidFundamentalMatrixException    if the result is not a valid fundamental matrix.
+     * @throws FundamentalMatrixEstimatorException if configuration of points is degenerate.
+     */
+    FundamentalMatrix solveSingleNullSpace(
+            final Matrix a, final NormalizedPoints points, final Reshaper reshaper)
+            throws AlgebraException, InvalidFundamentalMatrixException, FundamentalMatrixEstimatorException {
+<span class="fc" id="L386">        final var decomposer = new SingularValueDecomposer(a);</span>
+
+<span class="fc" id="L388">        decomposer.decompose();</span>
+
+        // if nullity of provided a matrix is not of dimension 1 (number of
+        // dimensions of null-space), then epipolar geometry is degenerate
+        // because there is more than one possible solution (up to scale).
+        // This is typically due to co-linearities or co-planarities on
+        // projected 2D points. In this case we throw an exception
+<span class="pc bpc" id="L395" title="1 of 2 branches missed.">        if (decomposer.getNullity() &gt; 1) {</span>
+<span class="nc" id="L396">            throw new FundamentalMatrixEstimatorException();</span>
+        }
+
+        // The fundamental matrix is contained in vector form on the last
+        // column of V, we reshape such vector into a 3x3 matrix
+<span class="fc" id="L401">        var fundMatrix = denormalize(reshaper.apply(decomposer.getV()), points);</span>
+
+        // enforce rank 2
+<span class="fc" id="L404">        decomposer.setInputMatrix(fundMatrix);</span>
+
+<span class="fc" id="L406">        decomposer.decompose();</span>
+
+        // if rank is not already correct, then we enforce it
+<span class="fc" id="L409">        final var rank = decomposer.getRank();</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        if (rank &gt; FundamentalMatrix.FUNDAMENTAL_MATRIX_RANK) {</span>
+            // rank needs to be reduced
+<span class="fc" id="L412">            final var u = decomposer.getU();</span>
+<span class="fc" id="L413">            final var w = decomposer.getW();</span>
+<span class="fc" id="L414">            final var v = decomposer.getV();</span>
+
+            // transpose V
+<span class="fc" id="L417">            v.transpose();</span>
+
+            // set last singular value to zero to enforce rank 2
+<span class="fc" id="L420">            w.setElementAt(2, 2, 0.0);</span>
+
+            // compute fundMatrix = U * W * V'
+<span class="fc" id="L423">            w.multiply(v);</span>
+<span class="fc" id="L424">            u.multiply(w);</span>
+<span class="fc" id="L425">            fundMatrix = u;</span>
+<span class="pc bpc" id="L426" title="1 of 2 branches missed.">        } else if (rank &lt; FundamentalMatrix.FUNDAMENTAL_MATRIX_RANK) {</span>
+            // rank is 1, which is lower than required fundamental matrix
+            // rank (rank 2)
+<span class="nc" id="L429">            throw new FundamentalMatrixEstimatorException();</span>
+        }
+
+<span class="fc" id="L432">        return new FundamentalMatrix(fundMatrix);</span>
+    }
+
+    /**
+     * Obtains a fundamental matrix from the matrix V of the SVD decomposition of the linear system.
+     */
+    @FunctionalInterface
+    interface Reshaper {
+        /**
+         * Obtains a fundamental matrix from the matrix V of the SVD decomposition of the linear system.
+         *
+         * @param v matrix V.
+         * @return fundamental matrix.
+         * @throws AlgebraException if the matrix cannot be built.
+         */
+        Matrix apply(Matrix v) throws AlgebraException;
+    }
+
+    /**
+     * Fills the values of a row of the linear system.
+     */
+    @FunctionalInterface
+    interface RowFiller {
+        /**
+         * Fills the values of a row of the linear system.
+         *
+         * @param leftX  homogeneous x coordinate of left point.
+         * @param leftY  homogeneous y coordinate of left point.
+         * @param leftW  homogeneous w coordinate of left point.
+         * @param rightX homogeneous x coordinate of right point.
+         * @param rightY homogeneous y coordinate of right point.
+         * @param rightW homogeneous w coordinate of right point.
+         * @param values array where the values of the row are stored.
+         */
+        void fill(double leftX, double leftY, double leftW, double rightX, double rightY, double rightW,
+                  double[] values);
+    }
+
+    /**
+     * Points used to build the linear system and the transformations that normalized them.
+     *
+     * @param left               points on left view (normalized if normalization is enabled).
+     * @param right              points on right view (normalized if normalization is enabled).
+     * @param leftNormalization  transformation applied to the left points, or null if not normalized.
+     * @param rightNormalization transformation applied to the right points, or null if not normalized.
+     */
+<span class="fc" id="L478">    record NormalizedPoints(List&lt;Point2D&gt; left, List&lt;Point2D&gt; right, ProjectiveTransformation2D leftNormalization,</span>
+                            ProjectiveTransformation2D rightNormalization) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

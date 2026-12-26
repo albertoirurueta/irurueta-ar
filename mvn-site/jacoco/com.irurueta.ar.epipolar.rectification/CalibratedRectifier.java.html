@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CalibratedRectifier.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.rectification</a> &gt; <span class="el_source">CalibratedRectifier.java</span></div><h1>CalibratedRectifier.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.rectification;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
+import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.InvalidRotationMatrixException;
+import com.irurueta.geometry.MatrixRotation3D;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+/**
+ * Planar rectification of a pair of calibrated views.
+ * &lt;p&gt;
+ * Both cameras are replaced by rectified cameras which keep their centers and share their intrinsic parameters and
+ * rotation. The horizontal axis of the rectified cameras is parallel to the baseline, pointing as close as possible to
+ * the horizontal axis of the original left camera. Their optical axis is the component orthogonal to the baseline of the
+ * mean of the original optical axes. Their intrinsic parameters are the mean of the original ones, with zero skewness and
+ * a principal point shifted so that both rectified images start at the origin.
+ * &lt;p&gt;
+ * The epipolar geometry must be provided with {@link #setCameras(PinholeCamera, PinholeCamera)}. With any other kind of
+ * input this rectifier is never ready.
+ */
+public class CalibratedRectifier extends Rectifier {
+
+    /**
+     * Number of coordinates of a 3D direction and of homogeneous coordinates of a 2D point.
+     */
+    private static final int SIZE = 3;
+
+    /**
+     * Factor to obtain the mean of two values, or half of a length.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * The mean optical axis is considered to be parallel to the baseline when the norm of its cross product with the unit
+     * baseline direction is not larger than this value.
+     */
+    private static final double PARALLEL_THRESHOLD = 1e-10;
+
+    /**
+     * Constructor.
+     */
+    public CalibratedRectifier() {
+<span class="fc" id="L65">        super();</span>
+<span class="fc" id="L66">    }</span>
+
+    /**
+     * Indicates whether enough data has been provided to compute a rectification, which requires a pair of cameras and
+     * the sizes of both images.
+     *
+     * @return true if ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L76" title="All 4 branches covered.">        return super.isReady() &amp;&amp; getLeftCamera() != null;</span>
+    }
+
+    /**
+     * Gets the method of this rectifier.
+     *
+     * @return {@link RectifierMethod#CALIBRATED}.
+     */
+    @Override
+    public RectifierMethod getMethod() {
+<span class="fc" id="L86">        return RectifierMethod.CALIBRATED;</span>
+    }
+
+    /**
+     * Computes the rectification of the pair of images.
+     *
+     * @return the rectification, containing the rectified cameras.
+     * @throws NotReadyException            if cameras or image sizes have not been provided.
+     * @throws EpipoleInsideImageException  if any epipole is inside its image.
+     * @throws RectificationException       if no planar rectification exists because part of an image would be sent to
+     *                                      infinity or behind the rectified cameras, the mean optical axis is parallel
+     *                                      to the baseline, or the computation fails for numerical reasons.
+     */
+    @Override
+    public CalibratedRectification rectify() throws NotReadyException, RectificationException {
+<span class="fc" id="L101">        final var pencil = createPencil();</span>
+<span class="fc" id="L102">        PlanarFrame.requireEpipolesOutside(pencil);</span>
+
+        try {
+            // getters return copies, hence the cameras can be modified
+<span class="fc" id="L106">            final var left = decompose(getLeftCamera());</span>
+<span class="fc" id="L107">            final var right = decompose(getRightCamera());</span>
+<span class="fc" id="L108">            final var leftCenter = cameraCenter(left);</span>
+<span class="fc" id="L109">            final var rightCenter = cameraCenter(right);</span>
+
+<span class="fc" id="L111">            final var baselineVector = difference(rightCenter, leftCenter);</span>
+<span class="fc" id="L112">            final var leftRotation = left.getCameraRotation().asInhomogeneousMatrix();</span>
+<span class="fc" id="L113">            final var rightRotation = right.getCameraRotation().asInhomogeneousMatrix();</span>
+<span class="fc" id="L114">            final var rotation = rectifiedRotation(baselineVector, leftRotation, rightRotation);</span>
+<span class="fc" id="L115">            final var baseline = Utils.dotProduct(rotation.getSubmatrixAsArray(0, 0, 0, SIZE - 1),</span>
+                    baselineVector);
+
+<span class="fc" id="L118">            final var intrinsic = meanIntrinsicParameters(left.getIntrinsicParameters(),</span>
+<span class="fc" id="L119">                    right.getIntrinsicParameters());</span>
+<span class="fc" id="L120">            final var rectifiedMatrix = intrinsic.getInternalMatrix().multiplyAndReturnNew(rotation);</span>
+<span class="fc" id="L121">            final var leftHomography = homography(rectifiedMatrix, left, getLeftWidth(), getLeftHeight());</span>
+<span class="fc" id="L122">            final var rightHomography = homography(rectifiedMatrix, right, getRightWidth(), getRightHeight());</span>
+
+<span class="fc" id="L124">            final var frame = new PlanarFrame(leftHomography, rightHomography, pencil);</span>
+
+            // the offsets of the frame are applied to the principal point, so that cameras remain consistent
+<span class="fc" id="L127">            intrinsic.setHorizontalPrincipalPoint(intrinsic.getHorizontalPrincipalPoint() + frame.getOffsetX());</span>
+<span class="fc" id="L128">            intrinsic.setVerticalPrincipalPoint(intrinsic.getVerticalPrincipalPoint() + frame.getOffsetY());</span>
+<span class="fc" id="L129">            final var cameraRotation = new MatrixRotation3D(rotation);</span>
+
+<span class="fc" id="L131">            return new CalibratedRectification(frame.createLeftMapping(), frame.createRightMapping(),</span>
+<span class="fc" id="L132">                    frame.getWidth(), frame.getHeight(), new PinholeCamera(intrinsic, cameraRotation, leftCenter),</span>
+                    new PinholeCamera(intrinsic, cameraRotation, rightCenter), baseline);
+<span class="nc" id="L134">        } catch (final AlgebraException | CameraException | NotAvailableException | InvalidRotationMatrixException</span>
+                       | InvalidPairOfCamerasException e) {
+<span class="nc" id="L136">            throw new RectificationException(e);</span>
+        }
+    }
+
+    /**
+     * Fixes the sign of a camera and obtains its intrinsic parameters and rotation.
+     *
+     * @param camera camera, which is modified.
+     * @return the provided camera.
+     * @throws CameraException if the camera cannot be decomposed.
+     */
+    private static PinholeCamera decompose(final PinholeCamera camera) throws CameraException {
+<span class="fc" id="L148">        camera.fixCameraSign();</span>
+<span class="fc" id="L149">        camera.decompose(true, false);</span>
+<span class="fc" id="L150">        return camera;</span>
+    }
+
+    /**
+     * Computes the vector from one point to another.
+     *
+     * @param end   end point.
+     * @param start start point.
+     * @return the inhomogeneous coordinates of end minus start.
+     */
+    private static double[] difference(final Point3D end, final Point3D start) {
+<span class="fc" id="L161">        return new double[]{</span>
+<span class="fc" id="L162">                end.getInhomX() - start.getInhomX(),</span>
+<span class="fc" id="L163">                end.getInhomY() - start.getInhomY(),</span>
+<span class="fc" id="L164">                end.getInhomZ() - start.getInhomZ()</span>
+        };
+    }
+
+    /**
+     * Computes the rotation shared by both rectified cameras.
+     *
+     * @param baselineVector vector from the left center to the right center.
+     * @param leftRotation   rotation matrix of the left camera.
+     * @param rightRotation  rotation matrix of the right camera.
+     * @return a rotation matrix whose rows are the axes of the rectified cameras.
+     * @throws AlgebraException       never thrown.
+     * @throws RectificationException if the mean optical axis is parallel to the baseline.
+     */
+    private static Matrix rectifiedRotation(final double[] baselineVector, final Matrix leftRotation,
+                                            final Matrix rightRotation)
+            throws AlgebraException, RectificationException {
+<span class="fc" id="L181">        final var x = normalize(baselineVector);</span>
+<span class="fc" id="L182">        final var meanAxis = new double[SIZE];</span>
+<span class="fc" id="L183">        var alignment = 0.0;</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        for (var i = 0; i &lt; SIZE; i++) {</span>
+<span class="fc" id="L185">            alignment += x[i] * leftRotation.getElementAt(0, i);</span>
+<span class="fc" id="L186">            meanAxis[i] = HALF * (leftRotation.getElementAt(2, i) + rightRotation.getElementAt(2, i));</span>
+        }
+<span class="fc bfc" id="L188" title="All 2 branches covered.">        if (alignment &lt; 0.0) {</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">            for (var i = 0; i &lt; SIZE; i++) {</span>
+<span class="fc" id="L190">                x[i] = -x[i];</span>
+            }
+        }
+
+<span class="fc" id="L194">        final var cross = Utils.crossProduct(meanAxis, x);</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">        if (Utils.normF(cross) &lt;= PARALLEL_THRESHOLD) {</span>
+<span class="fc" id="L196">            throw new RectificationException(&quot;The mean optical axis is parallel to the baseline&quot;);</span>
+        }
+<span class="fc" id="L198">        final var y = normalize(cross);</span>
+<span class="fc" id="L199">        final var z = Utils.crossProduct(x, y);</span>
+
+<span class="fc" id="L201">        final var result = new Matrix(SIZE, SIZE);</span>
+<span class="fc bfc" id="L202" title="All 2 branches covered.">        for (var i = 0; i &lt; SIZE; i++) {</span>
+<span class="fc" id="L203">            result.setElementAt(0, i, x[i]);</span>
+<span class="fc" id="L204">            result.setElementAt(1, i, y[i]);</span>
+<span class="fc" id="L205">            result.setElementAt(2, i, z[i]);</span>
+        }
+<span class="fc" id="L207">        return result;</span>
+    }
+
+    /**
+     * Scales a vector to unit norm.
+     *
+     * @param vector a non-null vector, which is not modified.
+     * @return the unit vector.
+     */
+    private static double[] normalize(final double[] vector) {
+<span class="fc" id="L217">        final var norm = Utils.normF(vector);</span>
+<span class="fc" id="L218">        final var result = new double[SIZE];</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        for (var i = 0; i &lt; SIZE; i++) {</span>
+<span class="fc" id="L220">            result[i] = vector[i] / norm;</span>
+        }
+<span class="fc" id="L222">        return result;</span>
+    }
+
+    /**
+     * Computes the mean of two sets of intrinsic parameters, with zero skewness.
+     *
+     * @param left  intrinsic parameters of the left camera.
+     * @param right intrinsic parameters of the right camera.
+     * @return new intrinsic parameters.
+     */
+    private static PinholeCameraIntrinsicParameters meanIntrinsicParameters(
+            final PinholeCameraIntrinsicParameters left, final PinholeCameraIntrinsicParameters right) {
+<span class="fc" id="L234">        return new PinholeCameraIntrinsicParameters(</span>
+<span class="fc" id="L235">                HALF * (left.getHorizontalFocalLength() + right.getHorizontalFocalLength()),</span>
+<span class="fc" id="L236">                HALF * (left.getVerticalFocalLength() + right.getVerticalFocalLength()),</span>
+<span class="fc" id="L237">                HALF * (left.getHorizontalPrincipalPoint() + right.getHorizontalPrincipalPoint()),</span>
+<span class="fc" id="L238">                HALF * (left.getVerticalPrincipalPoint() + right.getVerticalPrincipalPoint()),</span>
+                0.0);
+    }
+
+    /**
+     * Computes the homography K R M^-1 of an image, where M is the left 3x3 block of its camera matrix.
+     *
+     * @param rectifiedMatrix product K R of the rectified cameras.
+     * @param camera          original camera, with its sign fixed.
+     * @param width           width of the image, in pixels.
+     * @param height          height of the image, in pixels.
+     * @return the homography from original pixels to rectified pixels.
+     * @throws AlgebraException       if M cannot be inverted.
+     * @throws RectificationException if the center of the image would be behind the rectified camera.
+     */
+    private static Matrix homography(final Matrix rectifiedMatrix, final PinholeCamera camera, final int width,
+                                     final int height) throws AlgebraException, RectificationException {
+<span class="fc" id="L255">        final var m = camera.getInternalMatrix().getSubmatrix(0, 0, SIZE - 1, SIZE - 1);</span>
+<span class="fc" id="L256">        final var result = rectifiedMatrix.multiplyAndReturnNew(Utils.inverse(m));</span>
+
+        // PlanarFrame checks that w has the same sign on the whole image, hence checking the center is enough
+<span class="fc" id="L259">        final var w = result.getElementAt(2, 0) * HALF * width + result.getElementAt(2, 1) * HALF * height</span>
+<span class="fc" id="L260">                + result.getElementAt(2, 2);</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        if (w &lt;= 0.0) {</span>
+<span class="fc" id="L262">            throw new RectificationException(&quot;An image would be behind its rectified camera&quot;);</span>
+        }
+<span class="fc" id="L264">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

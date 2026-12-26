@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PolarRowTable.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.rectification</a> &gt; <span class="el_source">PolarRowTable.java</span></div><h1>PolarRowTable.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.rectification;
+
+import java.util.Arrays;
+
+/**
+ * Relation between the angles of the half lines of the pencil of the left image and the rows of a polar rectification.
+ * Both images share the same table, so that corresponding points have the same row.
+ * &lt;p&gt;
+ * Each row covers the angle needed so that no pixel of any image is lost, and rows are linearly interpolated.
+ */
+final class PolarRowTable {
+
+    /**
+     * Largest number of rows of a table.
+     */
+    private static final int MAX_ROWS = 4_194_304;
+
+    /**
+     * Initial capacity of the table.
+     */
+    private static final int INITIAL_CAPACITY = 1024;
+
+    /**
+     * Smallest distance to the start of an arc which is considered, in radians.
+     */
+    private static final double ANGLE_TOLERANCE = 1e-12;
+
+    /**
+     * Factor to obtain half of a length or angle.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * Angle of the first row.
+     */
+    private final double start;
+
+    /**
+     * Angle covered by all rows.
+     */
+    private final double range;
+
+    /**
+     * Increasing angle of each row, measured from {@link #start}. The first value is 0 and the last one is
+     * {@link #range}.
+     */
+    private final double[] angles;
+
+    /**
+     * Constructor.
+     *
+     * @param left  left image.
+     * @param right right image.
+     * @throws RectificationException if the table would have too many rows.
+     */
+<span class="fc" id="L71">    PolarRowTable(final PolarImage left, final PolarImage right) throws RectificationException {</span>
+<span class="fc" id="L72">        final var span = span(left.getArc(), right.getArc());</span>
+<span class="fc" id="L73">        start = span.start();</span>
+<span class="fc" id="L74">        range = span.length();</span>
+<span class="fc" id="L75">        angles = computeAngles(left, right);</span>
+<span class="fc" id="L76">    }</span>
+
+    /**
+     * Gets the number of rows.
+     *
+     * @return the number of rows.
+     */
+    int getHeight() {
+<span class="fc" id="L84">        return angles.length - 1;</span>
+    }
+
+    /**
+     * Gets the row of an angle. Angles outside the range of the table are extrapolated from its closest end.
+     *
+     * @param angle angle in the pencil of the left image.
+     * @return the row.
+     */
+    double row(final double angle) {
+<span class="fc" id="L94">        var relative = PolarImage.positiveAngle(angle - start);</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">        if (relative - range &gt; PolarImage.FULL_TURN - relative) {</span>
+<span class="fc" id="L96">            relative -= PolarImage.FULL_TURN;</span>
+        }
+
+<span class="fc" id="L99">        final var found = Arrays.binarySearch(angles, relative);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        final var index = segment(found &gt;= 0 ? found : -found - 2);</span>
+<span class="fc" id="L101">        return index + (relative - angles[index]) / (angles[index + 1] - angles[index]);</span>
+    }
+
+    /**
+     * Gets the angle of a row.
+     *
+     * @param row row, which may be fractional.
+     * @return the angle in the pencil of the left image.
+     */
+    double angle(final double row) {
+<span class="fc" id="L111">        final var index = segment((int) Math.floor(row));</span>
+<span class="fc" id="L112">        return start + angles[index] + (row - index) * (angles[index + 1] - angles[index]);</span>
+    }
+
+    /**
+     * Limits an index to those of the segments of the table.
+     *
+     * @param index index of a segment.
+     * @return the limited index.
+     */
+    private int segment(final int index) {
+<span class="fc" id="L122">        return Math.clamp(index, 0, angles.length - 2);</span>
+    }
+
+    /**
+     * Computes the angle of each row.
+     *
+     * @param left  left image.
+     * @param right right image.
+     * @return the angles, measured from the start.
+     * @throws RectificationException if there would be too many rows.
+     */
+    private double[] computeAngles(final PolarImage left, final PolarImage right) throws RectificationException {
+<span class="fc" id="L134">        var result = new double[INITIAL_CAPACITY];</span>
+<span class="fc" id="L135">        var size = 1;</span>
+<span class="fc" id="L136">        var current = 0.0;</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">        while (current &lt; range) {</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">            if (size &gt; MAX_ROWS) {</span>
+<span class="fc" id="L139">                throw new RectificationException(&quot;Rectified images would have too many rows&quot;);</span>
+            }
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            if (size == result.length) {</span>
+<span class="fc" id="L142">                result = Arrays.copyOf(result, 2 * size);</span>
+            }
+<span class="fc" id="L144">            current = next(left, right, current);</span>
+<span class="fc" id="L145">            result[size] = current;</span>
+<span class="fc" id="L146">            size++;</span>
+        }
+<span class="fc" id="L148">        return Arrays.copyOf(result, size);</span>
+    }
+
+    /**
+     * Computes the angle of the row following another one.
+     *
+     * @param left    left image.
+     * @param right   right image.
+     * @param current angle of a row, measured from the start.
+     * @return angle of the following row, measured from the start.
+     */
+    private double next(final PolarImage left, final PolarImage right, final double current) {
+<span class="fc" id="L160">        final var angle = start + current;</span>
+<span class="fc" id="L161">        final var rows = Math.max(1.0, Math.max(left.rowsPerRadian(angle), right.rowsPerRadian(angle)));</span>
+
+        // a step must not jump into an arc, where more rows might be needed
+<span class="fc" id="L164">        final var step = Math.min(1.0 / rows,</span>
+<span class="fc" id="L165">                Math.min(distanceToArc(left.getArc(), angle), distanceToArc(right.getArc(), angle)));</span>
+
+<span class="fc" id="L167">        final var remaining = range - current;</span>
+<span class="fc bfc" id="L168" title="All 2 branches covered.">        if (remaining &lt;= step) {</span>
+<span class="fc" id="L169">            return range;</span>
+        }
+        // the last two rows are balanced, so that the last one does not become too thin
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        return current + (remaining &lt; 2.0 * step ? HALF * remaining : step);</span>
+    }
+
+    /**
+     * Gets the angle to be turned to reach the start of an arc.
+     *
+     * @param arc   an arc, or null.
+     * @param angle current angle.
+     * @return the distance, or infinity if there is no arc or the angle is already at its start.
+     */
+    private static double distanceToArc(final PolarImage.Arc arc, final double angle) {
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        if (arc == null) {</span>
+<span class="fc" id="L184">            return Double.POSITIVE_INFINITY;</span>
+        }
+<span class="fc" id="L186">        final var distance = PolarImage.positiveAngle(arc.start() - angle);</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        return distance &gt; ANGLE_TOLERANCE ? distance : Double.POSITIVE_INFINITY;</span>
+    }
+
+    /**
+     * Gets the arc of angles covered by the table.
+     *
+     * @param left  arc of the left image, or null if it covers a full turn.
+     * @param right arc of the right image, or null if it covers a full turn.
+     * @return the arc covered by the table.
+     */
+    private static PolarImage.Arc span(final PolarImage.Arc left, final PolarImage.Arc right) {
+<span class="fc bfc" id="L198" title="All 2 branches covered.">        if (left == null) {</span>
+<span class="fc" id="L199">            return fullTurn(right);</span>
+        }
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (right == null) {</span>
+<span class="fc" id="L202">            return fullTurn(left);</span>
+        }
+
+        // the range is what remains after removing the largest gap which is not covered by any arc
+<span class="fc" id="L206">        var result = new PolarImage.Arc(0.0, PolarImage.FULL_TURN);</span>
+<span class="fc" id="L207">        var largest = 0.0;</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        for (final var arc : new PolarImage.Arc[]{left, right}) {</span>
+<span class="fc" id="L209">            final var end = arc.start() + arc.length();</span>
+<span class="fc" id="L210">            final var gap = gapAfter(end, left, right);</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">            if (gap &gt; largest) {</span>
+<span class="fc" id="L212">                largest = gap;</span>
+<span class="fc" id="L213">                result = new PolarImage.Arc(end + gap, PolarImage.FULL_TURN - gap);</span>
+            }
+        }
+<span class="fc" id="L216">        return result;</span>
+    }
+
+    /**
+     * Gets a full turn which does not split the arc of the other image.
+     *
+     * @param other arc of the image which does not cover a full turn, or null.
+     * @return a full turn starting opposite to the middle of the arc, or at 0 when there is no arc.
+     */
+    private static PolarImage.Arc fullTurn(final PolarImage.Arc other) {
+<span class="fc bfc" id="L226" title="All 2 branches covered.">        final var start = other != null ? other.start() + HALF * other.length() + Math.PI : 0.0;</span>
+<span class="fc" id="L227">        return new PolarImage.Arc(start, PolarImage.FULL_TURN);</span>
+    }
+
+    /**
+     * Gets the length of the gap not covered by any arc which starts at the end of one of them.
+     *
+     * @param end   end of one arc.
+     * @param left  arc of the left image.
+     * @param right arc of the right image.
+     * @return the length of the gap, or 0 if the other arc covers the end.
+     */
+    private static double gapAfter(final double end, final PolarImage.Arc left, final PolarImage.Arc right) {
+<span class="fc" id="L239">        var result = PolarImage.FULL_TURN;</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        for (final var arc : new PolarImage.Arc[]{left, right}) {</span>
+<span class="fc bfc" id="L241" title="All 2 branches covered.">            if (PolarImage.positiveAngle(end - arc.start()) &lt; arc.length() - ANGLE_TOLERANCE) {</span>
+<span class="fc" id="L242">                return 0.0;</span>
+            }
+<span class="fc" id="L244">            result = Math.min(result, PolarImage.positiveAngle(arc.start() - end));</span>
+        }
+<span class="fc" id="L246">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

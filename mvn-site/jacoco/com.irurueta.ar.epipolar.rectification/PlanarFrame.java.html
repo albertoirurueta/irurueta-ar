@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PlanarFrame.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.rectification</a> &gt; <span class="el_source">PlanarFrame.java</span></div><h1>PlanarFrame.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.rectification;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.ProjectiveTransformation2D;
+
+/**
+ * Common frame of the two rectified images of a planar rectification. It contains the computations shared by the planar
+ * methods.
+ * &lt;p&gt;
+ * Both homographies are translated by the same offsets, so that the bounding box of the eight mapped corners of the
+ * original images starts at the origin. Hence, both rectified images have the same size and rows are preserved.
+ */
+final class PlanarFrame {
+
+    /**
+     * Number of homogeneous coordinates of a 2D point.
+     */
+    private static final int SIZE = 3;
+
+    /**
+     * Position of the minimum horizontal coordinate in the array of bounds.
+     */
+    private static final int MIN_X = 0;
+
+    /**
+     * Position of the minimum vertical coordinate in the array of bounds.
+     */
+    private static final int MIN_Y = 1;
+
+    /**
+     * Position of the maximum horizontal coordinate in the array of bounds.
+     */
+    private static final int MAX_X = 2;
+
+    /**
+     * Position of the maximum vertical coordinate in the array of bounds.
+     */
+    private static final int MAX_Y = 3;
+
+    /**
+     * Translated homography of the left image.
+     */
+    private final Matrix leftHomography;
+
+    /**
+     * Translated homography of the right image.
+     */
+    private final Matrix rightHomography;
+
+    /**
+     * Horizontal translation applied to both homographies, in rectified pixels.
+     */
+    private final double offsetX;
+
+    /**
+     * Vertical translation applied to both homographies, in rectified pixels.
+     */
+    private final double offsetY;
+
+    /**
+     * Width of both rectified images, in pixels.
+     */
+    private final int width;
+
+    /**
+     * Height of both rectified images, in pixels.
+     */
+    private final int height;
+
+    /**
+     * Constructor.
+     *
+     * @param leftHomography  3x3 homography of the left image, from pixels to rectified pixels. It is not modified.
+     * @param rightHomography 3x3 homography of the right image, from pixels to rectified pixels. It is not modified.
+     * @param pencil          pencils of epipolar lines, providing the sizes of both images.
+     * @throws RectificationException if any homography sends a point of its image to infinity, or the size of the
+     *                                rectified images cannot be represented.
+     */
+    PlanarFrame(final Matrix leftHomography, final Matrix rightHomography, final EpipolarPencil pencil)
+<span class="fc" id="L97">            throws RectificationException {</span>
+        // minimum x, minimum y, maximum x and maximum y
+<span class="fc" id="L99">        final var bounds = new double[]{Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};</span>
+<span class="fc" id="L100">        extend(bounds, leftHomography, pencil.left());</span>
+<span class="fc" id="L101">        extend(bounds, rightHomography, pencil.right());</span>
+
+<span class="fc" id="L103">        width = size(bounds[MAX_X] - bounds[MIN_X]);</span>
+<span class="fc" id="L104">        height = size(bounds[MAX_Y] - bounds[MIN_Y]);</span>
+<span class="fc" id="L105">        offsetX = -bounds[MIN_X];</span>
+<span class="fc" id="L106">        offsetY = -bounds[MIN_Y];</span>
+
+        try {
+<span class="fc" id="L109">            final var translation = Matrix.identity(SIZE, SIZE);</span>
+<span class="fc" id="L110">            translation.setElementAt(0, 2, offsetX);</span>
+<span class="fc" id="L111">            translation.setElementAt(1, 2, offsetY);</span>
+<span class="fc" id="L112">            this.leftHomography = translation.multiplyAndReturnNew(leftHomography);</span>
+<span class="fc" id="L113">            this.rightHomography = translation.multiplyAndReturnNew(rightHomography);</span>
+<span class="nc" id="L114">        } catch (final WrongSizeException e) {</span>
+<span class="nc" id="L115">            throw new RectificationException(e);</span>
+<span class="fc" id="L116">        }</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Checks that both epipoles are outside their images, which is required by planar rectification.
+     *
+     * @param pencil pencils of epipolar lines.
+     * @throws EpipoleInsideImageException if any epipole is inside its image.
+     */
+    static void requireEpipolesOutside(final EpipolarPencil pencil) throws EpipoleInsideImageException {
+<span class="fc bfc" id="L126" title="All 4 branches covered.">        if (pencil.left().isEpipoleInside() || pencil.right().isEpipoleInside()) {</span>
+<span class="fc" id="L127">            throw new EpipoleInsideImageException(&quot;An epipole is inside its image&quot;);</span>
+        }
+<span class="fc" id="L129">    }</span>
+
+    /**
+     * Gets the horizontal translation applied to both homographies.
+     *
+     * @return the horizontal offset, in rectified pixels.
+     */
+    double getOffsetX() {
+<span class="fc" id="L137">        return offsetX;</span>
+    }
+
+    /**
+     * Gets the vertical translation applied to both homographies.
+     *
+     * @return the vertical offset, in rectified pixels.
+     */
+    double getOffsetY() {
+<span class="fc" id="L146">        return offsetY;</span>
+    }
+
+    /**
+     * Gets the width of both rectified images.
+     *
+     * @return the width, in pixels.
+     */
+    int getWidth() {
+<span class="fc" id="L155">        return width;</span>
+    }
+
+    /**
+     * Gets the height of both rectified images.
+     *
+     * @return the height, in pixels.
+     */
+    int getHeight() {
+<span class="fc" id="L164">        return height;</span>
+    }
+
+    /**
+     * Creates the mapping of the left image.
+     *
+     * @return the mapping of the left image.
+     * @throws RectificationException if the homography cannot be inverted.
+     */
+    HomographyRectificationMapping createLeftMapping() throws RectificationException {
+<span class="fc" id="L174">        return mapping(leftHomography);</span>
+    }
+
+    /**
+     * Creates the mapping of the right image.
+     *
+     * @return the mapping of the right image.
+     * @throws RectificationException if the homography cannot be inverted.
+     */
+    HomographyRectificationMapping createRightMapping() throws RectificationException {
+<span class="fc" id="L184">        return mapping(rightHomography);</span>
+    }
+
+    /**
+     * Extends a bounding box with the mapped corners of an image.
+     *
+     * @param bounds     minimum x, minimum y, maximum x and maximum y, which are updated.
+     * @param homography homography of the image.
+     * @param view       image.
+     * @throws RectificationException if the line sent to infinity by the homography intersects the image.
+     */
+    private static void extend(final double[] bounds, final Matrix homography, final EpipolarPencil.View view)
+            throws RectificationException {
+<span class="fc" id="L197">        final var cornersX = new double[]{0.0, view.getWidth(), view.getWidth(), 0.0};</span>
+<span class="fc" id="L198">        final var cornersY = new double[]{0.0, 0.0, view.getHeight(), view.getHeight()};</span>
+<span class="fc" id="L199">        var sign = 0.0;</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">        for (var i = 0; i &lt; cornersX.length; i++) {</span>
+<span class="fc" id="L201">            final var x = cornersX[i];</span>
+<span class="fc" id="L202">            final var y = cornersY[i];</span>
+<span class="fc" id="L203">            final var w = row(homography, 2, x, y);</span>
+            // the image is convex, hence it misses the line at infinity when w has the same sign at all corners
+<span class="fc bfc" id="L205" title="All 4 branches covered.">            if (w == 0.0 || w * sign &lt; 0.0) {</span>
+<span class="fc" id="L206">                throw new RectificationException(&quot;The line sent to infinity intersects an image&quot;);</span>
+            }
+<span class="fc" id="L208">            sign = Math.signum(w);</span>
+
+<span class="fc" id="L210">            final var mappedX = row(homography, 0, x, y) / w;</span>
+<span class="fc" id="L211">            final var mappedY = row(homography, 1, x, y) / w;</span>
+<span class="fc" id="L212">            bounds[MIN_X] = Math.min(bounds[MIN_X], mappedX);</span>
+<span class="fc" id="L213">            bounds[MIN_Y] = Math.min(bounds[MIN_Y], mappedY);</span>
+<span class="fc" id="L214">            bounds[MAX_X] = Math.max(bounds[MAX_X], mappedX);</span>
+<span class="fc" id="L215">            bounds[MAX_Y] = Math.max(bounds[MAX_Y], mappedY);</span>
+        }
+<span class="fc" id="L217">    }</span>
+
+    /**
+     * Multiplies a row of a homography by a point.
+     *
+     * @param homography homography.
+     * @param row        row to be used.
+     * @param x          horizontal coordinate of the point.
+     * @param y          vertical coordinate of the point.
+     * @return the homogeneous coordinate of the mapped point corresponding to the row.
+     */
+    private static double row(final Matrix homography, final int row, final double x, final double y) {
+<span class="fc" id="L229">        return homography.getElementAt(row, 0) * x + homography.getElementAt(row, 1) * y</span>
+<span class="fc" id="L230">                + homography.getElementAt(row, 2);</span>
+    }
+
+    /**
+     * Converts the length of a side of the bounding box into a size in pixels.
+     *
+     * @param length length of the side.
+     * @return the size, in pixels.
+     * @throws RectificationException if the size cannot be represented.
+     */
+    private static int size(final double length) throws RectificationException {
+<span class="fc" id="L241">        final var result = Math.ceil(length);</span>
+        // also rejects values which are not a number
+<span class="fc bfc" id="L243" title="All 4 branches covered.">        if (!(result &gt;= 1.0 &amp;&amp; result &lt;= Integer.MAX_VALUE)) {</span>
+<span class="fc" id="L244">            throw new RectificationException(&quot;The size of the rectified images cannot be represented&quot;);</span>
+        }
+<span class="fc" id="L246">        return (int) result;</span>
+    }
+
+    /**
+     * Creates the mapping of a homography.
+     *
+     * @param homography 3x3 homography matrix.
+     * @return the mapping.
+     * @throws RectificationException if the homography cannot be inverted.
+     */
+    private static HomographyRectificationMapping mapping(final Matrix homography) throws RectificationException {
+        try {
+            // the transformation keeps and rescales the provided matrix, hence a copy is given to it
+<span class="fc" id="L259">            return new HomographyRectificationMapping(new ProjectiveTransformation2D(new Matrix(homography)));</span>
+<span class="fc" id="L260">        } catch (final AlgebraException e) {</span>
+<span class="fc" id="L261">            throw new RectificationException(e);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

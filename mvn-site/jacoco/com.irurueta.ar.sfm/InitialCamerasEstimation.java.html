@@ -1,0 +1,510 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InitialCamerasEstimation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">InitialCamerasEstimation.java</span></div><h1>InitialCamerasEstimation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.ar.epipolar.Corrector;
+import com.irurueta.ar.epipolar.CorrectorType;
+import com.irurueta.ar.epipolar.EpipolarException;
+import com.irurueta.ar.epipolar.EssentialMatrix;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Estimates the initial pair of cameras and the reconstructed points of two views from an estimated fundamental
+ * matrix, using any of the strategies supported by the sparse re-constructors.
+ * Estimators do not write any field of the re-constructors. Instead, they return a result object, which each
+ * re-constructor stores where it needs to.
+ */
+final class InitialCamerasEstimation {
+    /**
+     * Constructor.
+     */
+    private InitialCamerasEstimation() {
+    }
+
+    /**
+     * Estimates initial cameras and reconstructed points using the Dual Absolute Quadric to estimate intrinsic
+     * parameters and then use those intrinsic parameters with the essential matrix.
+     * The fundamental matrix is fixed to account for the principal point.
+     *
+     * @param estimatedFundamentalMatrix estimated fundamental matrix, which is updated.
+     * @param settings                   settings of the estimation.
+     * @param wiring                     indicates where the result is wired to.
+     * @return result or null if something failed.
+     */
+    static Result estimateDAQAndEssential(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+                                          final Settings settings, final Wiring wiring) {
+        try {
+<span class="fc" id="L62">            final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();</span>
+
+<span class="fc" id="L64">            final var cameras = estimateCamerasWithZeroPrincipalPoint(fundamentalMatrix, settings);</span>
+<span class="fc" id="L65">            final var intrinsicZeroPrincipalPoint1 = cameras.intrinsicZeroPrincipalPoint1();</span>
+<span class="fc" id="L66">            final var intrinsicZeroPrincipalPoint2 = cameras.intrinsicZeroPrincipalPoint2();</span>
+<span class="fc" id="L67">            final var intrinsic1 = cameras.intrinsic1();</span>
+<span class="fc" id="L68">            final var intrinsic2 = cameras.intrinsic2();</span>
+
+            // fix fundamental matrix to account for principal point different
+            // from zero
+<span class="fc" id="L72">            fixFundamentalMatrix(estimatedFundamentalMatrix, intrinsicZeroPrincipalPoint1,</span>
+                    intrinsicZeroPrincipalPoint2, intrinsic1, intrinsic2);
+
+<span class="fc" id="L75">            return estimateEssential(estimatedFundamentalMatrix, intrinsic1, intrinsic2, settings, wiring);</span>
+<span class="nc" id="L76">        } catch (final LockedException | EpipolarException | NotReadyException | InitialCamerasEstimationFailedException</span>
+                | CameraException | NotAvailableException | RuntimeException ignored) {
+<span class="nc" id="L78">            return null;</span>
+        }
+    }
+
+    /**
+     * Estimates initial cameras and reconstructed points using the Dual Absolute Quadric.
+     * The fundamental matrix is normalized and fixed to account for the principal point.
+     *
+     * @param estimatedFundamentalMatrix estimated fundamental matrix, which is updated.
+     * @param settings                   settings of the estimation.
+     * @param wiring                     indicates where the result is wired to.
+     * @return result or null if something failed.
+     */
+    static Result estimateDAQ(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+                              final Settings settings, final Wiring wiring) {
+        try {
+<span class="fc" id="L94">            final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();</span>
+<span class="fc" id="L95">            fundamentalMatrix.normalize();</span>
+
+<span class="fc" id="L97">            final var daqCameras = estimateCamerasWithZeroPrincipalPoint(fundamentalMatrix, settings);</span>
+<span class="fc" id="L98">            final var camera1 = daqCameras.camera1();</span>
+<span class="fc" id="L99">            final var camera2 = daqCameras.camera2();</span>
+<span class="fc" id="L100">            final var intrinsicZeroPrincipalPoint1 = daqCameras.intrinsicZeroPrincipalPoint1();</span>
+<span class="fc" id="L101">            final var intrinsicZeroPrincipalPoint2 = daqCameras.intrinsicZeroPrincipalPoint2();</span>
+<span class="fc" id="L102">            final var intrinsic1 = daqCameras.intrinsic1();</span>
+<span class="fc" id="L103">            final var intrinsic2 = daqCameras.intrinsic2();</span>
+<span class="fc" id="L104">            camera1.setIntrinsicParameters(intrinsic1);</span>
+<span class="fc" id="L105">            camera2.setIntrinsicParameters(intrinsic2);</span>
+
+<span class="fc" id="L107">            final var previousCamera = createEstimatedCamera(camera1, wiring.previousViewId());</span>
+<span class="fc" id="L108">            final var currentCamera = createEstimatedCamera(camera2, wiring.currentViewId());</span>
+
+            // fix fundamental matrix to account for principal point different
+            // from zero
+<span class="fc" id="L112">            fixFundamentalMatrix(estimatedFundamentalMatrix, intrinsicZeroPrincipalPoint1,</span>
+                    intrinsicZeroPrincipalPoint2, intrinsic1, intrinsic2);
+
+            // triangulate points
+<span class="fc" id="L116">            Corrector corrector = null;</span>
+<span class="pc bpc" id="L117" title="1 of 2 branches missed.">            if (settings.correctorType() != null) {</span>
+<span class="fc" id="L118">                corrector = Corrector.create(fundamentalMatrix, settings.correctorType());</span>
+            }
+
+            // use all points used for fundamental matrix estimation
+<span class="fc" id="L122">            final var points1 = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L123">            final var points2 = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L124">            gatherPoints(estimatedFundamentalMatrix, points1, points2);</span>
+
+            // correct points if needed
+            final List&lt;Point2D&gt; correctedPoints1;
+            final List&lt;Point2D&gt; correctedPoints2;
+<span class="pc bpc" id="L129" title="1 of 2 branches missed.">            if (corrector != null) {</span>
+<span class="fc" id="L130">                corrector.setLeftAndRightPoints(points1, points2);</span>
+<span class="fc" id="L131">                corrector.correct();</span>
+
+<span class="fc" id="L133">                correctedPoints1 = corrector.getLeftCorrectedPoints();</span>
+<span class="fc" id="L134">                correctedPoints2 = corrector.getRightCorrectedPoints();</span>
+            } else {
+<span class="nc" id="L136">                correctedPoints1 = points1;</span>
+<span class="nc" id="L137">                correctedPoints2 = points2;</span>
+            }
+
+            // triangulate points
+            final SinglePoint3DTriangulator triangulator;
+<span class="pc bpc" id="L142" title="1 of 2 branches missed.">            if (settings.useHomogeneousPointTriangulator()) {</span>
+<span class="fc" id="L143">                triangulator = SinglePoint3DTriangulator.create(Point3DTriangulatorType.LMSE_HOMOGENEOUS_TRIANGULATOR);</span>
+            } else {
+<span class="nc" id="L145">                triangulator = SinglePoint3DTriangulator.create(</span>
+                        Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR);
+            }
+
+<span class="fc" id="L149">            final var cameras = new ArrayList&lt;PinholeCamera&gt;();</span>
+<span class="fc" id="L150">            cameras.add(camera1);</span>
+<span class="fc" id="L151">            cameras.add(camera2);</span>
+
+<span class="fc" id="L153">            final var reconstructedPoints = new ArrayList&lt;ReconstructedPoint3D&gt;();</span>
+<span class="fc" id="L154">            final var points = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L155">            final var numPoints = correctedPoints1.size();</span>
+
+            Point3D triangulatedPoint;
+            ReconstructedPoint3D reconstructedPoint;
+<span class="fc bfc" id="L159" title="All 2 branches covered.">            for (var i = 0; i &lt; numPoints; i++) {</span>
+<span class="fc" id="L160">                points.clear();</span>
+<span class="fc" id="L161">                points.add(correctedPoints1.get(i));</span>
+<span class="fc" id="L162">                points.add(correctedPoints2.get(i));</span>
+
+<span class="fc" id="L164">                triangulator.setPointsAndCameras(points, cameras);</span>
+<span class="fc" id="L165">                triangulatedPoint = triangulator.triangulate();</span>
+
+<span class="fc" id="L167">                reconstructedPoint = new ReconstructedPoint3D();</span>
+<span class="fc" id="L168">                reconstructedPoint.setPoint(triangulatedPoint);</span>
+
+                // only points reconstructed in front of both cameras are
+                // considered valid
+<span class="fc" id="L172">                final var front1 = camera1.isPointInFrontOfCamera(triangulatedPoint);</span>
+<span class="fc" id="L173">                final var front2 = camera2.isPointInFrontOfCamera(triangulatedPoint);</span>
+<span class="fc bfc" id="L174" title="All 4 branches covered.">                final var inlier = front1 &amp;&amp; front2;</span>
+<span class="fc" id="L175">                reconstructedPoint.setInlier(inlier);</span>
+
+<span class="fc" id="L177">                reconstructedPoints.add(reconstructedPoint);</span>
+
+<span class="fc bfc" id="L179" title="All 4 branches covered.">                if (inlier &amp;&amp; wiring.matches() != null) {</span>
+<span class="fc" id="L180">                    wiring.matches().get(i).setReconstructedPoint(reconstructedPoint);</span>
+                }
+            }
+
+<span class="fc" id="L184">            return new Result(previousCamera, currentCamera, reconstructedPoints);</span>
+<span class="nc" id="L185">        } catch (final NotReadyException | LockedException | CameraException | EpipolarException</span>
+                | InitialCamerasEstimationFailedException | Point3DTriangulationException | NotAvailableException
+                | RuntimeException ignored) {
+<span class="nc" id="L188">            return null;</span>
+        }
+    }
+
+    /**
+     * Estimates initial cameras and reconstructed points using Dual Image of Absolute Conic.
+     * Estimated cameras get the view ids of the wiring, when provided.
+     *
+     * @param estimatedFundamentalMatrix estimated fundamental matrix.
+     * @param settings                   settings of the estimation.
+     * @param wiring                     indicates where the result is wired to.
+     * @return result or null if something failed.
+     */
+    static Result estimateDIAC(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+                               final Settings settings, final Wiring wiring) {
+<span class="fc" id="L203">        final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();</span>
+
+        // use inlier points used for fundamental matrix estimation
+<span class="fc" id="L206">        final var points1 = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L207">        final var points2 = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L208">        gatherPoints(estimatedFundamentalMatrix, points1, points2);</span>
+
+        try {
+<span class="fc" id="L211">            final var estimator = new DualImageOfAbsoluteConicInitialCamerasEstimator(fundamentalMatrix, points1,</span>
+                    points2);
+<span class="fc" id="L213">            estimator.setPrincipalPoint(settings.principalPointX(), settings.principalPointY());</span>
+<span class="fc" id="L214">            estimator.setAspectRatio(settings.aspectRatio());</span>
+<span class="fc" id="L215">            estimateTriangulated(estimator, settings);</span>
+
+            // store cameras
+<span class="fc" id="L218">            final var previousCamera = createEstimatedCamera(estimator.getEstimatedLeftCamera(),</span>
+<span class="fc" id="L219">                    wiring.previousViewId());</span>
+<span class="fc" id="L220">            final var currentCamera = createEstimatedCamera(estimator.getEstimatedRightCamera(),</span>
+<span class="fc" id="L221">                    wiring.currentViewId());</span>
+
+            // store points
+<span class="fc" id="L224">            final var triangulatedPoints = estimator.getTriangulatedPoints();</span>
+<span class="fc" id="L225">            final var validTriangulatedPoints = estimator.getValidTriangulatedPoints();</span>
+
+<span class="fc" id="L227">            final var reconstructedPoints = new ArrayList&lt;ReconstructedPoint3D&gt;();</span>
+<span class="fc" id="L228">            final var triangulatedPointsSize = triangulatedPoints.size();</span>
+<span class="fc bfc" id="L229" title="All 2 branches covered.">            for (var i = 0; i &lt; triangulatedPointsSize; i++) {</span>
+<span class="fc" id="L230">                final var reconstructedPoint = new ReconstructedPoint3D();</span>
+<span class="fc" id="L231">                reconstructedPoint.setPoint(triangulatedPoints.get(i));</span>
+<span class="fc" id="L232">                reconstructedPoint.setInlier(validTriangulatedPoints.get(i));</span>
+<span class="fc" id="L233">                reconstructedPoints.add(reconstructedPoint);</span>
+
+<span class="fc bfc" id="L235" title="All 4 branches covered.">                if (validTriangulatedPoints.get(i) &amp;&amp; wiring.matches() != null) {</span>
+<span class="fc" id="L236">                    wiring.matches().get(i).setReconstructedPoint(reconstructedPoint);</span>
+                }
+            }
+
+<span class="fc" id="L240">            return new Result(previousCamera, currentCamera, reconstructedPoints);</span>
+<span class="fc" id="L241">        } catch (final LockedException | NotReadyException | InitialCamerasEstimationFailedException</span>
+                | RuntimeException ignored) {
+<span class="fc" id="L243">            return null;</span>
+        }
+    }
+
+    /**
+     * Estimates initial cameras and reconstructed points using the essential matrix and provided intrinsic
+     * parameters that must have been set during offline calibration.
+     *
+     * @param estimatedFundamentalMatrix estimated fundamental matrix.
+     * @param intrinsic1                 intrinsic parameters of 1st camera.
+     * @param intrinsic2                 intrinsic parameters of 2nd camera.
+     * @param settings                   settings of the estimation.
+     * @param wiring                     indicates where the result is wired to.
+     * @return result or null if something failed.
+     */
+    static Result estimateEssential(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+                                    final PinholeCameraIntrinsicParameters intrinsic1,
+                                    final PinholeCameraIntrinsicParameters intrinsic2,
+                                    final Settings settings, final Wiring wiring) {
+<span class="fc" id="L262">        final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();</span>
+
+        // use all points used for fundamental matrix estimation
+<span class="fc" id="L265">        final var points1 = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L266">        final var points2 = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L267">        gatherPoints(estimatedFundamentalMatrix, points1, points2);</span>
+
+        try {
+<span class="fc" id="L270">            final var estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, intrinsic1, intrinsic2,</span>
+                    points1, points2);
+
+<span class="fc" id="L273">            estimateTriangulated(estimator, settings);</span>
+
+            // store cameras
+<span class="fc" id="L276">            final var previousCamera = createEstimatedCamera(estimator.getEstimatedLeftCamera(),</span>
+<span class="fc" id="L277">                    wiring.previousViewId());</span>
+<span class="fc" id="L278">            final var currentCamera = createEstimatedCamera(estimator.getEstimatedRightCamera(),</span>
+<span class="fc" id="L279">                    wiring.currentViewId());</span>
+
+            // store points
+<span class="fc" id="L282">            final var triangulatedPoints = estimator.getTriangulatedPoints();</span>
+<span class="fc" id="L283">            final var validTriangulatedPoints = estimator.getValidTriangulatedPoints();</span>
+
+<span class="fc" id="L285">            final var reconstructedPoints = new ArrayList&lt;ReconstructedPoint3D&gt;();</span>
+<span class="fc" id="L286">            final var triangulatedPointsSize = triangulatedPoints.size();</span>
+<span class="fc" id="L287">            final var matches = wiring.matches();</span>
+<span class="fc bfc" id="L288" title="All 2 branches covered.">            if (matches != null) {</span>
+<span class="fc" id="L289">                final var matchesSize = matches.size();</span>
+<span class="fc" id="L290">                var j = 0;</span>
+<span class="pc bpc" id="L291" title="1 of 4 branches missed.">                for (var i = 0; i &lt; triangulatedPointsSize &amp;&amp; j &lt; matchesSize; i++, j++) {</span>
+<span class="fc bfc" id="L292" title="All 2 branches covered.">                    if (!validTriangulatedPoints.get(i)) {</span>
+<span class="fc" id="L293">                        continue;</span>
+                    }
+
+<span class="fc" id="L296">                    final var reconstructedPoint = new ReconstructedPoint3D();</span>
+<span class="fc" id="L297">                    reconstructedPoint.setPoint(triangulatedPoints.get(i));</span>
+<span class="fc" id="L298">                    reconstructedPoint.setInlier(validTriangulatedPoints.get(i));</span>
+<span class="fc" id="L299">                    reconstructedPoints.add(reconstructedPoint);</span>
+
+<span class="fc" id="L301">                    matches.get(j).setReconstructedPoint(reconstructedPoint);</span>
+                }
+<span class="fc" id="L303">            } else {</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">                for (var i = 0; i &lt; triangulatedPointsSize; i++) {</span>
+<span class="fc" id="L305">                    final var reconstructedPoint = new ReconstructedPoint3D();</span>
+<span class="fc" id="L306">                    reconstructedPoint.setPoint(triangulatedPoints.get(i));</span>
+<span class="fc" id="L307">                    reconstructedPoint.setInlier(validTriangulatedPoints.get(i));</span>
+<span class="fc" id="L308">                    reconstructedPoints.add(reconstructedPoint);</span>
+                }
+            }
+
+<span class="fc" id="L312">            return new Result(previousCamera, currentCamera, reconstructedPoints);</span>
+<span class="nc" id="L313">        } catch (final LockedException | NotReadyException | InitialCamerasEstimationFailedException</span>
+                | RuntimeException ignored) {
+<span class="nc" id="L315">            return null;</span>
+        }
+    }
+
+    /**
+     * Estimates the pair of cameras using the Dual Absolute Quadric, which assumes a zero principal point, and
+     * computes their intrinsic parameters using the actual principal point.
+     *
+     * @param fundamentalMatrix fundamental matrix relating both views.
+     * @param settings          settings of the estimation.
+     * @return estimated cameras and intrinsic parameters.
+     * @throws LockedException                    if estimator is locked.
+     * @throws NotReadyException                  if estimator is not ready.
+     * @throws InitialCamerasEstimationFailedException  if estimation fails.
+     * @throws CameraException                    if cameras cannot be decomposed.
+     * @throws NotAvailableException              if intrinsic parameters are not available.
+     */
+    private static DaqCameras estimateCamerasWithZeroPrincipalPoint(
+            final FundamentalMatrix fundamentalMatrix, final Settings settings)
+            throws LockedException, NotReadyException, InitialCamerasEstimationFailedException, CameraException,
+            NotAvailableException {
+<span class="fc" id="L336">        final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix);</span>
+<span class="fc" id="L337">        estimator.setAspectRatio(settings.aspectRatio());</span>
+<span class="fc" id="L338">        estimator.estimate();</span>
+
+<span class="fc" id="L340">        final var camera1 = estimator.getEstimatedLeftCamera();</span>
+<span class="fc" id="L341">        final var camera2 = estimator.getEstimatedRightCamera();</span>
+
+<span class="fc" id="L343">        camera1.decompose();</span>
+<span class="fc" id="L344">        camera2.decompose();</span>
+
+<span class="fc" id="L346">        final var intrinsicZeroPrincipalPoint1 = camera1.getIntrinsicParameters();</span>
+<span class="fc" id="L347">        final var intrinsicZeroPrincipalPoint2 = camera2.getIntrinsicParameters();</span>
+
+<span class="fc" id="L349">        final var principalPointX = settings.principalPointX();</span>
+<span class="fc" id="L350">        final var principalPointY = settings.principalPointY();</span>
+
+<span class="fc" id="L352">        final var intrinsic1 = new PinholeCameraIntrinsicParameters(intrinsicZeroPrincipalPoint1);</span>
+<span class="fc" id="L353">        intrinsic1.setHorizontalPrincipalPoint(intrinsic1.getHorizontalPrincipalPoint() + principalPointX);</span>
+<span class="fc" id="L354">        intrinsic1.setVerticalPrincipalPoint(intrinsic1.getVerticalPrincipalPoint() + principalPointY);</span>
+
+<span class="fc" id="L356">        final var intrinsic2 = new PinholeCameraIntrinsicParameters(intrinsicZeroPrincipalPoint2);</span>
+<span class="fc" id="L357">        intrinsic2.setHorizontalPrincipalPoint(intrinsic2.getHorizontalPrincipalPoint() + principalPointX);</span>
+<span class="fc" id="L358">        intrinsic2.setVerticalPrincipalPoint(intrinsic2.getVerticalPrincipalPoint() + principalPointY);</span>
+
+<span class="fc" id="L360">        return new DaqCameras(camera1, camera2, intrinsicZeroPrincipalPoint1, intrinsicZeroPrincipalPoint2,</span>
+                intrinsic1, intrinsic2);
+    }
+
+    /**
+     * Estimates the cameras of the given estimator, triangulating the matched points.
+     *
+     * @param estimator estimator of the initial cameras.
+     * @param settings  settings of the estimation.
+     * @throws LockedException                         if estimator is locked.
+     * @throws NotReadyException                       if estimator is not ready.
+     * @throws InitialCamerasEstimationFailedException if estimation fails.
+     */
+    private static void estimateTriangulated(final PointsInitialCamerasEstimator estimator, final Settings settings)
+            throws LockedException, NotReadyException, InitialCamerasEstimationFailedException {
+<span class="fc" id="L375">        estimator.setCorrectorType(settings.correctorType());</span>
+<span class="fc" id="L376">        estimator.setPointsTriangulated(true);</span>
+<span class="fc" id="L377">        estimator.setValidTriangulatedPointsMarked(settings.markValidTriangulatedPoints());</span>
+
+<span class="fc" id="L379">        estimator.estimate();</span>
+<span class="fc" id="L380">    }</span>
+
+    /**
+     * Creates an estimated camera.
+     *
+     * @param camera camera to be set.
+     * @param viewId id of the view to be assigned, or null to not assign it.
+     * @return estimated camera.
+     */
+    private static EstimatedCamera createEstimatedCamera(final PinholeCamera camera, final Integer viewId) {
+<span class="fc" id="L390">        final var estimatedCamera = new EstimatedCamera();</span>
+<span class="fc" id="L391">        estimatedCamera.setCamera(camera);</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        if (viewId != null) {</span>
+<span class="fc" id="L393">            estimatedCamera.setViewId(viewId);</span>
+        }
+<span class="fc" id="L395">        return estimatedCamera;</span>
+    }
+
+    /**
+     * Gathers the points of the left and right samples used to estimate a fundamental matrix.
+     *
+     * @param estimatedFundamentalMatrix estimated fundamental matrix.
+     * @param points1                    list where points on the left view are added.
+     * @param points2                    list where points on the right view are added.
+     */
+    private static void gatherPoints(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+                                     final List&lt;Point2D&gt; points1, final List&lt;Point2D&gt; points2) {
+<span class="fc" id="L407">        final var samples1 = estimatedFundamentalMatrix.getLeftSamples();</span>
+<span class="fc" id="L408">        final var samples2 = estimatedFundamentalMatrix.getRightSamples();</span>
+
+<span class="fc" id="L410">        final var length = samples1.size();</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L412">            final var sample1 = samples1.get(i);</span>
+<span class="fc" id="L413">            final var sample2 = samples2.get(i);</span>
+
+<span class="fc" id="L415">            final var point1 = sample1.getPoint();</span>
+<span class="fc" id="L416">            final var point2 = sample2.getPoint();</span>
+
+<span class="fc" id="L418">            points1.add(point1);</span>
+<span class="fc" id="L419">            points2.add(point2);</span>
+        }
+<span class="fc" id="L421">    }</span>
+
+    /**
+     * Fixes fundamental matrix to account for principal point different from zero when using DAQ estimation.
+     *
+     * @param estimatedFundamentalMatrix   estimated fundamental matrix to be fixed.
+     * @param intrinsicZeroPrincipalPoint1 intrinsic parameters of camera 1 assuming zero principal point.
+     * @param intrinsicZeroPrincipalPoint2 intrinsic parameters of camera 2 assuming zero principal point.
+     * @param intrinsicPrincipalPoint1     intrinsic parameters of camera 1 using proper principal point.
+     * @param intrinsicPrincipalPoint2     intrinsic parameters of camera 2 using proper principal point.
+     * @throws EpipolarException if something fails.
+     * @throws NotReadyException never happens.
+     */
+    private static void fixFundamentalMatrix(
+            final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+            final PinholeCameraIntrinsicParameters intrinsicZeroPrincipalPoint1,
+            final PinholeCameraIntrinsicParameters intrinsicZeroPrincipalPoint2,
+            final PinholeCameraIntrinsicParameters intrinsicPrincipalPoint1,
+            final PinholeCameraIntrinsicParameters intrinsicPrincipalPoint2)
+            throws EpipolarException, NotReadyException {
+
+        // first compute essential matrix as E = K2a'F*K1a
+<span class="fc" id="L443">        final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();</span>
+<span class="fc" id="L444">        final var essential = new EssentialMatrix(fundamentalMatrix, intrinsicZeroPrincipalPoint1,</span>
+                intrinsicZeroPrincipalPoint2);
+<span class="fc" id="L446">        final var fixedFundamentalMatrix = essential.toFundamentalMatrix(intrinsicPrincipalPoint1,</span>
+                intrinsicPrincipalPoint2);
+<span class="fc" id="L448">        fixedFundamentalMatrix.normalize();</span>
+<span class="fc" id="L449">        estimatedFundamentalMatrix.setFundamentalMatrix(fixedFundamentalMatrix);</span>
+<span class="fc" id="L450">        estimatedFundamentalMatrix.setCovariance(null);</span>
+<span class="fc" id="L451">    }</span>
+
+    /**
+     * Settings of the estimation, which are taken from the configuration of each type of re-constructor.
+     *
+     * @param aspectRatio                      aspect ratio of the cameras.
+     * @param principalPointX                  horizontal principal point.
+     * @param principalPointY                  vertical principal point.
+     * @param correctorType                    type of corrector used to correct points, or null to not correct them.
+     * @param markValidTriangulatedPoints      true to mark valid triangulated points.
+     * @param useHomogeneousPointTriangulator  true to use a homogeneous point triangulator when using the Dual
+     *                                         Absolute Quadric, false to use an inhomogeneous one.
+     */
+<span class="fc" id="L464">    record Settings(double aspectRatio, double principalPointX, double principalPointY, CorrectorType correctorType,</span>
+                    boolean markValidTriangulatedPoints, boolean useHomogeneousPointTriangulator) {
+    }
+
+    /**
+     * Indicates where the result of the estimation must be wired to.
+     *
+     * @param matches        matches whose reconstructed point is set with the estimated points, or null if matches
+     *                       must not be updated. When provided, only valid points are returned if the essential
+     *                       matrix is used.
+     * @param previousViewId id of the previous view, which is assigned to its estimated camera, or null if view ids
+     *                       must not be assigned.
+     * @param currentViewId  id of the current view, which is assigned to its estimated camera, or null if view ids
+     *                       must not be assigned.
+     */
+<span class="fc" id="L479">    record Wiring(List&lt;MatchedSamples&gt; matches, Integer previousViewId, Integer currentViewId) {</span>
+    }
+
+    /**
+     * Result of the estimation.
+     *
+     * @param previousCamera estimated camera of the previous view (i.e. the left camera).
+     * @param currentCamera  estimated camera of the current view (i.e. the right camera).
+     * @param points         reconstructed points.
+     */
+<span class="fc" id="L489">    record Result(EstimatedCamera previousCamera, EstimatedCamera currentCamera,</span>
+                  List&lt;ReconstructedPoint3D&gt; points) {
+    }
+
+    /**
+     * Cameras estimated using the Dual Absolute Quadric.
+     *
+     * @param camera1                      estimated left camera.
+     * @param camera2                      estimated right camera.
+     * @param intrinsicZeroPrincipalPoint1 intrinsic parameters of camera 1 assuming zero principal point.
+     * @param intrinsicZeroPrincipalPoint2 intrinsic parameters of camera 2 assuming zero principal point.
+     * @param intrinsic1                   intrinsic parameters of camera 1 using proper principal point.
+     * @param intrinsic2                   intrinsic parameters of camera 2 using proper principal point.
+     */
+<span class="fc" id="L503">    private record DaqCameras(PinholeCamera camera1, PinholeCamera camera2,</span>
+                              PinholeCameraIntrinsicParameters intrinsicZeroPrincipalPoint1,
+                              PinholeCameraIntrinsicParameters intrinsicZeroPrincipalPoint2,
+                              PinholeCameraIntrinsicParameters intrinsic1,
+                              PinholeCameraIntrinsicParameters intrinsic2) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

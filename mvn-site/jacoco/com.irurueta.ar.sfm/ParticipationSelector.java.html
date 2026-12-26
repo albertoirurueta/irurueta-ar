@@ -1,0 +1,798 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ParticipationSelector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ParticipationSelector.java</span></div><h1>ParticipationSelector.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.Point3D;
+
+import java.util.Arrays;
+
+/**
+ * Chooses the views, points and samples of a {@link BundleAdjustmentProblem} that can take part in an adjustment, and
+ * the references that keep its position, orientation and scale. The current state of cameras and points is used.
+ * &lt;p&gt;
+ * A sample is usable if it is not excluded and the projection of its point is finite. Elements are removed until
+ * nothing changes: a view needs {@value #MIN_SAMPLES_PER_VIEW} usable samples of different points that take part, and a
+ * point needs 2 usable samples in views that take part whose rays, from the camera centres to the point, are not on the
+ * same line (the angle between both lines is over {@value #MIN_PARALLAX} radians). Held elements need less data: a held
+ * point needs 1 usable sample and no parallax, and a view held by the caller needs 1 usable sample unless its own
+ * intrinsic parameters are refined.
+ * &lt;p&gt;
+ * Views and points connected through shared points form a group. The reference group is the one of the first held
+ * view that takes part, or else of the first held point, or else of the first view. Any other group only takes part if
+ * it has a held view and another held element that fixes its scale (a second held view with a different centre, or a
+ * held point away from the centre of the held view), since nothing else would keep its scale.
+ * &lt;p&gt;
+ * The first held view of the reference group, or its first view if none is held, has its pose held. If the held
+ * elements of the reference group do not fix its scale, the next view of that group (in input order, starting again
+ * after the last one) whose centre is not the one of that reference keeps its distance to it. That distance is the one
+ * between their initial centres: if a later adjustment needs another pair of views, the current centres and points are
+ * first scaled around the reference so that the new pair has its initial distance.
+ */
+final class ParticipationSelector {
+
+    /**
+     * Minimum number of samples of different points of a view.
+     */
+    static final int MIN_SAMPLES_PER_VIEW = BundleAdjustmentProblem.MIN_SAMPLES_PER_VIEW;
+
+    /**
+     * Minimum angle, in radians, between two of the rays of a point that is not held.
+     */
+    static final double MIN_PARALLAX = 1e-3;
+
+    /**
+     * Relative difference between two distances below which they have the same scale.
+     */
+    private static final double SAME_SCALE_TOLERANCE = 1e-12;
+
+    /**
+     * Value used when there is no view or point.
+     */
+    private static final int NONE = -1;
+
+    /**
+     * Number of coordinates of a 3D point.
+     */
+    private static final int POINT_SIZE = 3;
+
+    /**
+     * Number of coordinates of a 2D sample.
+     */
+    private static final int SAMPLE_SIZE = 2;
+
+    /**
+     * Problem whose elements are selected.
+     */
+    private final BundleAdjustmentProblem problem;
+
+    /**
+     * Reused point for the camera centre of a view.
+     */
+<span class="fc" id="L85">    private final InhomogeneousPoint3D centre = new InhomogeneousPoint3D();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param problem problem whose elements are selected.
+     */
+<span class="fc" id="L92">    ParticipationSelector(final BundleAdjustmentProblem problem) {</span>
+<span class="fc" id="L93">        this.problem = problem;</span>
+<span class="fc" id="L94">    }</span>
+
+    /**
+     * Selects the elements that take part in an adjustment. If there is enough data, all views of the problem are also
+     * configured with the common parameters of the solver: first the shared intrinsic parameters, and then, for each
+     * view that takes part, its pose parameters followed by its own intrinsic parameters. Views that do not take part
+     * are held and have no parameters. If there is not enough data, views are not modified.
+     * &lt;p&gt;
+     * There is not enough data if fewer than 2 views take part (which also covers having no points), if no view can
+     * keep the scale, if fewer than 8 views take part with intrinsic parameters per view, or if there are not more
+     * coordinates than parameters.
+     *
+     * @param excludedSamples indicates which samples are excluded, with one element for each sample of the problem.
+     * @return the selection.
+     * @throws IllegalArgumentException if the array is null or does not have one element for each sample.
+     */
+    Selection select(final boolean[] excludedSamples) {
+<span class="fc bfc" id="L111" title="All 4 branches covered.">        if (excludedSamples == null || excludedSamples.length != problem.getNumberOfSamples()) {</span>
+<span class="fc" id="L112">            throw new IllegalArgumentException(&quot;there must be one element for each sample&quot;);</span>
+        }
+
+<span class="fc" id="L115">        final var usable = findUsableSamples(excludedSamples);</span>
+<span class="fc" id="L116">        final var views = new boolean[problem.getNumberOfViews()];</span>
+<span class="fc" id="L117">        Arrays.fill(views, true);</span>
+<span class="fc" id="L118">        final var points = new boolean[problem.getNumberOfPoints()];</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">            points[point] = !problem.isUndetermined(point);</span>
+        }
+
+<span class="fc" id="L123">        removeUnderDetermined(usable, views, points);</span>
+<span class="fc" id="L124">        final var inReference = removeDisconnected(usable, views, points);</span>
+
+<span class="fc" id="L126">        return chooseReferences(usable, views, points, inReference);</span>
+    }
+
+    /**
+     * Finds the samples that are not excluded and have a finite projection.
+     *
+     * @param excludedSamples indicates which samples are excluded.
+     * @return indicates which samples are usable.
+     */
+    private boolean[] findUsableSamples(final boolean[] excludedSamples) {
+<span class="fc" id="L136">        final var result = new boolean[excludedSamples.length];</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">        for (var sample = 0; sample &lt; result.length; sample++) {</span>
+<span class="fc bfc" id="L138" title="All 4 branches covered.">            result[sample] = !excludedSamples[sample] &amp;&amp; Double.isFinite(problem.currentDistance(sample));</span>
+        }
+<span class="fc" id="L140">        return result;</span>
+    }
+
+    /**
+     * Removes points and views without enough data until nothing changes.
+     *
+     * @param usable indicates which samples are usable.
+     * @param views  indicates which views take part, and is updated.
+     * @param points indicates which points take part, and is updated.
+     */
+    private void removeUnderDetermined(final boolean[] usable, final boolean[] views, final boolean[] points) {
+        boolean changed;
+        do {
+<span class="fc" id="L153">            final var removedPoints = removePoints(usable, views, points);</span>
+<span class="fc" id="L154">            final var removedViews = removeViews(usable, views, points);</span>
+<span class="fc bfc" id="L155" title="All 4 branches covered.">            changed = removedPoints || removedViews;</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        } while (changed);</span>
+<span class="fc" id="L157">    }</span>
+
+    /**
+     * Removes the points without enough data.
+     *
+     * @param usable indicates which samples are usable.
+     * @param views  indicates which views take part.
+     * @param points indicates which points take part, and is updated.
+     * @return true if some point has been removed.
+     */
+    private boolean removePoints(final boolean[] usable, final boolean[] views, final boolean[] points) {
+<span class="fc" id="L168">        var removed = false;</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="fc bfc" id="L170" title="All 4 branches covered.">            if (points[point] &amp;&amp; !isDetermined(point, usable, views)) {</span>
+<span class="fc" id="L171">                points[point] = false;</span>
+<span class="fc" id="L172">                removed = true;</span>
+            }
+        }
+<span class="fc" id="L175">        return removed;</span>
+    }
+
+    /**
+     * Indicates whether a point has enough data.
+     *
+     * @param point  position of the point.
+     * @param usable indicates which samples are usable.
+     * @param views  indicates which views take part.
+     * @return true if it has enough data.
+     */
+    private boolean isDetermined(final int point, final boolean[] usable, final boolean[] views) {
+<span class="fc" id="L187">        final var end = problem.getEndSample(point);</span>
+<span class="fc" id="L188">        var count = 0;</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">        for (var sample = problem.getFirstSample(point); sample &lt; end; sample++) {</span>
+<span class="fc bfc" id="L190" title="All 4 branches covered.">            if (usable[sample] &amp;&amp; views[problem.getSampleView(sample)]) {</span>
+<span class="fc" id="L191">                count++;</span>
+            }
+        }
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        if (problem.isPointHeld(point)) {</span>
+<span class="pc bpc" id="L195" title="1 of 2 branches missed.">            return count &gt;= BundleAdjustmentProblem.MIN_SAMPLES_PER_HELD_POINT;</span>
+        }
+<span class="fc bfc" id="L197" title="All 4 branches covered.">        return count &gt;= BundleAdjustmentProblem.MIN_SAMPLES_PER_POINT &amp;&amp; hasParallax(point, usable, views);</span>
+    }
+
+    /**
+     * Indicates whether two rays of a point are not on the same line.
+     *
+     * @param point  position of the point.
+     * @param usable indicates which samples are usable.
+     * @param views  indicates which views take part.
+     * @return true if the point has enough parallax.
+     */
+    private boolean hasParallax(final int point, final boolean[] usable, final boolean[] views) {
+<span class="fc" id="L209">        final var first = problem.getFirstSample(point);</span>
+<span class="fc" id="L210">        final var end = problem.getEndSample(point);</span>
+<span class="fc" id="L211">        final var coordinates = problem.getPoint(point);</span>
+<span class="fc" id="L212">        final var ray = new double[POINT_SIZE];</span>
+<span class="fc" id="L213">        final var other = new double[POINT_SIZE];</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">        for (var sample = first + 1; sample &lt; end; sample++) {</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">            if (!computeRay(sample, coordinates, usable, views, ray)) {</span>
+<span class="fc" id="L216">                continue;</span>
+            }
+<span class="fc bfc" id="L218" title="All 2 branches covered.">            for (var previous = first; previous &lt; sample; previous++) {</span>
+<span class="fc bfc" id="L219" title="All 4 branches covered.">                if (computeRay(previous, coordinates, usable, views, other) &amp;&amp; angle(ray, other) &gt; MIN_PARALLAX) {</span>
+<span class="fc" id="L220">                    return true;</span>
+                }
+            }
+        }
+<span class="fc" id="L224">        return false;</span>
+    }
+
+    /**
+     * Computes the ray from the camera centre of a sample to its point.
+     *
+     * @param sample      position of the sample.
+     * @param coordinates coordinates of the point.
+     * @param usable      indicates which samples are usable.
+     * @param views       indicates which views take part.
+     * @param ray         array of length 3 where the ray is stored.
+     * @return false if the sample cannot be used or the camera centre is the point itself.
+     */
+    private boolean computeRay(
+            final int sample, final Point3D coordinates, final boolean[] usable, final boolean[] views,
+            final double[] ray) {
+<span class="fc" id="L240">        final var view = problem.getSampleView(sample);</span>
+<span class="fc bfc" id="L241" title="All 6 branches covered.">        if (!usable[sample] || !views[view] || problem.isPointAtCentre(view, problem.getSamplePoint(sample))) {</span>
+<span class="fc" id="L242">            return false;</span>
+        }
+
+<span class="fc" id="L245">        problem.getView(view).getCenter(centre);</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        for (var i = 0; i &lt; POINT_SIZE; i++) {</span>
+<span class="fc" id="L247">            ray[i] = coordinates.getInhomogeneousCoordinate(i) - centre.getInhomogeneousCoordinate(i);</span>
+        }
+<span class="fc" id="L249">        return true;</span>
+    }
+
+    /**
+     * Removes the views without enough data.
+     *
+     * @param usable indicates which samples are usable.
+     * @param views  indicates which views take part, and is updated.
+     * @param points indicates which points take part.
+     * @return true if some view has been removed.
+     */
+    private boolean removeViews(final boolean[] usable, final boolean[] views, final boolean[] points) {
+<span class="fc" id="L261">        final var counts = new int[views.length];</span>
+<span class="fc" id="L262">        final var lastPoints = new int[views.length];</span>
+<span class="fc" id="L263">        Arrays.fill(lastPoints, NONE);</span>
+        // samples of a point are contiguous, so remembering the last one counted is enough to count different points
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        for (var sample = 0; sample &lt; usable.length; sample++) {</span>
+<span class="fc" id="L266">            final var view = problem.getSampleView(sample);</span>
+<span class="fc" id="L267">            final var point = problem.getSamplePoint(sample);</span>
+<span class="fc bfc" id="L268" title="All 6 branches covered.">            if (usable[sample] &amp;&amp; points[point] &amp;&amp; lastPoints[view] != point) {</span>
+<span class="fc" id="L269">                lastPoints[view] = point;</span>
+<span class="fc" id="L270">                counts[view]++;</span>
+            }
+        }
+
+<span class="fc" id="L274">        var removed = false;</span>
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="fc bfc" id="L276" title="All 4 branches covered.">            final var needsOne = problem.isViewHeld(view) &amp;&amp; problem.getNumberOfViewIntrinsics() == 0;</span>
+<span class="fc bfc" id="L277" title="All 2 branches covered.">            final var minimum = needsOne ? 1 : MIN_SAMPLES_PER_VIEW;</span>
+<span class="fc bfc" id="L278" title="All 4 branches covered.">            if (views[view] &amp;&amp; counts[view] &lt; minimum) {</span>
+<span class="fc" id="L279">                views[view] = false;</span>
+<span class="fc" id="L280">                removed = true;</span>
+            }
+        }
+<span class="fc" id="L283">        return removed;</span>
+    }
+
+    /**
+     * Removes the views and points of the groups that cannot take part. A group is a set of views and points connected
+     * through shared points. The reference group always takes part, and any other group only does if its own held
+     * elements fix its scale.
+     *
+     * @param usable indicates which samples are usable.
+     * @param views  indicates which views take part, and is updated.
+     * @param points indicates which points take part, and is updated.
+     * @return which views, followed by which points, belong to the reference group.
+     */
+    private boolean[] removeDisconnected(final boolean[] usable, final boolean[] views, final boolean[] points) {
+        // nodes are the views followed by the points
+<span class="fc" id="L298">        final var parents = new int[views.length + points.length];</span>
+<span class="fc" id="L299">        Arrays.setAll(parents, i -&gt; i);</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        for (var sample = 0; sample &lt; usable.length; sample++) {</span>
+<span class="fc" id="L301">            final var view = problem.getSampleView(sample);</span>
+<span class="fc" id="L302">            final var point = problem.getSamplePoint(sample);</span>
+<span class="fc bfc" id="L303" title="All 6 branches covered.">            if (usable[sample] &amp;&amp; views[view] &amp;&amp; points[point]) {</span>
+<span class="fc" id="L304">                union(parents, view, views.length + point);</span>
+            }
+        }
+
+<span class="fc" id="L308">        final var inReference = new boolean[parents.length];</span>
+<span class="fc" id="L309">        final var reference = findReferenceNode(views, points);</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        if (reference == NONE) {</span>
+            // no view takes part, hence neither does any point
+<span class="fc" id="L312">            return inReference;</span>
+        }
+
+<span class="fc" id="L315">        final var referenceRoot = find(parents, reference);</span>
+<span class="fc" id="L316">        final var keptRoots = new boolean[parents.length];</span>
+<span class="fc" id="L317">        keptRoots[referenceRoot] = true;</span>
+<span class="fc" id="L318">        final var examinedRoots = new boolean[parents.length];</span>
+<span class="fc" id="L319">        examinedRoots[referenceRoot] = true;</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="fc" id="L321">            final var root = find(parents, view);</span>
+<span class="fc bfc" id="L322" title="All 6 branches covered.">            if (views[view] &amp;&amp; problem.isViewHeld(view) &amp;&amp; !examinedRoots[root]) {</span>
+<span class="fc" id="L323">                examinedRoots[root] = true;</span>
+<span class="fc" id="L324">                keptRoots[root] = fixesOwnScale(parents, root, views, points);</span>
+            }
+        }
+
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        for (var node = 0; node &lt; parents.length; node++) {</span>
+<span class="fc" id="L329">            final var root = find(parents, node);</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">            inReference[node] = root == referenceRoot;</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">            if (node &lt; views.length) {</span>
+<span class="fc bfc" id="L332" title="All 4 branches covered.">                views[node] = views[node] &amp;&amp; keptRoots[root];</span>
+            } else {
+<span class="fc bfc" id="L334" title="All 4 branches covered.">                points[node - views.length] = points[node - views.length] &amp;&amp; keptRoots[root];</span>
+            }
+        }
+<span class="fc" id="L337">        return inReference;</span>
+    }
+
+    /**
+     * Finds the element whose group is the reference: the first held view that takes part, or else the first held
+     * point that takes part, or else the first view that takes part.
+     *
+     * @param views  indicates which views take part.
+     * @param points indicates which points take part.
+     * @return node of the element, or {@link #NONE} if no view takes part.
+     */
+    private int findReferenceNode(final boolean[] views, final boolean[] points) {
+<span class="fc bfc" id="L349" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="fc bfc" id="L350" title="All 4 branches covered.">            if (views[view] &amp;&amp; problem.isViewHeld(view)) {</span>
+<span class="fc" id="L351">                return view;</span>
+            }
+        }
+<span class="fc bfc" id="L354" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="fc bfc" id="L355" title="All 4 branches covered.">            if (points[point] &amp;&amp; problem.isPointHeld(point)) {</span>
+<span class="fc" id="L356">                return views.length + point;</span>
+            }
+        }
+<span class="fc" id="L359">        return firstTrue(views);</span>
+    }
+
+    /**
+     * Indicates whether the held elements of a group fix its position, orientation and scale by themselves.
+     *
+     * @param parents union-find forest of views followed by points.
+     * @param root    root of the group.
+     * @param views   indicates which views take part.
+     * @param points  indicates which points take part.
+     * @return true if the group has a held view and another held element that fixes the scale with it.
+     */
+    private boolean fixesOwnScale(
+            final int[] parents, final int root, final boolean[] views, final boolean[] points) {
+<span class="fc" id="L373">        final var viewsHeld = new boolean[views.length];</span>
+<span class="fc bfc" id="L374" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="pc bpc" id="L375" title="1 of 6 branches missed.">            viewsHeld[view] = views[view] &amp;&amp; problem.isViewHeld(view) &amp;&amp; find(parents, view) == root;</span>
+        }
+<span class="fc" id="L377">        final var pointsHeld = new boolean[points.length];</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="pc bpc" id="L379" title="2 of 4 branches missed.">            pointsHeld[point] = points[point] &amp;&amp; problem.isPointHeld(point)</span>
+<span class="pc bnc" id="L380" title="All 2 branches missed.">                    &amp;&amp; find(parents, views.length + point) == root;</span>
+        }
+<span class="fc" id="L382">        return problem.fixesScale(viewsHeld, pointsHeld);</span>
+    }
+
+    /**
+     * Chooses the references, checks that there is enough data and, if so, configures the views.
+     *
+     * @param usable      indicates which samples are usable.
+     * @param views       indicates which views take part.
+     * @param points      indicates which points take part.
+     * @param inReference indicates which views, followed by which points, belong to the reference group.
+     * @return the selection.
+     */
+    private Selection chooseReferences(
+            final boolean[] usable, final boolean[] views, final boolean[] points, final boolean[] inReference) {
+<span class="fc" id="L396">        final var samples = new boolean[usable.length];</span>
+<span class="fc" id="L397">        var numberOfSamples = 0;</span>
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        for (var sample = 0; sample &lt; samples.length; sample++) {</span>
+<span class="fc bfc" id="L399" title="All 4 branches covered.">            samples[sample] = usable[sample] &amp;&amp; views[problem.getSampleView(sample)]</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">                    &amp;&amp; points[problem.getSamplePoint(sample)];</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">            if (samples[sample]) {</span>
+<span class="fc" id="L402">                numberOfSamples++;</span>
+            }
+        }
+
+<span class="fc" id="L406">        final var viewsHeld = new boolean[views.length];</span>
+<span class="fc bfc" id="L407" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="fc bfc" id="L408" title="All 4 branches covered.">            viewsHeld[view] = views[view] &amp;&amp; problem.isViewHeld(view);</span>
+        }
+<span class="fc" id="L410">        final var pointsHeld = new boolean[points.length];</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="fc bfc" id="L412" title="All 4 branches covered.">            pointsHeld[point] = points[point] &amp;&amp; problem.isPointHeld(point);</span>
+        }
+
+<span class="fc" id="L415">        final var numberOfViews = count(views);</span>
+<span class="fc bfc" id="L416" title="All 2 branches covered.">        if (numberOfViews &lt; BundleAdjustmentProblem.MIN_VIEWS</span>
+<span class="fc bfc" id="L417" title="All 4 branches covered.">                || problem.getNumberOfViewIntrinsics() &gt; 0</span>
+                &amp;&amp; numberOfViews &lt; BundleAdjustmentProblem.MIN_VIEWS_PER_VIEW_INTRINSICS) {
+<span class="fc" id="L419">            return new Selection(views, points, samples);</span>
+        }
+
+        // the scale of the reference group is fixed by its own held elements, or else by a view on the sphere
+<span class="fc" id="L423">        final var referenceViews = new boolean[views.length];</span>
+<span class="fc" id="L424">        final var referenceViewsHeld = new boolean[views.length];</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="fc bfc" id="L426" title="All 4 branches covered.">            referenceViews[view] = views[view] &amp;&amp; inReference[view];</span>
+<span class="fc bfc" id="L427" title="All 4 branches covered.">            referenceViewsHeld[view] = viewsHeld[view] &amp;&amp; inReference[view];</span>
+        }
+<span class="fc" id="L429">        final var referencePointsHeld = new boolean[points.length];</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="pc bpc" id="L431" title="1 of 4 branches missed.">            referencePointsHeld[point] = pointsHeld[point] &amp;&amp; inReference[views.length + point];</span>
+        }
+
+<span class="fc" id="L434">        var reference = firstTrue(referenceViewsHeld);</span>
+<span class="fc bfc" id="L435" title="All 2 branches covered.">        if (reference == NONE) {</span>
+<span class="fc" id="L436">            reference = firstTrue(referenceViews);</span>
+<span class="fc" id="L437">            viewsHeld[reference] = true;</span>
+<span class="fc" id="L438">            referenceViewsHeld[reference] = true;</span>
+        }
+
+<span class="fc" id="L441">        var sphereView = NONE;</span>
+<span class="fc bfc" id="L442" title="All 2 branches covered.">        if (!problem.fixesScale(referenceViewsHeld, referencePointsHeld)) {</span>
+<span class="fc" id="L443">            sphereView = findSphereView(reference, referenceViews, viewsHeld);</span>
+<span class="fc bfc" id="L444" title="All 2 branches covered.">            if (sphereView == NONE) {</span>
+<span class="fc" id="L445">                return new Selection(views, points, samples);</span>
+            }
+        }
+
+<span class="fc bfc" id="L449" title="All 2 branches covered.">        final var sphereViews = sphereView == NONE ? 0 : 1;</span>
+<span class="fc" id="L450">        final var freeViews = numberOfViews - count(viewsHeld) - sphereViews;</span>
+<span class="fc" id="L451">        final var numberOfPoints = count(points);</span>
+<span class="fc" id="L452">        final var parameters = problem.countParameters(freeViews, sphereViews, numberOfViews, numberOfPoints);</span>
+<span class="fc" id="L453">        final var commonParameters = parameters - POINT_SIZE * numberOfPoints;</span>
+        // without common parameters the solver needs a held dummy one, which counts as a parameter
+<span class="fc bfc" id="L455" title="All 2 branches covered.">        final var solverParameters = commonParameters == 0 ? parameters + 1 : parameters;</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">        if (SAMPLE_SIZE * numberOfSamples &lt;= solverParameters) {</span>
+<span class="fc" id="L457">            return new Selection(views, points, samples);</span>
+        }
+
+<span class="fc bfc" id="L460" title="All 2 branches covered.">        if (sphereView != NONE) {</span>
+<span class="fc" id="L461">            restoreInitialScale(reference, sphereView, views, points, inReference);</span>
+        }
+<span class="fc" id="L463">        configureViews(views, viewsHeld, reference, sphereView);</span>
+<span class="fc" id="L464">        return new Selection(views, points, samples, reference, sphereView, commonParameters);</span>
+    }
+
+    /**
+     * Makes the distance between the reference view and the view on the sphere the one of their initial centres. It
+     * only differs when one of them has replaced, after some adjustment, the view that kept the scale before. The
+     * current centres and points are then scaled around the centre of the reference view, which keeps every projection,
+     * except the elements of the other groups that take part, whose scale is fixed by their own held elements.
+     *
+     * @param reference   position of the reference view.
+     * @param sphereView  position of the view on the sphere.
+     * @param views       indicates which views take part.
+     * @param points      indicates which points take part.
+     * @param inReference indicates which views, followed by which points, belong to the reference group.
+     */
+    private void restoreInitialScale(
+            final int reference, final int sphereView, final boolean[] views, final boolean[] points,
+            final boolean[] inReference) {
+<span class="fc" id="L482">        final var initial = problem.initialCentreDistance(reference, sphereView);</span>
+<span class="fc" id="L483">        final var current = problem.currentCentreDistance(reference, sphereView);</span>
+<span class="fc" id="L484">        final var factor = initial / current;</span>
+<span class="pc bpc" id="L485" title="2 of 6 branches missed.">        if (!Double.isFinite(factor) || factor &lt;= 0.0 || Math.abs(factor - 1.0) &lt;= SAME_SCALE_TOLERANCE) {</span>
+<span class="fc" id="L486">            return;</span>
+        }
+
+<span class="fc" id="L489">        final var keptViews = new boolean[views.length];</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="pc bpc" id="L491" title="1 of 4 branches missed.">            keptViews[view] = views[view] &amp;&amp; !inReference[view];</span>
+        }
+<span class="fc" id="L493">        final var keptPoints = new boolean[points.length];</span>
+<span class="fc bfc" id="L494" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="pc bpc" id="L495" title="1 of 4 branches missed.">            keptPoints[point] = points[point] &amp;&amp; !inReference[views.length + point];</span>
+        }
+<span class="fc" id="L497">        problem.scaleAround(reference, factor, keptViews, keptPoints);</span>
+<span class="fc" id="L498">    }</span>
+
+    /**
+     * Finds the view that keeps its distance to the reference.
+     *
+     * @param reference position of the reference view.
+     * @param views     indicates which views take part.
+     * @param viewsHeld indicates which views are held.
+     * @return position of the view, or {@link #NONE} if there is none.
+     */
+    private int findSphereView(final int reference, final boolean[] views, final boolean[] viewsHeld) {
+<span class="fc bfc" id="L509" title="All 2 branches covered.">        for (var i = 1; i &lt; views.length; i++) {</span>
+<span class="fc" id="L510">            final var view = (reference + i) % views.length;</span>
+<span class="pc bpc" id="L511" title="1 of 6 branches missed.">            if (views[view] &amp;&amp; !viewsHeld[view] &amp;&amp; !problem.isSameCentre(reference, view)) {</span>
+<span class="fc" id="L512">                return view;</span>
+            }
+        }
+<span class="fc" id="L515">        return NONE;</span>
+    }
+
+    /**
+     * Configures the pose and intrinsic parameters of all views.
+     *
+     * @param views      indicates which views take part.
+     * @param viewsHeld  indicates which views are held.
+     * @param reference  position of the reference view.
+     * @param sphereView position of the view on the sphere, or {@link #NONE}.
+     */
+    private void configureViews(
+            final boolean[] views, final boolean[] viewsHeld, final int reference, final int sphereView) {
+<span class="fc" id="L528">        final var shared = problem.getNumberOfSharedIntrinsics();</span>
+<span class="fc" id="L529">        final var own = problem.getNumberOfViewIntrinsics();</span>
+<span class="fc" id="L530">        final var referenceCentre = problem.getView(reference).getCenter();</span>
+
+<span class="fc" id="L532">        var position = shared;</span>
+<span class="fc bfc" id="L533" title="All 2 branches covered.">        for (var i = 0; i &lt; views.length; i++) {</span>
+<span class="fc" id="L534">            final var view = problem.getView(i);</span>
+<span class="fc bfc" id="L535" title="All 2 branches covered.">            if (!views[i]) {</span>
+<span class="fc" id="L536">                view.setHeld();</span>
+<span class="fc" id="L537">                view.setIntrinsicsParameters(0, 0);</span>
+<span class="fc" id="L538">                continue;</span>
+            }
+
+<span class="fc bfc" id="L541" title="All 2 branches covered.">            if (i == sphereView) {</span>
+<span class="fc" id="L542">                view.setOnSphere(position, referenceCentre);</span>
+<span class="fc" id="L543">                position += AdjustedView.NUM_SPHERE_POSE_PARAMETERS;</span>
+<span class="fc bfc" id="L544" title="All 2 branches covered.">            } else if (viewsHeld[i]) {</span>
+<span class="fc" id="L545">                view.setHeld();</span>
+            } else {
+<span class="fc" id="L547">                view.setFree(position);</span>
+<span class="fc" id="L548">                position += AdjustedView.NUM_FREE_POSE_PARAMETERS;</span>
+            }
+
+<span class="fc bfc" id="L551" title="All 2 branches covered.">            if (shared &gt; 0) {</span>
+<span class="fc" id="L552">                view.setIntrinsicsParameters(0, shared);</span>
+            } else {
+<span class="fc" id="L554">                view.setIntrinsicsParameters(position, own);</span>
+<span class="fc" id="L555">                position += own;</span>
+            }
+        }
+<span class="fc" id="L558">    }</span>
+
+    /**
+     * Computes the angle between the lines of two vectors.
+     *
+     * @param first  a non-null vector.
+     * @param second another non-null vector.
+     * @return angle between 0 and pi / 2.
+     */
+    private static double angle(final double[] first, final double[] second) {
+<span class="fc" id="L568">        final var x = first[1] * second[2] - first[2] * second[1];</span>
+<span class="fc" id="L569">        final var y = first[2] * second[0] - first[0] * second[2];</span>
+<span class="fc" id="L570">        final var z = first[0] * second[1] - first[1] * second[0];</span>
+<span class="fc" id="L571">        final var dot = first[0] * second[0] + first[1] * second[1] + first[2] * second[2];</span>
+<span class="fc" id="L572">        return Math.atan2(Math.sqrt(x * x + y * y + z * z), Math.abs(dot));</span>
+    }
+
+    /**
+     * Finds the root of the set of a node, halving the path to it.
+     *
+     * @param parents union-find forest.
+     * @param node    a node.
+     * @return the root of its set.
+     */
+    private static int find(final int[] parents, final int node) {
+<span class="fc" id="L583">        var current = node;</span>
+<span class="fc bfc" id="L584" title="All 2 branches covered.">        while (parents[current] != current) {</span>
+<span class="fc" id="L585">            parents[current] = parents[parents[current]];</span>
+<span class="fc" id="L586">            current = parents[current];</span>
+        }
+<span class="fc" id="L588">        return current;</span>
+    }
+
+    /**
+     * Joins the sets of two nodes.
+     *
+     * @param parents union-find forest.
+     * @param first   a node.
+     * @param second  another node.
+     */
+    private static void union(final int[] parents, final int first, final int second) {
+<span class="fc" id="L599">        parents[find(parents, first)] = find(parents, second);</span>
+<span class="fc" id="L600">    }</span>
+
+    /**
+     * Finds the first true value.
+     *
+     * @param values values.
+     * @return its position, or {@link #NONE} if there is none.
+     */
+    private static int firstTrue(final boolean[] values) {
+<span class="fc bfc" id="L609" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L610" title="All 2 branches covered.">            if (values[i]) {</span>
+<span class="fc" id="L611">                return i;</span>
+            }
+        }
+<span class="fc" id="L614">        return NONE;</span>
+    }
+
+    /**
+     * Counts the true values.
+     *
+     * @param values values.
+     * @return number of true values.
+     */
+    private static int count(final boolean[] values) {
+<span class="fc" id="L624">        var result = 0;</span>
+<span class="fc bfc" id="L625" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc bfc" id="L626" title="All 2 branches covered.">            if (value) {</span>
+<span class="fc" id="L627">                result++;</span>
+            }
+        }
+<span class="fc" id="L630">        return result;</span>
+    }
+
+    /**
+     * Elements that take part in an adjustment. Instances are immutable.
+     */
+    static final class Selection {
+
+        /**
+         * Indicates which views take part.
+         */
+        private final boolean[] views;
+
+        /**
+         * Indicates which points take part.
+         */
+        private final boolean[] points;
+
+        /**
+         * Indicates which samples take part.
+         */
+        private final boolean[] samples;
+
+        /**
+         * Position of the view whose pose is held as reference.
+         */
+        private final int referenceView;
+
+        /**
+         * Position of the view on the sphere.
+         */
+        private final int sphereView;
+
+        /**
+         * Number of common parameters of the solver.
+         */
+        private final int numberOfCommonParameters;
+
+        /**
+         * Indicates whether there is enough data.
+         */
+        private final boolean enoughData;
+
+        /**
+         * Constructor of a selection without enough data.
+         *
+         * @param views   indicates which views have enough data.
+         * @param points  indicates which points have enough data.
+         * @param samples indicates which samples have enough data.
+         */
+<span class="fc" id="L680">        private Selection(final boolean[] views, final boolean[] points, final boolean[] samples) {</span>
+<span class="fc" id="L681">            this.views = views.clone();</span>
+<span class="fc" id="L682">            this.points = points.clone();</span>
+<span class="fc" id="L683">            this.samples = samples.clone();</span>
+<span class="fc" id="L684">            referenceView = NONE;</span>
+<span class="fc" id="L685">            sphereView = NONE;</span>
+<span class="fc" id="L686">            numberOfCommonParameters = 0;</span>
+<span class="fc" id="L687">            enoughData = false;</span>
+<span class="fc" id="L688">        }</span>
+
+        /**
+         * Constructor of a selection with enough data.
+         *
+         * @param views                    indicates which views take part.
+         * @param points                   indicates which points take part.
+         * @param samples                  indicates which samples take part.
+         * @param referenceView            position of the reference view.
+         * @param sphereView               position of the view on the sphere, or -1.
+         * @param numberOfCommonParameters number of common parameters.
+         */
+        private Selection(
+                final boolean[] views, final boolean[] points, final boolean[] samples, final int referenceView,
+<span class="fc" id="L702">                final int sphereView, final int numberOfCommonParameters) {</span>
+<span class="fc" id="L703">            this.views = views.clone();</span>
+<span class="fc" id="L704">            this.points = points.clone();</span>
+<span class="fc" id="L705">            this.samples = samples.clone();</span>
+<span class="fc" id="L706">            this.referenceView = referenceView;</span>
+<span class="fc" id="L707">            this.sphereView = sphereView;</span>
+<span class="fc" id="L708">            this.numberOfCommonParameters = numberOfCommonParameters;</span>
+<span class="fc" id="L709">            enoughData = true;</span>
+<span class="fc" id="L710">        }</span>
+
+        /**
+         * Indicates whether there is enough data for an adjustment.
+         *
+         * @return true if there is enough data.
+         */
+        boolean isEnoughData() {
+<span class="fc" id="L718">            return enoughData;</span>
+        }
+
+        /**
+         * Indicates whether a view takes part.
+         *
+         * @param view position of the view.
+         * @return true if it takes part.
+         */
+        boolean isViewUsed(final int view) {
+<span class="fc" id="L728">            return views[view];</span>
+        }
+
+        /**
+         * Indicates whether a point takes part.
+         *
+         * @param point position of the point.
+         * @return true if it takes part.
+         */
+        boolean isPointUsed(final int point) {
+<span class="fc" id="L738">            return points[point];</span>
+        }
+
+        /**
+         * Indicates whether a sample takes part.
+         *
+         * @param sample position of the sample.
+         * @return true if it takes part.
+         */
+        boolean isSampleUsed(final int sample) {
+<span class="fc" id="L748">            return samples[sample];</span>
+        }
+
+        /**
+         * Gets which views take part.
+         *
+         * @return a new array with one element for each view.
+         */
+        boolean[] getUsedViews() {
+<span class="fc" id="L757">            return views.clone();</span>
+        }
+
+        /**
+         * Gets which samples take part.
+         *
+         * @return a new array with one element for each sample.
+         */
+        boolean[] getUsedSamples() {
+<span class="fc" id="L766">            return samples.clone();</span>
+        }
+
+        /**
+         * Gets the view whose pose is held to keep position and orientation. Other views held by the caller are held
+         * too.
+         *
+         * @return position of the view, or -1 if there is not enough data.
+         */
+        int getReferenceView() {
+<span class="fc" id="L776">            return referenceView;</span>
+        }
+
+        /**
+         * Gets the view that keeps its distance to the reference view.
+         *
+         * @return position of the view, or -1 if held elements fix the scale or there is not enough data.
+         */
+        int getSphereView() {
+<span class="fc" id="L785">            return sphereView;</span>
+        }
+
+        /**
+         * Gets the number of common parameters of the solver.
+         *
+         * @return number of common parameters, which is 0 if only points are refined or there is not enough data.
+         */
+        int getNumberOfCommonParameters() {
+<span class="fc" id="L794">            return numberOfCommonParameters;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,832 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CommonReconstructorConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">CommonReconstructorConfiguration.java</span></div><h1>CommonReconstructorConfiguration.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod;
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.PROSACFundamentalMatrixRobustEstimator;
+import com.irurueta.geometry.estimators.ProjectiveTransformation2DRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.io.Serializable;
+
+/**
+ * Base class containing the configuration shared by all sparse re-constructors: fundamental matrix estimation,
+ * scene type selection, planar homography estimation and seed of the robust estimators.
+ * This class avoids duplicating those properties among the public configuration classes.
+ *
+ * @param &lt;T&gt; an actual implementation of a configuration class.
+ */
+abstract class CommonReconstructorConfiguration&lt;T extends CommonReconstructorConfiguration&lt;T&gt;&gt;
+        implements Serializable {
+
+    /**
+     * Default robust fundamental matrix estimator method.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L40">    public static final RobustEstimatorMethod DEFAULT_ROBUST_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD =</span>
+            RobustEstimatorMethod.PROSAC;
+
+    /**
+     * Default non-robust fundamental matrix estimator method used internally within a robust estimator.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L47">    public static final FundamentalMatrixEstimatorMethod DEFAULT_NON_ROBUST_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD =</span>
+            FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM;
+
+    /**
+     * Indicates that estimated fundamental matrix is refined by default using all found inliers.
+     * This is only used when general scenes are allowed.
+     */
+    public static final boolean DEFAULT_REFINE_FUNDAMENTAL_MATRIX = true;
+
+    /**
+     * Indicates that fundamental matrix covariance is kept by default after the estimation.
+     * This is only used when general scenes are allowed.
+     */
+    public static final boolean DEFAULT_KEEP_FUNDAMENTAL_MATRIX_COVARIANCE = false;
+
+    /**
+     * Default confidence of robustly estimated fundamental matrix. By default, this is 99%.
+     * This is only used when general scenes are allowed.
+     */
+    public static final double DEFAULT_FUNDAMENTAL_MATRIX_CONFIDENCE =
+            FundamentalMatrixRobustEstimator.DEFAULT_CONFIDENCE;
+
+    /**
+     * Default maximum number of iterations to make while robustly estimating fundamental matrix.
+     * By default, this is 5000 iterations. This is only used when general scenes are allowed.
+     */
+    public static final int DEFAULT_FUNDAMENTAL_MATRIX_MAX_ITERATIONS =
+            FundamentalMatrixRobustEstimator.DEFAULT_MAX_ITERATIONS;
+
+    /**
+     * Default threshold to determine whether samples for robust fundamental matrix estimation are
+     * inliers or not.
+     * This is only used when general scenes are allowed.
+     */
+    public static final double DEFAULT_FUNDAMENTAL_MATRIX_THRESHOLD =
+            PROSACFundamentalMatrixRobustEstimator.DEFAULT_THRESHOLD;
+
+    /**
+     * Default value indicating that inlier data is kept after robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     */
+    public static final boolean DEFAULT_FUNDAMENTAL_MATRIX_COMPUTE_AND_KEEP_INLIERS = true;
+
+    /**
+     * Default value indicating that residual data is kept after robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     */
+    public static final boolean DEFAULT_FUNDAMENTAL_MATRIX_COMPUTE_AND_KEEP_RESIDUALS = true;
+
+    /**
+     * Indicates whether an homogeneous point triangulator is used for point triangulation when Dual
+     * Absolute Quadric (DAQ) camera initialization is used.
+     */
+    public static final boolean DEFAULT_DAQ_USE_HOMOGENEOUS_POINT_TRIANGULATOR = true;
+
+    /**
+     * Indicates whether a general (points are laying in a general 3D position) scene is
+     * allowed.
+     * When true, an initial geometry estimation is attempted for general points.
+     */
+    public static final boolean DEFAULT_ALLOW_GENERAL_SCENE = true;
+
+    /**
+     * Indicates whether a planar (points laying in a 3D plane) scene is allowed.
+     * When true, an initial geometry estimation is attempted for planar points.
+     */
+    public static final boolean DEFAULT_ALLOW_PLANAR_SCENE = true;
+
+    /**
+     * Default robust planar homography estimator method.
+     * This is only used when planar scenes are allowed.
+     */
+<span class="fc" id="L119">    public static final RobustEstimatorMethod DEFAULT_ROBUST_PLANAR_HOMOGRAPHY_ESTIMATOR_METHOD =</span>
+            RobustEstimatorMethod.PROMEDS;
+
+    /**
+     * Indicates that planar homography is refined by default using all found inliers.
+     * This is only used when planar scenes are allowed.
+     */
+    public static final boolean DEFAULT_REFINE_PLANAR_HOMOGRAPHY = true;
+
+    /**
+     * Indicates that planar homography covariance is kept by default after estimation.
+     * This is only used when planar scenes are allowed.
+     */
+    public static final boolean DEFAULT_KEEP_PLANAR_HOMOGRAPHY_COVARIANCE = false;
+
+    /**
+     * Default confidence of robustly estimated planar homography. By default, this is 99%.
+     * This is only used when planar scenes are allowed.
+     */
+    public static final double DEFAULT_PLANAR_HOMOGRAPHY_CONFIDENCE =
+            ProjectiveTransformation2DRobustEstimator.DEFAULT_CONFIDENCE;
+
+    /**
+     * Default maximum number of iterations to make while robustly estimating planar
+     * homography. By default, this is 5000 iterations.
+     * This is only used when planar scenes are allowed.
+     */
+    public static final int DEFAULT_PLANAR_HOMOGRAPHY_MAX_ITERATIONS =
+            ProjectiveTransformation2DRobustEstimator.DEFAULT_MAX_ITERATIONS;
+
+    /**
+     * Default threshold to determine whether samples for robust projective 2D transformation
+     * estimation are inliers or not.
+     * This is only used when planar scenes are allowed.
+     */
+    public static final double DEFAULT_PLANAR_HOMOGRAPHY_THRESHOLD = 1e-3;
+
+    /**
+     * Default value indicating that inlier data is kept after robust planar homography estimation.
+     * This is only used when planar scenes are allowed.
+     */
+    public static final boolean DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_INLIERS = true;
+
+    /**
+     * Default value indicating that residual data is kept after robust planar homography
+     * estimation.
+     * This is only used when planar scenes are allowed.
+     */
+    public static final boolean DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_RESIDUALS = true;
+
+    /**
+     * Method to use for non-robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L173">    private FundamentalMatrixEstimatorMethod nonRobustFundamentalMatrixEstimatorMethod =</span>
+            DEFAULT_NON_ROBUST_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD;
+
+    /**
+     * Method to use for robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L180">    private RobustEstimatorMethod robustFundamentalMatrixEstimatorMethod =</span>
+            DEFAULT_ROBUST_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD;
+
+    /**
+     * Indicates whether estimated fundamental matrix is refined among all found inliers.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L187">    private boolean refineFundamentalMatrix = DEFAULT_REFINE_FUNDAMENTAL_MATRIX;</span>
+
+    /**
+     * Indicates whether covariance of estimated fundamental matrix is kept after the
+     * estimation.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L194">    private boolean keepFundamentalMatrixCovariance = DEFAULT_KEEP_FUNDAMENTAL_MATRIX_COVARIANCE;</span>
+
+    /**
+     * Confidence of robustly estimated fundamental matrix.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L200">    private double fundamentalMatrixConfidence = DEFAULT_FUNDAMENTAL_MATRIX_CONFIDENCE;</span>
+
+    /**
+     * Maximum number of iterations to robustly estimate fundamental matrix.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L206">    private int fundamentalMatrixMaxIterations = DEFAULT_FUNDAMENTAL_MATRIX_MAX_ITERATIONS;</span>
+
+    /**
+     * Threshold to determine whether samples for robust fundamental matrix estimation are
+     * inliers or not.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L213">    private double fundamentalMatrixThreshold = DEFAULT_FUNDAMENTAL_MATRIX_THRESHOLD;</span>
+
+    /**
+     * Indicates whether inliers must be kept during robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L219">    private boolean fundamentalMatrixComputeAndKeepInliers = DEFAULT_FUNDAMENTAL_MATRIX_COMPUTE_AND_KEEP_INLIERS;</span>
+
+    /**
+     * Indicates whether residuals must be computed and kept during robust fundamental matrix
+     * estimation.
+     * This is only used when general scenes are allowed.
+     */
+<span class="fc" id="L226">    private boolean fundamentalMatrixComputeAndKeepResiduals = DEFAULT_FUNDAMENTAL_MATRIX_COMPUTE_AND_KEEP_RESIDUALS;</span>
+
+    /**
+     * Indicates whether an homogeneous point triangulator is used for point triangulation
+     * when Dual Absolute Quadric (DAQ) camera initialization is used.
+     */
+<span class="fc" id="L232">    private boolean daqUseHomogeneousPointTriangulator = DEFAULT_DAQ_USE_HOMOGENEOUS_POINT_TRIANGULATOR;</span>
+
+    /**
+     * Indicates whether a general scene (points laying in a general 3D position) is
+     * allowed.
+     * When true, an initial geometry estimation is attempted for general points.
+     */
+<span class="fc" id="L239">    private boolean allowGeneralScene = DEFAULT_ALLOW_GENERAL_SCENE;</span>
+
+    /**
+     * Indicates whether a planar scene (points laying in a 3D plane) is allowed.
+     * When true, an initial geometry estimation is attempted for planar points.
+     */
+<span class="fc" id="L245">    private boolean allowPlanarScene = DEFAULT_ALLOW_PLANAR_SCENE;</span>
+
+    /**
+     * Robust method to use for planar homography estimation.
+     * This is only used when planar scenes are allowed.
+     */
+<span class="fc" id="L251">    private RobustEstimatorMethod robustPlanarHomographyEstimatorMethod =</span>
+            DEFAULT_ROBUST_PLANAR_HOMOGRAPHY_ESTIMATOR_METHOD;
+
+    /**
+     * Indicates whether planar homography is refined using all found inliers or not.
+     * This is only used when planar scenes are allowed.
+     */
+<span class="fc" id="L258">    private boolean refinePlanarHomography = DEFAULT_REFINE_PLANAR_HOMOGRAPHY;</span>
+
+    /**
+     * Indicates whether planar homography covariance is kept after estimation.
+     * This is only used when planar scenes are allowed.
+     */
+<span class="fc" id="L264">    private boolean keepPlanarHomographyCovariance = DEFAULT_KEEP_PLANAR_HOMOGRAPHY_COVARIANCE;</span>
+
+    /**
+     * Confidence of robustly estimated planar homography. By default, this is 99%.
+     * This is only used when planar scenes are allowed.
+     */
+<span class="fc" id="L270">    private double planarHomographyConfidence = DEFAULT_PLANAR_HOMOGRAPHY_CONFIDENCE;</span>
+
+    /**
+     * Maximum number of iterations to make while robustly estimating planar homography.
+     * By default, this is 5000.
+     * This is only used when planar scenes are allowed.
+     */
+<span class="fc" id="L277">    private int planarHomographyMaxIterations = DEFAULT_PLANAR_HOMOGRAPHY_MAX_ITERATIONS;</span>
+
+    /**
+     * Threshold to determine whether samples for robust projective 2D transformation estimation
+     * are inliers or not.
+     */
+<span class="fc" id="L283">    private double planarHomographyThreshold = DEFAULT_PLANAR_HOMOGRAPHY_THRESHOLD;</span>
+
+    /**
+     * Value indicating that inlier data is kept after robust planar homography estimation.
+     * This is only used when planar scenes are allowed.
+     */
+<span class="fc" id="L289">    private boolean planarHomographyComputeAndKeepInliers = DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_INLIERS;</span>
+
+    /**
+     * Value indicating that residual data is kept after robust planar homography estimation.
+     * This is only used when planar scenes are allowed.
+     */
+<span class="fc" id="L295">    private boolean planarHomographyComputeAndKeepResiduals = DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_RESIDUALS;</span>
+
+    /**
+     * Seed of the random sampling of all the robust estimators used during the reconstruction, or null (default) for
+     * unseeded sampling.
+     */
+    private Long seed;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L306">    protected CommonReconstructorConfiguration() {</span>
+<span class="fc" id="L307">    }</span>
+
+    /**
+     * Gets method to use for non-robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @return method to use for non-robust fundamental matrix estimation.
+     */
+    public FundamentalMatrixEstimatorMethod getNonRobustFundamentalMatrixEstimatorMethod() {
+<span class="fc" id="L316">        return nonRobustFundamentalMatrixEstimatorMethod;</span>
+    }
+
+    /**
+     * Sets method to use for non-robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @param method method to use for non-robust fundamental matrix estimation.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setNonRobustFundamentalMatrixEstimatorMethod(final FundamentalMatrixEstimatorMethod method) {
+<span class="fc" id="L327">        nonRobustFundamentalMatrixEstimatorMethod = method;</span>
+        //noinspection unchecked
+<span class="fc" id="L329">        return (T) this;</span>
+    }
+
+    /**
+     * Gets method to use for robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @return method to use for robust fundamental matrix estimation.
+     */
+    public RobustEstimatorMethod getRobustFundamentalMatrixEstimatorMethod() {
+<span class="fc" id="L339">        return robustFundamentalMatrixEstimatorMethod;</span>
+    }
+
+    /**
+     * Sets method to use for robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @param method method to use for robust fundamental matrix estimation.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setRobustFundamentalMatrixEstimatorMethod(final RobustEstimatorMethod method) {
+<span class="fc" id="L350">        robustFundamentalMatrixEstimatorMethod = method;</span>
+        //noinspection unchecked
+<span class="fc" id="L352">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether estimated fundamental matrix is refined among all found inliers.
+     * This is only used when general scenes are allowed.
+     *
+     * @return true if fundamental matrix is refined, false otherwise.
+     */
+    public boolean isFundamentalMatrixRefined() {
+<span class="fc" id="L362">        return refineFundamentalMatrix;</span>
+    }
+
+    /**
+     * Specifies whether estimated fundamental matrix is refined among all found inliers.
+     * This is only used when general scenes are allowed.
+     *
+     * @param newRefineFundamentalMatrix true if fundamental matrix is refined, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFundamentalMatrixRefined(final boolean newRefineFundamentalMatrix) {
+<span class="fc" id="L373">        this.refineFundamentalMatrix = newRefineFundamentalMatrix;</span>
+        //noinspection unchecked
+<span class="fc" id="L375">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether covariance of estimated fundamental matrix is kept after the estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @return true if covariance is kept, false otherwise.
+     */
+    public boolean isFundamentalMatrixCovarianceKept() {
+<span class="fc" id="L385">        return keepFundamentalMatrixCovariance;</span>
+    }
+
+    /**
+     * Specifies whether covariance of estimated fundamental matrix is kept after the
+     * estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @param newKeepFundamentalMatrixCovariance true if covariance is kept, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFundamentalMatrixCovarianceKept(final boolean newKeepFundamentalMatrixCovariance) {
+<span class="fc" id="L397">        this.keepFundamentalMatrixCovariance = newKeepFundamentalMatrixCovariance;</span>
+        //noinspection unchecked
+<span class="fc" id="L399">        return (T) this;</span>
+    }
+
+    /**
+     * Gets confidence of robustly estimated fundamental matrix.
+     * This is only used when general scenes are allowed.
+     *
+     * @return confidence of robustly estimated fundamental matrix.
+     */
+    public double getFundamentalMatrixConfidence() {
+<span class="fc" id="L409">        return fundamentalMatrixConfidence;</span>
+    }
+
+    /**
+     * Sets confidence of robustly estimated fundamental matrix.
+     * This is only used when general scenes are allowed.
+     *
+     * @param newFundamentalMatrixConfidence confidence of robustly estimated fundamental matrix.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFundamentalMatrixConfidence(final double newFundamentalMatrixConfidence) {
+<span class="fc" id="L420">        this.fundamentalMatrixConfidence = newFundamentalMatrixConfidence;</span>
+        //noinspection unchecked
+<span class="fc" id="L422">        return (T) this;</span>
+    }
+
+    /**
+     * Gets maximum number of iterations to robustly estimate fundamental matrix.
+     * This is only used when general scenes are allowed.
+     *
+     * @return maximum number of iterations to robustly estimate fundamental matrix.
+     */
+    public int getFundamentalMatrixMaxIterations() {
+<span class="fc" id="L432">        return fundamentalMatrixMaxIterations;</span>
+    }
+
+    /**
+     * Sets maximum number of iterations to robustly estimate fundamental matrix.
+     * This is only used when general scenes are allowed.
+     *
+     * @param newFundamentalMatrixMaxIterations maximum number of iterations to robustly estimate
+     *                                       fundamental matrix.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFundamentalMatrixMaxIterations(final int newFundamentalMatrixMaxIterations) {
+<span class="fc" id="L444">        this.fundamentalMatrixMaxIterations = newFundamentalMatrixMaxIterations;</span>
+        //noinspection unchecked
+<span class="fc" id="L446">        return (T) this;</span>
+    }
+
+    /**
+     * Gets threshold to determine whether samples for robust fundamental matrix estimation
+     * are inliers or not.
+     * This is only used when general scenes are allowed.
+     *
+     * @return threshold to determine whether samples for robust fundamental matrix
+     * estimation are inliers or not.
+     */
+    public double getFundamentalMatrixThreshold() {
+<span class="fc" id="L458">        return fundamentalMatrixThreshold;</span>
+    }
+
+    /**
+     * Sets threshold to determine whether samples for robust fundamental matrix
+     * estimation are inliers or not.
+     * This is only used when general scenes are allowed.
+     *
+     * @param newFundamentalMatrixThreshold threshold to determine whether samples for
+     *                                   robust fundamental matrix estimation are inliers
+     *                                   or not.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFundamentalMatrixThreshold(final double newFundamentalMatrixThreshold) {
+<span class="fc" id="L472">        this.fundamentalMatrixThreshold = newFundamentalMatrixThreshold;</span>
+        //noinspection unchecked
+<span class="fc" id="L474">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether inliers must be kept during robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @return true if inliers must be kept during robust fundamental matrix estimation,
+     * false otherwise.
+     */
+    public boolean getFundamentalMatrixComputeAndKeepInliers() {
+<span class="fc" id="L485">        return fundamentalMatrixComputeAndKeepInliers;</span>
+    }
+
+    /**
+     * Specifies whether inliers must be kept during robust fundamental matrix estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @param newFundamentalMatrixComputeAndKeepInliers true if inliers must be kept during
+     *                                               robust fundamental matrix estimation, false
+     *                                               otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFundamentalMatrixComputeAndKeepInliers(final boolean newFundamentalMatrixComputeAndKeepInliers) {
+<span class="fc" id="L498">        this.fundamentalMatrixComputeAndKeepInliers = newFundamentalMatrixComputeAndKeepInliers;</span>
+        //noinspection unchecked
+<span class="fc" id="L500">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether residuals must be computed and kept during robust fundamental
+     * matrix estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @return true if residuals must be computed and kept, false otherwise.
+     */
+    public boolean getFundamentalMatrixComputeAndKeepResiduals() {
+<span class="fc" id="L511">        return fundamentalMatrixComputeAndKeepResiduals;</span>
+    }
+
+    /**
+     * Specifies whether residuals must be computed and kept during robust fundamental
+     * matrix estimation.
+     * This is only used when general scenes are allowed.
+     *
+     * @param newFundamentalMatrixComputeAndKeepResiduals true if residuals must be
+     *                                                 computed and kept, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFundamentalMatrixComputeAndKeepResiduals(final boolean newFundamentalMatrixComputeAndKeepResiduals) {
+<span class="fc" id="L524">        this.fundamentalMatrixComputeAndKeepResiduals = newFundamentalMatrixComputeAndKeepResiduals;</span>
+        //noinspection unchecked
+<span class="fc" id="L526">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether an homogeneous point triangulator is used for point triangulation
+     * when Dual Absolute Quadric (DAQ) camera initialization is used.
+     *
+     * @return true if homogeneous point triangulator is used, false if an inhomogeneous
+     * point triangulator is used instead.
+     */
+    public boolean getDaqUseHomogeneousPointTriangulator() {
+<span class="fc" id="L537">        return daqUseHomogeneousPointTriangulator;</span>
+    }
+
+    /**
+     * Specifies whether an homogeneous point triangulator is used for point
+     * triangulation when Dual Absolute Quadric (DAQ) camera initialization is used.
+     *
+     * @param newDaqUseHomogeneousPointTriangulator true if homogeneous point triangulator
+     *                                           is used, false if inhomogeneous point
+     *                                           triangulator is used instead.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setDaqUseHomogeneousPointTriangulator(final boolean newDaqUseHomogeneousPointTriangulator) {
+<span class="fc" id="L550">        this.daqUseHomogeneousPointTriangulator = newDaqUseHomogeneousPointTriangulator;</span>
+        //noinspection unchecked
+<span class="fc" id="L552">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether a general scene (points laying in a general 3D position) is
+     * allowed.
+     * When true, an initial geometry estimation is attempted for general points.
+     *
+     * @return true if general scene is allowed, false otherwise.
+     */
+    public boolean isGeneralSceneAllowed() {
+<span class="fc" id="L563">        return allowGeneralScene;</span>
+    }
+
+    /**
+     * Specifies whether a general scene (points laying in a general 3D position) is
+     * allowed.
+     * When true, an initial geometry estimation is attempted for general points.
+     *
+     * @param newAllowGeneralScene true if general scene is allowed, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setGeneralSceneAllowed(final boolean newAllowGeneralScene) {
+<span class="fc" id="L575">        this.allowGeneralScene = newAllowGeneralScene;</span>
+        //noinspection unchecked
+<span class="fc" id="L577">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether a planar scene (points laying in a 3D plane) is allowed or not.
+     * When true, an initial geometry estimation is attempted for planar points.
+     *
+     * @return true if planar scene is allowed, false otherwise.
+     */
+    public boolean isPlanarSceneAllowed() {
+<span class="fc" id="L587">        return allowPlanarScene;</span>
+    }
+
+    /**
+     * Specifies whether a planar scene (points laying in a 3D plane) is allowed or not.
+     * When true, an initial geometry estimation is attempted for planar points.
+     *
+     * @param newAllowPlanarScene true if planar scene is allowed, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPlanarSceneAllowed(final boolean newAllowPlanarScene) {
+<span class="fc" id="L598">        this.allowPlanarScene = newAllowPlanarScene;</span>
+        //noinspection unchecked
+<span class="fc" id="L600">        return (T) this;</span>
+    }
+
+    /**
+     * Gets robust method to use for planar homography estimation.
+     * This is only used when planar scenes are allowed.
+     *
+     * @return robust method to use for planar homography estimation.
+     */
+    public RobustEstimatorMethod getRobustPlanarHomographyEstimatorMethod() {
+<span class="fc" id="L610">        return robustPlanarHomographyEstimatorMethod;</span>
+    }
+
+    /**
+     * Sets robust method to use for planar homography estimation.
+     * This is only used when planar scenes are allowed.
+     *
+     * @param newRobustPlanarHomographyEstimatorMethod robust method to use for planar
+     *                                              homography estimation.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setRobustPlanarHomographyEstimatorMethod(
+            final RobustEstimatorMethod newRobustPlanarHomographyEstimatorMethod) {
+<span class="fc" id="L623">        this.robustPlanarHomographyEstimatorMethod = newRobustPlanarHomographyEstimatorMethod;</span>
+        //noinspection unchecked
+<span class="fc" id="L625">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether planar homography is refined using all found inliers or not.
+     * This is only used when planar scenes are allowed.
+     *
+     * @return true if planar homography is refined, false otherwise.
+     */
+    public boolean isPlanarHomographyRefined() {
+<span class="fc" id="L635">        return refinePlanarHomography;</span>
+    }
+
+    /**
+     * Specifies whether planar homography is refined using all found inliers or not.
+     * This is only used when planar scenes are allowed.
+     *
+     * @param newRefinePlanarHomography true if planar homography must be refined, false
+     *                               otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPlanarHomographyRefined(final boolean newRefinePlanarHomography) {
+<span class="fc" id="L647">        this.refinePlanarHomography = newRefinePlanarHomography;</span>
+        //noinspection unchecked
+<span class="fc" id="L649">        return (T) this;</span>
+    }
+
+    /**
+     * Indicates whether planar homography covariance is kept after estimation.
+     * This is only used when planar scenes are allowed.
+     *
+     * @return true if planar homography covariance is kept, false otherwise.
+     */
+    public boolean isPlanarHomographyCovarianceKept() {
+<span class="fc" id="L659">        return keepPlanarHomographyCovariance;</span>
+    }
+
+    /**
+     * Specifies whether planar homography covariance is kept after estimation.
+     * This is only used when planar scenes are allowed.
+     *
+     * @param newKeepPlanarHomographyCovariance true if planar homography covariance is
+     *                                       kept, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPlanarHomographyCovarianceKept(final boolean newKeepPlanarHomographyCovariance) {
+<span class="fc" id="L671">        this.keepPlanarHomographyCovariance = newKeepPlanarHomographyCovariance;</span>
+        //noinspection unchecked
+<span class="fc" id="L673">        return (T) this;</span>
+    }
+
+    /**
+     * Gets confidence of robustly estimated planar homography. By default, this is 99%.
+     * This is only used when planar scenes are allowed.
+     *
+     * @return confidence of robustly estimated planar homography.
+     */
+    public double getPlanarHomographyConfidence() {
+<span class="fc" id="L683">        return planarHomographyConfidence;</span>
+    }
+
+    /**
+     * Sets confidence of robustly estimated planar homography. By default, this is 99%.
+     * This is only used when planar scenes are allowed.
+     *
+     * @param newPlanarHomographyConfidence confidence of robustly estimated planar
+     *                                   homography.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPlanarHomographyConfidence(final double newPlanarHomographyConfidence) {
+<span class="fc" id="L695">        this.planarHomographyConfidence = newPlanarHomographyConfidence;</span>
+        //noinspection unchecked
+<span class="fc" id="L697">        return (T) this;</span>
+    }
+
+    /**
+     * Gets maximum number of iterations to make while robustly estimating planar
+     * homography. By default, this is 5000.
+     * This is only used when planar scenes are allowed.
+     *
+     * @return maximum number of iterations to make while robustly estimating planar
+     * homography.
+     */
+    public int getPlanarHomographyMaxIterations() {
+<span class="fc" id="L709">        return planarHomographyMaxIterations;</span>
+    }
+
+    /**
+     * Sets maximum number of iterations to make while robustly estimating planar
+     * homography. By default, this is 5000.
+     * This is only used when planar scenes are allowed.
+     *
+     * @param newPlanarHomographyMaxIterations maximum number of iterations to make while
+     *                                      robustly estimating planar homography.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPlanarHomographyMaxIterations(final int newPlanarHomographyMaxIterations) {
+<span class="fc" id="L722">        this.planarHomographyMaxIterations = newPlanarHomographyMaxIterations;</span>
+        //noinspection unchecked
+<span class="fc" id="L724">        return (T) this;</span>
+    }
+
+    /**
+     * Gets threshold to determine whether samples for robust projective 2D
+     * transformation estimation are inliers or not.
+     * This is only used when planar scenes are allowed.
+     *
+     * @return threshold to robustly estimate projective 2D transformation.
+     */
+    public double getPlanarHomographyThreshold() {
+<span class="fc" id="L735">        return planarHomographyThreshold;</span>
+    }
+
+    /**
+     * Sets threshold to determine whether samples for robust projective 2D
+     * transformation estimation are inliers or not.
+     * This is only used when planar scenes are allowed.
+     *
+     * @param newPlanarHomographyThreshold threshold to robustly estimate projective 2D
+     *                                  transformation.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPlanarHomographyThreshold(final double newPlanarHomographyThreshold) {
+<span class="fc" id="L748">        this.planarHomographyThreshold = newPlanarHomographyThreshold;</span>
+        //noinspection unchecked
+<span class="fc" id="L750">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating that inlier data is kept after robust planar homography
+     * estimation.
+     * This is only used when planar scenes are allowed.
+     *
+     * @return true if inlier data is kept, false otherwise.
+     */
+    public boolean getPlanarHomographyComputeAndKeepInliers() {
+<span class="fc" id="L761">        return planarHomographyComputeAndKeepInliers;</span>
+    }
+
+    /**
+     * Specifies whether inlier data is kept after robust planar homography estimation.
+     * This is only used when planar scenes are allowed.
+     *
+     * @param newPlanarHomographyComputeAndKeepInliers true if inlier data is kept, false
+     *                                              otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPlanarHomographyComputeAndKeepInliers(final boolean newPlanarHomographyComputeAndKeepInliers) {
+<span class="fc" id="L773">        this.planarHomographyComputeAndKeepInliers = newPlanarHomographyComputeAndKeepInliers;</span>
+        //noinspection unchecked
+<span class="fc" id="L775">        return (T) this;</span>
+    }
+
+    /**
+     * Gets value indicating that residual data is kept after robust planar homography
+     * estimation.
+     * This is only used when planar scenes are allowed.
+     *
+     * @return true if residual data is kept, false otherwise.
+     */
+    public boolean getPlanarHomographyComputeAndKeepResiduals() {
+<span class="fc" id="L786">        return planarHomographyComputeAndKeepResiduals;</span>
+    }
+
+    /**
+     * Sets value indicating that residual data is kept after robust planar homography
+     * estimation.
+     * This is only used when planar scenes are allowed.
+     *
+     * @param newPlanarHomographyComputeAndKeepResiduals true if residual data is kept,
+     *                                                false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPlanarHomographyComputeAndKeepResiduals(final boolean newPlanarHomographyComputeAndKeepResiduals) {
+<span class="fc" id="L799">        this.planarHomographyComputeAndKeepResiduals = newPlanarHomographyComputeAndKeepResiduals;</span>
+        //noinspection unchecked
+<span class="fc" id="L801">        return (T) this;</span>
+    }
+
+    /**
+     * Gets seed of the random sampling of all the robust estimators used during the reconstruction (fundamental
+     * matrix, planar homography and, when more than two views are supported, additional cameras and robust point
+     * triangulation).
+     * A null value (default) means unseeded sampling.
+     *
+     * @return seed or null if sampling is not seeded.
+     */
+    public Long getSeed() {
+<span class="fc" id="L813">        return seed;</span>
+    }
+
+    /**
+     * Sets seed of the random sampling of all the robust estimators used during the reconstruction (fundamental
+     * matrix, planar homography and, when more than two views are supported, additional cameras and robust point
+     * triangulation).
+     * The same seed is applied again at the start of every estimation, so a reconstruction repeated with the same
+     * seed, configuration and data gives the same result. A null value (default) means unseeded sampling.
+     *
+     * @param newSeed seed to be set or null to disable seeding.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setSeed(final Long newSeed) {
+<span class="fc" id="L827">        this.seed = newSeed;</span>
+        //noinspection unchecked
+<span class="fc" id="L829">        return (T) this;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

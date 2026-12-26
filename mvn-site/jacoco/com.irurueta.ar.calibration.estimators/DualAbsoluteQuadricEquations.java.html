@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DualAbsoluteQuadricEquations.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">DualAbsoluteQuadricEquations.java</span></div><h1>DualAbsoluteQuadricEquations.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+/**
+ * Fills the equations that each camera contributes to the estimation of a Dual Absolute Quadric (DAQ), for each
+ * combination of constraints.
+ * It is shared by the LMSE and weighted DAQ estimators, which only differ in how those equations are combined.
+ */
+final class DualAbsoluteQuadricEquations {
+
+    /**
+     * Number of rows required for an exact solution when skewness is zero, the principal point is at the origin,
+     * aspect ratio is known and singularity is enforced.
+     */
+    private static final int ROWS_ENFORCED_SINGULARITY_KNOWN_ASPECT_RATIO = 8;
+
+    /**
+     * Number of rows required for an exact solution when skewness is zero, the principal point is at the origin
+     * and aspect ratio is known.
+     */
+    private static final int ROWS_KNOWN_ASPECT_RATIO = 12;
+
+    /**
+     * Number of rows required for an exact solution when skewness is zero and the principal point is at the origin.
+     */
+    private static final int ROWS_ZERO_SKEWNESS = 9;
+
+    /**
+     * Number of rows required for an exact solution when the principal point is at the origin and singularity is
+     * enforced.
+     */
+    private static final int ROWS_ENFORCED_SINGULARITY_PRINCIPAL_POINT = 8;
+
+    /**
+     * Number of rows required for an exact solution when the principal point is at the origin.
+     */
+    private static final int ROWS_PRINCIPAL_POINT = 10;
+
+    /**
+     * Column of a camera matrix containing its translation.
+     */
+    private static final int TRANSLATION_COLUMN = PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS - 1;
+
+    /**
+     * Estimator whose fill methods are used.
+     */
+    private final DualAbsoluteQuadricEstimator estimator;
+
+    /**
+     * Combination of constraints.
+     */
+    private final Kind kind;
+
+    /**
+     * Constructor.
+     *
+     * @param estimator estimator whose fill methods are used.
+     * @param kind      combination of constraints.
+     */
+<span class="fc" id="L79">    DualAbsoluteQuadricEquations(final DualAbsoluteQuadricEstimator estimator, final Kind kind) {</span>
+<span class="fc" id="L80">        this.estimator = estimator;</span>
+<span class="fc" id="L81">        this.kind = kind;</span>
+<span class="fc" id="L82">    }</span>
+
+    /**
+     * Estimates the DAQ using an estimator's settings and notifying its listener. Nothing is estimated unless the
+     * principal point is at the origin.
+     *
+     * @param estimator  estimator whose settings are used.
+     * @param estimation estimation to be executed for the constraints of the estimator.
+     * @throws LockedException                       if estimator is locked.
+     * @throws NotReadyException                     if input has not yet been provided.
+     * @throws DualAbsoluteQuadricEstimatorException if an error occurs during estimation.
+     */
+    static void estimate(final DualAbsoluteQuadricEstimator estimator, final Estimation estimation)
+            throws LockedException, NotReadyException, DualAbsoluteQuadricEstimatorException {
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (estimator.isLocked()) {</span>
+<span class="fc" id="L97">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L99" title="All 2 branches covered.">        if (!estimator.isReady()) {</span>
+<span class="fc" id="L100">            throw new NotReadyException();</span>
+        }
+
+        try {
+<span class="fc" id="L104">            estimator.locked = true;</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">            if (estimator.listener != null) {</span>
+<span class="fc" id="L106">                estimator.listener.onEstimateStart(estimator);</span>
+            }
+
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">            if (estimator.principalPointAtOrigin) {</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">                if (estimator.zeroSkewness) {</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">                    estimation.estimate(estimator.focalDistanceAspectRatioKnown</span>
+<span class="fc" id="L112">                            ? Kind.ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO</span>
+<span class="fc" id="L113">                            : Kind.ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN);</span>
+                } else {
+<span class="fc" id="L115">                    estimation.estimate(Kind.PRINCIPAL_POINT_AT_ORIGIN);</span>
+                }
+            }
+
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            if (estimator.listener != null) {</span>
+<span class="fc" id="L120">                estimator.listener.onEstimateEnd(estimator);</span>
+            }
+        } finally {
+<span class="fc" id="L123">            estimator.locked = false;</span>
+        }
+<span class="fc" id="L125">    }</span>
+
+    /**
+     * Normalizes a camera and fills the equations it contributes.
+     *
+     * @param camera   camera to be normalized.
+     * @param a        matrix where equations are stored.
+     * @param firstRow row of the matrix where the first equation of the camera is stored.
+     */
+    void fill(final PinholeCamera camera, final Matrix a, final int firstRow) {
+<span class="fc" id="L135">        final var e = CameraElements.of(camera);</span>
+
+<span class="fc" id="L137">        var row = firstRow;</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        if (kind != Kind.PRINCIPAL_POINT_AT_ORIGIN) {</span>
+<span class="fc" id="L139">            estimator.fill2ndRowAnd1stRowEquation(e.p11(), e.p21(), e.p12(), e.p22(), e.p13(), e.p23(), e.p14(),</span>
+<span class="fc" id="L140">                    e.p24(), a, row);</span>
+<span class="fc" id="L141">            row++;</span>
+        }
+
+<span class="fc" id="L144">        estimator.fill3rdRowAnd1stRowEquation(e.p11(), e.p31(), e.p12(), e.p32(), e.p13(), e.p33(), e.p14(),</span>
+<span class="fc" id="L145">                e.p34(), a, row);</span>
+<span class="fc" id="L146">        row++;</span>
+
+<span class="fc" id="L148">        estimator.fill3rdRowAnd2ndRowEquation(e.p21(), e.p31(), e.p22(), e.p32(), e.p23(), e.p33(), e.p24(),</span>
+<span class="fc" id="L149">                e.p34(), a, row);</span>
+<span class="fc" id="L150">        row++;</span>
+
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (kind == Kind.ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO) {</span>
+<span class="fc" id="L153">            estimator.fill1stRowEqualTo2ndRowEquation(e.p11(), e.p21(), e.p12(), e.p22(), e.p13(), e.p23(),</span>
+<span class="fc" id="L154">                    e.p14(), e.p24(), a, row);</span>
+        }
+<span class="fc" id="L156">    }</span>
+
+    /**
+     * Combinations of constraints for which the DAQ can be estimated.
+     */
+<span class="fc" id="L161">    enum Kind {</span>
+        /**
+         * Skewness is zero, principal point is at the origin and focal distance aspect ratio is known.
+         */
+<span class="fc" id="L165">        ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO(4),</span>
+
+        /**
+         * Skewness is zero and principal point is at the origin.
+         */
+<span class="fc" id="L170">        ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN(3),</span>
+
+        /**
+         * Principal point is at the origin.
+         */
+<span class="fc" id="L175">        PRINCIPAL_POINT_AT_ORIGIN(2);</span>
+
+        /**
+         * Number of equations contributed by each camera.
+         */
+        private final int equationsPerCamera;
+
+<span class="fc" id="L182">        Kind(final int equationsPerCamera) {</span>
+<span class="fc" id="L183">            this.equationsPerCamera = equationsPerCamera;</span>
+<span class="fc" id="L184">        }</span>
+
+        /**
+         * Gets the number of equations contributed by each camera.
+         *
+         * @return number of equations contributed by each camera.
+         */
+        int getEquationsPerCamera() {
+<span class="fc" id="L192">            return equationsPerCamera;</span>
+        }
+
+        /**
+         * Gets the number of rows of the system of equations when an exact solution (up to scale) is required.
+         *
+         * @param singularityEnforced true if singularity is enforced.
+         * @return number of rows.
+         */
+        int exactRows(final boolean singularityEnforced) {
+<span class="fc bfc" id="L202" title="All 3 branches covered.">            return switch (this) {</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">                case ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO -&gt; singularityEnforced </span>
+<span class="fc" id="L204">                        ? ROWS_ENFORCED_SINGULARITY_KNOWN_ASPECT_RATIO : ROWS_KNOWN_ASPECT_RATIO;</span>
+<span class="fc" id="L205">                case ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN -&gt; ROWS_ZERO_SKEWNESS;</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">                case PRINCIPAL_POINT_AT_ORIGIN -&gt; singularityEnforced</span>
+<span class="fc" id="L207">                        ? ROWS_ENFORCED_SINGULARITY_PRINCIPAL_POINT : ROWS_PRINCIPAL_POINT;</span>
+            };
+        }
+    }
+
+    /**
+     * Elements of a normalized camera matrix, named as the element at row i and column j: pij.
+     *
+     * @param p11 element (1,1).
+     * @param p21 element (2,1).
+     * @param p31 element (3,1).
+     * @param p12 element (1,2).
+     * @param p22 element (2,2).
+     * @param p32 element (3,2).
+     * @param p13 element (1,3).
+     * @param p23 element (2,3).
+     * @param p33 element (3,3).
+     * @param p14 element (1,4).
+     * @param p24 element (2,4).
+     * @param p34 element (3,4).
+     */
+<span class="fc" id="L228">    record CameraElements(double p11, double p21, double p31, double p12, double p22, double p32, double p13,</span>
+                          double p23, double p33, double p14, double p24, double p34) {
+        /**
+         * Normalizes a camera to increase accuracy and reads the elements of its matrix.
+         *
+         * @param camera camera to be normalized.
+         * @return elements of the normalized camera matrix.
+         */
+        static CameraElements of(final PinholeCamera camera) {
+<span class="fc" id="L237">            camera.normalize();</span>
+
+<span class="fc" id="L239">            final var m = camera.getInternalMatrix();</span>
+<span class="fc" id="L240">            return new CameraElements(m.getElementAt(0, 0), m.getElementAt(1, 0), m.getElementAt(2, 0),</span>
+<span class="fc" id="L241">                    m.getElementAt(0, 1), m.getElementAt(1, 1), m.getElementAt(2, 1),</span>
+<span class="fc" id="L242">                    m.getElementAt(0, 2), m.getElementAt(1, 2), m.getElementAt(2, 2),</span>
+<span class="fc" id="L243">                    m.getElementAt(0, TRANSLATION_COLUMN), m.getElementAt(1, TRANSLATION_COLUMN),</span>
+<span class="fc" id="L244">                    m.getElementAt(2, TRANSLATION_COLUMN));</span>
+        }
+    }
+
+    /**
+     * Estimates the DAQ for a given combination of constraints.
+     */
+    @FunctionalInterface
+    interface Estimation {
+        /**
+         * Estimates the DAQ.
+         *
+         * @param kind combination of constraints.
+         * @throws DualAbsoluteQuadricEstimatorException if estimation fails.
+         */
+        void estimate(Kind kind) throws DualAbsoluteQuadricEstimatorException;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

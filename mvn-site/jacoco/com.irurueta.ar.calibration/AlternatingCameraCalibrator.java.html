@@ -1,0 +1,419 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AlternatingCameraCalibrator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration</a> &gt; <span class="el_source">AlternatingCameraCalibrator.java</span></div><h1>AlternatingCameraCalibrator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration;
+
+import com.irurueta.geometry.GeometryException;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.NumericalException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Calibrates a camera in order to find its intrinsic parameters and radial
+ * distortion by using an alternating technique where first an initial guess
+ * of the intrinsic parameters, rotation and translation is obtained to model
+ * the camera used to sample the calibration pattern, and then the result is
+ * used to find the best possible radial distortion to account for all remaining
+ * errors. The result is then used to undo the distortion effect and calibrate
+ * again to estimate the intrinsic parameters and camera pose. This alternating
+ * process is repeated until convergence is reached.
+ * &lt;p&gt;
+ * This class is based on technique described at:
+ * Zhengyou Zhang. A Flexible New Technique for Camera Calibration. Technical
+ * Report. MSR-TR-98-71. December 2, 1998
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrator {
+
+    /**
+     * Default maximum number of times to do an alternating iteration to refine
+     * the results.
+     */
+    public static final int DEFAULT_MAX_ITERATIONS = 20;
+
+    /**
+     * Minimum allowed value to be set as max iterations.
+     */
+    public static final int MIN_MAX_ITERATIONS = 1;
+
+    /**
+     * Default threshold to determine that convergence of the result has been
+     * reached.
+     */
+    public static final double DEFAULT_CONVERGENCE_THRESHOLD = 1e-8;
+
+    /**
+     * Minimum allowed value to be set as convergence threshold.
+     */
+    public static final double MIN_CONVERGENCE_THRESHOLD = 0.0;
+
+    /**
+     * Maximum number of times to do an alternating iteration to refine the
+     * results.
+     */
+    private int maxIterations;
+
+    /**
+     * Default threshold to determine that convergence of the result has been
+     * reached.
+     */
+    private double convergenceThreshold;
+
+    /**
+     * Overall progress taking into account current number of iteration.
+     */
+    private float iterProgress;
+
+    /**
+     * Constructor.
+     */
+    public AlternatingCameraCalibrator() {
+<span class="fc" id="L90">        super();</span>
+<span class="fc" id="L91">        maxIterations = DEFAULT_MAX_ITERATIONS;</span>
+<span class="fc" id="L92">        convergenceThreshold = DEFAULT_CONVERGENCE_THRESHOLD;</span>
+
+<span class="fc" id="L94">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L95">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern 2D pattern to use for calibration.
+     * @param samples samples of the pattern taken with the camera to calibrate.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+    public AlternatingCameraCalibrator(final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples) {
+<span class="fc" id="L105">        super(pattern, samples);</span>
+<span class="fc" id="L106">        maxIterations = DEFAULT_MAX_ITERATIONS;</span>
+<span class="fc" id="L107">        convergenceThreshold = DEFAULT_CONVERGENCE_THRESHOLD;</span>
+
+<span class="fc" id="L109">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern              2D pattern to use for calibration.
+     * @param samples              samples of the pattern taken with the camera to calibrate.
+     * @param samplesQualityScores quality scores for each sample.
+     * @throws IllegalArgumentException if not enough samples are provided or if
+     *                                  both samples and quality scores do not have the same size.
+     */
+    public AlternatingCameraCalibrator(
+            final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples, final double[] samplesQualityScores) {
+<span class="fc" id="L123">        super(pattern, samples, samplesQualityScores);</span>
+<span class="fc" id="L124">        maxIterations = DEFAULT_MAX_ITERATIONS;</span>
+<span class="fc" id="L125">        convergenceThreshold = DEFAULT_CONVERGENCE_THRESHOLD;</span>
+
+<span class="fc" id="L127">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L128">    }</span>
+
+    /**
+     * Returns maximum number of times to do an alternating iteration to refine
+     * the results.
+     *
+     * @return maximum number of times to do an alternating iteration.
+     */
+    public int getMaxIterations() {
+<span class="fc" id="L137">        return maxIterations;</span>
+    }
+
+    /**
+     * Sets maximum number of times to do an alternating iteration to refine the
+     * results.
+     *
+     * @param maxIterations maximum number of times to do an alternating
+     *                      iteration.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setMaxIterations(final int maxIterations) throws LockedException {
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L151">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        if (maxIterations &lt; MIN_MAX_ITERATIONS) {</span>
+<span class="fc" id="L154">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L157">        this.maxIterations = maxIterations;</span>
+<span class="fc" id="L158">    }</span>
+
+    /**
+     * Returns threshold to determine that convergence of the result has been
+     * reached.
+     *
+     * @return threshold to determine that convergence of the result has been
+     * reached.
+     */
+    public double getConvergenceThreshold() {
+<span class="fc" id="L168">        return convergenceThreshold;</span>
+    }
+
+    /**
+     * Sets threshold to determine that convergence of the result has been
+     * reached.
+     *
+     * @param convergenceThreshold threshold to determine that convergence of
+     *                             the result has been reached.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is negative.
+     */
+    public void setConvergenceThreshold(final double convergenceThreshold) throws LockedException {
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L182">            throw new LockedException();</span>
+        }
+<span class="pc bpc" id="L184" title="1 of 2 branches missed.">        if (convergenceThreshold &lt; MIN_CONVERGENCE_THRESHOLD) {</span>
+<span class="nc" id="L185">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L188">        this.convergenceThreshold = convergenceThreshold;</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Starts the calibration process.
+     * Depending on the settings the following will be estimated:
+     * intrinsic pinhole camera parameters, radial distortion of lens,
+     * camera pose (rotation and translation) for each sample, and the
+     * associated homobraphy of sampled points respect to the ideal pattern
+     * samples.
+     *
+     * @throws CalibrationException if calibration fails for some reason.
+     * @throws LockedException      if this instance is locked because calibration is
+     *                              already in progress.
+     * @throws NotReadyException    if this instance does not have enough data to
+     *                              start camera calibration.
+     */
+    @Override
+    public void calibrate() throws CalibrationException, LockedException, NotReadyException {
+
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L209">            throw new LockedException();</span>
+        }
+<span class="pc bpc" id="L211" title="1 of 2 branches missed.">        if (!isReady()) {</span>
+<span class="nc" id="L212">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L215">        locked = true;</span>
+
+<span class="pc bpc" id="L217" title="1 of 2 branches missed.">        homographyQualityScoresRequired = (distortionEstimator.getMethod() == RobustEstimatorMethod.PROSAC</span>
+<span class="pc bnc" id="L218" title="All 2 branches missed.">                || distortionEstimator.getMethod() == RobustEstimatorMethod.PROMEDS);</span>
+
+<span class="fc bfc" id="L220" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L221">            listener.onCalibrateStart(this);</span>
+        }
+
+<span class="fc" id="L224">        reset();</span>
+<span class="fc" id="L225">        radialDistortionProgress = iterProgress = previousNotifiedProgress = 0.0f;</span>
+
+<span class="fc" id="L227">        final var idealFallbackPatternMarkers = pattern.getIdealPoints();</span>
+
+        try {
+            double errorDiff;
+            double previousError;
+<span class="fc" id="L232">            var currentError = Double.MAX_VALUE;</span>
+<span class="fc" id="L233">            var bestError = Double.MAX_VALUE;</span>
+<span class="fc" id="L234">            PinholeCameraIntrinsicParameters bestIntrinsic = null;</span>
+<span class="fc" id="L235">            RadialDistortion bestDistortion = null;</span>
+
+            // iterate until error converges
+<span class="fc" id="L238">            var iter = 0;</span>
+            do {
+<span class="fc" id="L240">                previousError = currentError;</span>
+
+                // estimate intrinsic parameters
+<span class="fc" id="L243">                estimateIntrinsicParameters(idealFallbackPatternMarkers);</span>
+
+<span class="fc bfc" id="L245" title="All 2 branches covered.">                if (!estimateRadialDistortion) {</span>
+<span class="fc" id="L246">                    break;</span>
+                }
+
+                // estimate radial distortion using estimated intrinsic
+                // parameters and camera poses and obtain average re-projection
+                // error
+<span class="fc" id="L252">                currentError = estimateRadialDistortion(idealFallbackPatternMarkers);</span>
+
+<span class="fc bfc" id="L254" title="All 2 branches covered.">                if (currentError &lt; bestError) {</span>
+<span class="fc" id="L255">                    bestError = currentError;</span>
+<span class="fc" id="L256">                    bestIntrinsic = intrinsic;</span>
+<span class="fc" id="L257">                    bestDistortion = distortion;</span>
+                }
+
+<span class="fc" id="L260">                errorDiff = Math.abs(previousError - currentError);</span>
+<span class="fc" id="L261">                iter++;</span>
+<span class="fc" id="L262">                iterProgress = (float) iter / (float) maxIterations;</span>
+<span class="fc" id="L263">                notifyProgress();</span>
+
+<span class="fc bfc" id="L265" title="All 4 branches covered.">            } while (errorDiff &gt; convergenceThreshold &amp;&amp; iter &lt; maxIterations);</span>
+
+<span class="fc bfc" id="L267" title="All 2 branches covered.">            if (bestIntrinsic != null) {</span>
+<span class="fc" id="L268">                intrinsic = bestIntrinsic;</span>
+            }
+<span class="fc bfc" id="L270" title="All 2 branches covered.">            if (bestDistortion != null) {</span>
+<span class="fc" id="L271">                distortion = bestDistortion;</span>
+            }
+
+<span class="fc bfc" id="L274" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L275">                listener.onCalibrateEnd(this);</span>
+            }
+        } finally {
+<span class="fc" id="L278">            locked = false;</span>
+        }
+<span class="fc" id="L280">    }</span>
+
+    /**
+     * Returns the camera calibrator method used by this instance.
+     *
+     * @return the camera calibrator method.
+     */
+    @Override
+    public CameraCalibratorMethod getMethod() {
+<span class="fc" id="L289">        return CameraCalibratorMethod.ALTERNATING_CALIBRATOR;</span>
+    }
+
+    /**
+     * Estimates radial distortion using estimated intrinsic parameters among
+     * all samples to estimate their camera poses to find non-distorted points
+     * and compare them with the sampled ones.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates
+     *                                    These coordinates are used as fallback when a given sample does
+     *                                    not have an associated pattern.
+     * @return average re-projection error, obtained after projecting ideal
+     * pattern markers using estimated camera poses and then doing a comparison
+     * with sampled points taking into account estimated distortion to undo
+     * their corresponding distortion.
+     * @throws CalibrationException if anything fails.
+     */
+    protected double estimateRadialDistortion(final List&lt;Point2D&gt; idealFallbackPatternMarkers)
+            throws CalibrationException {
+
+<span class="fc" id="L309">        radialDistortionProgress = 0.0f;</span>
+
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L312">            listener.onRadialDistortionEstimationStarts(this);</span>
+        }
+
+<span class="fc" id="L315">        final var distortedPoints = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L316">        final var undistortedPoints = new ArrayList&lt;Point2D&gt;();</span>
+        // compute total points for samples where homography could be estimated
+<span class="fc" id="L318">        var totalPoints = 0;</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">            if (sample.getHomography() != null) {</span>
+<span class="fc" id="L321">                totalPoints += sample.getSampledMarkers().size();</span>
+            }
+<span class="fc" id="L323">        }</span>
+
+<span class="fc" id="L325">        final var qualityScores = gatherPoints(idealFallbackPatternMarkers, distortedPoints, undistortedPoints,</span>
+                totalPoints, null);
+
+        // estimate radial distortion
+<span class="fc" id="L329">        var avgError = 0.0;</span>
+        try {
+<span class="fc" id="L331">            distortionEstimator.setIntrinsic(intrinsic);</span>
+<span class="fc" id="L332">            distortionEstimator.setPoints(distortedPoints, undistortedPoints);</span>
+<span class="fc" id="L333">            distortionEstimator.setQualityScores(qualityScores);</span>
+
+<span class="fc" id="L335">            final var distortion = distortionEstimator.estimate();</span>
+
+            // set undistorted points obtained after un-distorting sampled points
+            // to refine homography on next iteration
+<span class="fc bfc" id="L339" title="All 2 branches covered.">            for (final var sample : samples) {</span>
+<span class="fc bfc" id="L340" title="All 2 branches covered.">                if (sample.getHomography() == null) {</span>
+<span class="fc" id="L341">                    continue;</span>
+                }
+
+                // undo distortion of distorted (sampled) points using estimated
+                // distortion
+<span class="fc" id="L346">                final var undistortedPoints2 = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc bfc" id="L347" title="All 2 branches covered.">                for (final var sampledMarker : sample.getSampledMarkers()) {</span>
+<span class="fc" id="L348">                    undistortedPoints2.add(undistortIfPossible(distortion, sampledMarker));</span>
+<span class="fc" id="L349">                }</span>
+
+<span class="fc" id="L351">                sample.setUndistortedMarkers(undistortedPoints2);</span>
+<span class="fc" id="L352">            }</span>
+
+            // compare distortedPoints (obtained by using sampled data)
+            // with distortedPoint2 (obtained after applying homography to
+            // ideal marker points and applying distortion with estimated
+            // distortion)
+            Point2D distortedPoint1;
+<span class="fc" id="L359">            final var distortedPoint2 = Point2D.create();</span>
+<span class="fc" id="L360">            totalPoints = distortedPoints.size();</span>
+<span class="fc" id="L361">            var inlierCount = 0;</span>
+<span class="fc bfc" id="L362" title="All 2 branches covered.">            for (var i = 0; i &lt; totalPoints; i++) {</span>
+<span class="fc" id="L363">                distortedPoint1 = distortedPoints.get(i);</span>
+<span class="fc bfc" id="L364" title="All 2 branches covered.">                if (!distortIfPossible(distortion, undistortedPoints.get(i), distortedPoint2)) {</span>
+                    // point is not an inlier
+<span class="fc" id="L366">                    continue;</span>
+                }
+
+<span class="fc" id="L369">                final var distance = distortedPoint1.distanceTo(distortedPoint2);</span>
+<span class="fc bfc" id="L370" title="All 2 branches covered.">                if (distance &lt; getDistortionEstimatorThreshold()) {</span>
+<span class="fc" id="L371">                    avgError += distance;</span>
+<span class="fc" id="L372">                    inlierCount++;</span>
+                }
+            }
+
+<span class="pc bpc" id="L376" title="1 of 2 branches missed.">            if (inlierCount == 0) {</span>
+<span class="nc" id="L377">                throw new CalibrationException();</span>
+            }
+
+<span class="fc" id="L380">            avgError /= inlierCount;</span>
+
+<span class="fc" id="L382">            this.distortion = distortion;</span>
+
+<span class="nc" id="L384">        } catch (final GeometryException | NumericalException e) {</span>
+<span class="nc" id="L385">            throw new CalibrationException(e);</span>
+<span class="fc" id="L386">        }</span>
+
+<span class="fc bfc" id="L388" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L389">            listener.onRadialDistortionEstimationEnds(this, distortion);</span>
+        }
+
+<span class="fc" id="L392">        return avgError;</span>
+    }
+
+    /**
+     * Notifies progress to current listener, if needed.
+     */
+    @Override
+    protected void notifyProgress() {
+<span class="fc" id="L400">        final var lambda = 1.0f / maxIterations;</span>
+<span class="fc" id="L401">        final var partial = 0.5f * intrinsicProgress + 0.5f * radialDistortionProgress;</span>
+
+        final float progress;
+<span class="fc bfc" id="L404" title="All 2 branches covered.">        if (!estimateRadialDistortion) {</span>
+            // we do not iterate if there is no need to
+            // estimate radial distortion
+<span class="fc" id="L407">            progress = partial;</span>
+        } else {
+<span class="fc" id="L409">            progress = iterProgress + lambda * partial;</span>
+        }
+
+<span class="fc bfc" id="L412" title="All 4 branches covered.">        if (listener != null &amp;&amp; (progress - previousNotifiedProgress) &gt; progressDelta) {</span>
+<span class="fc" id="L413">            listener.onCalibrateProgressChange(this, progress);</span>
+<span class="fc" id="L414">            previousNotifiedProgress = progress;</span>
+        }
+<span class="fc" id="L416">    }</span>
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

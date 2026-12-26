@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RotationIncrement.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">RotationIncrement.java</span></div><h1>RotationIncrement.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+
+/**
+ * Left Jacobian of rotation increments expressed as rotation vectors, whose norm is the rotation angle and whose
+ * direction is the rotation axis.
+ * &lt;p&gt;
+ * It is kept here until a published snapshot of {@code irurueta-geometry} has it, as requested in
+ * &lt;a href=&quot;https://github.com/albertoirurueta/irurueta-geometry/issues/154&quot;&gt;irurueta-geometry#154&lt;/a&gt;.
+ */
+final class RotationIncrement {
+
+    /**
+     * Rotation angle, in radians, below which Taylor series are used to avoid divisions by nearly zero values.
+     */
+    private static final double SMALL_ANGLE = 1e-4;
+
+    /**
+     * Half.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * Inverse of the factorial of 3, a coefficient of the Taylor series.
+     */
+    private static final double INVERSE_FACTORIAL_3 = 1.0 / 6.0;
+
+    /**
+     * Inverse of the factorial of 4, a coefficient of the Taylor series.
+     */
+    private static final double INVERSE_FACTORIAL_4 = 1.0 / 24.0;
+
+    /**
+     * Inverse of the factorial of 5, a coefficient of the Taylor series.
+     */
+    private static final double INVERSE_FACTORIAL_5 = 1.0 / 120.0;
+
+    /**
+     * Prevents instantiation.
+     */
+    private RotationIncrement() {
+    }
+
+    /**
+     * Computes the left Jacobian J of the exponential map of SO(3), which satisfies
+     * {@code exp(d + h) = exp(J(d) h) exp(d)} to first order in {@code h}. It has the form
+     * {@code I + first [d]x + second [d]x^2}, where {@code [d]x} is the skew-symmetric matrix of d. No memory is
+     * allocated.
+     *
+     * @param d      rotation vector of length 3.
+     * @param result 3x3 matrix where the Jacobian is stored.
+     */
+    static void leftJacobian(final double[] d, final Matrix result) {
+<span class="fc" id="L70">        final var x = d[0];</span>
+<span class="fc" id="L71">        final var y = d[1];</span>
+<span class="fc" id="L72">        final var z = d[2];</span>
+<span class="fc" id="L73">        final var squaredAngle = x * x + y * y + z * z;</span>
+<span class="fc" id="L74">        final var angle = Math.sqrt(squaredAngle);</span>
+
+        final double first;
+        final double second;
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        if (angle &lt; SMALL_ANGLE) {</span>
+<span class="fc" id="L79">            first = HALF - squaredAngle * INVERSE_FACTORIAL_4;</span>
+<span class="fc" id="L80">            second = INVERSE_FACTORIAL_3 - squaredAngle * INVERSE_FACTORIAL_5;</span>
+        } else {
+<span class="fc" id="L82">            final var halfSine = Math.sin(HALF * angle);</span>
+<span class="fc" id="L83">            first = 2.0 * halfSine * halfSine / squaredAngle;</span>
+<span class="fc" id="L84">            second = (angle - Math.sin(angle)) / (squaredAngle * angle);</span>
+        }
+
+<span class="fc" id="L87">        final var xy = second * x * y;</span>
+<span class="fc" id="L88">        final var xz = second * x * z;</span>
+<span class="fc" id="L89">        final var yz = second * y * z;</span>
+
+<span class="fc" id="L91">        result.setElementAt(0, 0, 1.0 - second * (y * y + z * z));</span>
+<span class="fc" id="L92">        result.setElementAt(0, 1, xy - first * z);</span>
+<span class="fc" id="L93">        result.setElementAt(0, 2, xz + first * y);</span>
+<span class="fc" id="L94">        result.setElementAt(1, 0, xy + first * z);</span>
+<span class="fc" id="L95">        result.setElementAt(1, 1, 1.0 - second * (x * x + z * z));</span>
+<span class="fc" id="L96">        result.setElementAt(1, 2, yz - first * x);</span>
+<span class="fc" id="L97">        result.setElementAt(2, 0, xz - first * y);</span>
+<span class="fc" id="L98">        result.setElementAt(2, 1, yz + first * x);</span>
+<span class="fc" id="L99">        result.setElementAt(2, 2, 1.0 - second * (x * x + y * y));</span>
+<span class="fc" id="L100">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,724 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DualAbsoluteQuadricRobustEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">DualAbsoluteQuadricRobustEstimator.java</span></div><h1>DualAbsoluteQuadricRobustEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2016 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.ar.calibration.DualAbsoluteQuadric;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.List;
+
+/**
+ * This is an abstract class for algorithms to robustly find the best
+ * DualAbsoluteQuadric (DAQ) for provided collection of cameras.
+ * Implementations of this class should be able to detect and discard outliers
+ * in order to find the best solution.
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public abstract class DualAbsoluteQuadricRobustEstimator
+        extends RobustEstimatorBase&lt;DualAbsoluteQuadricRobustEstimatorListener&gt; {
+
+    /**
+     * Default robust estimator method when none is provided.
+     */
+<span class="fc" id="L40">    public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.LMEDS;</span>
+
+    /**
+     * Cameras to estimate dual absolute quadric (DAQ).
+     */
+    protected List&lt;PinholeCamera&gt; cameras;
+
+    /**
+     * Internal non-robust estimator of DAQ.
+     */
+    protected final LMSEDualAbsoluteQuadricEstimator daqEstimator;
+
+    /**
+     * Constructor.
+     */
+    protected DualAbsoluteQuadricRobustEstimator() {
+<span class="fc" id="L56">        super();</span>
+<span class="fc" id="L57">        daqEstimator = new LMSEDualAbsoluteQuadricEstimator();</span>
+<span class="fc" id="L58">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of events such as when
+     *                 estimation starts, ends or its progress significantly changes.
+     */
+    protected DualAbsoluteQuadricRobustEstimator(final DualAbsoluteQuadricRobustEstimatorListener listener) {
+<span class="fc" id="L67">        this();</span>
+<span class="fc" id="L68">        this.listener = listener;</span>
+<span class="fc" id="L69">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param cameras list of cameras used to estimate the dual absolute
+     *                quadric (DAQ), which can be used to obtain pinhole camera intrinsic
+     *                parameters.
+     * @throws IllegalArgumentException if not enough cameras are provided
+     *                                  for default settings. Hence, at least 2 cameras must be provided.
+     */
+    protected DualAbsoluteQuadricRobustEstimator(final List&lt;PinholeCamera&gt; cameras) {
+<span class="fc" id="L81">        this();</span>
+<span class="fc" id="L82">        internalSetCameras(cameras);</span>
+<span class="fc" id="L83">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param cameras  list of cameras used to estimate the dual absolute
+     *                 quadric (DAQ), which can be used to obtain pinhole camera intrinsic
+     *                 parameters.
+     * @param listener listener to be notified of events such as when
+     *                 estimation starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if not enough cameras are provided
+     *                                  for default settings. Hence, at least 2 cameras must be provided.
+     */
+    protected DualAbsoluteQuadricRobustEstimator(
+            final List&lt;PinholeCamera&gt; cameras, final DualAbsoluteQuadricRobustEstimatorListener listener) {
+<span class="fc" id="L98">        this(listener);</span>
+<span class="fc" id="L99">        internalSetCameras(cameras);</span>
+<span class="fc" id="L100">    }</span>
+
+    /**
+     * Returns boolean indicating whether camera skewness is assumed to be zero
+     * or not.
+     * Skewness determines whether LCD sensor cells are properly aligned or not,
+     * where zero indicates perfect alignment.
+     * Typically, skewness is a value equal or very close to zero.
+     *
+     * @return true if camera skewness is assumed to be zero, otherwise camera
+     * skewness is estimated.
+     */
+    public boolean isZeroSkewness() {
+<span class="fc" id="L113">        return daqEstimator.isZeroSkewness();</span>
+    }
+
+    /**
+     * Sets boolean indicating whether camera skewness is assumed to be zero or
+     * not.
+     * Skewness determines whether LCD sensor cells are properly aligned or not,
+     * where zero indicates perfect alignment.
+     * Typically, skewness is a value equal or very close to zero.
+     *
+     * @param zeroSkewness true if camera skewness is assumed to be zero,
+     *                     otherwise camera skewness is estimated.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setZeroSkewness(final boolean zeroSkewness) throws LockedException {
+<span class="fc" id="L128">        checkNotLocked();</span>
+<span class="fc" id="L129">        daqEstimator.setZeroSkewness(zeroSkewness);</span>
+<span class="fc" id="L130">    }</span>
+
+    /**
+     * Returns boolean indicating whether principal point is assumed to be at
+     * origin of coordinates or not.
+     * Typically principal point is located at image center (origin of
+     * coordinates), and usually matches the center of radial distortion if
+     * it is taken into account.
+     *
+     * @return true if principal point is assumed to be at origin of
+     * coordinates, false if principal point must be estimated
+     */
+    public boolean isPrincipalPointAtOrigin() {
+<span class="fc" id="L143">        return daqEstimator.isPrincipalPointAtOrigin();</span>
+    }
+
+    /**
+     * Sets boolean indicating whether principal point is assumed to be at
+     * origin of coordinates or not.
+     * Typically principal point is located at image center (origin of
+     * coordinates), and usually matches the center of radial distortion if it
+     * is taken into account.
+     *
+     * @param principalPointAtOrigin true if principal point is assumed to be at
+     *                               origin of coordinates, false if principal point must be estimated.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setPrincipalPointAtOrigin(final boolean principalPointAtOrigin) throws LockedException {
+<span class="fc" id="L158">        checkNotLocked();</span>
+<span class="fc" id="L159">        daqEstimator.setPrincipalPointAtOrigin(principalPointAtOrigin);</span>
+<span class="fc" id="L160">    }</span>
+
+    /**
+     * Returns boolean indicating whether aspect ratio of focal distances (i.e.
+     * vertical focal distance divided by horizontal focal distance) is known or
+     * not.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
+     * ratio of focal distances is known and equal to 1.
+     * This value is only taken into account if skewness is assumed to be zero,
+     * otherwise it is ignored.
+     *
+     * @return true if focal distance aspect ratio is known, false otherwise.
+     */
+    public boolean isFocalDistanceAspectRatioKnown() {
+<span class="fc" id="L175">        return daqEstimator.isFocalDistanceAspectRatioKnown();</span>
+    }
+
+    /**
+     * Sets value indicating whether aspect ratio of focal distances (i.e.
+     * vertical focal distance divided by horizontal focal distance) is known or
+     * not.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
+     * ratio of focal distances is known and equal to 1.
+     * This value is only taken into account if skewness is assumed to be zero,
+     * otherwise it is ignored.
+     *
+     * @param focalDistanceAspectRatioKnown true if focal distance aspect ratio
+     *                                      is known, false otherwise.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setFocalDistanceAspectRatioKnown(final boolean focalDistanceAspectRatioKnown) throws LockedException {
+<span class="fc" id="L193">        checkNotLocked();</span>
+<span class="fc" id="L194">        daqEstimator.setFocalDistanceAspectRatioKnown(focalDistanceAspectRatioKnown);</span>
+<span class="fc" id="L195">    }</span>
+
+    /**
+     * Returns aspect ratio of focal distances (i.e. vertical focal distance
+     * divided by horizontal focal distance).
+     * This value is only taken into account if skewness is assumed to be zero
+     * and focal distance aspect ratio is marked as known, otherwise it is
+     * ignored.
+     * By default, this is 1.0, since it is taken into account that typically
+     * LCD sensor cells are square and hence aspect ratio focal distances is
+     * known and equal to 1.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio.
+     * Notice that a negative aspect ratio indicates that vertical axis is
+     * reversed. This can be useful in some situations where image vertical
+     * coordinates are reversed respect to the physical world (i.e. in computer
+     * graphics typically image vertical coordinates go downwards, while in
+     * physical world they go upwards).
+     *
+     * @return aspect ratio of focal distances.
+     */
+    public double getFocalDistanceAspectRatio() {
+<span class="fc" id="L217">        return daqEstimator.getFocalDistanceAspectRatio();</span>
+    }
+
+    /**
+     * Sets aspect ratio of focal distances (i.e. vertical focal distance
+     * divided by horizontal focal distance).
+     * This value is only taken into account if skewness is assumed to be zero
+     * and focal distance aspect ratio is marked as known, otherwise it is
+     * ignored.
+     * By default, this is 1.0, since it is taken into account that typically
+     * LCD sensor cells are square and hence aspect ratio focal distances is
+     * known and equal to 1.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio
+     * Notice that a negative aspect ratio indicates that vertical axis is
+     * reversed. This can be useful in some situations where image vertical
+     * coordinates are reversed respect to the physical world (i.e. in computer
+     * graphics typically image vertical coordinates go downwards, while in
+     * physical world they go upwards).
+     *
+     * @param focalDistanceAspectRatio aspect ratio of focal distances to be set.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if focal distance aspect ratio is too
+     *                                  close to zero, as it might produce numerical instabilities.
+     */
+    public void setFocalDistanceAspectRatio(final double focalDistanceAspectRatio) throws LockedException {
+<span class="fc" id="L243">        checkNotLocked();</span>
+<span class="fc" id="L244">        daqEstimator.setFocalDistanceAspectRatio(focalDistanceAspectRatio);</span>
+<span class="fc" id="L245">    }</span>
+
+    /**
+     * Indicates whether a singular DAQ is enforced or not.
+     * Dual Absolute Quadric is singular (has rank 3) in any projective space,
+     * however, due to noise in samples, estimated DAQ might not be fully
+     * singular.
+     *
+     * @return true when singular DAQ is enforced, false otherwise.
+     */
+    public boolean isSingularityEnforced() {
+<span class="fc" id="L256">        return daqEstimator.isSingularityEnforced();</span>
+    }
+
+    /**
+     * Specifies whether a singular DAQ is enforced or not.
+     * Dual Absolute Quadric is singular (has rank 3) in any projective space,
+     * however, due to noise in samples, estimated DAQ might not be fully
+     * singular.
+     *
+     * @param singularityEnforced true when singular DAQ is enforced, false
+     *                            otherwise.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setSingularityEnforced(final boolean singularityEnforced) throws LockedException {
+<span class="fc" id="L270">        checkNotLocked();</span>
+<span class="fc" id="L271">        daqEstimator.setSingularityEnforced(singularityEnforced);</span>
+<span class="fc" id="L272">    }</span>
+
+    /**
+     * Indicates whether enforced singularity will be validated by checking that
+     * determinant of estimated Dual Absolute Quadric (DAQ) is below a certain
+     * threshold.
+     *
+     * @return true if enforced singularity is validated, false otherwise.
+     */
+    public boolean isEnforcedSingularityValidated() {
+<span class="fc" id="L282">        return daqEstimator.isEnforcedSingularityValidated();</span>
+    }
+
+    /**
+     * Specifies whether enforced singularity will be validated by checking that
+     * determinant of estimated Dual Absolute Quadric (DAQ) is below a certain
+     * threshold.
+     *
+     * @param validateEnforcedSingularity true if enforced singularity is
+     *                                    validated, false otherwise.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setEnforcedSingularityValidated(final boolean validateEnforcedSingularity) throws LockedException {
+<span class="fc" id="L295">        checkNotLocked();</span>
+<span class="fc" id="L296">        daqEstimator.setEnforcedSingularityValidated(validateEnforcedSingularity);</span>
+<span class="fc" id="L297">    }</span>
+
+    /**
+     * Returns threshold to determine whether estimated Dual Absolute Quadric
+     * (DAQ) has rank 3 or not when validation is enabled.
+     *
+     * @return threshold to determine whether estimated DAQ has rank 3 or not.
+     */
+    public double getDeterminantThreshold() {
+<span class="fc" id="L306">        return daqEstimator.getDeterminantThreshold();</span>
+    }
+
+    /**
+     * Sets threshold to determine whether estimated Dual Absolute Quadric (DAQ)
+     * has rank 3 or not when validation is enabled.
+     *
+     * @param determinantThreshold threshold to determine whether estimated DAQ
+     *                             has rank 3 or not.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     * @throws LockedException          if estimator is locked.
+     */
+    public void setDeterminantThreshold(final double determinantThreshold) throws LockedException {
+<span class="fc" id="L319">        checkNotLocked();</span>
+<span class="fc" id="L320">        daqEstimator.setDeterminantThreshold(determinantThreshold);</span>
+<span class="fc" id="L321">    }</span>
+
+    /**
+     * Obtains the list of cameras used to estimate the Dual Absolute Quadric
+     * (DAQ).
+     *
+     * @return list of cameras to estimate the DAQ.
+     */
+    public List&lt;PinholeCamera&gt; getCameras() {
+<span class="fc" id="L330">        return cameras;</span>
+    }
+
+    /**
+     * Sets the list of cameras used to estimate the Dual Absolute Quadric
+     * (DAQ).
+     *
+     * @param cameras list of cameras used to estimate the DAQ.
+     * @throws IllegalArgumentException if list is null.
+     * @throws LockedException          if estimator is locked.
+     */
+    public final void setCameras(final List&lt;PinholeCamera&gt; cameras) throws LockedException {
+<span class="fc" id="L342">        checkNotLocked();</span>
+<span class="fc" id="L343">        internalSetCameras(cameras);</span>
+<span class="fc" id="L344">    }</span>
+
+    /**
+     * Returns minimum number of required cameras needed to estimate the
+     * Dual Absolute Quadric (DAQ).
+     * At least 8 equations are needed to solve the DAQ
+     * For each imposed constraint, one less equation is required.
+     * Depending on the number of constraints more or less cameras will be
+     * required.
+     * If zero skewness is enforced, a solution is available with 8 cameras.
+     * If zero skewness and focal distance aspect ratio is known, then a
+     * solution is available with 4 cameras.
+     * If principal point is located at origin, then a solution is available
+     * with 4 cameras.
+     * If zero skewness and principal point at origin are enforced, then a
+     * solution is available with 3 cameras
+     * If zero skewness is enforced, focal distance aspect ratio is known and
+     * principal point is at origin, then a solution is available with 2
+     * cameras.
+     * NOTE: minimum number of cameras considers only the cameras providing
+     * additional information. If a camera is equivalent to another one or does
+     * not provide additional information (such as a camera at the origin with
+     * no rotation), then more cameras will be needed.
+     *
+     * @return minimum number of required cameras needed to estimate the Dual
+     * Absolute Quadric (DAQ) or -1 if constraints configurations is not valid.
+     */
+    public int getMinNumberOfRequiredCameras() {
+<span class="fc" id="L372">        return daqEstimator.getMinNumberOfRequiredCameras();</span>
+    }
+
+    /**
+     * Indicates whether current constraints are enough to start the estimation.
+     * In order to obtain a linear solution for the DAQ estimation, we need at
+     * least the principal point at origin constraint.
+     *
+     * @return true if constraints are valid, false otherwise.
+     */
+    public boolean areValidConstraints() {
+<span class="fc" id="L383">        return daqEstimator.areValidConstraints();</span>
+    }
+
+    /**
+     * Returns value indicating whether required data has been provided so that
+     * DAQ estimation can start.
+     * If true, estimator is ready to compute the DAQ, otherwise more data needs
+     * to be provided.
+     *
+     * @return true if estimator is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L396" title="All 6 branches covered.">        return cameras != null &amp;&amp; cameras.size() &gt;= getMinNumberOfRequiredCameras() &amp;&amp; areValidConstraints();</span>
+    }
+
+    /**
+     * Returns quality scores corresponding to each camera.
+     * The larger the score value the better the quality of the camera.
+     * This implementation always returns null.
+     * Subclasses using quality scores must implement proper behaviour.
+     *
+     * @return quality scores corresponding to each camera.
+     */
+    public double[] getQualityScores() {
+<span class="fc" id="L408">        return null;</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each camera.
+     * The larger the score value the better the quality of the camera.
+     * This implementation makes no action.
+     * Subclasses using quality scores must implement proper behaviour.
+     *
+     * @param qualityScores quality scores corresponding to each camera.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than minimum required number of cameras.
+     */
+    public void setQualityScores(final double[] qualityScores) throws LockedException {
+<span class="fc" id="L424">    }</span>
+
+    /**
+     * Estimates the Dual Absolute Quadric using provided cameras.
+     *
+     * @return estimated Dual Absolute Quadric (DAQ).
+     * @throws LockedException          if robust estimator is locked.
+     * @throws NotReadyException        if no valid input data has already been
+     *                                  provided.
+     * @throws RobustEstimatorException if estimation fails for any reason
+     *                                  (i.e. numerical instability, no solution available, etc).
+     */
+    public abstract DualAbsoluteQuadric estimate() throws LockedException, NotReadyException, RobustEstimatorException;
+
+    /**
+     * Returns method being used for robust estimation.
+     *
+     * @return method being used for robust estimation.
+     */
+    public abstract RobustEstimatorMethod getMethod();
+
+    /**
+     * Creates a dual absolute quadric robust estimator using provided method.
+     *
+     * @param method method of a robust estimator algorithm to estimate best
+     *               DAQ.
+     * @return an instance of a dual absolute quadric robust estimator.
+     */
+    public static DualAbsoluteQuadricRobustEstimator create(final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L453" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L454">            case MSAC -&gt; new MSACDualAbsoluteQuadricRobustEstimator();</span>
+<span class="fc" id="L455">            case RANSAC -&gt; new RANSACDualAbsoluteQuadricRobustEstimator();</span>
+<span class="fc" id="L456">            case PROSAC -&gt; new PROSACDualAbsoluteQuadricRobustEstimator();</span>
+<span class="fc" id="L457">            case PROMEDS -&gt; new PROMedSDualAbsoluteQuadricRobustEstimator();</span>
+<span class="fc" id="L458">            default -&gt; new LMedSDualAbsoluteQuadricRobustEstimator();</span>
+        };
+    }
+
+    /**
+     * Creates a dual absolute quadric robust estimator using provided
+     * cameras.
+     *
+     * @param cameras       list of cameras.
+     * @param qualityScores quality scores corresponding to each camera.
+     * @param method        method of a robust estimator algorithm to estimate best
+     *                      DAQ.
+     * @return an instance of a dual absolute quadric robust estimator.
+     * @throws IllegalArgumentException if provided list of cameras and quality
+     *                                  scores don't have the same size or size is too short.
+     */
+    public static DualAbsoluteQuadricRobustEstimator create(
+            final List&lt;PinholeCamera&gt; cameras, final double[] qualityScores, final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L476" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L477">            case MSAC -&gt; new MSACDualAbsoluteQuadricRobustEstimator(cameras);</span>
+<span class="fc" id="L478">            case RANSAC -&gt; new RANSACDualAbsoluteQuadricRobustEstimator(cameras);</span>
+<span class="fc" id="L479">            case PROSAC -&gt; new PROSACDualAbsoluteQuadricRobustEstimator(cameras, qualityScores);</span>
+<span class="fc" id="L480">            case PROMEDS -&gt; new PROMedSDualAbsoluteQuadricRobustEstimator(cameras, qualityScores);</span>
+<span class="fc" id="L481">            default -&gt; new LMedSDualAbsoluteQuadricRobustEstimator(cameras);</span>
+        };
+    }
+
+    /**
+     * Creates a dual absolute quadric robust estimator using provided
+     * cameras.
+     *
+     * @param cameras list of cameras.
+     * @param method  method of a robust estimator algorithm to estimate
+     *                best DAQ.
+     * @return an instance of a dual absolute quadric robust estimator.
+     * @throws IllegalArgumentException if provided list of cameras is too
+     *                                  short.
+     */
+    public static DualAbsoluteQuadricRobustEstimator create(
+            final List&lt;PinholeCamera&gt; cameras, final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L498" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L499">            case MSAC -&gt; new MSACDualAbsoluteQuadricRobustEstimator(cameras);</span>
+<span class="fc" id="L500">            case RANSAC -&gt; new RANSACDualAbsoluteQuadricRobustEstimator(cameras);</span>
+<span class="fc" id="L501">            case PROSAC -&gt; new PROSACDualAbsoluteQuadricRobustEstimator(cameras);</span>
+<span class="fc" id="L502">            case PROMEDS -&gt; new PROMedSDualAbsoluteQuadricRobustEstimator(cameras);</span>
+<span class="fc" id="L503">            default -&gt; new LMedSDualAbsoluteQuadricRobustEstimator(cameras);</span>
+        };
+    }
+
+    /**
+     * Creates a dual absolute quadric robust estimator using default method.
+     *
+     * @return an instance of a dual absolute quadric robust estimator.
+     */
+    public static DualAbsoluteQuadricRobustEstimator create() {
+<span class="fc" id="L513">        return create(DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Creates a dual absolute quadric robust estimator using provided
+     * cameras.
+     *
+     * @param cameras       list of cameras.
+     * @param qualityScores quality scores corresponding to each camera.
+     * @return an instance of a dual absolute quadric robust estimator.
+     * @throws IllegalArgumentException if provided list of cameras and quality
+     *                                  scores don't have the same size or size is too short.
+     */
+    public static DualAbsoluteQuadricRobustEstimator create(
+            final List&lt;PinholeCamera&gt; cameras, final double[] qualityScores) {
+<span class="fc" id="L528">        return create(cameras, qualityScores, DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Creates a dual absolute quadric robust estimator using provided
+     * cameras.
+     *
+     * @param cameras list of cameras.
+     * @return an instance of a dual absolute quadric robust estimator.
+     * @throws IllegalArgumentException if provided list of cameras is too
+     *                                  short.
+     */
+    public static DualAbsoluteQuadricRobustEstimator create(final List&lt;PinholeCamera&gt; cameras) {
+<span class="fc" id="L541">        return create(cameras, DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Computes the residual between a dual absolute quadric (DAQ) and a pinhole
+     * camera.
+     *
+     * @param daq    a dual absolute quadric (DAQ).
+     * @param camera a camera.
+     * @return residual.
+     */
+    protected double residual(final DualAbsoluteQuadric daq, final PinholeCamera camera) {
+
+<span class="fc" id="L554">        daq.normalize();</span>
+<span class="fc" id="L555">        final var e = DualAbsoluteQuadricEquations.CameraElements.of(camera);</span>
+
+<span class="fc" id="L557">        var residual = 0.0;</span>
+<span class="pc bpc" id="L558" title="1 of 2 branches missed.">        if (isPrincipalPointAtOrigin()) {</span>
+<span class="pc bpc" id="L559" title="1 of 2 branches missed.">            if (isZeroSkewness()) {</span>
+<span class="pc bpc" id="L560" title="1 of 2 branches missed.">                if (isFocalDistanceAspectRatioKnown()) {</span>
+                    // p2T*daq*p1 = 0
+<span class="fc" id="L562">                    residual += residual2ndRowAnd1stRow(daq, e);</span>
+
+                    // p3T*daq*p1 = 0
+<span class="fc" id="L565">                    residual += residual3rdRowAnd1stRow(daq, e);</span>
+
+                    // p3T*daw*p2 = 0
+<span class="fc" id="L568">                    residual += residual3rdRowAnd2ndRow(daq, e);</span>
+
+                    // p1T*daq*p1*aspectRatio^2 = p2T*daq*p1
+<span class="fc" id="L571">                    residual += residual1stRowEqualTo2ndRow(daq, e);</span>
+                } else {
+                    // p2T*daq*p1 = 0
+<span class="nc" id="L574">                    residual += residual2ndRowAnd1stRow(daq, e);</span>
+
+                    // p3T*daq*p1 = 0
+<span class="nc" id="L577">                    residual += residual3rdRowAnd1stRow(daq, e);</span>
+
+                    //p3T*daq*p2 = 0
+<span class="nc" id="L580">                    residual += residual3rdRowAnd2ndRow(daq, e);</span>
+                }
+            } else {
+                // p3T*daq*p1 = 0
+<span class="nc" id="L584">                residual += residual3rdRowAnd1stRow(daq, e);</span>
+
+                // p3T*daq*p2 = 0
+<span class="nc" id="L587">                residual += residual3rdRowAnd2ndRow(daq, e);</span>
+            }
+        } else {
+<span class="nc" id="L590">            return Double.MAX_VALUE;</span>
+        }
+
+<span class="fc" id="L593">        return residual;</span>
+    }
+
+    /**
+     * Computes residual for the equation p2T*daq*p1.
+     *
+     * @param daq estimated DAQ.
+     * @param e   elements of the normalized camera matrix.
+     * @return obtained residual (ideally should be zero).
+     */
+    private double residual2ndRowAnd1stRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
+
+<span class="fc" id="L606">        final var q = QuadricCoefficients.of(daq);</span>
+
+<span class="fc" id="L608">        return q.a() * e.p21() * e.p11() + q.b() * e.p22() * e.p12() + q.c() * e.p23() * e.p13()</span>
+<span class="fc" id="L609">                + q.d() * (e.p22() * e.p11() + e.p21() * e.p12())</span>
+<span class="fc" id="L610">                + q.e() * (e.p23() * e.p12() + e.p22() * e.p13()) + q.f() * (e.p23() * e.p11() + e.p21() * e.p13())</span>
+<span class="fc" id="L611">                + q.g() * (e.p24() * e.p11() + e.p21() * e.p14()) + q.h() * (e.p24() * e.p12() + e.p22() * e.p14())</span>
+<span class="fc" id="L612">                + q.i() * (e.p24() * e.p13() + e.p23() * e.p14()) + q.j() * e.p24() * e.p14();</span>
+    }
+
+    /**
+     * Computes residual for the equation p3T*daq*p1.
+     *
+     * @param daq estimated DAQ.
+     * @param e   elements of the normalized camera matrix.
+     * @return obtained residual (ideally should be zero).
+     */
+    private double residual3rdRowAnd1stRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
+
+<span class="fc" id="L625">        final var q = QuadricCoefficients.of(daq);</span>
+
+<span class="fc" id="L627">        return q.a() * e.p31() * e.p11() + q.b() * e.p32() * e.p12() + q.c() * e.p33() * e.p13()</span>
+<span class="fc" id="L628">                + q.d() * (e.p32() * e.p11() + e.p32() * e.p12())</span>
+<span class="fc" id="L629">                + q.e() * (e.p33() * e.p12() + e.p32() * e.p13()) + q.f() * (e.p33() * e.p11() + e.p31() * e.p13())</span>
+<span class="fc" id="L630">                + q.g() * (e.p34() * e.p11() + e.p31() * e.p14()) + q.h() * (e.p34() * e.p12() + e.p32() * e.p14())</span>
+<span class="fc" id="L631">                + q.i() * (e.p34() * e.p13() + e.p13() * e.p14()) + q.j() * e.p34() * e.p14();</span>
+    }
+
+    /**
+     * Computes residual for the equation p3T*daq*p2.
+     *
+     * @param daq estimated DAQ.
+     * @param e   elements of the normalized camera matrix.
+     * @return obtained residual (ideally should be zero).
+     */
+    private double residual3rdRowAnd2ndRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
+
+<span class="fc" id="L644">        final var q = QuadricCoefficients.of(daq);</span>
+
+<span class="fc" id="L646">        return q.a() * e.p31() * e.p21() + q.b() * e.p32() * e.p22() + q.c() * e.p33() * e.p23()</span>
+<span class="fc" id="L647">                + q.d() * (e.p32() * e.p21() + e.p31() * e.p22())</span>
+<span class="fc" id="L648">                + q.e() * (e.p33() * e.p22() + e.p32() * e.p23()) + q.f() * (e.p33() * e.p21() + e.p31() * e.p23())</span>
+<span class="fc" id="L649">                + q.g() * (e.p34() * e.p21() + e.p31() * e.p24()) + q.h() * (e.p34() * e.p22() + e.p32() * e.p24())</span>
+<span class="fc" id="L650">                + q.i() * (e.p34() * e.p23() + e.p33() * e.p24()) + q.j() * e.p34() * e.p24();</span>
+    }
+
+    /**
+     * Computes residual for the equation p1T*daq*p1 = r^2*p2T*daq*p2.
+     *
+     * @param daq estimated DAQ.
+     * @param e   elements of the normalized camera matrix.
+     * @return obtained residual (ideally should be zero).
+     */
+    private double residual1stRowEqualTo2ndRow(final DualAbsoluteQuadric daq,
+            final DualAbsoluteQuadricEquations.CameraElements e) {
+
+<span class="fc" id="L663">        final var r = getFocalDistanceAspectRatio();</span>
+<span class="fc" id="L664">        final var r2 = r * r;</span>
+
+<span class="fc" id="L666">        final var q = QuadricCoefficients.of(daq);</span>
+
+<span class="fc" id="L668">        return q.a() * (e.p11() * e.p11() * r2 - e.p21() * e.p21()) + q.b() * (e.p12() * e.p12() * r2</span>
+<span class="fc" id="L669">                - e.p22() * e.p22())</span>
+<span class="fc" id="L670">                + q.c() * (e.p13() * e.p13() * r2 - e.p23() * e.p23()) + q.d() * 2.0 * (e.p12() * e.p11() * r2</span>
+<span class="fc" id="L671">                - e.p22() * e.p21())</span>
+<span class="fc" id="L672">                + q.e() * 2.0 * (e.p13() * e.p12() * r2 - e.p23() * e.p22())</span>
+<span class="fc" id="L673">                + q.f() * 2.0 * (e.p13() * e.p11() * r2 - e.p23() * e.p21())</span>
+<span class="fc" id="L674">                + q.g() * 2.0 * (e.p14() * e.p11() * r2 - e.p24() * e.p21())</span>
+<span class="fc" id="L675">                + q.h() * 2.0 * (e.p14() * e.p12() * r2 - e.p24() * e.p22())</span>
+<span class="fc" id="L676">                + q.i() * 2.0 * (e.p14() * e.p13() * r2 - e.p24() * e.p23()) + q.j() * (e.p14() * e.p14() * r2</span>
+<span class="fc" id="L677">                - e.p24() * e.p24());</span>
+    }
+
+    /**
+     * Sets list of newCameras.
+     * This method does not check whether estimator is locked.
+     *
+     * @param newCameras list of newCameras to estimate DAQ.
+     * @throws IllegalArgumentException if provided list of newCameras is null
+     *                                  or too small.
+     */
+    private void internalSetCameras(final List&lt;PinholeCamera&gt; newCameras) {
+<span class="fc bfc" id="L689" title="All 4 branches covered.">        if (newCameras == null || newCameras.size() &lt; getMinNumberOfRequiredCameras()) {</span>
+<span class="fc" id="L690">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L692">        this.cameras = newCameras;</span>
+<span class="fc" id="L693">    }</span>
+
+    /**
+     * Coefficients of a dual absolute quadric, read once to evaluate the residuals of the constraints.
+     *
+     * @param a a coefficient.
+     * @param b b coefficient.
+     * @param c c coefficient.
+     * @param d d coefficient.
+     * @param e e coefficient.
+     * @param f f coefficient.
+     * @param g g coefficient.
+     * @param h h coefficient.
+     * @param i i coefficient.
+     * @param j j coefficient.
+     */
+<span class="fc" id="L709">    private record QuadricCoefficients(</span>
+            double a, double b, double c, double d, double e, double f, double g, double h, double i, double j) {
+
+        /**
+         * Reads the coefficients of provided dual absolute quadric.
+         *
+         * @param daq dual absolute quadric.
+         * @return coefficients of the dual absolute quadric.
+         */
+        static QuadricCoefficients of(final DualAbsoluteQuadric daq) {
+<span class="fc" id="L719">            return new QuadricCoefficients(daq.getA(), daq.getB(), daq.getC(), daq.getD(), daq.getE(), daq.getF(),</span>
+<span class="fc" id="L720">                    daq.getG(), daq.getH(), daq.getI(), daq.getJ());</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

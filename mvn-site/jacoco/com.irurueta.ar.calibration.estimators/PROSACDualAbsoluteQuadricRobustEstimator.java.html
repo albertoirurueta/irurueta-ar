@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PROSACDualAbsoluteQuadricRobustEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">PROSACDualAbsoluteQuadricRobustEstimator.java</span></div><h1>PROSACDualAbsoluteQuadricRobustEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2016 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.ar.calibration.DualAbsoluteQuadric;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.PROSACRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.List;
+
+/**
+ * Finds the best dual absolute quadric (DAQ) for provided collection of
+ * cameras using PROSAC algorithm.
+ */
+public class PROSACDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadricRobustEstimator {
+
+    /**
+     * Constant defining default threshold to determine whether cameras are
+     * inliers or not.
+     * Threshold is defined by the equations used to estimate the DAQ depending
+     * on the required settings (zero skewness, principal point at origin, and
+     * known aspect ratio).
+     */
+    public static final double DEFAULT_THRESHOLD = 1e-3;
+
+    /**
+     * Minimum value that can be set as threshold.
+     * Threshold must be strictly greater than 0.0.
+     */
+    public static final double MIN_THRESHOLD = 0.0;
+
+    /**
+     * Threshold to determine whether cameras are inliers or not when testing
+     * possible estimation solutions.
+     * The threshold refers to the amount of error a possible solution has.
+     */
+    private double threshold;
+
+    /**
+     * Quality scores corresponding to each provided homography.
+     * The larger the score value the better the quality of the sample.
+     */
+    private double[] qualityScores;
+
+    /**
+     * Constructor.
+     */
+    public PROSACDualAbsoluteQuadricRobustEstimator() {
+<span class="fc" id="L66">        super();</span>
+<span class="fc" id="L67">        threshold = DEFAULT_THRESHOLD;</span>
+<span class="fc" id="L68">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of events such as when estimation
+     *                 starts, ends or its progress significantly changes.
+     */
+    public PROSACDualAbsoluteQuadricRobustEstimator(final DualAbsoluteQuadricRobustEstimatorListener listener) {
+<span class="fc" id="L77">        super(listener);</span>
+<span class="fc" id="L78">        threshold = DEFAULT_THRESHOLD;</span>
+<span class="fc" id="L79">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param cameras list of cameras used to estimate the Dual Absolute Quadric
+     *                (DAQ), which can be used to obtain pinhole camera intrinsic parameters.
+     * @throws IllegalArgumentException if not enough cameras are provided for
+     *                                  default settings. Hence, at least 2 cameras must be provided.
+     */
+    public PROSACDualAbsoluteQuadricRobustEstimator(final List&lt;PinholeCamera&gt; cameras) {
+<span class="fc" id="L90">        super(cameras);</span>
+<span class="fc" id="L91">        threshold = DEFAULT_THRESHOLD;</span>
+<span class="fc" id="L92">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param cameras  list of cameras used to estimate the Dual Absolute Quadric
+     *                 (DAQ), which can be used to obtain pinhole camera intrinsic parameters.
+     * @param listener listener to be notified of events such as when estimation
+     *                 starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if not enough cameras are provided for
+     *                                  default settings. Hence, at least 2 cameras must be provided.
+     */
+    public PROSACDualAbsoluteQuadricRobustEstimator(
+            final List&lt;PinholeCamera&gt; cameras, final DualAbsoluteQuadricRobustEstimatorListener listener) {
+<span class="fc" id="L106">        super(cameras, listener);</span>
+<span class="fc" id="L107">        threshold = DEFAULT_THRESHOLD;</span>
+<span class="fc" id="L108">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param qualityScores quality scores corresponding to each provided
+     *                      camera.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than required number of cameras for default settings (i.e. 2
+     *                                  cameras).
+     */
+    public PROSACDualAbsoluteQuadricRobustEstimator(final double[] qualityScores) {
+<span class="fc" id="L120">        this();</span>
+<span class="fc" id="L121">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L122">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param qualityScores quality scores corresponding to each provided
+     *                      camera.
+     * @param listener      listener to be notified of events such as when estimation
+     *                      starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than required number of cameras for default settings (i.e. 2
+     *                                  cameras).
+     */
+    public PROSACDualAbsoluteQuadricRobustEstimator(
+            final double[] qualityScores, final DualAbsoluteQuadricRobustEstimatorListener listener) {
+<span class="fc" id="L137">        this(listener);</span>
+<span class="fc" id="L138">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L139">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param cameras       list of cameras used to estimate the Dual Absolute Quadric
+     *                      (DAQ), which can be used to obtain pinhole camera intrinsic parameters.
+     * @param qualityScores quality scores corresponding to each provided
+     *                      camera.
+     * @throws IllegalArgumentException if not enough cameras are provided  for
+     *                                  default settings (i.e. 2 cameras) or quality scores and cameras don't
+     *                                  have the same size.
+     */
+    public PROSACDualAbsoluteQuadricRobustEstimator(
+            final List&lt;PinholeCamera&gt; cameras, final double[] qualityScores) {
+<span class="fc" id="L154">        this(cameras);</span>
+<span class="fc" id="L155">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L156">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param cameras       list of cameras used to estimate the Dual Absolute Quadric
+     *                      (DAQ), which can be used to obtain pinhole camera intrinsic parameters.
+     * @param qualityScores quality scores corresponding to each provided
+     *                      camera.
+     * @param listener      listener to be notified of events such as when estimation
+     *                      starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if not enough cameras are provided
+     *                                  for default settings (i.e. 2 cameras) or quality scores and cameras
+     *                                  don't have the same size.
+     */
+    public PROSACDualAbsoluteQuadricRobustEstimator(
+            final List&lt;PinholeCamera&gt; cameras, final double[] qualityScores,
+            final DualAbsoluteQuadricRobustEstimatorListener listener) {
+<span class="fc" id="L174">        this(cameras, listener);</span>
+<span class="fc" id="L175">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L176">    }</span>
+
+    /**
+     * Returns threshold to determine whether cameras are inliers or not when
+     * testing possible estimation solutions.
+     * The threshold refers to the amount of error a possible solution has.
+     *
+     * @return threshold to determine whether cameras are inliers or not when
+     * testing possible estimation solutions.
+     */
+    public double getThreshold() {
+<span class="fc" id="L187">        return threshold;</span>
+    }
+
+    /**
+     * Sets threshold to determine whether cameras are inliers or not when
+     * testing possible estimation solutions.
+     * The threshold refers to the amount of error a possible solution has.
+     *
+     * @param threshold threshold to determine whether cameras are inliers or
+     *                  not when testing possible estimation solutions.
+     * @throws IllegalArgumentException if provided value is equal or less than
+     *                                  zero.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     */
+    public void setThreshold(final double threshold) throws LockedException {
+<span class="fc" id="L203">        this.threshold = checkThreshold(threshold, MIN_THRESHOLD);</span>
+<span class="fc" id="L204">    }</span>
+
+    /**
+     * Returns quality scores corresponding to each provided camera.
+     * The larger the score value the better the quality of the sampled camera.
+     *
+     * @return quality scores corresponding to each camera.
+     */
+    @Override
+    public double[] getQualityScores() {
+<span class="fc" id="L214">        return qualityScores;</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each provided camera.
+     * The larger the score value the better the quality of the sampled camera.
+     *
+     * @param qualityScores quality scores corresponding to each camera.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than minimum required number of cameras (i.e. 2 cameras).
+     */
+    @Override
+    public void setQualityScores(final double[] qualityScores) throws LockedException {
+<span class="fc" id="L229">        checkNotLocked();</span>
+<span class="fc" id="L230">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L231">    }</span>
+
+    /**
+     * Indicates if estimator is ready to start the DAQ estimation.
+     * This is true when input data (i.e. cameras) is provided and contains
+     * at least the minimum number of required cameras, and also quality scores
+     * are provided.
+     *
+     * @return true if estimator is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="pc bpc" id="L243" title="1 of 6 branches missed.">        return super.isReady() &amp;&amp; qualityScores != null &amp;&amp; qualityScores.length == cameras.size();</span>
+    }
+
+    /**
+     * Estimates the Dual Absolute Quadric using provided cameras.
+     *
+     * @return estimated Dual Absolute Quadric (DAQ).
+     * @throws LockedException          if robust estimator is locked.
+     * @throws NotReadyException        if no valid input data has already been
+     *                                  provided.
+     * @throws RobustEstimatorException if estimation fails for any reason
+     *                                  (i.e. numerical instability, no solution available, etc).
+     */
+    @Override
+    public DualAbsoluteQuadric estimate() throws LockedException, NotReadyException, RobustEstimatorException {
+<span class="fc" id="L258">        return estimateLocked(() -&gt; {</span>
+<span class="fc" id="L259">            final var innerEstimator = new PROSACRobustEstimator&lt;DualAbsoluteQuadric&gt;(</span>
+                    new DualAbsoluteQuadricInnerListener(this, threshold, qualityScores));
+<span class="fc" id="L261">            innerEstimator.setConfidence(confidence);</span>
+<span class="fc" id="L262">            innerEstimator.setMaxIterations(maxIterations);</span>
+<span class="fc" id="L263">            innerEstimator.setProgressDelta(progressDelta);</span>
+<span class="fc" id="L264">            innerEstimator.setSeed(seed);</span>
+<span class="fc" id="L265">            return innerEstimator.estimate();</span>
+        });
+    }
+
+    /**
+     * Returns method being used for robust estimation.
+     *
+     * @return method being used for robust estimation.
+     */
+    @Override
+    public RobustEstimatorMethod getMethod() {
+<span class="fc" id="L276">        return RobustEstimatorMethod.PROSAC;</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each camera.
+     * This method is used internally and does not check whether instance is
+     * locked or not.
+     *
+     * @param newQualityScores quality scores to be set.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than the minimum number of required cameras for current
+     *                                  settings.
+     */
+    private void internalSetQualityScores(final double[] newQualityScores) {
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        if (newQualityScores.length &lt; daqEstimator.getMinNumberOfRequiredCameras()) {</span>
+<span class="fc" id="L291">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L293">        this.qualityScores = newQualityScores;</span>
+<span class="fc" id="L294">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

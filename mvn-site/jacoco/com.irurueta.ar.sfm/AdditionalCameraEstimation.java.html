@@ -1,0 +1,389 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AdditionalCameraEstimation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">AdditionalCameraEstimation.java</span></div><h1>AdditionalCameraEstimation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimator;
+import com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimatorException;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.*;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Estimates the camera of an additional view from its correspondences with already reconstructed points, using the
+ * EPnP, UPnP or DLT method set in the configuration of the sparse re-constructors.
+ * Methods do not write any field of the re-constructors nor notify any listener. Instead, they return their result,
+ * or null when it cannot be estimated.
+ */
+final class AdditionalCameraEstimation {
+    /**
+     * Constructor.
+     */
+    private AdditionalCameraEstimation() {
+    }
+
+    /**
+     * Estimates a camera with a robust estimator of the method set in the configuration: EPnP when enabled, otherwise
+     * UPnP when enabled, and otherwise DLT.
+     *
+     * @param configuration       configuration of the re-constructor.
+     * @param points3D            reconstructed 3D points.
+     * @param points2D            points of the view matching the 3D points, in the same order.
+     * @param qualityScores       quality score of each correspondence, only required by PROSAC and PROMedS.
+     * @param intrinsicParameters intrinsic parameters of the camera, only used and required by EPnP.
+     * @return result or null if the camera cannot be estimated.
+     */
+    static Result estimate(final BaseSparseReconstructorConfiguration&lt;?&gt; configuration, final List&lt;Point3D&gt; points3D,
+                           final List&lt;Point2D&gt; points2D, final double[] qualityScores,
+                           final PinholeCameraIntrinsicParameters intrinsicParameters) {
+        try {
+            final PinholeCameraRobustEstimator cameraEstimator;
+<span class="fc bfc" id="L66" title="All 2 branches covered.">            if (configuration.getUseEPnPForAdditionalCamerasEstimation()) {</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">                if (intrinsicParameters == null) {</span>
+<span class="fc" id="L68">                    return null;</span>
+                }
+<span class="fc" id="L70">                cameraEstimator = createEPnPEstimator(configuration, points3D, points2D, qualityScores,</span>
+                        intrinsicParameters);
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            } else if (configuration.getUseUPnPForAdditionalCamerasEstimation()) {</span>
+<span class="fc" id="L73">                cameraEstimator = createUPnPEstimator(configuration, points3D, points2D, qualityScores);</span>
+            } else {
+<span class="fc" id="L75">                cameraEstimator = createDLTEstimator(configuration, points3D, points2D, qualityScores);</span>
+            }
+
+<span class="fc" id="L78">            configureCameraEstimatorSuggestions(configuration, cameraEstimator);</span>
+
+<span class="fc" id="L80">            final var camera = cameraEstimator.estimate();</span>
+<span class="pc bpc" id="L81" title="2 of 4 branches missed.">            if (camera == null || !isFinite(camera)) {</span>
+<span class="nc" id="L82">                return null;</span>
+            }
+
+<span class="fc" id="L85">            return new Result(camera, cameraEstimator.getCovariance());</span>
+
+<span class="fc" id="L87">        } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {</span>
+            // camera estimation failed
+<span class="fc" id="L89">            return null;</span>
+        }
+    }
+
+    /**
+     * Estimates additional camera intrinsics using DIAC (Dual Image of Absolute Conic) method.
+     *
+     * @param configuration              configuration of the re-constructor.
+     * @param estimatedFundamentalMatrix fundamental matrix relating the previous and the additional view.
+     * @return additional camera intrinsics or null if something fails.
+     */
+    static PinholeCameraIntrinsicParameters estimateIntrinsicsDIAC(
+            final BaseSparseReconstructorConfiguration&lt;?&gt; configuration,
+            final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
+        try {
+<span class="fc" id="L104">            final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();</span>
+
+<span class="fc" id="L106">            final var diacEstimator = new KruppaDualImageOfAbsoluteConicEstimator(fundamentalMatrix);</span>
+<span class="fc" id="L107">            diacEstimator.setPrincipalPointX(configuration.getAdditionalCamerasHorizontalPrincipalPoint());</span>
+<span class="fc" id="L108">            diacEstimator.setPrincipalPointY(configuration.getAdditionalCamerasVerticalPrincipalPoint());</span>
+<span class="fc" id="L109">            diacEstimator.setFocalDistanceAspectRatioKnown(true);</span>
+<span class="fc" id="L110">            diacEstimator.setFocalDistanceAspectRatio(configuration.getAdditionalCamerasAspectRatio());</span>
+
+<span class="fc" id="L112">            final var diac = diacEstimator.estimate();</span>
+<span class="fc" id="L113">            return diac.getIntrinsicParameters();</span>
+
+<span class="fc" id="L115">        } catch (final LockedException | InvalidPinholeCameraIntrinsicParametersException | NotReadyException</span>
+                | KruppaDualImageOfAbsoluteConicEstimatorException | RuntimeException e) {
+<span class="fc" id="L117">            return null;</span>
+        }
+    }
+
+    /**
+     * Estimates additional cameras intrinsics using DAQ (Dual Absolute Quadric) method.
+     * The fundamental matrix is normalized.
+     *
+     * @param configuration              configuration of the re-constructor.
+     * @param estimatedFundamentalMatrix fundamental matrix relating the previous and the additional view.
+     * @return additional camera intrinsics or null if something fails.
+     */
+    static PinholeCameraIntrinsicParameters estimateIntrinsicsDAQ(
+            final BaseSparseReconstructorConfiguration&lt;?&gt; configuration,
+            final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
+        try {
+<span class="fc" id="L133">            final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();</span>
+<span class="fc" id="L134">            fundamentalMatrix.normalize();</span>
+
+<span class="fc" id="L136">            final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix);</span>
+<span class="fc" id="L137">            estimator.setAspectRatio(configuration.getInitialCamerasAspectRatio());</span>
+<span class="fc" id="L138">            estimator.estimate();</span>
+
+<span class="fc" id="L140">            final var camera = estimator.getEstimatedLeftCamera();</span>
+<span class="fc" id="L141">            camera.decompose();</span>
+<span class="fc" id="L142">            return camera.getIntrinsicParameters();</span>
+
+<span class="fc" id="L144">        } catch (final NotReadyException | LockedException | CameraException | NotAvailableException</span>
+                | InitialCamerasEstimationFailedException | RuntimeException e) {
+<span class="fc" id="L146">            return null;</span>
+        }
+    }
+
+    /**
+     * Creates and configures a robust EPnP camera estimator.
+     *
+     * @param configuration       configuration of the re-constructor.
+     * @param points3D            reconstructed 3D points.
+     * @param points2D            points of the view matching the 3D points.
+     * @param qualityScores       quality score of each correspondence.
+     * @param intrinsicParameters intrinsic parameters of the camera.
+     * @return the estimator.
+     * @throws LockedException if estimator is locked.
+     */
+    private static PinholeCameraRobustEstimator createEPnPEstimator(
+            final BaseSparseReconstructorConfiguration&lt;?&gt; configuration, final List&lt;Point3D&gt; points3D,
+            final List&lt;Point2D&gt; points2D, final double[] qualityScores,
+            final PinholeCameraIntrinsicParameters intrinsicParameters) throws LockedException {
+<span class="fc" id="L165">        final var cameraEstimator = EPnPPointCorrespondencePinholeCameraRobustEstimator.create(intrinsicParameters,</span>
+<span class="fc" id="L166">                points3D, points2D, qualityScores, configuration.getAdditionalCamerasRobustEstimationMethod());</span>
+<span class="fc" id="L167">        cameraEstimator.setPlanarConfigurationAllowed(configuration.getAdditionalCamerasAllowPlanarConfiguration());</span>
+<span class="fc" id="L168">        cameraEstimator.setNullspaceDimension2Allowed(configuration.getAdditionalCamerasAllowNullspaceDimension2());</span>
+<span class="fc" id="L169">        cameraEstimator.setNullspaceDimension3Allowed(configuration.getAdditionalCamerasAllowNullspaceDimension3());</span>
+<span class="fc" id="L170">        cameraEstimator.setPlanarThreshold(configuration.getAdditionalCamerasPlanarThreshold());</span>
+<span class="fc" id="L171">        configureCameraEstimator(configuration, cameraEstimator);</span>
+
+<span class="pc bpc" id="L173" title="1 of 6 branches missed.">        switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {</span>
+<span class="fc" id="L174">            case LMEDS -&gt; ((LMedSEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L175">                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L176">            case MSAC -&gt; ((MSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L177">                    .setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L178">            case PROMEDS -&gt; ((PROMedSEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L179">                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());</span>
+            case PROSAC -&gt; {
+<span class="fc" id="L181">                final var prosacCameraEstimator =</span>
+                        (PROSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
+<span class="fc" id="L183">                prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L184">                prosacCameraEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L185">                        configuration.getAdditionalCamerasComputeAndKeepInliers());</span>
+<span class="fc" id="L186">                prosacCameraEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L187">                        configuration.getAdditionalCamerasComputeAndKeepResiduals());</span>
+<span class="fc" id="L188">            }</span>
+            case RANSAC -&gt; {
+<span class="fc" id="L190">                final var ransacCameraEstimator =</span>
+                        (RANSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
+<span class="fc" id="L192">                ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L193">                ransacCameraEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L194">                        configuration.getAdditionalCamerasComputeAndKeepInliers());</span>
+<span class="fc" id="L195">                ransacCameraEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L196">                        configuration.getAdditionalCamerasComputeAndKeepResiduals());</span>
+<span class="fc" id="L197">            }</span>
+            default -&gt; {
+                // no additional settings are required
+            }
+        }
+
+<span class="fc" id="L203">        return cameraEstimator;</span>
+    }
+
+    /**
+     * Creates and configures a robust UPnP camera estimator.
+     *
+     * @param configuration configuration of the re-constructor.
+     * @param points3D      reconstructed 3D points.
+     * @param points2D      points of the view matching the 3D points.
+     * @param qualityScores quality score of each correspondence.
+     * @return the estimator.
+     * @throws LockedException if estimator is locked.
+     */
+    private static PinholeCameraRobustEstimator createUPnPEstimator(
+            final BaseSparseReconstructorConfiguration&lt;?&gt; configuration, final List&lt;Point3D&gt; points3D,
+            final List&lt;Point2D&gt; points2D, final double[] qualityScores) throws LockedException {
+<span class="fc" id="L219">        final var cameraEstimator = UPnPPointCorrespondencePinholeCameraRobustEstimator.create(points3D, points2D,</span>
+<span class="fc" id="L220">                qualityScores, configuration.getAdditionalCamerasRobustEstimationMethod());</span>
+<span class="fc" id="L221">        cameraEstimator.setPlanarConfigurationAllowed(configuration.getAdditionalCamerasAllowPlanarConfiguration());</span>
+<span class="fc" id="L222">        cameraEstimator.setNullspaceDimension2Allowed(configuration.getAdditionalCamerasAllowNullspaceDimension2());</span>
+<span class="fc" id="L223">        cameraEstimator.setPlanarThreshold(configuration.getAdditionalCamerasPlanarThreshold());</span>
+<span class="fc" id="L224">        configureCameraEstimator(configuration, cameraEstimator);</span>
+
+<span class="pc bpc" id="L226" title="1 of 6 branches missed.">        switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {</span>
+<span class="fc" id="L227">            case LMEDS -&gt; ((LMedSUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L228">                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L229">            case MSAC -&gt; ((MSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L230">                    .setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L231">            case PROMEDS -&gt; ((PROMedSUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L232">                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());</span>
+            case PROSAC -&gt; {
+<span class="fc" id="L234">                final var prosacCameraEstimator =</span>
+                        (PROSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
+<span class="fc" id="L236">                prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L237">                prosacCameraEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L238">                        configuration.getAdditionalCamerasComputeAndKeepInliers());</span>
+<span class="fc" id="L239">                prosacCameraEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L240">                        configuration.getAdditionalCamerasComputeAndKeepResiduals());</span>
+<span class="fc" id="L241">            }</span>
+            case RANSAC -&gt; {
+<span class="fc" id="L243">                final var ransacCameraEstimator =</span>
+                        (RANSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
+<span class="fc" id="L245">                ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L246">                ransacCameraEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L247">                        configuration.getAdditionalCamerasComputeAndKeepInliers());</span>
+<span class="fc" id="L248">                ransacCameraEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L249">                        configuration.getAdditionalCamerasComputeAndKeepResiduals());</span>
+<span class="fc" id="L250">            }</span>
+            default -&gt; {
+                // no additional settings are required
+            }
+        }
+
+<span class="fc" id="L256">        cameraEstimator.setSkewness(configuration.getAdditionalCamerasSkewness());</span>
+<span class="fc" id="L257">        cameraEstimator.setHorizontalPrincipalPoint(configuration.getAdditionalCamerasHorizontalPrincipalPoint());</span>
+<span class="fc" id="L258">        cameraEstimator.setVerticalPrincipalPoint(configuration.getAdditionalCamerasVerticalPrincipalPoint());</span>
+
+<span class="fc" id="L260">        return cameraEstimator;</span>
+    }
+
+    /**
+     * Creates and configures a robust DLT camera estimator.
+     *
+     * @param configuration configuration of the re-constructor.
+     * @param points3D      reconstructed 3D points.
+     * @param points2D      points of the view matching the 3D points.
+     * @param qualityScores quality score of each correspondence.
+     * @return the estimator.
+     * @throws LockedException if estimator is locked.
+     */
+    private static PinholeCameraRobustEstimator createDLTEstimator(
+            final BaseSparseReconstructorConfiguration&lt;?&gt; configuration, final List&lt;Point3D&gt; points3D,
+            final List&lt;Point2D&gt; points2D, final double[] qualityScores) throws LockedException {
+<span class="fc" id="L276">        final var cameraEstimator = DLTPointCorrespondencePinholeCameraRobustEstimator.create(points3D, points2D,</span>
+<span class="fc" id="L277">                qualityScores, configuration.getAdditionalCamerasRobustEstimationMethod());</span>
+<span class="fc" id="L278">        configureCameraEstimator(configuration, cameraEstimator);</span>
+
+<span class="pc bpc" id="L280" title="1 of 6 branches missed.">        switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {</span>
+<span class="fc" id="L281">            case LMEDS -&gt; ((LMedSDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L282">                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L283">            case MSAC -&gt; ((MSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L284">                    .setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L285">            case PROMEDS -&gt; ((PROMedSDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)</span>
+<span class="fc" id="L286">                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());</span>
+            case PROSAC -&gt; {
+<span class="fc" id="L288">                final var prosacCameraEstimator =</span>
+                        (PROSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
+<span class="fc" id="L290">                prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L291">                prosacCameraEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L292">                        configuration.getAdditionalCamerasComputeAndKeepInliers());</span>
+<span class="fc" id="L293">                prosacCameraEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L294">                        configuration.getAdditionalCamerasComputeAndKeepResiduals());</span>
+<span class="fc" id="L295">            }</span>
+            case RANSAC -&gt; {
+<span class="fc" id="L297">                final var ransacCameraEstimator =</span>
+                        (RANSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
+<span class="fc" id="L299">                ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());</span>
+<span class="fc" id="L300">                ransacCameraEstimator.setComputeAndKeepInliersEnabled(</span>
+<span class="fc" id="L301">                        configuration.getAdditionalCamerasComputeAndKeepInliers());</span>
+<span class="fc" id="L302">                ransacCameraEstimator.setComputeAndKeepResidualsEnabled(</span>
+<span class="fc" id="L303">                        configuration.getAdditionalCamerasComputeAndKeepResiduals());</span>
+<span class="fc" id="L304">            }</span>
+            default -&gt; {
+                // no additional settings are required
+            }
+        }
+
+<span class="fc" id="L310">        return cameraEstimator;</span>
+    }
+
+    /**
+     * Configures the settings of a robust camera estimator that are common to all methods used to estimate
+     * additional cameras.
+     *
+     * @param configuration   configuration of the re-constructor.
+     * @param cameraEstimator estimator to be configured.
+     * @throws LockedException if estimator is locked.
+     */
+    private static void configureCameraEstimator(
+            final BaseSparseReconstructorConfiguration&lt;?&gt; configuration,
+            final PinholeCameraRobustEstimator cameraEstimator) throws LockedException {
+<span class="fc" id="L324">        cameraEstimator.setResultRefined(configuration.areAdditionalCamerasRefined());</span>
+<span class="fc" id="L325">        cameraEstimator.setCovarianceKept(configuration.isAdditionalCamerasCovarianceKept());</span>
+<span class="fc" id="L326">        cameraEstimator.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());</span>
+<span class="fc" id="L327">        cameraEstimator.setConfidence(configuration.getAdditionalCamerasConfidence());</span>
+<span class="fc" id="L328">        cameraEstimator.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());</span>
+<span class="fc" id="L329">        cameraEstimator.setSeed(configuration.getSeed());</span>
+<span class="fc" id="L330">    }</span>
+
+    /**
+     * Configures the suggested values of a robust camera estimator, which are common to all methods used to
+     * estimate additional cameras.
+     *
+     * @param configuration   configuration of the re-constructor.
+     * @param cameraEstimator estimator to be configured.
+     * @throws LockedException if estimator is locked.
+     */
+    private static void configureCameraEstimatorSuggestions(
+            final BaseSparseReconstructorConfiguration&lt;?&gt; configuration,
+            final PinholeCameraRobustEstimator cameraEstimator) throws LockedException {
+<span class="fc" id="L343">        cameraEstimator.setSuggestSkewnessValueEnabled(</span>
+<span class="fc" id="L344">                configuration.isAdditionalCamerasSuggestSkewnessValueEnabled());</span>
+<span class="fc" id="L345">        cameraEstimator.setSuggestedSkewnessValue(</span>
+<span class="fc" id="L346">                configuration.getAdditionalCamerasSuggestedSkewnessValue());</span>
+
+<span class="fc" id="L348">        cameraEstimator.setSuggestHorizontalFocalLengthEnabled(</span>
+<span class="fc" id="L349">                configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());</span>
+<span class="fc" id="L350">        cameraEstimator.setSuggestedHorizontalFocalLengthValue(</span>
+<span class="fc" id="L351">                configuration.getAdditionalCamerasSuggestedHorizontalFocalLengthValue());</span>
+
+<span class="fc" id="L353">        cameraEstimator.setSuggestVerticalFocalLengthEnabled(</span>
+<span class="fc" id="L354">                configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());</span>
+<span class="fc" id="L355">        cameraEstimator.setSuggestedVerticalFocalLengthValue(</span>
+<span class="fc" id="L356">                configuration.getAdditionalCamerasSuggestedVerticalFocalLengthValue());</span>
+
+<span class="fc" id="L358">        cameraEstimator.setSuggestAspectRatioEnabled(</span>
+<span class="fc" id="L359">                configuration.isAdditionalCamerasSuggestAspectRatioEnabled());</span>
+<span class="fc" id="L360">        cameraEstimator.setSuggestedAspectRatioValue(</span>
+<span class="fc" id="L361">                configuration.getAdditionalCamerasSuggestedAspectRatioValue());</span>
+
+<span class="fc" id="L363">        cameraEstimator.setSuggestPrincipalPointEnabled(</span>
+<span class="fc" id="L364">                configuration.isAdditionalCamerasSuggestPrincipalPointEnabled());</span>
+<span class="fc" id="L365">        cameraEstimator.setSuggestedPrincipalPointValue(</span>
+<span class="fc" id="L366">                configuration.getAdditionalCamerasSuggestedPrincipalPointValue());</span>
+<span class="fc" id="L367">    }</span>
+
+    /**
+     * Indicates whether all the elements of a camera matrix are finite.
+     *
+     * @param camera camera to be checked.
+     * @return true if all elements are finite, false otherwise.
+     */
+    private static boolean isFinite(final PinholeCamera camera) {
+<span class="fc" id="L376">        final var internalMatrix = camera.getInternalMatrix();</span>
+<span class="fc" id="L377">        return Arrays.stream(internalMatrix.getBuffer()).allMatch(Double::isFinite);</span>
+    }
+
+    /**
+     * An estimated additional camera.
+     *
+     * @param camera     estimated camera.
+     * @param covariance covariance of the camera, or null if not available.
+     */
+<span class="fc" id="L386">    record Result(PinholeCamera camera, Matrix covariance) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
