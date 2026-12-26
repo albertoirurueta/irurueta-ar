@@ -16,7 +16,8 @@
 package com.irurueta.ar.sfm;
 
 /**
- * Exception raised when a {@link ReconstructionStorage} cannot store or retrieve data.
+ * Exception raised when a {@link CameraStorage}, a {@link PointStorage}, a {@link SampleStorage} or a
+ * {@link ReconstructionStorage} cannot store or retrieve data.
  * It is unchecked, so that data can be read from a storage that cannot fail without handling exceptions.
  */
 public class ReconstructionStorageException extends RuntimeException {

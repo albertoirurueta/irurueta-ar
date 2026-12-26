@@ -28,6 +28,7 @@ import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Runs bundle adjustments on the cameras and points of a reconstruction, and stores what they improve.
@@ -43,11 +44,6 @@ import java.util.stream.IntStream;
  * what was adjusted, or when it does not reduce the error. A failure of the storage is always thrown.
  */
 final class ReconstructionAdjustment {
-
-    /**
-     * Number of points read or written at once.
-     */
-    private static final int BLOCK_SIZE = StorageBundleAdjusterInput.POINTS_PER_GROUP;
 
     /**
      * Minimum number of older cameras that are held. With fewer, older cameras do not take part.
@@ -141,8 +137,7 @@ final class ReconstructionAdjustment {
      * @throws ReconstructionStorageException if the storage fails.
      */
     private List<String> inlierPointIds(final List<String> pointIds) {
-        return blocks(pointIds.size())
-                .mapToObj(start -> block(pointIds, start))
+        return blocks(pointIds)
                 .flatMap(block -> reconstruction.getStorage().getPoints(block).stream())
                 .filter(point -> point != null && point.isInlier())
                 .map(ReconstructedPoint3D::getId)
@@ -158,8 +153,7 @@ final class ReconstructionAdjustment {
      * @throws ReconstructionStorageException if the storage fails.
      */
     private Set<Integer> olderViewIds(final List<String> pointIds, final Set<Integer> window) {
-        return blocks(pointIds.size())
-                .mapToObj(start -> block(pointIds, start))
+        return blocks(pointIds)
                 .flatMap(block -> reconstruction.getStorage().getPointSamples(block).stream())
                 .flatMap(List::stream)
                 .filter(Sample2D::isInlier)
@@ -286,8 +280,9 @@ final class ReconstructionAdjustment {
     private List<String> storePoints(final List<ReconstructedPoint3D> points, final List<String> pointIds) {
         final var storage = reconstruction.getStorage();
         final var changed = new ArrayList<String>();
-        blocks(pointIds.size()).forEach(start -> {
-            final var previousPoints = storage.getPoints(block(pointIds, start));
+        var start = 0;
+        for (final var block : blocks(pointIds).toList()) {
+            final var previousPoints = storage.getPoints(block);
             final var updated = new ArrayList<ReconstructedPoint3D>();
             for (var i = 0; i < previousPoints.size(); i++) {
                 final var previous = previousPoints.get(i);
@@ -305,8 +300,23 @@ final class ReconstructionAdjustment {
             if (!updated.isEmpty()) {
                 storage.putPoints(updated);
             }
-        });
+            start += block.size();
+        }
         return changed;
+    }
+
+    /**
+     * Splits the ids of points into the blocks that are read or written at once.
+     *
+     * @param pointIds ids of points.
+     * @return the blocks, in order.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Stream<List<String>> blocks(final List<String> pointIds) {
+        final var storage = reconstruction.getStorage();
+        final var size = storage.getPointsPerBlock(storage.getViewIds().size());
+        return IntStream.iterate(0, start -> start < pointIds.size(), start -> start + size)
+                .mapToObj(start -> pointIds.subList(start, Math.min(start + size, pointIds.size())));
     }
 
     /**
@@ -360,27 +370,6 @@ final class ReconstructionAdjustment {
      */
     private static double[] coordinates(final Point3D point) {
         return new double[]{point.getInhomX(), point.getInhomY(), point.getInhomZ()};
-    }
-
-    /**
-     * Gets the positions where the blocks of a list start.
-     *
-     * @param size size of the list.
-     * @return the start of each block.
-     */
-    private static IntStream blocks(final int size) {
-        return IntStream.iterate(0, start -> start < size, start -> start + BLOCK_SIZE);
-    }
-
-    /**
-     * Gets a block of a list.
-     *
-     * @param pointIds a list.
-     * @param start    position where the block starts.
-     * @return the block.
-     */
-    private static List<String> block(final List<String> pointIds, final int start) {
-        return pointIds.subList(start, Math.min(start + BLOCK_SIZE, pointIds.size()));
     }
 
     /**

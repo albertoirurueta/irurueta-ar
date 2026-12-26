@@ -45,6 +45,27 @@ public class KnownBaselineSparseReconstructor extends
     }
 
     /**
+     * Constructor using a given storage and the adjuster that suits it.
+     * <p>
+     * A {@link TemporaryFileBundleAdjuster}, which reads points and samples by blocks, is used when
+     * {@link PointStorage#getMaxPointsInMemory()} or {@link SampleStorage#getMaxSamplesInMemory()} of the storage is not
+     * {@link Integer#MAX_VALUE}, and an {@link InMemoryBundleAdjuster} otherwise.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @param storage       storage of cameras, points and samples, which is emptied when the process is started or
+     *                      reset. Closing it is up to the caller.
+     * @throws NullPointerException           if any argument is not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public KnownBaselineSparseReconstructor(
+            final KnownBaselineSparseReconstructorConfiguration configuration,
+            final KnownBaselineSparseReconstructorListener listener,
+            final ReconstructionStorage storage) {
+        super(configuration, listener, storage);
+    }
+
+    /**
      * Constructor using a given storage and adjuster.
      *
      * @param configuration configuration for this re-constructor.

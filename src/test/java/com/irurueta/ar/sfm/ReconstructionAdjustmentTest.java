@@ -46,6 +46,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.clearInvocations;
@@ -70,6 +73,11 @@ class ReconstructionAdjustmentTest {
      * Number of points of the scene.
      */
     private static final int POINTS = 200;
+
+    /**
+     * Maximum number of points in memory of a limited storage.
+     */
+    private static final int LIMITED_BLOCK = 7;
 
     /**
      * Number of consecutive views that see each point.
@@ -295,6 +303,28 @@ class ReconstructionAdjustmentTest {
 
         assertTrue(changes.isEmpty());
         verify(adjuster, never()).adjust(any());
+    }
+
+    /**
+     * Points are read and written in blocks of the size allowed by the storage.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenStorageIsLimited_usesBlocksWithinLimit() throws Exception {
+        load(VIEWS);
+        doReturn(LIMITED_BLOCK).when(storage).getMaxPointsInMemory();
+        captureInput(input -> echo(input, UnaryOperator.identity(), point -> shift(point)));
+        clearInvocations(storage);
+
+        final var changes = adjustment.adjustAll();
+
+        assertFalse(changes.failed());
+        assertFalse(changes.pointIds().isEmpty());
+        verify(storage, atLeast(POINTS / LIMITED_BLOCK)).getPoints(anyList());
+        verify(storage, never()).getPoints(argThat(ids -> ids.size() > LIMITED_BLOCK));
+        verify(storage, never()).getPointSamples(argThat(ids -> ids.size() > LIMITED_BLOCK));
+        verify(storage, never()).putPoints(argThat(points -> points.size() > LIMITED_BLOCK));
     }
 
     /**

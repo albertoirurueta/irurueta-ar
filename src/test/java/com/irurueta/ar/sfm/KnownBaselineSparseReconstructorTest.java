@@ -268,6 +268,49 @@ class KnownBaselineSparseReconstructorTest {
     }
 
     /**
+     * Checks that a storage in memory gets an adjuster in memory.
+     */
+    @Test
+    void constructor_whenStorageIsUnlimited_usesInMemoryAdjuster() {
+        final var storage = new InMemoryReconstructionStorage();
+
+        final var reconstructor = new KnownBaselineSparseReconstructor(
+                new KnownBaselineSparseReconstructorConfiguration(),
+                mock(KnownBaselineSparseReconstructorListener.class), storage);
+
+        assertSame(storage, reconstructor.getStorage());
+        assertInstanceOf(InMemoryBundleAdjuster.class, reconstructor.getBundleAdjuster());
+    }
+
+    /**
+     * Checks that a storage with data on disk gets an adjuster by blocks.
+     */
+    @Test
+    void constructor_whenStorageIsLimited_usesTemporaryFileAdjuster() {
+        final var configuration = TemporaryFileReconstructionStorageConfiguration.make().setPointsOnDisk(true);
+        try (final var storage = new TemporaryFileReconstructionStorage(configuration)) {
+            final var reconstructor = new KnownBaselineSparseReconstructor(
+                    new KnownBaselineSparseReconstructorConfiguration(),
+                    mock(KnownBaselineSparseReconstructorListener.class), storage);
+
+            assertSame(storage, reconstructor.getStorage());
+            assertInstanceOf(TemporaryFileBundleAdjuster.class, reconstructor.getBundleAdjuster());
+        }
+    }
+
+    /**
+     * Checks that a storage is required.
+     */
+    @Test
+    void constructor_whenStorageIsNull_throwsNullPointerException() {
+        final var configuration = new KnownBaselineSparseReconstructorConfiguration();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+
+        assertThrows(NullPointerException.class,
+                () -> new KnownBaselineSparseReconstructor(configuration, listener, null));
+    }
+
+    /**
      * Checks that the given storage and adjuster are used.
      */
     @Test

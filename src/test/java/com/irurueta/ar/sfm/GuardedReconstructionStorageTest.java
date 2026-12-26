@@ -19,6 +19,7 @@ package com.irurueta.ar.sfm;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
@@ -53,6 +54,16 @@ class GuardedReconstructionStorageTest {
      * Id of a sample.
      */
     private static final String SAMPLE_ID = "4";
+
+    /**
+     * Maximum number of points in memory.
+     */
+    private static final int MAX_POINTS = 5;
+
+    /**
+     * Maximum number of samples in memory.
+     */
+    private static final int MAX_SAMPLES = 6;
 
     /**
      * Wrapped storage.
@@ -125,6 +136,45 @@ class GuardedReconstructionStorageTest {
         assertSame(sample, guarded.getSample(VIEW_ID, SAMPLE_ID));
         assertSame(samples, guarded.getViewSamples(VIEW_ID));
         assertSame(pointSamples, guarded.getPointSamples(pointIds));
+    }
+
+    /**
+     * The limits of the wrapped storage are returned.
+     */
+    @Test
+    void getMaxPointsInMemory_whenCalled_returnsWrappedLimits() {
+        when(storage.getMaxPointsInMemory()).thenReturn(MAX_POINTS);
+        when(storage.getMaxSamplesInMemory()).thenReturn(MAX_SAMPLES);
+
+        assertEquals(MAX_POINTS, guarded.getMaxPointsInMemory());
+        assertEquals(MAX_SAMPLES, guarded.getMaxSamplesInMemory());
+    }
+
+    /**
+     * The size of a block respects both limits of the wrapped storage, and has at least one point.
+     *
+     * @param maxPoints  maximum number of points in memory.
+     * @param maxSamples maximum number of samples in memory.
+     * @param views      number of views.
+     * @param expected   expected number of points of a block.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "2147483647, 2147483647, 10, 1000",
+            "5000, 2147483647, 3, 1000",
+            "100, 2147483647, 10, 100",
+            "2147483647, 500, 5, 100",
+            "100, 500, 10, 50",
+            "2147483647, 100, 0, 100",
+            "2147483647, 3, 10, 1",
+            "1, 1, 1, 1"
+    })
+    void getPointsPerBlock_whenLimits_returnsSizeWithinThem(
+            final int maxPoints, final int maxSamples, final int views, final int expected) {
+        when(storage.getMaxPointsInMemory()).thenReturn(maxPoints);
+        when(storage.getMaxSamplesInMemory()).thenReturn(maxSamples);
+
+        assertEquals(expected, guarded.getPointsPerBlock(views));
     }
 
     /**
@@ -218,6 +268,8 @@ class GuardedReconstructionStorageTest {
                 s -> s.getSample(VIEW_ID, SAMPLE_ID),
                 s -> s.getViewSamples(VIEW_ID),
                 s -> s.getPointSamples(List.of()),
+                ReconstructionStorage::getMaxPointsInMemory,
+                ReconstructionStorage::getMaxSamplesInMemory,
                 ReconstructionStorage::clear,
                 ReconstructionStorage::close);
     }

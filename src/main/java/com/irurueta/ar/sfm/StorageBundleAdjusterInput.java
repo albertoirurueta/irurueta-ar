@@ -26,7 +26,8 @@ import java.util.stream.IntStream;
  * samples of one group need to be in memory at a time.
  * <p>
  * Cameras are those of the given views, in the same order. Points are the given ones, in the same order, split into
- * groups of {@value #POINTS_PER_GROUP}. The samples of a point are its inlier samples belonging to the given views.
+ * groups of the size given by {@link GuardedReconstructionStorage#getPointsPerBlock(int)} for the number of views of the
+ * storage when this input is created. The samples of a point are its inlier samples belonging to the given views.
  * <p>
  * Every given view must have a camera and every given point must be stored, and the storage must not change while this
  * input is being used.
@@ -36,11 +37,6 @@ import java.util.stream.IntStream;
  * reads the first group.
  */
 final class StorageBundleAdjusterInput implements BundleAdjusterInput {
-
-    /**
-     * Maximum number of points of a group.
-     */
-    static final int POINTS_PER_GROUP = 1000;
 
     /**
      * Storage of the reconstruction.
@@ -68,6 +64,11 @@ final class StorageBundleAdjusterInput implements BundleAdjusterInput {
     private final BooleanSupplier cancellation;
 
     /**
+     * Maximum number of points of a group.
+     */
+    private final int pointsPerGroup;
+
+    /**
      * Number of samples of each group.
      */
     private final int[] numbersOfSamples;
@@ -90,6 +91,7 @@ final class StorageBundleAdjusterInput implements BundleAdjusterInput {
         viewIdSet = Set.of(viewIds.toArray(Integer[]::new));
         this.pointIds = List.copyOf(pointIds);
         this.cancellation = cancellation;
+        pointsPerGroup = storage.getPointsPerBlock(storage.getViewIds().size());
         numbersOfSamples = IntStream.range(0, getNumberOfGroups())
                 .map(group -> readSamples(group).stream().mapToInt(List::size).sum())
                 .toArray();
@@ -116,7 +118,7 @@ final class StorageBundleAdjusterInput implements BundleAdjusterInput {
      */
     @Override
     public int getNumberOfGroups() {
-        return (pointIds.size() + POINTS_PER_GROUP - 1) / POINTS_PER_GROUP;
+        return (pointIds.size() + pointsPerGroup - 1) / pointsPerGroup;
     }
 
     /**
@@ -169,8 +171,8 @@ final class StorageBundleAdjusterInput implements BundleAdjusterInput {
      * @throws IndexOutOfBoundsException if the group does not exist.
      */
     private List<String> groupPointIds(final int group) {
-        final var start = Objects.checkIndex(group, getNumberOfGroups()) * POINTS_PER_GROUP;
-        return pointIds.subList(start, start + Math.min(POINTS_PER_GROUP, pointIds.size() - start));
+        final var start = Objects.checkIndex(group, getNumberOfGroups()) * pointsPerGroup;
+        return pointIds.subList(start, start + Math.min(pointsPerGroup, pointIds.size() - start));
     }
 
     /**

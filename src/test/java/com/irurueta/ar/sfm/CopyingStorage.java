@@ -48,6 +48,8 @@ final class CopyingStorage {
     static ReconstructionStorage create() {
         final var delegate = new InMemoryReconstructionStorage();
         final var storage = mock(ReconstructionStorage.class);
+        doAnswer(invocation -> delegate.getMaxPointsInMemory()).when(storage).getMaxPointsInMemory();
+        doAnswer(invocation -> delegate.getMaxSamplesInMemory()).when(storage).getMaxSamplesInMemory();
         doAnswer(invocation -> {
             delegate.putCamera(copy(invocation.<EstimatedCamera>getArgument(0)));
             return null;

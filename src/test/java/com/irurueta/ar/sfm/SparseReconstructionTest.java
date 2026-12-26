@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.clearInvocations;
@@ -151,6 +152,16 @@ class SparseReconstructionTest {
      * Number of points of a reconstruction that needs more than one block.
      */
     private static final int MANY_POINTS = 1001;
+
+    /**
+     * Maximum number of points in memory of a limited storage.
+     */
+    private static final int LIMITED_BLOCK = 100;
+
+    /**
+     * Number of blocks needed to read {@value #MANY_POINTS} points with a limited storage.
+     */
+    private static final int LIMITED_BLOCKS = 11;
 
     /**
      * Number of matches of the first pair that are made unusable.
@@ -641,6 +652,28 @@ class SparseReconstructionTest {
 
         verify(storage, times(2)).getPoints(anyList());
         verify(storage, times(2)).getPointSamples(anyList());
+    }
+
+    /**
+     * Points are read in blocks of the size allowed by the storage.
+     */
+    @Test
+    void reclassify_whenStorageIsLimited_readsBlocksWithinLimit() {
+        final var samples = IntStream.range(0, MANY_POINTS).mapToObj(i -> {
+            final var sample = sample(VIEW_0, String.valueOf(i));
+            sample.setPoint(new InhomogeneousPoint2D());
+            sample.setPointId(String.valueOf(i));
+            return sample;
+        }).toList();
+        storage.putSamples(samples);
+        doReturn(LIMITED_BLOCK).when(storage).getMaxPointsInMemory();
+        clearInvocations(storage);
+
+        assertTrue(reconstruction.reclassify(List.of(VIEW_0)).isEmpty());
+
+        verify(storage, times(LIMITED_BLOCKS)).getPoints(anyList());
+        verify(storage, never()).getPoints(argThat(ids -> ids.size() > LIMITED_BLOCK));
+        verify(storage, never()).getPointSamples(argThat(ids -> ids.size() > LIMITED_BLOCK));
     }
 
     /**

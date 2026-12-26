@@ -136,7 +136,7 @@ class BundleAdjustmentProblemTest {
         final var configuration = BundleAdjusterConfiguration.make()
                 .setHeldViewIds(Set.of(BundleAdjustmentScene.viewId(1))).setHeldPoints(Set.of(2));
 
-        final var problem = new BundleAdjustmentProblem(scene.input(), configuration);
+        final var problem = createProblem(scene.input(), configuration);
 
         assertSame(configuration, problem.getConfiguration());
         assertEquals(2, problem.getNumberOfViews());
@@ -184,7 +184,7 @@ class BundleAdjustmentProblemTest {
             when(input.read(group)).thenReturn(new BundleAdjusterPointGroup(points, samples));
         }
 
-        final var problem = new BundleAdjustmentProblem(input, BundleAdjusterConfiguration.make());
+        final var problem = createProblem(input, BundleAdjusterConfiguration.make());
 
         assertEquals(NUMBER_OF_POINTS, problem.getNumberOfPoints());
         assertEquals(NUMBER_OF_SAMPLES, problem.getNumberOfSamples());
@@ -367,7 +367,7 @@ class BundleAdjustmentProblemTest {
 
         assertRejected(rejected, configuration, "8 views");
         assertEquals(PER_VIEW_VIEWS,
-                new BundleAdjustmentProblem(accepted, configuration).getNumberOfViews());
+                createProblem(accepted, configuration).getNumberOfViews());
     }
 
     /**
@@ -400,7 +400,7 @@ class BundleAdjustmentProblemTest {
                 .setSkewnessRefined(skewness);
 
         assertRejected(sceneInput(points), configuration, "more coordinates than parameters");
-        assertDoesNotThrow(() -> new BundleAdjustmentProblem(sceneInput(points + 1), configuration));
+        assertDoesNotThrow(() -> createProblem(sceneInput(points + 1), configuration));
     }
 
     /**
@@ -413,7 +413,7 @@ class BundleAdjustmentProblemTest {
             scene.addPoint(new InhomogeneousPoint3D(0.0, 0.0, DEPTH), 1);
         }
 
-        assertDoesNotThrow(() -> new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make()));
+        assertDoesNotThrow(() -> createProblem(scene.input(), BundleAdjusterConfiguration.make()));
     }
 
     /**
@@ -424,7 +424,7 @@ class BundleAdjustmentProblemTest {
         final var configuration = BundleAdjusterConfiguration.make().setHeldViewIds(
                 Set.of(BundleAdjustmentScene.viewId(0), BundleAdjustmentScene.viewId(1)));
 
-        assertDoesNotThrow(() -> new BundleAdjustmentProblem(sceneInput(1), configuration));
+        assertDoesNotThrow(() -> createProblem(sceneInput(1), configuration));
     }
 
     /**
@@ -435,7 +435,7 @@ class BundleAdjustmentProblemTest {
         final var configuration = BundleAdjusterConfiguration.make().setHeldPoints(Set.of(0));
 
         assertRejected(sceneInput(NUMBER_OF_POINTS), configuration, "24 coordinates and 24 parameters");
-        assertDoesNotThrow(() -> new BundleAdjustmentProblem(sceneInput(NUMBER_OF_POINTS),
+        assertDoesNotThrow(() -> createProblem(sceneInput(NUMBER_OF_POINTS),
                 BundleAdjusterConfiguration.make()));
     }
 
@@ -461,7 +461,7 @@ class BundleAdjustmentProblemTest {
         final var scene = new HandScene();
         scene.samples.getFirst().setQualityScore(0.0);
 
-        final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
+        final var problem = createProblem(scene.input(), BundleAdjusterConfiguration.make());
 
         assertEquals(NUMBER_OF_SAMPLES, problem.getNumberOfSamples());
         assertEquals(1.0, problem.getWeight(0));
@@ -480,7 +480,7 @@ class BundleAdjustmentProblemTest {
         // the first point is left with a single sample, so another point is needed to have enough coordinates
         scene.addPoint(new InhomogeneousPoint3D(0.0, 0.0, DEPTH), 2);
 
-        final var problem = new BundleAdjustmentProblem(scene.input(),
+        final var problem = createProblem(scene.input(),
                 BundleAdjusterConfiguration.make().setQualityScoresUsed(true));
 
         assertEquals(NUMBER_OF_SAMPLES + 1, problem.getNumberOfSamples());
@@ -500,7 +500,7 @@ class BundleAdjustmentProblemTest {
         scene.addPoint(new InhomogeneousPoint3D(0.0, 0.0, DEPTH), 2);
         scene.points.getLast().setPoint(new HomogeneousPoint3D(1.0, 1.0, 1.0, 0.0));
 
-        final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
+        final var problem = createProblem(scene.input(), BundleAdjusterConfiguration.make());
 
         assertTrue(problem.isUndetermined(NUMBER_OF_POINTS));
     }
@@ -512,7 +512,7 @@ class BundleAdjustmentProblemTest {
      */
     @Test
     void currentDistance_whenPointReplaced_keepsInitialDistance() throws ReconstructionException {
-        final var problem = new BundleAdjustmentProblem(new HandScene().input(),
+        final var problem = createProblem(new HandScene().input(),
                 BundleAdjusterConfiguration.make());
         final var expected = Math.hypot(DISPLACEMENT_X, DISPLACEMENT_Y);
         assertEquals(expected, problem.initialDistance(0), TOLERANCE);
@@ -534,7 +534,7 @@ class BundleAdjustmentProblemTest {
      */
     @Test
     void currentDistance_whenProjectionNotFinite_returnsInfinity() throws ReconstructionException {
-        final var problem = new BundleAdjustmentProblem(new HandScene().input(),
+        final var problem = createProblem(new HandScene().input(),
                 BundleAdjusterConfiguration.make());
 
         problem.setPoint(0, new InhomogeneousPoint3D());
@@ -555,7 +555,7 @@ class BundleAdjustmentProblemTest {
         second.setQualityScore(SECOND_QUALITY_SCORE);
         second.setPoint(new InhomogeneousPoint2D(second.getPoint().getInhomX() + 1.0,
                 second.getPoint().getInhomY()));
-        final var problem = new BundleAdjustmentProblem(scene.input(),
+        final var problem = createProblem(scene.input(),
                 BundleAdjusterConfiguration.make().setQualityScoresUsed(true));
         final var selected = new boolean[NUMBER_OF_SAMPLES];
         Arrays.fill(selected, 0, SELECTED_SAMPLES, true);
@@ -577,7 +577,7 @@ class BundleAdjustmentProblemTest {
      */
     @Test
     void currentError_whenNothingSelected_returnsZero() throws ReconstructionException {
-        final var problem = new BundleAdjustmentProblem(new HandScene().input(),
+        final var problem = createProblem(new HandScene().input(),
                 BundleAdjusterConfiguration.make());
 
         assertEquals(0.0, problem.currentError(new boolean[NUMBER_OF_SAMPLES]));
@@ -591,7 +591,7 @@ class BundleAdjustmentProblemTest {
     @Test
     void reset_whenPointReplaced_restoresInitialValue() throws ReconstructionException {
         final var scene = new HandScene();
-        final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
+        final var problem = createProblem(scene.input(), BundleAdjusterConfiguration.make());
         problem.setPoint(0, new InhomogeneousPoint3D());
 
         problem.reset();
@@ -607,7 +607,7 @@ class BundleAdjustmentProblemTest {
     @Test
     void getPoint_whenResultModified_keepsState() throws ReconstructionException {
         final var scene = new HandScene();
-        final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
+        final var problem = createProblem(scene.input(), BundleAdjusterConfiguration.make());
 
         problem.getPoint(0).setInhomogeneousCoordinate(0, DISPLACEMENT_X);
         problem.getInitialPoint(0).setInhomogeneousCoordinate(0, DISPLACEMENT_X);
@@ -630,7 +630,7 @@ class BundleAdjustmentProblemTest {
                 100.0, 110.0, 10.0, 20.0, 1.0), 0.0));
         scene.cameras.get(1).setCamera(camera(new PinholeCameraIntrinsicParameters(
                 200.0, 210.0, 30.0, 40.0, 3.0), 1.0));
-        final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
+        final var problem = createProblem(scene.input(), BundleAdjusterConfiguration.make());
 
         assertArrayEquals(new double[]{150.0, 160.0, 20.0, 30.0, 2.0},
                 values(problem.initialSharedIntrinsics(new boolean[]{true, true})), TOLERANCE);
@@ -650,7 +650,7 @@ class BundleAdjustmentProblemTest {
     void initialSharedIntrinsics_whenGiven_returnsThem() throws ReconstructionException {
         final var configuration = BundleAdjusterConfiguration.make()
                 .setInitialIntrinsics(new PinholeCameraIntrinsicParameters(1.0, 2.0, 3.0, 4.0, 5.0));
-        final var problem = new BundleAdjustmentProblem(new HandScene().input(), configuration);
+        final var problem = createProblem(new HandScene().input(), configuration);
 
         final var result = values(problem.initialSharedIntrinsics(new boolean[2]));
 
@@ -665,7 +665,7 @@ class BundleAdjustmentProblemTest {
     @Test
     void fixesScale_whenHeldElementsVary_detectsFixedScale() throws ReconstructionException {
         final var scene = new HandScene();
-        final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
+        final var problem = createProblem(scene.input(), BundleAdjusterConfiguration.make());
         final var noPoints = new boolean[NUMBER_OF_POINTS];
         final var onePoint = new boolean[NUMBER_OF_POINTS];
         onePoint[0] = true;
@@ -700,7 +700,7 @@ class BundleAdjustmentProblemTest {
             final BundleAdjusterIntrinsicsMode mode, final boolean skewness, final int shared, final int perView,
             final int parameters) throws ReconstructionException {
         final var input = BundleAdjustmentScene.builder().views(PER_VIEW_VIEWS).build().createInput().toInput();
-        final var problem = new BundleAdjustmentProblem(input,
+        final var problem = createProblem(input,
                 BundleAdjusterConfiguration.make().setIntrinsicsMode(mode).setSkewnessRefined(skewness));
         final var freeViews = 6;
         final var points = 10;
@@ -722,7 +722,7 @@ class BundleAdjustmentProblemTest {
         final var coordinates = coordinates(point);
         final var camera = scene.cameras.getFirst().getCamera();
         final var matrix = camera.getInternalMatrix().getBuffer().clone();
-        final var problem = new BundleAdjustmentProblem(scene.input(), BundleAdjusterConfiguration.make());
+        final var problem = createProblem(scene.input(), BundleAdjusterConfiguration.make());
 
         problem.setPoint(0, new InhomogeneousPoint3D());
         problem.reset();
@@ -733,16 +733,30 @@ class BundleAdjustmentProblemTest {
     }
 
     /**
+     * Creates the problem under test. Subclasses create it in another mode.
+     *
+     * @param input         input of the problem.
+     * @param configuration configuration of the adjustment.
+     * @return the problem.
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    BundleAdjustmentProblem createProblem(
+            final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration)
+            throws ReconstructionException {
+        return new BundleAdjustmentProblem(input, configuration);
+    }
+
+    /**
      * Checks that an input is rejected.
      *
      * @param input         input to read.
      * @param configuration configuration of the adjustment.
      * @param cause         text that the message must contain.
      */
-    private static void assertRejected(
+    private void assertRejected(
             final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration, final String cause) {
         final var exception = assertThrows(IllegalArgumentException.class,
-                () -> new BundleAdjustmentProblem(input, configuration));
+                () -> createProblem(input, configuration));
         assertTrue(exception.getMessage().contains(cause), exception.getMessage());
     }
 

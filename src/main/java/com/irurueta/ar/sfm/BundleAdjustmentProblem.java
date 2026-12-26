@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Validated copy of the input of a bundle adjustment, keeping both the initial and the current values of
@@ -36,6 +37,19 @@ import java.util.Map;
  * <p>
  * Coordinates of points and samples are copied into inhomogeneous points of {@code irurueta-geometry}, and accessors
  * return copies of them.
+ * <p>
+ * The problem works in one of two modes, which give the same values:
+ * <ul>
+ * <li>In memory, all the groups of the input are read once, when the problem is created, and their points and samples
+ * are kept.</li>
+ * <li>By blocks, only the input points and the samples of one group are kept, and the accessors by sample, as well as
+ * {@link #getSourcePoint(int)}, read the group of the requested element when it is another one. Going through samples
+ * or points in increasing order reads each group once. The coordinates of the points and the position of the first
+ * sample of each point are always kept.</li>
+ * </ul>
+ * The input is validated when the problem is created. A group that later does not have the same number of points and
+ * samples is rejected with an {@link IllegalArgumentException}. If a group cannot be read again, accessors throw an
+ * {@link UncheckedReconstructionException} with the exception of the input.
  * <p>
  * This class does not decide which elements take part in an adjustment. It is not thread safe, and the input objects
  * are not modified.
@@ -84,9 +98,24 @@ final class BundleAdjustmentProblem {
     private static final double SAME_POSITION_TOLERANCE = 1e-9;
 
     /**
+     * Start of the messages of the errors of a group of the input.
+     */
+    private static final String GROUP = "group ";
+
+    /**
      * Configuration of the adjustment.
      */
     private final BundleAdjusterConfiguration configuration;
+
+    /**
+     * Input of the problem, which is only read again by blocks.
+     */
+    private final BundleAdjusterInput input;
+
+    /**
+     * Indicates whether only the data of one group is kept.
+     */
+    private final boolean byBlocks;
 
     /**
      * Views, in the order of the input cameras.
@@ -99,7 +128,27 @@ final class BundleAdjustmentProblem {
     private final boolean[] heldViews;
 
     /**
-     * Input points, which are never modified.
+     * Position of each view id.
+     */
+    private final Map<Integer, Integer> viewPositions;
+
+    /**
+     * Position of the first point of each group, followed by the number of points.
+     */
+    private final int[] groupFirstPoints;
+
+    /**
+     * Position of the first sample of each group, followed by the number of samples.
+     */
+    private final int[] groupFirstSamples;
+
+    /**
+     * Number of samples of each group that the input declares, including those of null weight.
+     */
+    private final int[] groupSizes;
+
+    /**
+     * Input points that are loaded, which are never modified.
      */
     private final ReconstructedPoint3D[] sourcePoints;
 
@@ -124,27 +173,27 @@ final class BundleAdjustmentProblem {
     private final int[] pointStarts;
 
     /**
-     * Input samples, which are never modified.
+     * Input samples that are loaded, which are never modified.
      */
     private final Sample2D[] samples;
 
     /**
-     * View of each sample.
+     * View of each loaded sample.
      */
     private final int[] sampleViews;
 
     /**
-     * Point of each sample.
+     * Point of each loaded sample.
      */
     private final int[] samplePoints;
 
     /**
-     * Coordinates of all samples.
+     * Coordinates of the loaded samples.
      */
     private final InhomogeneousPoint2D[] observations;
 
     /**
-     * Weight of each sample.
+     * Weight of each loaded sample.
      */
     private final double[] weights;
 
@@ -169,7 +218,27 @@ final class BundleAdjustmentProblem {
     private int numberOfSamples;
 
     /**
-     * Reads and validates an input.
+     * Position of the first loaded point.
+     */
+    private int loadedFirstPoint;
+
+    /**
+     * Position following the one of the last loaded point.
+     */
+    private int loadedEndPoint;
+
+    /**
+     * Position of the first loaded sample.
+     */
+    private int loadedFirstSample;
+
+    /**
+     * Position following the one of the last loaded sample.
+     */
+    private int loadedEndSample;
+
+    /**
+     * Reads and validates an input, keeping all its data in memory.
      *
      * @param input         cameras, points and samples to adjust.
      * @param configuration configuration of the adjustment.
@@ -178,7 +247,24 @@ final class BundleAdjustmentProblem {
      */
     BundleAdjustmentProblem(final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration)
             throws ReconstructionException {
+        this(input, configuration, false);
+    }
+
+    /**
+     * Reads and validates an input.
+     *
+     * @param input         cameras, points and samples to adjust.
+     * @param configuration configuration of the adjustment.
+     * @param byBlocks      true to keep only the data of one group, which requires the input to be read again when the
+     *                      data of another group is needed, false to keep all the data.
+     * @throws IllegalArgumentException if the input or the configuration are not valid for an adjustment.
+     * @throws ReconstructionException  if the input cannot be read.
+     */
+    BundleAdjustmentProblem(final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration,
+                            final boolean byBlocks) throws ReconstructionException {
+        this.input = input;
         this.configuration = configuration;
+        this.byBlocks = byBlocks;
         if (configuration.isSkewnessRefined()
                 && configuration.getIntrinsicsMode() != BundleAdjusterIntrinsicsMode.SHARED) {
             throw new IllegalArgumentException("skewness can only be refined with shared intrinsics");
@@ -188,32 +274,44 @@ final class BundleAdjustmentProblem {
         checkNumberOfViews(cameras);
         views = new AdjustedView[cameras.size()];
         heldViews = new boolean[views.length];
-        final var viewPositions = readViews(cameras);
+        viewPositions = readViews(cameras);
 
         final var numberOfGroups = input.getNumberOfGroups();
-        var numberOfPoints = 0;
-        var capacity = 0;
+        groupFirstPoints = new int[numberOfGroups + 1];
+        groupFirstSamples = new int[numberOfGroups + 1];
+        groupSizes = new int[numberOfGroups];
+        var pointCapacity = 0;
+        var sampleCapacity = 0;
         for (var group = 0; group < numberOfGroups; group++) {
-            numberOfPoints += input.getNumberOfPoints(group);
-            capacity += input.getNumberOfSamples(group);
+            final var groupPoints = input.getNumberOfPoints(group);
+            groupSizes[group] = input.getNumberOfSamples(group);
+            groupFirstPoints[group + 1] = groupFirstPoints[group] + groupPoints;
+            pointCapacity = byBlocks ? Math.max(pointCapacity, groupPoints) : pointCapacity + groupPoints;
+            sampleCapacity = byBlocks
+                    ? Math.max(sampleCapacity, groupSizes[group]) : sampleCapacity + groupSizes[group];
         }
+        final var numberOfPoints = groupFirstPoints[numberOfGroups];
         if (numberOfPoints == 0) {
             throw new IllegalArgumentException("there are no points");
         }
 
-        sourcePoints = new ReconstructedPoint3D[numberOfPoints];
+        sourcePoints = new ReconstructedPoint3D[pointCapacity];
         heldPoints = readHeldPoints(numberOfPoints);
         initialPoints = new InhomogeneousPoint3D[numberOfPoints];
         points = new InhomogeneousPoint3D[numberOfPoints];
         pointStarts = new int[numberOfPoints + 1];
-        samples = new Sample2D[capacity];
-        sampleViews = new int[capacity];
-        samplePoints = new int[capacity];
-        observations = new InhomogeneousPoint2D[capacity];
-        weights = new double[capacity];
-        readGroups(input, viewPositions);
+        samples = new Sample2D[sampleCapacity];
+        sampleViews = new int[sampleCapacity];
+        samplePoints = new int[sampleCapacity];
+        observations = new InhomogeneousPoint2D[sampleCapacity];
+        weights = new double[sampleCapacity];
+        readGroups();
 
-        checkEnoughCoordinates();
+        try {
+            checkEnoughCoordinates();
+        } catch (final UncheckedReconstructionException e) {
+            throw e.getCause();
+        }
     }
 
     /**
@@ -260,7 +358,7 @@ final class BundleAdjustmentProblem {
      * @return number of points.
      */
     int getNumberOfPoints() {
-        return sourcePoints.length;
+        return heldPoints.length;
     }
 
     /**
@@ -268,9 +366,14 @@ final class BundleAdjustmentProblem {
      *
      * @param point position of the point.
      * @return the input point.
+     * @throws IllegalArgumentException       if the group of the point has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the point has to be read and it cannot.
      */
     ReconstructedPoint3D getSourcePoint(final int point) {
-        return sourcePoints[point];
+        if (point < loadedFirstPoint || point >= loadedEndPoint) {
+            loadGroup(findGroup(groupFirstPoints, Objects.checkIndex(point, heldPoints.length)));
+        }
+        return sourcePoints[point - loadedFirstPoint];
     }
 
     /**
@@ -373,7 +476,7 @@ final class BundleAdjustmentProblem {
                 views[view].scaleCenter(around, factor);
             }
         }
-        for (var point = 0; point < sourcePoints.length; point++) {
+        for (var point = 0; point < points.length; point++) {
             if (!heldPoints[point] && !keptPoints[point]) {
                 for (var i = 0; i < POINT_SIZE; i++) {
                     final var origin = around.getInhomogeneousCoordinate(i);
@@ -382,6 +485,34 @@ final class BundleAdjustmentProblem {
                 }
             }
         }
+    }
+
+    /**
+     * Indicates whether only the data of one group is kept.
+     *
+     * @return true if the problem works by blocks.
+     */
+    boolean isByBlocks() {
+        return byBlocks;
+    }
+
+    /**
+     * Gets the number of groups of the input.
+     *
+     * @return number of groups.
+     */
+    int getNumberOfGroups() {
+        return groupSizes.length;
+    }
+
+    /**
+     * Gets the position of the first point of a group.
+     *
+     * @param group position of the group.
+     * @return position of its first point.
+     */
+    int getGroupFirstPoint(final int group) {
+        return groupFirstPoints[group];
     }
 
     /**
@@ -419,9 +550,12 @@ final class BundleAdjustmentProblem {
      *
      * @param sample position of the sample.
      * @return the input sample.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
      */
     Sample2D getSample(final int sample) {
-        return samples[sample];
+        final var index = load(sample);
+        return samples[index];
     }
 
     /**
@@ -429,9 +563,12 @@ final class BundleAdjustmentProblem {
      *
      * @param sample position of the sample.
      * @return position of its view.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
      */
     int getSampleView(final int sample) {
-        return sampleViews[sample];
+        final var index = load(sample);
+        return sampleViews[index];
     }
 
     /**
@@ -439,9 +576,12 @@ final class BundleAdjustmentProblem {
      *
      * @param sample position of the sample.
      * @return position of its point.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
      */
     int getSamplePoint(final int sample) {
-        return samplePoints[sample];
+        final var index = load(sample);
+        return samplePoints[index];
     }
 
     /**
@@ -449,9 +589,12 @@ final class BundleAdjustmentProblem {
      *
      * @param sample position of the sample.
      * @return a copy of its coordinates.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
      */
     Point2D getObservation(final int sample) {
-        return new InhomogeneousPoint2D(observations[sample]);
+        final var index = load(sample);
+        return new InhomogeneousPoint2D(observations[index]);
     }
 
     /**
@@ -459,9 +602,12 @@ final class BundleAdjustmentProblem {
      *
      * @param sample position of the sample.
      * @return its weight, greater than 0.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
      */
     double getWeight(final int sample) {
-        return weights[sample];
+        final var index = load(sample);
+        return weights[index];
     }
 
     /**
@@ -735,38 +881,115 @@ final class BundleAdjustmentProblem {
     }
 
     /**
-     * Reads the points and samples of all groups.
+     * Reads the points and samples of all groups for the first time.
      *
-     * @param input         input to read.
-     * @param viewPositions position of each view id.
      * @throws IllegalArgumentException if a group, a point or a sample is not valid.
      * @throws ReconstructionException  if a group cannot be read.
      */
-    private void readGroups(final BundleAdjusterInput input, final Map<Integer, Integer> viewPositions)
-            throws ReconstructionException {
-        final var numberOfGroups = input.getNumberOfGroups();
+    private void readGroups() throws ReconstructionException {
         var point = 0;
-        for (var group = 0; group < numberOfGroups; group++) {
-            final var data = input.read(group);
-            if (data == null || data.points().size() != input.getNumberOfPoints(group)
-                    || data.samples().stream().mapToInt(List::size).sum() != input.getNumberOfSamples(group)) {
-                throw new IllegalArgumentException(
-                        "group " + group + " does not have the declared number of points and samples");
+        for (var group = 0; group < groupSizes.length; group++) {
+            final var data = readGroup(group);
+            groupFirstSamples[group] = numberOfSamples;
+            if (byBlocks) {
+                loadedFirstPoint = point;
+                loadedFirstSample = numberOfSamples;
             }
 
             for (var i = 0; i < data.points().size(); i++) {
                 readPoint(point, data.points().get(i));
                 for (final var sample : data.samples().get(i)) {
-                    readSample(point, sample, viewPositions);
+                    if (readSample(numberOfSamples, point, sample)) {
+                        numberOfSamples++;
+                    }
                 }
                 point++;
                 pointStarts[point] = numberOfSamples;
             }
         }
+        groupFirstSamples[groupSizes.length] = numberOfSamples;
+        loadedEndPoint = point;
+        loadedEndSample = numberOfSamples;
     }
 
     /**
-     * Reads a point.
+     * Reads a group of the input, and checks that it has the declared number of points and samples.
+     *
+     * @param group position of the group.
+     * @return the data of the group.
+     * @throws IllegalArgumentException if the group does not have the declared sizes.
+     * @throws ReconstructionException  if the group cannot be read.
+     */
+    private BundleAdjusterPointGroup readGroup(final int group) throws ReconstructionException {
+        final var data = input.read(group);
+        if (data == null || data.points().size() != groupFirstPoints[group + 1] - groupFirstPoints[group]
+                || data.samples().stream().mapToInt(List::size).sum() != groupSizes[group]) {
+            throw new IllegalArgumentException(
+                    GROUP + group + " does not have the declared number of points and samples");
+        }
+        return data;
+    }
+
+    /**
+     * Loads the points and samples of a group again, replacing those of the group that was loaded.
+     *
+     * @param group position of the group.
+     * @throws IllegalArgumentException       if the group is not valid or has changed.
+     * @throws UncheckedReconstructionException if the group cannot be read.
+     */
+    private void loadGroup(final int group) {
+        // nothing is loaded until the whole group has been read
+        loadedFirstPoint = 0;
+        loadedEndPoint = 0;
+        loadedFirstSample = 0;
+        loadedEndSample = 0;
+
+        final BundleAdjusterPointGroup data;
+        try {
+            data = readGroup(group);
+        } catch (final ReconstructionException e) {
+            throw new UncheckedReconstructionException(e);
+        }
+
+        final var firstPoint = groupFirstPoints[group];
+        final var firstSample = groupFirstSamples[group];
+        loadedFirstSample = firstSample;
+        for (var i = 0; i < data.points().size(); i++) {
+            final var point = firstPoint + i;
+            sourcePoints[i] = data.points().get(i);
+            var next = pointStarts[point];
+            for (final var sample : data.samples().get(i)) {
+                // there is room for all the declared samples, even if more than before have positive weight
+                if (readSample(next, point, sample)) {
+                    next++;
+                }
+            }
+            if (next != pointStarts[point + 1]) {
+                throw new IllegalArgumentException(GROUP + group + " has changed since it was first read");
+            }
+        }
+        loadedFirstPoint = firstPoint;
+        loadedEndPoint = groupFirstPoints[group + 1];
+        loadedEndSample = groupFirstSamples[group + 1];
+    }
+
+    /**
+     * Makes sure that a sample is loaded.
+     *
+     * @param sample position of the sample.
+     * @return position of the sample in the arrays of the loaded samples.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
+     */
+    private int load(final int sample) {
+        if (sample < loadedFirstSample || sample >= loadedEndSample) {
+            loadGroup(findGroup(groupFirstSamples, Objects.checkIndex(sample, numberOfSamples)));
+        }
+        return sample - loadedFirstSample;
+    }
+
+    /**
+     * Reads a point for the first time.
      *
      * @param position position of the point.
      * @param source   input point.
@@ -778,7 +1001,7 @@ final class BundleAdjustmentProblem {
             throw new IllegalArgumentException("point " + position + " has no coordinates");
         }
 
-        sourcePoints[position] = source;
+        sourcePoints[position - loadedFirstPoint] = source;
         initialPoints[position] = new InhomogeneousPoint3D(point.getInhomX(), point.getInhomY(), point.getInhomZ());
         points[position] = new InhomogeneousPoint3D(initialPoints[position]);
     }
@@ -786,12 +1009,13 @@ final class BundleAdjustmentProblem {
     /**
      * Reads a sample, which is kept only if its weight is positive.
      *
-     * @param point         position of its point.
-     * @param sample        input sample.
-     * @param viewPositions position of each view id.
+     * @param position position that the sample has if it is kept.
+     * @param point    position of its point.
+     * @param sample   input sample.
+     * @return true if the sample has been kept.
      * @throws IllegalArgumentException if its view is unknown, or its coordinates or weight are not valid.
      */
-    private void readSample(final int point, final Sample2D sample, final Map<Integer, Integer> viewPositions) {
+    private boolean readSample(final int position, final int point, final Sample2D sample) {
         final var view = viewPositions.get(sample.getViewId());
         if (view == null) {
             throw new IllegalArgumentException("sample of an unknown view: " + sample.getViewId());
@@ -806,15 +1030,16 @@ final class BundleAdjustmentProblem {
             throw new IllegalArgumentException("sample with a negative or non-finite weight: " + weight);
         }
 
-        if (weight > 0.0) {
-            samples[numberOfSamples] = sample;
-            sampleViews[numberOfSamples] = view;
-            samplePoints[numberOfSamples] = point;
-            observations[numberOfSamples] =
-                    new InhomogeneousPoint2D(coordinates.getInhomX(), coordinates.getInhomY());
-            weights[numberOfSamples] = weight;
-            numberOfSamples++;
+        if (weight <= 0.0) {
+            return false;
         }
+        final var index = position - loadedFirstSample;
+        samples[index] = sample;
+        sampleViews[index] = view;
+        samplePoints[index] = point;
+        observations[index] = new InhomogeneousPoint2D(coordinates.getInhomX(), coordinates.getInhomY());
+        weights[index] = weight;
+        return true;
     }
 
     /**
@@ -826,9 +1051,9 @@ final class BundleAdjustmentProblem {
      * @throws IllegalArgumentException if there are not more coordinates than parameters.
      */
     private void checkEnoughCoordinates() {
-        final var countedPoints = new boolean[sourcePoints.length];
+        final var countedPoints = new boolean[heldPoints.length];
         var numberOfPoints = 0;
-        for (var point = 0; point < sourcePoints.length; point++) {
+        for (var point = 0; point < heldPoints.length; point++) {
             final var count = getEndSample(point) - getFirstSample(point);
             final var minimum = heldPoints[point] ? MIN_SAMPLES_PER_HELD_POINT : MIN_SAMPLES_PER_POINT;
             if (count >= minimum && !isUndetermined(point)) {
@@ -851,7 +1076,7 @@ final class BundleAdjustmentProblem {
 
         var coordinates = 0;
         for (var sample = 0; sample < numberOfSamples; sample++) {
-            if (countedViews[sampleViews[sample]] && countedPoints[samplePoints[sample]]) {
+            if (countedViews[getSampleView(sample)] && countedPoints[getSamplePoint(sample)]) {
                 coordinates += SAMPLE_SIZE;
             }
         }
@@ -899,8 +1124,8 @@ final class BundleAdjustmentProblem {
         Arrays.fill(lastPoints, -1);
         // samples of a point are contiguous, so remembering the last one counted is enough to count different points
         for (var sample = 0; sample < numberOfSamples; sample++) {
-            final var view = sampleViews[sample];
-            final var point = samplePoints[sample];
+            final var view = getSampleView(sample);
+            final var point = getSamplePoint(sample);
             if (countedPoints[point] && lastPoints[view] != point) {
                 lastPoints[view] = point;
                 counts[view]++;
@@ -941,7 +1166,7 @@ final class BundleAdjustmentProblem {
         var sum = 0.0;
         for (var sample = 0; sample < numberOfSamples; sample++) {
             if (selected[sample]) {
-                sum += weights[sample] * squaredDistance(sample, initial);
+                sum += getWeight(sample) * squaredDistance(sample, initial);
             }
         }
         return sum;
@@ -956,15 +1181,19 @@ final class BundleAdjustmentProblem {
      */
     private double error(final boolean[] selected, final boolean initial) {
         var sumOfWeights = 0.0;
+        var sum = 0.0;
+        // both sums are computed at once, so that samples are gone through only once
         for (var sample = 0; sample < numberOfSamples; sample++) {
             if (selected[sample]) {
-                sumOfWeights += weights[sample];
+                final var weight = getWeight(sample);
+                sumOfWeights += weight;
+                sum += weight * squaredDistance(sample, initial);
             }
         }
         if (sumOfWeights == 0.0) {
             return 0.0;
         }
-        return Math.sqrt(sumOfSquares(selected, initial) / (SAMPLE_SIZE * sumOfWeights));
+        return Math.sqrt(sum / (SAMPLE_SIZE * sumOfWeights));
     }
 
     /**
@@ -975,18 +1204,19 @@ final class BundleAdjustmentProblem {
      * @return the squared distance, or positive infinity if the projection is not finite.
      */
     private double squaredDistance(final int sample, final boolean initial) {
-        final var view = views[sampleViews[sample]];
+        final var index = load(sample);
+        final var view = views[sampleViews[index]];
         final boolean finite;
         if (initial) {
-            finite = view.projectInitial(initialPoints[samplePoints[sample]], projection);
+            finite = view.projectInitial(initialPoints[samplePoints[index]], projection);
         } else {
-            finite = view.project(points[samplePoints[sample]], projection);
+            finite = view.project(points[samplePoints[index]], projection);
         }
         if (!finite) {
             return Double.POSITIVE_INFINITY;
         }
 
-        return projection.sqrDistanceTo(observations[sample]);
+        return projection.sqrDistanceTo(observations[index]);
     }
 
     /**
@@ -1001,5 +1231,57 @@ final class BundleAdjustmentProblem {
         final var scale = Math.max(1.0,
                 Math.max(centreBuffer.distanceTo(worldOrigin), position.distanceTo(worldOrigin)));
         return centreBuffer.distanceTo(position) <= SAME_POSITION_TOLERANCE * scale;
+    }
+
+    /**
+     * Finds the group of an element.
+     *
+     * @param starts   position of the first element of each group, followed by the number of elements.
+     * @param position position of the element, which must exist.
+     * @return position of the last group that does not start after the element.
+     */
+    private static int findGroup(final int[] starts, final int position) {
+        var low = 0;
+        var high = starts.length - 2;
+        while (low < high) {
+            final var middle = (low + high + 1) >>> 1;
+            if (starts[middle] <= position) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+        return low;
+    }
+
+    /**
+     * A {@link ReconstructionException} of the input found while reading it from a method that cannot throw it.
+     */
+    static final class UncheckedReconstructionException extends RuntimeException {
+
+        /**
+         * Exception of the input.
+         */
+        private final ReconstructionException exception;
+
+        /**
+         * Constructor.
+         *
+         * @param exception exception of the input.
+         */
+        private UncheckedReconstructionException(final ReconstructionException exception) {
+            super(exception);
+            this.exception = exception;
+        }
+
+        /**
+         * Gets the exception of the input.
+         *
+         * @return the exception of the input.
+         */
+        @Override
+        public synchronized ReconstructionException getCause() {
+            return exception;
+        }
     }
 }

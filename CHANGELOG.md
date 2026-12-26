@@ -57,6 +57,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added `Sample2D.getPointId()`/`setPointId(String)` and `Sample2D.isInlier()`/`setInlier(boolean)` (#74).
 - Added `BundleAdjusterConfiguration.copy()` and a public constructor of `BundleAdjusterResult`, so that callers can
   write their own adjuster (#74).
+- Added `CameraStorage`, `PointStorage` and `SampleStorage`, which `ReconstructionStorage` now extends, one for each
+  kind of data, so that a caller can implement only one of them, and `CompositeReconstructionStorage`, which builds a
+  `ReconstructionStorage` out of one of each. `PointStorage.getMaxPointsInMemory()` and
+  `SampleStorage.getMaxSamplesInMemory()` (`Integer.MAX_VALUE` by default) tell how much data a storage keeps in
+  memory (#75).
+- Added `TemporaryFileReconstructionStorage` and `TemporaryFileReconstructionStorageConfiguration`, which keep cameras,
+  points and samples, each on its own choice, in temporary files that are deleted when the storage is closed, or when
+  the virtual machine ends normally. All data is kept in memory by default (#75).
+- Added `TemporaryFileBundleAdjuster`, a `BundleAdjuster` that reads points and samples in blocks (#75).
+- Added constructors with a storage and no adjuster to `SparseReconstructor` and `KnownBaselineSparseReconstructor`,
+  which use `TemporaryFileBundleAdjuster` when the storage limits the points or samples kept in memory, and
+  `InMemoryBundleAdjuster` otherwise (#75).
 
 ### Changed
 
