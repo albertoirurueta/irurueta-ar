@@ -26,6 +26,7 @@ import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 /**
  * Triangulates a 3D point from its samples on several views, and decides which samples and points are inliers,
@@ -57,6 +58,11 @@ final class PointEstimation {
      * Triangulates a point. The robust method of the configuration for points is used, or the non-robust triangulator
      * when it is null.
      *
+     * <p>
+     * The non-robust triangulator cannot tell wrong samples apart, so it only uses the samples currently marked as
+     * inliers when there are 2 or more of them. A robust method uses all samples, so that a sample marked as outlier
+     * can be recovered.
+     *
      * @param samples samples of the point.
      * @param cameras camera of each sample.
      * @return the triangulated point, or null if there are fewer than 2 samples, the triangulation fails or its
@@ -68,11 +74,22 @@ final class PointEstimation {
         }
 
         try {
-            final var points = samples.stream().map(Sample2D::getPoint).toList();
             final var method = configuration.getRobustPointTriangulatorMethod();
-            final var point = method != null
-                    ? triangulateRobust(method, samples, points, cameras)
-                    : triangulateNonRobust(points, cameras);
+            if (method != null) {
+                final var points = samples.stream().map(Sample2D::getPoint).toList();
+                final var point = triangulateRobust(method, samples, points, cameras);
+                return isFinite(point) ? point : null;
+            }
+
+            final var inliers = IntStream.range(0, samples.size())
+                    .filter(i -> samples.get(i).isInlier())
+                    .boxed()
+                    .toList();
+            final var used = inliers.size() >= SinglePoint3DTriangulator.MIN_REQUIRED_VIEWS
+                    ? inliers : IntStream.range(0, samples.size()).boxed().toList();
+            final var point = triangulateNonRobust(
+                    used.stream().map(i -> samples.get(i).getPoint()).toList(),
+                    used.stream().map(cameras::get).toList());
             return isFinite(point) ? point : null;
 
         } catch (final LockedException | NotReadyException | RobustEstimatorException | Point3DTriangulationException

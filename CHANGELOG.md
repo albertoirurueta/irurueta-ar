@@ -51,8 +51,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   constructors, and `getStorage()` and `getBundleAdjuster()` return them (#74).
 - Added optional local and final bundle adjustments to those re-constructors, both disabled by default:
   `setLocalAdjustmentEnabled(boolean)`, `setLocalAdjustmentViews(int)` (5 views by default, at least 2) and
-  `setFinalAdjustmentEnabled(boolean)` in their configurations, and the `default` listener method
-  `onReconstructionAdjusted`, called when an adjustment changes something (#74).
+  `setFinalAdjustmentEnabled(boolean)` in their configurations, and the `default` listener methods
+  `onReconstructionAdjusted`, called when an adjustment changes something, and `onReconstructionAdjustmentFailed`,
+  called when an adjustment cannot be run or gives a result that cannot be used (#74).
 - Added `Sample2D.getPointId()`/`setPointId(String)` and `Sample2D.isInlier()`/`setInlier(boolean)` (#74).
 - Added `BundleAdjusterConfiguration.copy()` and a public constructor of `BundleAdjusterResult`, so that callers can
   write their own adjuster (#74).
@@ -151,11 +152,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   3 px (seeds 0 to 19), between 28% and 73% of the correct samples were marked without it (#74).
 - Breaking: the `previousViewId` given to `onRequestSamples` is the id of the last accepted view (#74).
 - Breaking: points are triangulated with `getRobustPointTriangulatorMethod()` (PROMedS by default, `null` for the
-  non-robust triangulator) instead of the robust method of the additional cameras (#74).
+  non-robust triangulator) instead of the robust method of the additional cameras. The non-robust triangulator leaves
+  out the samples already marked as outliers when 2 or more inliers remain (#74).
 - Breaking: finished, cancelled and failed are final states. `processOneView()` returns false and notifies nothing until
   `reset()` is called, and exactly one of `onFinish`, `onCancel` and `onFail` is called for each process. `reset()` also
-  empties the storage. A runtime exception of a listener, of the storage or of a step of the process makes it fail
-  (#74).
+  empties the storage. A runtime exception of a listener, of the storage or of a step of the process makes it fail, and
+  `getFailureCause()` returns it (#74).
 - Breaking: with EPnP and no intrinsic parameters for the additional cameras, the view is rejected (#74).
 - A point that cannot be triangulated is skipped instead of stopping the process, and a view whose camera cannot be
   estimated is rejected, so that the next one can be processed (#74).

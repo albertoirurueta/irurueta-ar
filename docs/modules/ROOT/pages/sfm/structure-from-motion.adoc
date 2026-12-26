@@ -152,7 +152,7 @@ flowchart LR
 The process ends with exactly one call to `onFinish`, `onCancel` or `onFail`. All three are final states:
 `processOneView()` returns `false` and notifies nothing until `reset()` is called, which also empties the storage.
 `cancel()` also cancels an adjustment that is running, and that adjustment changes nothing. A `RuntimeException` thrown
-by the storage, by your listener or by a step of the process makes it fail.
+by the storage, by your listener or by a step of the process makes it fail, and `getFailureCause()` returns it.
 
 === Reading the reconstruction
 
@@ -174,6 +174,8 @@ The results can be read while views are added, and after the process finishes, i
 |`getPointSamples(pointId)`
 |Samples of a point, outliers included, in ascending order of view id.
 |===
+
+The id of a point that was joined into another one is still accepted by these getters, and gives the remaining point.
 
 Returned objects must not be modified. Only the metric reconstruction is stored: the Euclidean one is computed from it
 with the current scale, so both always agree. `SparseReconstructor` uses a scale of 1, and
@@ -206,7 +208,9 @@ one that cannot be triangulated again keeps its coordinates and gains the sample
 `Sample2D.isInlier()` is `false` when the reprojection error of the sample exceeds `pointTriangulatorThreshold`.
 `ReconstructedPoint3D.isInlier()` is `false` when the point has fewer than 2 inlier samples, or is behind a camera that
 sees it. Outlier points are not used to estimate the next camera, and adjustments only use inlier samples of inlier
-points. Marks are evaluated again after each adjustment, so a sample can be recovered.
+points. Marks are evaluated again after each adjustment, so a sample can be recovered. When a point is triangulated
+again, a robust method uses all its samples, while the non-robust triangulator leaves out those marked as outliers if 2
+or more inliers remain.
 
 The points of the first pair are an exception: they keep the validity marks of the initial cameras estimator, and their
 samples are only marked by reprojection error once a later view extends the point or an adjustment marks it again.
@@ -224,7 +228,8 @@ Both are disabled by default. `setLocalAdjustmentEnabled(true)` refines the last
 `setFinalAdjustmentEnabled(true)` refines everything before `onFinish`. See
 xref:sfm/bundle-adjustment.adoc#_adjustment_during_a_reconstruction[what each one refines and holds]. When something
 changes, `onReconstructionAdjusted` gives the ids of the views and points that changed. An adjustment that fails, or
-does not reduce the error, changes nothing and the process goes on.
+does not reduce the error, changes nothing and the process goes on. When it fails, because the adjuster throws or gives
+a result that cannot be used, `onReconstructionAdjustmentFailed` is called.
 
 Adjusting lowers the typical drift, but not that of every sequence. The figure shows the error of the camera centres,
 after aligning them with the true ones, in test sequences of 20 views with 0.5 px of noise. Over seeds 0 to 19 the

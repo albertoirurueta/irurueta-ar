@@ -367,7 +367,7 @@ class SparseReconstructorManyViewsTest {
                 .getSample(SPLIT_VIEW, SPLIT_POINT + SECOND_TRACK_SUFFIX).getPointId());
         assertEquals(IntStream.range(0, LONG_TRACK).boxed().toList(),
                 reconstructor.getPointSamples(oldest).stream().map(Sample2D::getViewId).toList());
-        assertNull(reconstructor.getMetricPoints(List.of(joined)).getFirst());
+        assertNull(reconstructor.getStorage().getPoints(List.of(joined)).getFirst());
 
         assertNotEquals(keptIds.getFirst(), keptIds.getLast());
         assertEquals(LONG_TRACK, reconstructor.getPointSamples(keptIds.getFirst()).size());
@@ -376,6 +376,33 @@ class SparseReconstructorManyViewsTest {
         assertEquals(keptIds.getLast(), pointId(reconstructor, 0, SECOND_KEPT_POINT));
 
         assertNull(unknownPointIds.getFirst());
+    }
+
+    /**
+     * The id of a point that was joined into another one gives that other point and its samples.
+     */
+    @Test
+    void getPointSamples_whenPointWasJoined_givesRemainingPoint() {
+        final var scene = SequenceScene.builder().views(VIEWS).viewsPerPoint(LONG_TRACK).build();
+        final var listener = listener(scene);
+        supplySplitTrack(listener, scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+        final var splitIds = new ArrayList<String>();
+
+        while (reconstructor.processOneView()) {
+            if (reconstructor.getViewCount() - 1 == CONFLICT_VIEW && splitIds.isEmpty()) {
+                splitIds.add(pointId(reconstructor, 0, SPLIT_POINT));
+                splitIds.add(reconstructor.getStorage()
+                        .getSample(SPLIT_VIEW, SPLIT_POINT + SECOND_TRACK_SUFFIX).getPointId());
+            }
+        }
+
+        final var oldest = splitIds.getFirst();
+        final var joined = splitIds.getLast();
+        assertNotEquals(oldest, joined);
+        assertEquals(oldest, reconstructor.getMetricPoints(List.of(joined)).getFirst().getId());
+        assertEquals(oldest, reconstructor.getEuclideanPoints(List.of(joined)).getFirst().getId());
+        assertEquals(LONG_TRACK, reconstructor.getPointSamples(joined).size());
     }
 
     /**
@@ -598,6 +625,32 @@ class SparseReconstructorManyViewsTest {
         verify(adjuster).adjust(any());
         verify(failedListener, times(1)).onFail(failed);
         verify(failedListener, never()).onFinish(any());
+    }
+
+    /**
+     * An adjuster that fails is notified to the listener for the local and for the final adjustment.
+     *
+     * @throws LockedException         never thrown.
+     * @throws ReconstructionException never thrown.
+     */
+    @Test
+    void start_whenAdjusterFails_notifiesFailedAdjustments() throws LockedException, ReconstructionException {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var failingAdjuster = adjusterMock(input -> {
+            throw new IllegalStateException();
+        });
+        final var listener = listener(scene);
+        final var configuration = configuration(scene)
+                .setLocalAdjustmentEnabled(true)
+                .setFinalAdjustmentEnabled(true);
+        final var reconstructor = new SparseReconstructor(configuration, listener,
+                new InMemoryReconstructionStorage(), failingAdjuster);
+
+        reconstructor.start();
+
+        verify(listener, atLeastOnce()).onReconstructionAdjustmentFailed(reconstructor, false);
+        verify(listener).onReconstructionAdjustmentFailed(reconstructor, true);
+        verify(listener).onFinish(reconstructor);
     }
 
     /**

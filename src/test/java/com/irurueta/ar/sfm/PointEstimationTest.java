@@ -129,6 +129,33 @@ class PointEstimationTest {
     }
 
     /**
+     * Without robust method, a sample already marked as outlier is left out of the triangulation.
+     */
+    @Test
+    void triangulate_whenNullMethodAndSampleMarkedAsOutlier_ignoresIt() {
+        final var samples = samples();
+        displace(samples.get(DISPLACED));
+        samples.get(DISPLACED).setInlier(false);
+
+        final var result = estimation(null).triangulate(samples, SCENE.getTrueCameras());
+
+        assertPoint(result);
+    }
+
+    /**
+     * Without robust method, all samples are used when fewer than 2 of them are marked as inliers.
+     */
+    @Test
+    void triangulate_whenNullMethodAndOneInlierSample_usesAllSamples() {
+        final var samples = samples();
+        samples.stream().skip(1).forEach(sample -> sample.setInlier(false));
+
+        final var result = estimation(null).triangulate(samples, SCENE.getTrueCameras());
+
+        assertPoint(result);
+    }
+
+    /**
      * A point is not triangulated from a single sample.
      */
     @Test

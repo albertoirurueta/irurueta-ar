@@ -194,7 +194,14 @@ final class ReconstructionAdjustment {
         if (failure != null) {
             throw failure;
         }
-        if (cancellation.getAsBoolean() || !isAccepted(result, viewIds.size(), pointIds.size())) {
+        if (cancellation.getAsBoolean()) {
+            return Changes.NONE;
+        }
+        if (!isUsable(result, viewIds.size(), pointIds.size())) {
+            return Changes.FAILED;
+        }
+        // a NaN error is not an improvement
+        if (!(result.getFinalError() < result.getInitialError())) {
             return Changes.NONE;
         }
 
@@ -203,7 +210,7 @@ final class ReconstructionAdjustment {
         changedPointIds.addAll(reconstruction.reclassify(viewIds.stream()
                 .filter(viewId -> !configuration.getHeldViewIds().contains(viewId))
                 .toList()));
-        return new Changes(changedViewIds, List.copyOf(changedPointIds));
+        return new Changes(changedViewIds, List.copyOf(changedPointIds), false);
     }
 
     /**
@@ -303,17 +310,16 @@ final class ReconstructionAdjustment {
     }
 
     /**
-     * Indicates whether a result can be stored.
+     * Indicates whether an adjustment has given a result that could be stored.
      *
      * @param result         result of an adjustment, or null if it failed.
      * @param numberOfViews  number of views taking part.
      * @param numberOfPoints number of points taking part.
-     * @return true if the result has all cameras and points with finite values and it reduces the error.
+     * @return true if the result has all cameras and points with finite values.
      */
-    private static boolean isAccepted(
+    private static boolean isUsable(
             final BundleAdjusterResult result, final int numberOfViews, final int numberOfPoints) {
-        // a NaN error is not an improvement
-        return result != null && result.getFinalError() < result.getInitialError()
+        return result != null
                 && result.getCameras().size() == numberOfViews
                 && result.getPoints().size() == numberOfPoints
                 && result.getCameras().stream().allMatch(ReconstructionAdjustment::isValid)
@@ -382,13 +388,20 @@ final class ReconstructionAdjustment {
      *
      * @param viewIds  ids of the views whose camera has changed.
      * @param pointIds ids of the points whose coordinates or mark, or the mark of any of their samples, have changed.
+     * @param failed   true if the adjustment could not be run or its result cannot be used, in which case nothing has
+     *                 changed.
      */
-    record Changes(List<Integer> viewIds, List<String> pointIds) {
+    record Changes(List<Integer> viewIds, List<String> pointIds, boolean failed) {
 
         /**
          * Nothing has changed.
          */
-        static final Changes NONE = new Changes(List.of(), List.of());
+        static final Changes NONE = new Changes(List.of(), List.of(), false);
+
+        /**
+         * Nothing has changed because the adjustment could not be run or its result cannot be used.
+         */
+        static final Changes FAILED = new Changes(List.of(), List.of(), true);
 
         /**
          * Copies the lists.

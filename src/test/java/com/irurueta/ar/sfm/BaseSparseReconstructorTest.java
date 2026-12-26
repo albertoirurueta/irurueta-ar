@@ -68,6 +68,11 @@ class BaseSparseReconstructorTest {
     private static final int CURRENT_SAMPLES_ARGUMENT = 4;
 
     /**
+     * Position of the samples of the last accepted view among the arguments of the request of matches.
+     */
+    private static final int PREVIOUS_SAMPLES_ARGUMENT = 1;
+
+    /**
      * Number of samples enough to estimate a fundamental matrix.
      */
     private static final int ENOUGH_SAMPLES = 10;
@@ -319,6 +324,23 @@ class BaseSparseReconstructorTest {
         assertFalse(reconstructor.isFinished());
         verify(listener).onFail(reconstructor);
         verify(listener, never()).onFinish(reconstructor);
+    }
+
+    /**
+     * The exception that makes the process fail is kept until the reconstructor is reset.
+     */
+    @Test
+    void getFailureCause_whenListenerThrows_returnsExceptionUntilReset() {
+        final var reconstructor = createReconstructor();
+        final var exception = new IllegalStateException();
+        when(listener.hasMoreViewsAvailable(reconstructor)).thenThrow(exception);
+        assertNull(reconstructor.getFailureCause());
+
+        reconstructor.processOneView();
+
+        assertSame(exception, reconstructor.getFailureCause());
+        reconstructor.reset();
+        assertNull(reconstructor.getFailureCause());
     }
 
     /**
@@ -603,6 +625,75 @@ class BaseSparseReconstructorTest {
         assertDoesNotThrow(() -> defaultListener.onReconstructionAdjusted(reconstructor, true, List.of(), List.of()));
 
         verifyNoInteractions(reconstructor);
+    }
+
+    /**
+     * Listeners that do not use adjustments need not implement the notification of a failed one, which does nothing by
+     * default.
+     */
+    @Test
+    void onReconstructionAdjustmentFailed_whenNotImplemented_doesNothing() {
+        final var defaultListener = mock(BaseSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BaseSparseReconstructor.class);
+
+        assertDoesNotThrow(() -> defaultListener.onReconstructionAdjustmentFailed(reconstructor, true));
+
+        verifyNoInteractions(reconstructor);
+    }
+
+    /**
+     * Matches that name a point only by its id still give the pairs of samples needed to estimate the fundamental
+     * matrix, from which the intrinsic parameters of an additional camera are estimated.
+     */
+    @Test
+    void processOneView_whenMatchesNamePointsOnly_estimatesFundamentalMatrix() {
+        final var scene = sequence();
+        SequenceViews.configure(configuration, scene)
+                .setUseDAQForAdditionalCamerasIntrinics(true)
+                .setAdditionalCamerasIntrinsics(null);
+        final var reconstructor = createAccepting(configuration);
+        SequenceViews.supply(listener, scene);
+        supplyPointOnlyMatches(scene);
+        processViews(reconstructor, ADDITIONAL_VIEW);
+
+        try (final var estimation = mockStatic(AdditionalCameraEstimation.class, CALLS_REAL_METHODS)) {
+            estimation.when(() -> AdditionalCameraEstimation.estimateIntrinsicsDAQ(any(), any()))
+                    .thenReturn(scene.getIntrinsics());
+
+            reconstructor.processOneView();
+        }
+
+        assertEquals(ADDITIONAL_VIEW + 1, reconstructor.getViewCount());
+        verify(listener, times(ADDITIONAL_VIEW)).onFundamentalMatrixEstimated(eq(reconstructor), any());
+        assertEquals(ADDITIONAL_VIEW, reconstructor.getCurrentEstimatedFundamentalMatrix().getViewId2());
+    }
+
+    /**
+     * When the camera of a view cannot be estimated after its fundamental matrix, the view is rejected, the matrix is
+     * not notified and the one of the last accepted view remains.
+     */
+    @Test
+    void processOneView_whenCameraFailsAfterFundamentalMatrix_keepsPreviousMatrix() {
+        final var scene = sequence();
+        SequenceViews.configure(configuration, scene).setUseDAQForAdditionalCamerasIntrinics(true);
+        final var reconstructor = createAccepting(configuration);
+        SequenceViews.supply(listener, scene);
+        processViews(reconstructor, ADDITIONAL_VIEW);
+        final var matrix = reconstructor.getCurrentEstimatedFundamentalMatrix();
+
+        try (final var estimation = mockStatic(AdditionalCameraEstimation.class, CALLS_REAL_METHODS)) {
+            estimation.when(() -> AdditionalCameraEstimation.estimate(any(), anyList(), anyList(), any(), any()))
+                    .thenReturn(null);
+
+            reconstructor.processOneView();
+
+            estimation.verify(() -> AdditionalCameraEstimation.estimateIntrinsicsDAQ(any(), any()));
+        }
+
+        assertEquals(ADDITIONAL_VIEW, reconstructor.getViewCount());
+        assertSame(matrix, reconstructor.getCurrentEstimatedFundamentalMatrix());
+        verify(listener).onFundamentalMatrixEstimated(eq(reconstructor), any());
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(ADDITIONAL_VIEW), anyList(), anyList());
     }
 
     /**
@@ -1008,6 +1099,42 @@ class BaseSparseReconstructorTest {
                     match.setViewIds(viewIds);
                     matches.add(match);
                 });
+            }
+            return null;
+        }).when(listener).onRequestMatches(any(), anyList(), anyList(), anyList(), anyInt(), anyInt(), anyList());
+    }
+
+    /**
+     * Makes the listener, which must already supply a scene, match additional views by naming only the reconstructed
+     * point of each sample, without any earlier sample.
+     *
+     * @param scene scene being supplied.
+     */
+    private void supplyPointOnlyMatches(final SequenceScene scene) {
+        lenient().doAnswer(invocation -> {
+            final var view = invocation.<Integer>getArgument(MATCHES_VIEW_ARGUMENT);
+            final var matches = invocation.<List<MatchedSamples>>getArgument(MATCHES_ARGUMENT);
+            if (view < ADDITIONAL_VIEW) {
+                matches.addAll(scene.createMatches(view));
+                return null;
+            }
+
+            final var previous = invocation.<List<Sample2D>>getArgument(PREVIOUS_SAMPLES_ARGUMENT);
+            final var pointIds = new LinkedHashMap<String, String>();
+            previous.stream().filter(sample -> sample.getPointId() != null)
+                    .forEach(sample -> pointIds.put(sample.getId(), sample.getPointId()));
+            for (final var sample : scene.createViewSamples(view)) {
+                final var pointId = pointIds.get(sample.getId());
+                if (pointId == null) {
+                    continue;
+                }
+                final var point = new ReconstructedPoint3D();
+                point.setId(pointId);
+                final var match = new MatchedSamples();
+                match.setSamples(new Sample2D[]{sample});
+                match.setViewIds(new int[]{view});
+                match.setReconstructedPoint(point);
+                matches.add(match);
             }
             return null;
         }).when(listener).onRequestMatches(any(), anyList(), anyList(), anyList(), anyInt(), anyInt(), anyList());

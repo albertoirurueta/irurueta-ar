@@ -164,6 +164,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     private boolean ended;
 
     /**
+     * Exception that made the process fail, if any.
+     */
+    private RuntimeException failureCause;
+
+    /**
      * Constructor using a storage in memory and an adjuster in memory.
      *
      * @param configuration configuration for this re-constructor.
@@ -386,14 +391,14 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     /**
      * Gets reconstructed points in a metric stratum (i.e. up to scale). Returned objects must not be modified.
      *
-     * @param ids ids of the points.
+     * @param ids ids of the points. The id of a point that was joined into another one gives that other point.
      * @return the metric point of each id, or null for unknown ids.
      * @throws NullPointerException           if ids are not provided.
      * @throws ReconstructionStorageException if the storage fails.
      */
     public List<ReconstructedPoint3D> getMetricPoints(final List<String> ids) {
         Objects.requireNonNull(ids);
-        return reconstruction.getStorage().getPoints(ids);
+        return reconstruction.getStorage().getPoints(ids.stream().map(reconstruction::resolvePointId).toList());
     }
 
     /**
@@ -410,7 +415,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     /**
      * Gets reconstructed points in a Euclidean stratum (i.e. with actual scale). Returned objects must not be modified.
      *
-     * @param ids ids of the points.
+     * @param ids ids of the points. The id of a point that was joined into another one gives that other point.
      * @return the Euclidean point of each id, or null for unknown ids.
      * @throws NullPointerException           if ids are not provided.
      * @throws ReconstructionStorageException if the storage fails.
@@ -422,14 +427,26 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     /**
      * Gets the samples of a point, outliers included. Returned objects must not be modified.
      *
-     * @param pointId id of a point.
+     * @param pointId id of a point. The id of a point that was joined into another one gives the samples of that other
+     *                point.
      * @return samples of the point in ascending order of view id, which is empty if the point is unknown.
      * @throws NullPointerException           if the id is not provided.
      * @throws ReconstructionStorageException if the storage fails.
      */
     public List<Sample2D> getPointSamples(final String pointId) {
         Objects.requireNonNull(pointId);
-        return reconstruction.getStorage().getPointSamples(List.of(pointId)).getFirst();
+        return reconstruction.getStorage().getPointSamples(List.of(reconstruction.resolvePointId(pointId)))
+                .getFirst();
+    }
+
+    /**
+     * Gets the exception that made the process fail.
+     *
+     * @return the runtime exception thrown by the listener, by the storage or by a step of the process that made it
+     * fail, or null if the process has not failed or failed without an exception.
+     */
+    public RuntimeException getFailureCause() {
+        return failureCause;
     }
 
     /**
@@ -459,6 +476,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             // a cancellation requested between two views ends the process
             step = isCancelled() ? Step.END : processStep();
         } catch (final RuntimeException e) {
+            // the cause is kept, so that the failure can be diagnosed
+            failureCause = e;
             step = Step.FAIL;
         } finally {
             processing = false;
@@ -537,6 +556,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
         resetState();
         ended = false;
+        failureCause = null;
 
         currentEstimatedFundamentalMatrix = null;
         currentMetricEstimatedCamera = previousMetricEstimatedCamera = null;
@@ -831,6 +851,9 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             return null;
         }
 
+        // the fundamental matrix of a view only becomes the current one when the view is accepted
+        final var previousFundamentalMatrix = currentEstimatedFundamentalMatrix;
+        var fundamentalMatrixEstimated = false;
         PinholeCameraIntrinsicParameters intrinsicParameters = null;
         if (configuration.getUseEPnPForAdditionalCamerasEstimation()) {
             // EPnP requires knowledge of camera intrinsics
@@ -842,8 +865,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                 if (!estimateAnyFundamentalMatrix(pairs, lastViewId(viewId), viewId, false)) {
                     return null;
                 }
-                //noinspection unchecked
-                listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
+                fundamentalMatrixEstimated = true;
 
                 // use fundamental matrix to estimate intrinsics using DIAC or DAQ
                 intrinsicParameters = configuration.getUseDIACForAdditionalCamerasIntrinsics()
@@ -860,8 +882,15 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         final var method = configuration.getAdditionalCamerasRobustEstimationMethod();
         final var qualityScores = method == RobustEstimatorMethod.PROSAC || method == RobustEstimatorMethod.PROMEDS
                 ? scores.stream().mapToDouble(Double::doubleValue).toArray() : null;
-        return AdditionalCameraEstimation.estimate(configuration, points3D, points2D, qualityScores,
+        final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D, qualityScores,
                 intrinsicParameters);
+        if (result == null) {
+            currentEstimatedFundamentalMatrix = previousFundamentalMatrix;
+        } else if (fundamentalMatrixEstimated) {
+            //noinspection unchecked
+            listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
+        }
+        return result;
     }
 
     /**
@@ -869,18 +898,22 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      *
      * @param validMatches matches that can be applied.
      * @param viewId       id of the new view.
-     * @return a match for each given one that has a sample on the last accepted view.
+     * @return a match for each given one that names a sample on the last accepted view, or a point having one.
      * @throws ReconstructionStorageException if the storage fails.
      */
     private List<MatchedSamples> createPairMatches(final List<ValidMatch> validMatches, final int viewId) {
         final var previousViewId = lastViewId(viewId);
         final var result = new ArrayList<MatchedSamples>();
         for (final var validMatch : validMatches) {
-            validMatch.resolution().earlierSamples().stream()
+            final var resolution = validMatch.resolution();
+            // a match can name a point only, whose samples are then used
+            Stream.concat(resolution.earlierSamples().stream(),
+                            reconstruction.getStorage().getPointSamples(resolution.pointIds()).stream()
+                                    .flatMap(List::stream))
                     .filter(sample -> sample.getViewId() == previousViewId)
                     .findFirst()
                     .ifPresent(sample -> result.add(createPairMatch(validMatch.match(), new Sample2D(sample),
-                            validMatch.resolution().newSample())));
+                            resolution.newSample())));
         }
         return result;
     }
@@ -970,6 +1003,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     private boolean adjust(final boolean finalAdjustment) {
         final var changes = finalAdjustment
                 ? adjustment.adjustAll() : adjustment.adjustLocal(configuration.getLocalAdjustmentViews());
+        if (changes.failed()) {
+            //noinspection unchecked
+            listener.onReconstructionAdjustmentFailed((R) this, finalAdjustment);
+        }
         if (changes.isEmpty()) {
             return true;
         }

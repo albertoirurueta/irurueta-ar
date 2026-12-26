@@ -262,7 +262,8 @@ references could change the scale, and restores your configuration afterwards. T
 
 Nothing is changed when the adjustment fails (for example `PER_VIEW` with fewer than 8 views), when it is cancelled,
 when the result has a different number of elements or non-finite values, or when the final error is not lower than the
-initial one. A failure of the storage always ends the process with `onFail`.
+initial one. In the first and third cases the listener gets `onReconstructionAdjustmentFailed`. A failure of the
+storage always ends the process with `onFail`.
 
 == Intrinsic parameters
 

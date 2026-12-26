@@ -208,6 +208,21 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
     }
 
     /**
+     * Called when a local or final bundle adjustment could not be run or gave a result that cannot be used, for
+     * example because the adjuster rejects its configuration for the views available. Cameras and points are kept as
+     * they were, and the reconstruction goes on. It is not called when the adjustment is cancelled, nor when it runs
+     * but does not reduce the error.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor   re-constructor raising this event.
+     * @param finalAdjustment true for the adjustment of the whole reconstruction, false for the one of the last views.
+     */
+    default void onReconstructionAdjustmentFailed(final R reconstructor, final boolean finalAdjustment) {
+        // listeners that do not use adjustments need not implement this method
+    }
+
+    /**
      * Called when reconstruction starts.
      *
      * @param reconstructor re-constructor raising this event.

@@ -441,6 +441,31 @@ class ReconstructionAdjustmentTest {
     }
 
     /**
+     * A failing adjuster is reported as a failed adjustment.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenAdjusterFails_reportsFailure() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        doThrow(new IllegalArgumentException()).when(adjuster).adjust(any());
+
+        final var changes = adjustment.adjustAll();
+
+        assertTrue(changes.failed());
+    }
+
+    /**
+     * Having nothing to change is not a failure, and a failure changes nothing.
+     */
+    @Test
+    void failed_whenNoneOrFailed_tellsThemApart() {
+        assertFalse(ReconstructionAdjustment.Changes.NONE.failed());
+        assertTrue(ReconstructionAdjustment.Changes.FAILED.failed());
+        assertTrue(ReconstructionAdjustment.Changes.FAILED.isEmpty());
+    }
+
+    /**
      * An adjuster that does not accept a configuration changes nothing.
      *
      * @throws Exception if the adjustment fails.
@@ -566,8 +591,8 @@ class ReconstructionAdjustmentTest {
      */
     @Test
     void isEmpty_whenOnlyViews_returnsFalse() {
-        assertFalse(new ReconstructionAdjustment.Changes(List.of(0), List.of()).isEmpty());
-        assertFalse(new ReconstructionAdjustment.Changes(List.of(), List.of("0")).isEmpty());
+        assertFalse(new ReconstructionAdjustment.Changes(List.of(0), List.of(), false).isEmpty());
+        assertFalse(new ReconstructionAdjustment.Changes(List.of(), List.of("0"), false).isEmpty());
         assertTrue(ReconstructionAdjustment.Changes.NONE.isEmpty());
     }
 
