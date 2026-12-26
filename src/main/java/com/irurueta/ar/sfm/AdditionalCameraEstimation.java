@@ -62,6 +62,11 @@ final class AdditionalCameraEstimation {
     private static final double MEDIAN_ERROR_FACTOR = 2.5;
 
     /**
+     * Number of parameters of the pose of a camera: 3 of its rotation and 3 of its centre.
+     */
+    private static final int POSE_PARAMETERS = 6;
+
+    /**
      * Identifier of the view whose camera is adjusted.
      */
     private static final int REFINED_VIEW_ID = 0;
@@ -83,8 +88,13 @@ final class AdditionalCameraEstimation {
      * The camera estimated with EPnP is also refined, keeping its intrinsic parameters, when the refinement of
      * additional cameras is enabled in the configuration and no value is suggested. In that case, when most of the
      * points are behind the camera estimated with EPnP, which makes it wrong, the refinement starts instead at the
-     * pose estimated with DLT, if that one has most of the points in front of it. The covariance is the one of the
-     * robust estimator, and there is none when the DLT pose is used.
+     * pose estimated with DLT, if that one has most of the points in front of it.
+     * <p>
+     * The covariance always describes the returned camera. When the camera of the robust estimator is returned as it
+     * is, the covariance is the one of that estimator. When the camera has been refined or comes from the DLT pose, and
+     * the configuration keeps the covariance of additional cameras, it is the 6 x 6 covariance of the pose that the
+     * adjustment gives, with the order described in {@link BundleAdjusterResult}: 3 rotation increments followed by the
+     * 3 coordinates of the camera centre. It is null when that covariance cannot be computed.
      *
      * @param configuration       configuration of the re-constructor.
      * @param points3D            reconstructed 3D points.
@@ -122,14 +132,19 @@ final class AdditionalCameraEstimation {
             }
 
             // refinement cannot move a camera that has the points behind it to the right pose, so another start is
-            // needed
+            // needed. This works around https://github.com/albertoirurueta/irurueta-geometry/issues/166, and can be
+            // removed once the robust EPnP estimator no longer returns such cameras.
             final var alternative = isMostlyInFront(camera, points3D) ? null
                     : estimateWithDLT(configuration, points3D, points2D, qualityScores, intrinsicParameters);
             final var refined = refine(configuration, alternative != null ? alternative : camera, points3D,
                     points2D);
 
-            // the adjuster gives no covariance, so the one of the estimator is kept
-            return new Result(refined, alternative != null ? null : cameraEstimator.getCovariance());
+            // the covariance of the estimator only describes its own camera
+            if (refined == camera) {
+                return new Result(camera, cameraEstimator.getCovariance());
+            }
+            return new Result(refined, configuration.isAdditionalCamerasCovarianceKept()
+                    ? poseCovariance(configuration, refined, points3D, points2D) : null);
 
         } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
             // camera estimation failed
@@ -284,8 +299,11 @@ final class AdditionalCameraEstimation {
             }
             previousSelection = selection;
 
-            final var adjusted = adjust(result, selection, points3D, points2D);
-            if (adjusted == null) {
+            final var adjustment = adjust(result, selection, points3D, points2D, false);
+            final var adjusted = adjustment != null ? adjustment.getCameras().getFirst().getCamera() : null;
+            // a NaN error is not an improvement
+            if (adjusted == null || !(adjustment.getFinalError() < adjustment.getInitialError())
+                    || !isFinite(adjusted)) {
                 break;
             }
             result = adjusted;
@@ -320,17 +338,53 @@ final class AdditionalCameraEstimation {
     }
 
     /**
+     * Computes the covariance of the pose of a refined camera, by adjusting it once more to the samples that agree with
+     * it.
+     * <p>
+     * The adjuster multiplies the inverse of the normal matrix by the residual variance, which it computes with the
+     * residuals of both views. Those of the held copy equal those of the camera, but add no information about its
+     * pose, so the variance is corrected to count each residual once.
+     *
+     * @param configuration configuration of the re-constructor.
+     * @param camera        refined camera.
+     * @param points3D      reconstructed 3D points.
+     * @param points2D      points of the view matching the 3D points, in the same order.
+     * @return 6 x 6 covariance of the rotation increments and the camera centre, or null if it cannot be computed.
+     */
+    private static Matrix poseCovariance(
+            final BaseSparseReconstructorConfiguration<?> configuration, final PinholeCamera camera,
+            final List<Point3D> points3D, final List<Point2D> points2D) {
+        final var selection = selectSamples(configuration, camera, points3D, points2D);
+        final var residuals = Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH * selection.cardinality();
+        if (residuals <= POSE_PARAMETERS) {
+            return null;
+        }
+
+        final var adjustment = adjust(camera, selection, points3D, points2D, true);
+        final var covariance = adjustment != null ? adjustment.getCameras().getFirst().getCovariance() : null;
+        if (covariance == null || !Arrays.stream(covariance.getBuffer()).allMatch(Double::isFinite)) {
+            return null;
+        }
+
+        // degrees of freedom of both views, over those of the residuals counted once and twice
+        final var result = new Matrix(covariance);
+        result.multiplyByScalar((2.0 * residuals - POSE_PARAMETERS) / (2.0 * (residuals - POSE_PARAMETERS)));
+        return result;
+    }
+
+    /**
      * Adjusts the pose of a camera to the selected samples, keeping its intrinsic parameters and the 3D points.
      *
      * @param camera    camera to be adjusted, which is not modified.
      * @param selection positions of the samples to be used.
      * @param points3D  reconstructed 3D points.
      * @param points2D  points of the view matching the 3D points, in the same order.
-     * @return the adjusted camera, or null if the adjustment fails or does not reduce the error.
+     * @param covarianceKept true to compute the covariance of the adjusted camera.
+     * @return the result of the adjustment, whose first camera is the adjusted one, or null if the adjustment fails.
      */
-    private static PinholeCamera adjust(
+    private static BundleAdjusterResult adjust(
             final PinholeCamera camera, final BitSet selection, final List<Point3D> points3D,
-            final List<Point2D> points2D) {
+            final List<Point2D> points2D, final boolean covarianceKept) {
         // The adjuster needs at least 2 views, so a copy of the camera with the same samples is added. Both that
         // view and all the points are held, so the residuals of the copy are constant and do not affect the result.
         final var points = new ArrayList<ReconstructedPoint3D>();
@@ -348,14 +402,12 @@ final class AdditionalCameraEstimation {
         final var heldPoints = IntStream.range(0, points.size()).boxed().toList();
         final var adjusterConfiguration = BundleAdjusterConfiguration.make()
                 .setHeldViewIds(Set.of(HELD_VIEW_ID))
-                .setHeldPoints(Set.copyOf(heldPoints));
+                .setHeldPoints(Set.copyOf(heldPoints))
+                .setCovariancesKept(covarianceKept);
 
         try {
-            final var result = new InMemoryBundleAdjuster(adjusterConfiguration)
+            return new InMemoryBundleAdjuster(adjusterConfiguration)
                     .adjust(new InMemoryBundleAdjusterInput(cameras, points, samples));
-            final var adjusted = result.getCameras().getFirst().getCamera();
-            // a NaN error is not an improvement
-            return result.getFinalError() < result.getInitialError() && isFinite(adjusted) ? adjusted : null;
 
         } catch (final LockedException | ReconstructionException
                 | RuntimeException e) {

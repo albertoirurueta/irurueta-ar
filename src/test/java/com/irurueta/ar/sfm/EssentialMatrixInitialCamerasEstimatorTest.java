@@ -42,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mockStatic;
 
 /**
  * Tests {@link EssentialMatrixInitialCamerasEstimator}.
@@ -2674,6 +2675,33 @@ class EssentialMatrixInitialCamerasEstimatorTest {
         }
 
         assertTrue(numValidTimes > 0);
+    }
+
+    /**
+     * When the relative pose cannot be refined, the cameras are estimated from the decomposed pose instead of failing.
+     *
+     * @throws Exception if the fundamental matrix or the cameras cannot be estimated.
+     */
+    @Test
+    void generateInitialMetricCamerasFromEssentialMatrix_whenRefinementFails_usesDecomposedPose() throws Exception {
+        final var scene = SequenceScene.builder().views(2).build();
+        final var leftPoints = scene.createViewSamples(0).stream().map(Sample2D::getPoint).toList();
+        final var rightPoints = scene.createViewSamples(1).stream().map(Sample2D::getPoint).toList();
+        final var intrinsic = scene.getIntrinsics();
+        final var fundamentalMatrix = new EightPointsFundamentalMatrixEstimator(leftPoints, rightPoints).estimate();
+        final var leftCamera = new PinholeCamera();
+        final var rightCamera = new PinholeCamera();
+
+        final int valid;
+        try (final var refinement = mockStatic(RelativePoseRefinement.class)) {
+            refinement.when(() -> RelativePoseRefinement.refine(any(), any(), any(), any(), any(), any(), any()))
+                    .thenThrow(new IllegalStateException());
+
+            valid = EssentialMatrixInitialCamerasEstimator.generateInitialMetricCamerasFromEssentialMatrix(
+                    fundamentalMatrix, intrinsic, intrinsic, leftPoints, rightPoints, leftCamera, rightCamera);
+        }
+
+        assertEquals(leftPoints.size(), valid);
     }
 
     /**

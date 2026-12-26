@@ -116,6 +116,11 @@ class AdditionalCameraEstimationTest {
     private static final int TOO_FEW_DLT_CORRESPONDENCES = 5;
 
     /**
+     * Number of parameters of the pose of a camera, which is the size of its covariance.
+     */
+    private static final int POSE_PARAMETERS = 6;
+
+    /**
      * Scene used by the tests.
      */
     private static final SequenceScene SCENE = SequenceScene.builder().build();
@@ -240,6 +245,55 @@ class AdditionalCameraEstimationTest {
     }
 
     /**
+     * A refined camera has the covariance of its refined pose, which is a 6 x 6 matrix with positive variances.
+     */
+    @Test
+    void estimate_whenRefinedAndCovarianceKept_returnsCovarianceOfRefinedPose() {
+        final var result = AdditionalCameraEstimation.estimate(
+                configuration(RobustEstimatorMethod.RANSAC, true, false), points3D(), noisyPoints2D(), null,
+                SCENE.getIntrinsics());
+
+        assertNotNull(result);
+        assertPoseCovariance(result.covariance());
+    }
+
+    /**
+     * A refined camera has no covariance when the configuration does not keep it.
+     */
+    @Test
+    void estimate_whenRefinedAndCovarianceNotKept_returnsNoCovariance() {
+        final var result = AdditionalCameraEstimation.estimate(
+                configuration(RobustEstimatorMethod.RANSAC, true, false).setAdditionalCamerasCovarianceKept(false),
+                points3D(), noisyPoints2D(), null, SCENE.getIntrinsics());
+
+        assertNotNull(result);
+        assertNull(result.covariance());
+    }
+
+    /**
+     * A camera that is not refined keeps the covariance of the robust estimator.
+     *
+     * @throws LockedException          if the estimator is locked.
+     * @throws NotReadyException        if the estimator is not ready.
+     * @throws RobustEstimatorException if the camera cannot be estimated.
+     */
+    @Test
+    void estimate_whenRefinementDisabled_returnsCovarianceOfEstimator()
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        final var points2D = noisyPoints2D();
+        final var estimator = estimator(false, points2D);
+        estimator.setCovarianceKept(true);
+        estimator.estimate();
+
+        final var result = AdditionalCameraEstimation.estimate(
+                configuration(RobustEstimatorMethod.RANSAC, true, false).setAdditionalCamerasRefined(false),
+                points3D(), points2D, null, SCENE.getIntrinsics());
+
+        assertNotNull(result);
+        assertEquals(estimator.getCovariance(), result.covariance());
+    }
+
+    /**
      * Displaced samples are not used to refine the camera.
      */
     @Test
@@ -337,7 +391,7 @@ class AdditionalCameraEstimationTest {
 
         final var result = estimateWithMockedEPnP(cameraFacingAway(), points3D, points2D);
 
-        assertNull(result.covariance());
+        assertPoseCovariance(result.covariance());
         final var camera = result.camera();
         final var exact = points2D();
         for (var i = 0; i < points3D.size(); i++) {
@@ -455,6 +509,20 @@ class AdditionalCameraEstimationTest {
      */
     private static List<Point2D> noisyPoints2D() {
         return NOISY_SCENE.createViewSamples(VIEW).stream().map(Sample2D::getPoint).toList();
+    }
+
+    /**
+     * Asserts that a matrix is the covariance of the pose of a camera.
+     *
+     * @param covariance covariance to check.
+     */
+    private static void assertPoseCovariance(final Matrix covariance) {
+        assertNotNull(covariance);
+        assertEquals(POSE_PARAMETERS, covariance.getRows());
+        assertEquals(POSE_PARAMETERS, covariance.getColumns());
+        for (var i = 0; i < POSE_PARAMETERS; i++) {
+            assertTrue(covariance.getElementAt(i, i) > 0.0);
+        }
     }
 
     /**

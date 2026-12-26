@@ -19,9 +19,11 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.epipolar.Corrector;
 import com.irurueta.ar.epipolar.CorrectorType;
+import com.irurueta.ar.epipolar.EpipolarException;
 import com.irurueta.ar.epipolar.EssentialMatrix;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
@@ -48,8 +50,8 @@ import java.util.List;
  * gives a pose that no longer fits the points. For that reason, the relative
  * rotation and translation are first refined so that the matched points fit
  * their epipolar geometry, and both the cameras and the corrected points are
- * obtained from the refined pose. The provided fundamental matrix is not
- * modified.
+ * obtained from the refined pose. If the pose cannot be refined, the
+ * decomposed one is used. The provided fundamental matrix is not modified.
  */
 @SuppressWarnings("DuplicatedCode")
 public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCamerasEstimator {
@@ -654,11 +656,19 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
             essential.computePossibleRotationAndTranslations();
 
             // the 4 candidates share the same epipolar geometry, so refining any of them refines all of them
-            final var refined = RelativePoseRefinement.refine(fundamentalMatrix, leftIntrinsic, rightIntrinsic,
-                    essential.getFirstPossibleRotation(), essential.getFirstPossibleTranslation(), leftPoints,
-                    rightPoints);
-            essential = new EssentialMatrix(refined.rotation(), refined.translation());
-            essential.computePossibleRotationAndTranslations();
+            var correctorFundamentalMatrix = fundamentalMatrix;
+            try {
+                final var refined = RelativePoseRefinement.refine(fundamentalMatrix, leftIntrinsic, rightIntrinsic,
+                        essential.getFirstPossibleRotation(), essential.getFirstPossibleTranslation(), leftPoints,
+                        rightPoints);
+                final var refinedEssential = new EssentialMatrix(refined.rotation(), refined.translation());
+                refinedEssential.computePossibleRotationAndTranslations();
+
+                essential = refinedEssential;
+                correctorFundamentalMatrix = refined.fundamentalMatrix();
+            } catch (final EpipolarException | NotAvailableException | RuntimeException ignored) {
+                // the pose cannot be refined, so the one of the given fundamental matrix is used
+            }
 
             rotation1 = essential.getFirstPossibleRotation();
             translation1 = essential.getFirstPossibleTranslation();
@@ -668,7 +678,7 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
 
             if (correctorType != null) {
                 // use corrector
-                final var corrector = Corrector.create(leftPoints, rightPoints, refined.fundamentalMatrix(),
+                final var corrector = Corrector.create(leftPoints, rightPoints, correctorFundamentalMatrix,
                         correctorType);
                 corrector.correct();
 

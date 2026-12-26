@@ -181,7 +181,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `EssentialMatrixInitialCamerasEstimator` and the initial methods and re-constructors that use it, whose results differ
   from those of earlier versions.
 - In `SparseReconstructor` and `KnownBaselineSparseReconstructor`, cameras estimated with EPnP are refined when the
-  refinement of additional cameras is enabled, points triangulated with a robust method are fitted again to their inlier
+  refinement of additional cameras is enabled (their covariance is then the 6 x 6 one of the refined pose), points
+  triangulated with a robust method are fitted again to their inlier
   samples, and the samples of the first pair are marked as outliers by their reprojection errors (#83).
 - `FundamentalMatrixRefiner` now refines the matrix, keeping its rank 2. Its fit had no effect (#83).
 - Fixed visibility across threads of the state of the sparse reconstructors (`finished` flag and view counter), which
