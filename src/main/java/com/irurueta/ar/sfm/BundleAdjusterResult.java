@@ -84,6 +84,33 @@ public final class BundleAdjusterResult {
 
     /**
      * Constructor. Collections are copied, and their elements are not.
+     * <p>
+     * It allows callers implementing their own adjuster to create its results.
+     *
+     * @param cameras             adjusted cameras, in the same order as the input.
+     * @param points              adjusted points, in the same order as the input.
+     * @param outliers            input samples left out of the last adjustment as outliers.
+     * @param undeterminedViewIds view ids of the cameras that could not be determined.
+     * @param undeterminedPoints  positions of the points that could not be determined.
+     * @param converged           true if the adjustment converged.
+     * @param initialError        root mean square error per coordinate, in pixels, of the initial values.
+     * @param finalError          root mean square error per coordinate, in pixels, of the returned values.
+     * @param numberOfPasses      number of passes over the samples done by the solver.
+     * @param covarianceAvailable true if covariances of cameras and points are available.
+     * @throws NullPointerException if any collection, or any element of the lists, is null.
+     */
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public BundleAdjusterResult(
+            final List<EstimatedCamera> cameras, final List<ReconstructedPoint3D> points,
+            final List<Sample2D> outliers, final Set<Integer> undeterminedViewIds,
+            final Set<Integer> undeterminedPoints, final boolean converged, final double initialError,
+            final double finalError, final int numberOfPasses, final boolean covarianceAvailable) {
+        this(cameras, points, outliers, undeterminedViewIds, undeterminedPoints,
+                new Summary(converged, initialError, finalError, numberOfPasses, covarianceAvailable));
+    }
+
+    /**
+     * Constructor. Collections are copied, and their elements are not.
      *
      * @param cameras             adjusted cameras, in the same order as the input.
      * @param points              adjusted points, in the same order as the input.

@@ -95,9 +95,9 @@ mvn checkstyle:checkstyle@checkstyle-test
 
 Changes should not make these worse:
 
-- Tests: 3538 run, 0 failures, 3 skipped (the opt-in benchmark).
-- Coverage: line 94.905% (10896/11481), branch 88.515% (3337/3770), the lower of two runs of the same code (the other
-  gave 95.009% and 88.621%). Randomised tests make it vary by a few tenths of a point between runs.
+- Tests: 3823 run, 0 failures, 3 skipped (the opt-in benchmark).
+- Coverage: line 95.556% (11524/12060), branch 89.732% (3618/4032), the lowest of three runs of the same code (the
+  highest gave 95.589% and 90.104%). Randomised tests make it vary by a few tenths of a point between runs.
 - Checkstyle (main and test), PMD, CPD and SpotBugs: 0 findings.
 
 ```bash

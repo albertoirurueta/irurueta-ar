@@ -26,6 +26,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -130,6 +131,48 @@ class BundleAdjusterConfigurationTest {
         final var configuration = BundleAdjusterConfiguration.make();
 
         assertEquals(BundleAdjusterConfiguration.DEFAULT_MAX_ITERATIONS, configuration.getMaxIterations());
+    }
+
+    /**
+     * The copy of a configuration with non default values has every option with the same value.
+     */
+    @Test
+    void copy_whenOptionsAreSet_copiesEveryOption() {
+        final var intrinsics = new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, FOCAL_LENGTH, 0.0, 0.0, 0.0);
+        final var configuration = newNonDefaultConfiguration().setInitialIntrinsics(intrinsics);
+
+        final var copy = configuration.copy();
+
+        assertNotSame(configuration, copy);
+        assertEquals(NEW_MAX_ITERATIONS, copy.getMaxIterations());
+        assertEquals(NEW_CONVERGENCE_TOLERANCE, copy.getConvergenceTolerance(), 0.0);
+        assertTrue(copy.isQualityScoresUsed());
+        assertEquals(BundleAdjusterIntrinsicsMode.PER_VIEW, copy.getIntrinsicsMode());
+        assertTrue(copy.isSkewnessRefined());
+        assertSame(intrinsics, copy.getInitialIntrinsics());
+        assertTrue(copy.isOutliersIgnored());
+        assertEquals(NEW_OUTLIER_FACTOR, copy.getOutlierFactor(), 0.0);
+        assertEquals(NEW_MAX_OUTLIER_REPETITIONS, copy.getMaxOutlierRepetitions());
+        assertTrue(copy.isCovariancesKept());
+        assertEquals(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID), copy.getHeldViewIds());
+        assertEquals(Set.of(FIRST_POINT, SECOND_POINT), copy.getHeldPoints());
+    }
+
+    /**
+     * Changing the options of a copy does not change the original configuration.
+     */
+    @Test
+    void copy_whenCopyIsModified_keepsOriginalOptions() {
+        final var configuration = newNonDefaultConfiguration();
+        final var copy = configuration.copy();
+
+        copy.setMaxIterations(BundleAdjusterConfiguration.DEFAULT_MAX_ITERATIONS)
+                .setHeldViewIds(Set.of())
+                .setHeldPoints(Set.of());
+
+        assertEquals(NEW_MAX_ITERATIONS, configuration.getMaxIterations());
+        assertEquals(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID), configuration.getHeldViewIds());
+        assertEquals(Set.of(FIRST_POINT, SECOND_POINT), configuration.getHeldPoints());
     }
 
     /**
@@ -560,5 +603,25 @@ class BundleAdjusterConfigurationTest {
         assertEquals(configuration.isCovariancesKept(), result.isCovariancesKept());
         assertEquals(configuration.getHeldViewIds(), result.getHeldViewIds());
         assertEquals(configuration.getHeldPoints(), result.getHeldPoints());
+    }
+
+    /**
+     * Creates a configuration where every option except initial intrinsics differs from its default value.
+     *
+     * @return a new configuration.
+     */
+    private static BundleAdjusterConfiguration newNonDefaultConfiguration() {
+        return new BundleAdjusterConfiguration()
+                .setMaxIterations(NEW_MAX_ITERATIONS)
+                .setConvergenceTolerance(NEW_CONVERGENCE_TOLERANCE)
+                .setQualityScoresUsed(true)
+                .setIntrinsicsMode(BundleAdjusterIntrinsicsMode.PER_VIEW)
+                .setSkewnessRefined(true)
+                .setOutliersIgnored(true)
+                .setOutlierFactor(NEW_OUTLIER_FACTOR)
+                .setMaxOutlierRepetitions(NEW_MAX_OUTLIER_REPETITIONS)
+                .setCovariancesKept(true)
+                .setHeldViewIds(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID))
+                .setHeldPoints(Set.of(FIRST_POINT, SECOND_POINT));
     }
 }

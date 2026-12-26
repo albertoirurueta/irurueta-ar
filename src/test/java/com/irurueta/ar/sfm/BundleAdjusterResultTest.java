@@ -72,6 +72,52 @@ class BundleAdjusterResultTest {
     private final Sample2D outlier = new Sample2D();
 
     /**
+     * Every argument of the public constructor is returned by its getter.
+     */
+    @Test
+    void constructor_whenScalarValuesAreGiven_returnsEveryValue() {
+        final var result = new BundleAdjusterResult(List.of(camera), List.of(point), List.of(outlier),
+                Set.of(VIEW_ID), Set.of(POINT_POSITION), true, INITIAL_ERROR, FINAL_ERROR, PASSES, false);
+
+        assertEquals(List.of(camera), result.getCameras());
+        assertEquals(List.of(point), result.getPoints());
+        assertEquals(List.of(outlier), result.getOutliers());
+        assertEquals(Set.of(VIEW_ID), result.getUndeterminedViewIds());
+        assertEquals(Set.of(POINT_POSITION), result.getUndeterminedPoints());
+        assertTrue(result.isConverged());
+        assertEquals(INITIAL_ERROR, result.getInitialError(), 0.0);
+        assertEquals(FINAL_ERROR, result.getFinalError(), 0.0);
+        assertEquals(PASSES, result.getNumberOfPasses());
+        assertFalse(result.isCovarianceAvailable());
+    }
+
+    /**
+     * The boolean values of the public constructor are not swapped.
+     */
+    @Test
+    void constructor_whenNotConvergedWithCovariances_returnsEachFlag() {
+        final var result = new BundleAdjusterResult(List.of(), List.of(), List.of(), Set.of(), Set.of(), false,
+                INITIAL_ERROR, FINAL_ERROR, PASSES, true);
+
+        assertFalse(result.isConverged());
+        assertTrue(result.isCovarianceAvailable());
+    }
+
+    /**
+     * A {@code null} collection is rejected by the public constructor.
+     */
+    @Test
+    void constructor_whenCamerasAreNull_throwsNullPointerException() {
+        final var points = List.<ReconstructedPoint3D>of();
+        final var outliers = List.<Sample2D>of();
+        final var viewIds = Set.<Integer>of();
+        final var positions = Set.<Integer>of();
+
+        assertThrows(NullPointerException.class, () -> new BundleAdjusterResult(null, points, outliers, viewIds,
+                positions, true, INITIAL_ERROR, FINAL_ERROR, PASSES, true));
+    }
+
+    /**
      * The given cameras are returned.
      */
     @Test

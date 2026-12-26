@@ -191,7 +191,7 @@ final class InitialCamerasEstimation {
 
     /**
      * Estimates initial cameras and reconstructed points using Dual Image of Absolute Conic.
-     * Estimated cameras never get any view id assigned.
+     * Estimated cameras get the view ids of the wiring, when provided.
      *
      * @param estimatedFundamentalMatrix estimated fundamental matrix.
      * @param settings                   settings of the estimation.
@@ -212,15 +212,13 @@ final class InitialCamerasEstimation {
                     points2);
             estimator.setPrincipalPoint(settings.principalPointX(), settings.principalPointY());
             estimator.setAspectRatio(settings.aspectRatio());
-            estimator.setCorrectorType(settings.correctorType());
-            estimator.setPointsTriangulated(true);
-            estimator.setValidTriangulatedPointsMarked(settings.markValidTriangulatedPoints());
-
-            estimator.estimate();
+            estimateTriangulated(estimator, settings);
 
             // store cameras
-            final var previousCamera = createEstimatedCamera(estimator.getEstimatedLeftCamera(), null);
-            final var currentCamera = createEstimatedCamera(estimator.getEstimatedRightCamera(), null);
+            final var previousCamera = createEstimatedCamera(estimator.getEstimatedLeftCamera(),
+                    wiring.previousViewId());
+            final var currentCamera = createEstimatedCamera(estimator.getEstimatedRightCamera(),
+                    wiring.currentViewId());
 
             // store points
             final var triangulatedPoints = estimator.getTriangulatedPoints();
@@ -272,11 +270,7 @@ final class InitialCamerasEstimation {
             final var estimator = new EssentialMatrixInitialCamerasEstimator(fundamentalMatrix, intrinsic1, intrinsic2,
                     points1, points2);
 
-            estimator.setCorrectorType(settings.correctorType());
-            estimator.setPointsTriangulated(true);
-            estimator.setValidTriangulatedPointsMarked(settings.markValidTriangulatedPoints());
-
-            estimator.estimate();
+            estimateTriangulated(estimator, settings);
 
             // store cameras
             final var previousCamera = createEstimatedCamera(estimator.getEstimatedLeftCamera(),
@@ -365,6 +359,24 @@ final class InitialCamerasEstimation {
 
         return new DaqCameras(camera1, camera2, intrinsicZeroPrincipalPoint1, intrinsicZeroPrincipalPoint2,
                 intrinsic1, intrinsic2);
+    }
+
+    /**
+     * Estimates the cameras of the given estimator, triangulating the matched points.
+     *
+     * @param estimator estimator of the initial cameras.
+     * @param settings  settings of the estimation.
+     * @throws LockedException                         if estimator is locked.
+     * @throws NotReadyException                       if estimator is not ready.
+     * @throws InitialCamerasEstimationFailedException if estimation fails.
+     */
+    private static void estimateTriangulated(final PointsInitialCamerasEstimator estimator, final Settings settings)
+            throws LockedException, NotReadyException, InitialCamerasEstimationFailedException {
+        estimator.setCorrectorType(settings.correctorType());
+        estimator.setPointsTriangulated(true);
+        estimator.setValidTriangulatedPointsMarked(settings.markValidTriangulatedPoints());
+
+        estimator.estimate();
     }
 
     /**
@@ -459,10 +471,10 @@ final class InitialCamerasEstimation {
      * @param matches        matches whose reconstructed point is set with the estimated points, or null if matches
      *                       must not be updated. When provided, only valid points are returned if the essential
      *                       matrix is used.
-     * @param previousViewId id of the previous view, which is assigned to the estimated camera when using the Dual
-     *                       Absolute Quadric or the essential matrix, or null if view ids must not be assigned.
-     * @param currentViewId  id of the current view, which is assigned to the estimated camera when using the Dual
-     *                       Absolute Quadric or the essential matrix, or null if view ids must not be assigned.
+     * @param previousViewId id of the previous view, which is assigned to its estimated camera, or null if view ids
+     *                       must not be assigned.
+     * @param currentViewId  id of the current view, which is assigned to its estimated camera, or null if view ids
+     *                       must not be assigned.
      */
     record Wiring(List<MatchedSamples> matches, Integer previousViewId, Integer currentViewId) {
     }

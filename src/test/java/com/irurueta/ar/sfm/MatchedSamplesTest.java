@@ -40,7 +40,6 @@ class MatchedSamplesTest {
 
         // check default values
         assertNull(samples.getSamples());
-        assertNull(samples.getCameras());
         assertNull(samples.getViewIds());
         assertNull(samples.getReconstructedPoint());
         assertEquals(MatchedSamples.DEFAULT_QUALITY_SCORE, samples.getQualityScore(), 0.0);
@@ -68,29 +67,6 @@ class MatchedSamplesTest {
         samples.setSamples(s);
 
         assertSame(s, samples.getSamples());
-    }
-
-    /**
-     * Checks the default cameras.
-     */
-    @Test
-    void getCameras_whenDefault_returnsNull() {
-        final var samples = new MatchedSamples();
-
-        assertNull(samples.getCameras());
-    }
-
-    /**
-     * Checks that the cameras can be modified.
-     */
-    @Test
-    void setCameras_whenValid_updatesValue() {
-        final var samples = new MatchedSamples();
-
-        final var cams = new EstimatedCamera[1];
-        samples.setCameras(cams);
-
-        assertSame(cams, samples.getCameras());
     }
 
     /**
@@ -215,8 +191,6 @@ class MatchedSamplesTest {
         final var s = new Sample2D[1];
         s[0] = new Sample2D();
         samples1.setSamples(s);
-        final var cams = new EstimatedCamera[1];
-        samples1.setCameras(cams);
         final var ids = new int[1];
         samples1.setViewIds(ids);
         final var rp = new ReconstructedPoint3D();
@@ -227,7 +201,6 @@ class MatchedSamplesTest {
 
         // check
         assertSame(s, samples1.getSamples());
-        assertSame(cams, samples1.getCameras());
         assertSame(samples1.getViewIds(), ids);
         assertSame(samples1.getReconstructedPoint(), rp);
         assertEquals(NEW_QUALITY_SCORE, samples1.getQualityScore(), 0.0);
@@ -240,7 +213,6 @@ class MatchedSamplesTest {
         // check
         assertNotSame(samples1.getSamples(), samples2.getSamples());
         assertEquals(samples1.getSamples().length, samples2.getSamples().length);
-        assertArrayEquals(samples1.getCameras(), samples2.getCameras());
         assertArrayEquals(samples1.getViewIds(), samples2.getViewIds());
         assertNotSame(samples1.getReconstructedPoint(), samples2.getReconstructedPoint());
         assertEquals(samples1.getQualityScore(), samples2.getQualityScore(), 0.0);

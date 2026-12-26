@@ -42,6 +42,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sparse re-constructors. The seed is passed to the robust estimators they create: fundamental matrix, planar
   homography, additional cameras (EPnP, UPnP and DLT) and point triangulation. A seeded reconstruction repeated with the
   same configuration and data gives the same result.
+- Added the ability to keep the whole reconstruction of `SparseReconstructor` and `KnownBaselineSparseReconstructor`
+  while views are added, and after the process finishes, is cancelled or fails: cameras, points and samples are kept in
+  a `ReconstructionStorage` (`InMemoryReconstructionStorage` by default, failures reported with
+  `ReconstructionStorageException`), and are read with `getMetricCameras()`, `getEuclideanCameras()`,
+  `getMetricCamera(int)`, `getEuclideanCamera(int)`, `getPointIds()`, `getMetricPoints()`, `getEuclideanPoints()` (both
+  also by ids) and `getPointSamples(String)`. A storage and a `BundleAdjuster` of the caller can be given to new
+  constructors, and `getStorage()` and `getBundleAdjuster()` return them (#74).
+- Added optional local and final bundle adjustments to those re-constructors, both disabled by default:
+  `setLocalAdjustmentEnabled(boolean)`, `setLocalAdjustmentViews(int)` (5 views by default, at least 2) and
+  `setFinalAdjustmentEnabled(boolean)` in their configurations, and the `default` listener methods
+  `onReconstructionAdjusted`, called when an adjustment changes something, and `onReconstructionAdjustmentFailed`,
+  called when an adjustment cannot be run or gives a result that cannot be used (#74).
+- Added `Sample2D.getPointId()`/`setPointId(String)` and `Sample2D.isInlier()`/`setInlier(boolean)` (#74).
+- Added `BundleAdjusterConfiguration.copy()` and a public constructor of `BundleAdjusterResult`, so that callers can
+  write their own adjuster (#74).
 
 ### Changed
 
@@ -118,6 +133,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   report-only Checkstyle configuration for the test sources, `mvn checkstyle:checkstyle@checkstyle-test`. The public
   API and numerical results are unchanged (#36).
 - The build of a release version now fails if it depends on SNAPSHOT versions (`maven-enforcer-plugin`) (#69).
+- Breaking: the sparse multiple view re-constructors require an id on every sample given in `onRequestSamples`, unique
+  in its view. A view with a missing or repeated id is rejected (`onSamplesRejected`) (#74).
+- Breaking: matches given in `onRequestMatches` identify samples by view id and `Sample2D.getId()`, and points by the id
+  of their reconstructed point. For the first two views a match names one sample of each view. For later views it has the
+  sample of the current view and names a point (`setReconstructedPoint`), earlier samples, or both, and earlier samples
+  only need their id. A match naming two points joins them into the oldest one. A match is ignored if it names an unknown
+  sample or point, a sample without coordinates, no sample or several samples of the current view, or if what it would
+  join has two different samples of one view. `allPreviousViewSamples` are the stored samples of the last accepted view,
+  with their point ids and, from the third view on, their points (#74).
+- Breaking: points get ids that are unique in the whole reconstruction and do not change, instead of starting at "0" on
+  each view (#74).
+- Breaking: samples whose reprojection error exceeds `getPointTriangulatorThreshold()` are marked as outliers, and so are
+  points with fewer than 2 inlier samples or behind a camera that sees them. Outlier points are not used to estimate the
+  next camera. The points of the first pair keep the validity marks of the initial cameras estimator, and are marked by
+  reprojection error only once a later view extends them or an adjustment marks them again. With noisy data the marks are
+  only reliable with the local adjustment enabled: in test sequences of 10 views with 0.5 px of noise, 5% of displaced samples and a threshold of
+  3 px (seeds 0 to 19), between 28% and 73% of the correct samples were marked without it (#74).
+- Breaking: the `previousViewId` given to `onRequestSamples` is the id of the last accepted view (#74).
+- Breaking: points are triangulated with `getRobustPointTriangulatorMethod()` (PROMedS by default, `null` for the
+  non-robust triangulator) instead of the robust method of the additional cameras. The non-robust triangulator leaves
+  out the samples already marked as outliers when 2 or more inliers remain (#74).
+- Breaking: finished, cancelled and failed are final states. `processOneView()` returns false and notifies nothing until
+  `reset()` is called, and exactly one of `onFinish`, `onCancel` and `onFail` is called for each process. `reset()` also
+  empties the storage. A runtime exception of a listener, of the storage or of a step of the process makes it fail, and
+  `getFailureCause()` returns it (#74).
+- Breaking: with EPnP and no intrinsic parameters for the additional cameras, the view is rejected (#74).
+- A point that cannot be triangulated is skipped instead of stopping the process, and a view whose camera cannot be
+  estimated is rejected, so that the next one can be processed (#74).
 
 ### Fixed
 
@@ -140,6 +183,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `InvalidPlaneAtInfinityException` when the plane at infinity was close to the origin.
 - Fixed `DualAbsoluteQuadric.getPlaneAtInfinity()`, which returned a wrong plane instead of throwing
   `InvalidPlaneAtInfinityException` for some quadrics with large or non-finite parameters.
+- Fixed `onRequestSamples` of the sparse multiple view re-constructors receiving 0 as the previous view id when the
+  third view was requested (#74).
+- Fixed their points being triangulated with the robust method configured for the additional cameras, and point ids
+  being repeated between views (#74).
+- Fixed a failed sparse multiple view reconstruction continuing to request views after `onFail`, and
+  `KnownBaselineSparseReconstructor` calling `onFail` twice (#74).
+- Fixed a sparse multiple view reconstruction that could not go on after its first view was rejected (#74).
+- Fixed `cancel()` not ending a sparse multiple view reconstruction, so that `start()` kept processing views (#74).
 
 ### Removed
 
@@ -160,6 +211,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `RadialDistortionRobustEstimator`, `RadialDistortionRobustEstimatorListener` and the `RANSAC`, `LMedS`, `MSAC`,
   `PROSAC` and `PROMedS` `RadialDistortionRobustEstimator` classes. Use the classes of the same name of
   `com.irurueta.geometry.distortion.estimators` of `irurueta-geometry` instead (#41).
+- Breaking: removed `MatchedSamples.getCameras()` and `setCameras()`. The re-constructors keep the cameras themselves
+  (#74).
 
 ## [1.6.2] - 2026-11-25
 

@@ -30,6 +30,8 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -37,6 +39,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Tests for {@link KnownBaselineSparseReconstructor}: construction defaults and reconstruction of synthetic scenes
@@ -44,6 +48,28 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @ExtendWith(MockitoExtension.class)
 class KnownBaselineSparseReconstructorTest {
+
+    /**
+     * Prefix of the ids of the samples of the points seen since the first view, followed by the index of the point.
+     */
+    private static final String FIRST_POINTS_ID_PREFIX = "first-";
+    /**
+     * Prefix of the ids of the samples of the points seen since the second view, followed by the index of the point.
+     */
+    private static final String SPAWNED_POINTS_ID_PREFIX = "spawned-";
+
+    /** Number of views of the sequences reconstructed to check what is kept. */
+    private static final int SEQUENCE_VIEWS = 6;
+    /** Number of views of the sequences reconstructed to check the baseline after adjustments. */
+    private static final int ADJUSTED_VIEWS = 10;
+    /** Baseline between the first two cameras of a sequence. */
+    private static final double SEQUENCE_BASELINE = 0.1;
+    /** Noise, in pixels, of the sequences that are adjusted. */
+    private static final double SEQUENCE_NOISE = 0.5;
+    /** Seed of a noisy sequence whose initial pair is accurately estimated with the eight points algorithm. */
+    private static final long NOISY_SEQUENCE_SEED = 6L;
+    /** Error allowed on the baseline and on scaled coordinates. */
+    private static final double SEQUENCE_ERROR = 1e-6;
 
     /** Minimum number of views expected to be required by the reconstructor. */
     private static final int EXPECTED_MIN_NUMBER_OF_VIEWS = 2;
@@ -242,6 +268,152 @@ class KnownBaselineSparseReconstructorTest {
     }
 
     /**
+     * Checks that the given storage and adjuster are used.
+     */
+    @Test
+    void constructor_whenStorageAndAdjuster_keepsThem() {
+        final var configuration = new KnownBaselineSparseReconstructorConfiguration();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        final var storage = new InMemoryReconstructionStorage();
+        final var adjuster = new InMemoryBundleAdjuster();
+
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener, storage, adjuster);
+
+        assertSame(configuration, reconstructor.getConfiguration());
+        assertSame(listener, reconstructor.getListener());
+        assertSame(storage, reconstructor.getStorage());
+        assertSame(adjuster, reconstructor.getBundleAdjuster());
+    }
+
+    /**
+     * Checks that the Euclidean cameras and points have the scale given by the baseline, while the metric ones are
+     * kept.
+     *
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.NotAvailableException if a camera center is not available.
+     */
+    @Test
+    void getEuclideanCameras_whenSequence_hasScaleOfBaseline()
+            throws CameraException, com.irurueta.geometry.NotAvailableException {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).seed(NOISY_SEQUENCE_SEED)
+                .noise(SEQUENCE_NOISE).build();
+        final var configuration = SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                .setBaseline(SEQUENCE_BASELINE)
+                .setLocalAdjustmentEnabled(true)
+                .setFinalAdjustmentEnabled(true)
+                .setNonRobustFundamentalMatrixEstimatorMethod(
+                        com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.isFinished());
+        final var cameras = reconstructor.getEuclideanCameras();
+        assertEquals(SEQUENCE_VIEWS, cameras.size());
+        final var camera1 = cameras.get(0).getCamera();
+        final var camera2 = cameras.get(1).getCamera();
+        camera1.decompose();
+        camera2.decompose();
+        assertEquals(SEQUENCE_BASELINE, camera1.getCameraCenter().distanceTo(camera2.getCameraCenter()),
+                SEQUENCE_ERROR * SEQUENCE_BASELINE);
+        assertEquals(1, reconstructor.getEuclideanCamera(1).getViewId());
+
+        final var ids = List.of(reconstructor.getPointIds().getFirst(), "unknown");
+        final var metricPoints = reconstructor.getMetricPoints(ids);
+        final var euclideanPoints = reconstructor.getEuclideanPoints(ids);
+        assertNull(euclideanPoints.get(1));
+        final var metricPoint = metricPoints.getFirst().getPoint();
+        final var euclideanPoint = euclideanPoints.getFirst().getPoint();
+        final var scale = reconstructor.getCurrentScale();
+        assertEquals(scale * metricPoint.getInhomX(), euclideanPoint.getInhomX(), SEQUENCE_ERROR);
+        assertEquals(scale * metricPoint.getInhomY(), euclideanPoint.getInhomY(), SEQUENCE_ERROR);
+        assertEquals(scale * metricPoint.getInhomZ(), euclideanPoint.getInhomZ(), SEQUENCE_ERROR);
+    }
+
+    /**
+     * Checks that the first two Euclidean cameras are still separated by the baseline after the local adjustment, the
+     * final one or both, with and without noise.
+     *
+     * @param local         whether the local adjustment is enabled.
+     * @param finalEnabled  whether the final adjustment is enabled.
+     * @param noise         standard deviation of the noise of the samples, in pixels.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.NotAvailableException if a camera center is not available.
+     */
+    @ParameterizedTest
+    @CsvSource({"true,false,0.0", "false,true,0.0", "true,true,0.0",
+            "true,false,0.5", "false,true,0.5", "true,true,0.5"})
+    void start_whenAdjusted_keepsBaseline(final boolean local, final boolean finalEnabled, final double noise)
+            throws CameraException, com.irurueta.geometry.NotAvailableException {
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).seed(NOISY_SEQUENCE_SEED)
+                .noise(noise).build();
+        final var configuration = SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                .setBaseline(SEQUENCE_BASELINE)
+                .setLocalAdjustmentEnabled(local)
+                .setFinalAdjustmentEnabled(finalEnabled)
+                .setNonRobustFundamentalMatrixEstimatorMethod(
+                        com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.isFinished());
+        final var cameras = reconstructor.getEuclideanCameras();
+        assertEquals(ADJUSTED_VIEWS, cameras.size());
+        verify(listener, local ? atLeastOnce() : never())
+                .onReconstructionAdjusted(eq(reconstructor), eq(false), anyList(), anyList());
+        verify(listener, finalEnabled ? times(1) : never())
+                .onReconstructionAdjusted(eq(reconstructor), eq(true), anyList(), anyList());
+        final var camera1 = cameras.get(0).getCamera();
+        final var camera2 = cameras.get(1).getCamera();
+        camera1.decompose();
+        camera2.decompose();
+        assertEquals(SEQUENCE_BASELINE, camera1.getCameraCenter().distanceTo(camera2.getCameraCenter()),
+                SEQUENCE_ERROR * SEQUENCE_BASELINE);
+    }
+
+    /**
+     * Checks that when scaling the initial cameras fails, the process fails once, nothing is adjusted and no more views
+     * are requested.
+     */
+    @Test
+    void start_whenFailed_stops() {
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).build();
+        final var configuration = SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                .setBaseline(SEQUENCE_BASELINE)
+                .setLocalAdjustmentEnabled(true)
+                .setFinalAdjustmentEnabled(true);
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var adjuster = mock(BundleAdjuster.class);
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener,
+                new InMemoryReconstructionStorage(), adjuster);
+
+        try (final var euclidean = mockStatic(EuclideanReconstruction.class)) {
+            euclidean.when(() -> EuclideanReconstruction.createCamera(any(), any(), anyDouble()))
+                    .thenThrow(new IllegalStateException());
+
+            reconstructor.start();
+            assertFalse(reconstructor.processOneView());
+        }
+
+        assertTrue(reconstructor.hasFailed());
+        assertFalse(reconstructor.isFinished());
+        verify(listener).onMetricCameraEstimated(eq(reconstructor), eq(0), eq(1), any(), any());
+        verify(listener).onFail(reconstructor);
+        verify(listener, never()).onFinish(reconstructor);
+        verify(listener, never()).onCancel(reconstructor);
+        verify(listener, times(EXPECTED_MIN_NUMBER_OF_VIEWS)).hasMoreViewsAvailable(reconstructor);
+        verify(listener, times(EXPECTED_MIN_NUMBER_OF_VIEWS))
+                .onRequestSamples(any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
+        verifyNoInteractions(adjuster);
+    }
+
+    /**
      * Checks reconstruction of general points in two views using the essential matrix.
      *
      * @throws InvalidPairOfCamerasException if the pair of cameras is degenerate.
@@ -437,6 +609,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -445,6 +618,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -452,6 +626,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -460,6 +635,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -1026,6 +1202,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -1034,6 +1211,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -1041,6 +1219,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -1049,6 +1228,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -1623,6 +1803,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -1631,6 +1812,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -1638,6 +1820,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -1646,6 +1829,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -2219,6 +2403,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -2227,6 +2412,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -2234,6 +2420,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -2242,6 +2429,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -2810,6 +2998,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -2818,6 +3007,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -2825,6 +3015,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -2833,6 +3024,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -3334,6 +3526,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -3342,6 +3535,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -3349,6 +3543,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -3357,6 +3552,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -3947,6 +4143,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -3955,6 +4152,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -3962,6 +4160,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -3970,6 +4169,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -4471,6 +4671,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -4479,6 +4680,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -4486,6 +4688,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -4494,6 +4697,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -5024,6 +5228,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5032,6 +5237,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -5039,6 +5245,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5047,6 +5254,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -5486,6 +5694,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5494,6 +5703,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -5501,6 +5711,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5509,6 +5720,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -5517,6 +5729,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -5524,6 +5737,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -5531,6 +5745,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5538,6 +5753,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5573,32 +5789,6 @@ class KnownBaselineSparseReconstructorTest {
                         final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -5631,10 +5821,6 @@ class KnownBaselineSparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }
@@ -6272,6 +6458,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -6280,6 +6467,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -6287,6 +6475,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -6295,6 +6484,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -6303,6 +6493,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -6310,6 +6501,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -6317,6 +6509,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -6324,6 +6517,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -6359,32 +6553,6 @@ class KnownBaselineSparseReconstructorTest {
                         final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -6417,10 +6585,6 @@ class KnownBaselineSparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }
@@ -7101,6 +7265,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7109,6 +7274,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7116,6 +7282,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7124,6 +7291,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -7132,6 +7300,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7139,6 +7308,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7146,6 +7316,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7153,6 +7324,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7188,32 +7360,6 @@ class KnownBaselineSparseReconstructorTest {
                         final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -7244,10 +7390,6 @@ class KnownBaselineSparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }
@@ -7830,6 +7972,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7838,6 +7981,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7845,6 +7989,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7853,6 +7998,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -7861,6 +8007,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7868,6 +8015,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7875,6 +8023,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7882,6 +8031,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7916,32 +8066,6 @@ class KnownBaselineSparseReconstructorTest {
                         final int previousViewId, final int currentViewId, final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -7972,10 +8096,6 @@ class KnownBaselineSparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }
@@ -8619,6 +8739,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8627,6 +8748,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8634,6 +8756,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8642,6 +8765,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -8650,6 +8774,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8657,6 +8782,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8665,6 +8791,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8672,6 +8799,7 @@ class KnownBaselineSparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8707,32 +8835,6 @@ class KnownBaselineSparseReconstructorTest {
                         final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -8763,10 +8865,6 @@ class KnownBaselineSparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }

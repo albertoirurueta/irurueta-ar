@@ -143,6 +143,33 @@ public final class BundleAdjusterConfiguration implements Serializable {
     }
 
     /**
+     * Creates a copy of this configuration having every option with the same value.
+     * <p>
+     * Changing options of either instance does not affect the other one. Initial intrinsic parameters are kept by
+     * reference, as done by {@link #setInitialIntrinsics(PinholeCameraIntrinsicParameters)}, hence both instances share
+     * them.
+     *
+     * @return a new configuration with the same options.
+     */
+    public BundleAdjusterConfiguration copy() {
+        final var result = new BundleAdjusterConfiguration();
+        result.maxIterations = maxIterations;
+        result.convergenceTolerance = convergenceTolerance;
+        result.qualityScoresUsed = qualityScoresUsed;
+        result.intrinsicsMode = intrinsicsMode;
+        result.skewnessRefined = skewnessRefined;
+        result.initialIntrinsics = initialIntrinsics;
+        result.outliersIgnored = outliersIgnored;
+        result.outlierFactor = outlierFactor;
+        result.maxOutlierRepetitions = maxOutlierRepetitions;
+        result.covariancesKept = covariancesKept;
+        // held sets are unmodifiable, so they can be shared
+        result.heldViewIds = heldViewIds;
+        result.heldPoints = heldPoints;
+        return result;
+    }
+
+    /**
      * Gets maximum number of iterations of an adjustment.
      *
      * @return maximum number of iterations of an adjustment.

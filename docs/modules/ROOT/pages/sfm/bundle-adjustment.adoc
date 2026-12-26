@@ -10,8 +10,9 @@ triangulated points, then further cameras resected against them. Each step takes
 accumulate. Bundle adjustment corrects all cameras and 3D points together, so that the projections of the points are as
 close as possible to the observed 2D samples xref:reference.adoc#ref-triggs-2000[Triggs et al., 2000].
 
-`com.irurueta.ar.sfm.InMemoryBundleAdjuster` does it for data held in memory. It is a standalone step: the sparse
-re-constructors do not run it, so call it on their results when you need it.
+`com.irurueta.ar.sfm.InMemoryBundleAdjuster` does it for data held in memory. It can be called on any reconstruction,
+and `SparseReconstructor` and `KnownBaselineSparseReconstructor` can run it
+<<_adjustment_during_a_reconstruction,while views are added and when they finish>>.
 
 image::sfm/bundle-of-rays.svg[Rays from two cameras to 3D points and the reprojection errors on each image,660,role=text-center]
 
@@ -194,6 +195,75 @@ Cameras are held with `setHeldViewIds`, and points with `setHeldPoints`, which t
 distance kept is always the one between the initial centers of the two cameras. If outlier repetitions leave one of them
 out, the next camera takes its place: the current centers and points are first scaled around the reference camera, which
 changes no projection, so that the new pair has its initial distance.
+
+== Adjustment during a reconstruction
+
+xref:sfm/structure-from-motion.adoc#_local_and_final_adjustment[Sequence re-constructors] run two kinds of adjustment,
+both disabled by default. Both only use *inlier samples of inlier points*, work on the metric reconstruction, and mark
+samples and points again afterwards. Let stem:[s_{ij} = 1] when view stem:[i] has an inlier sample
+stem:[\mathbf{m}_{ij}] of point stem:[j].
+
+=== Local adjustment
+
+After each accepted view, from the second one on. With stem:[n] views and stem:[N] = `localAdjustmentViews`, the window
+stem:[W] has the last stem:[\min(N, n)] views. The points that take part are the inlier points seen in the window, the
+older views that see them are stem:[H'], and those held are stem:[H]:
+
+[stem]
+++++
+\begin{gathered}
+P = \{\, j \text{ inlier} : \exists\, i \in W,\; s_{ij} = 1 \,\}, \qquad
+H' = \{\, i \notin W : \exists\, j \in P,\; s_{ij} = 1 \,\}, \\
+H = \begin{cases} H' & \text{if } |H'| \ge 2 \\ \emptyset & \text{otherwise} \end{cases}
+\end{gathered}
+++++
+
+The cameras taking part are stem:[C = H \cup W], and the adjustment solves
+
+[stem]
+++++
+\min_{\{\mathbf{R}_i, \mathbf{C}_i\}_{i \in W},\; \{\mathbf{X}_j\}_{j \in P}}
+\sum_{i \in C} \sum_{j \in P} s_{ij}\, w_{ij}\,
+\left\lVert \mathbf{m}_{ij} - \pi(\mathbf{K}_i, \mathbf{R}_i, \mathbf{C}_i, \mathbf{X}_j) \right\rVert^2
+++++
+
+Fixed: the pose stem:[(\mathbf{R}_i, \mathbf{C}_i)] of every stem:[i \in H], and the intrinsic parameters
+stem:[\mathbf{K}_i] of all cameras (`FIXED` mode, whatever the adjuster is configured with). Views that are neither in
+the window nor see its points, and other points, do not take part and do not change.
+
+When fewer than 2 older cameras see the points, stem:[H] is empty: an older camera, if there is one, is left out, and the
+default reference of <<_position_orientation_and_scale>> applies, so the pose of the oldest camera of the window is held
+and the second oldest keeps its distance to it. This keeps position, orientation and scale in both cases.
+
+image::sfm/local-adjustment-window.svg[Cameras and points refined or held by a local adjustment of the last 5 views,760,role=text-center]
+
+=== Final adjustment
+
+Once there are no more views, before `onFinish`, if there are 2 or more views. All views and all inlier points take part:
+
+[stem]
+++++
+\min_{\{\mathbf{R}_i, \mathbf{C}_i\}_{i},\; \{\mathbf{K}\},\; \{\mathbf{X}_j\}_{j \in P}}
+\sum_{i} \sum_{j \in P} s_{ij}\, w_{ij}\,
+\left\lVert \mathbf{m}_{ij} - \pi(\mathbf{K}_i, \mathbf{R}_i, \mathbf{C}_i, \mathbf{X}_j) \right\rVert^2,
+\qquad P = \{\, j \text{ inlier} \,\}
+++++
+
+No camera or point is held by the re-constructor. The default reference applies: the pose of the first camera is fixed
+and the second one keeps its distance, so a known baseline is kept. The intrinsic parameters stem:[\mathbf{K}] are
+refined as set by the `intrinsicsMode` of the adjuster (`FIXED`, the default, leaves them out of the minimization).
+
+=== Configuration and outcome
+
+The re-constructor copies the configuration of its adjuster (`getBundleAdjuster().getConfiguration()`), so options such
+as `outliersIgnored`, quality scores or covariances apply. It replaces `heldViewIds` and `heldPoints`, because other
+references could change the scale, and restores your configuration afterwards. The weights stem:[w_{ij}] are those of
+<<_reprojection_error_and_cost>>.
+
+Nothing is changed when the adjustment fails (for example `PER_VIEW` with fewer than 8 views), when it is cancelled,
+when the result has a different number of elements or non-finite values, or when the final error is not lower than the
+initial one. In the first and third cases the listener gets `onReconstructionAdjustmentFailed`. A failure of the
+storage always ends the process with `onFail`.
 
 == Intrinsic parameters
 

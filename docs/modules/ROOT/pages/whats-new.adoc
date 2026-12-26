@@ -6,6 +6,12 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ `SparseReconstructor` and `KnownBaselineSparseReconstructor` keep the whole reconstruction in a replaceable
+  `ReconstructionStorage`, give points stable ids, mark outliers, and can run local and final bundle adjustments. See
+  xref:sfm/structure-from-motion.adoc#_sequences_of_views[Sequences of views].
+* 🐛 Fixed in those re-constructors: the previous view id passed for the third view, points triangulated with the robust
+  method of the cameras, repeated point ids, a failed or cancelled process that kept requesting views, `onFail` called
+  twice with a known baseline, and a rejected first view that blocked the process.
 * ✨ Added xref:sfm/bundle-adjustment.adoc[bundle adjustment] of cameras and 3D points in `com.irurueta.ar.sfm`:
   `InMemoryBundleAdjuster` refines them together by minimizing the reprojection error, keeping position, orientation and
   scale, with optional refinement of intrinsic parameters, outlier rejection, covariances, progress and cancellation.
@@ -30,6 +36,60 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 * ♻️ `ErrorOptimizationCameraCalibrator` now compares the sum of squared distances when the fit does not converge, its
   fitting progress follows convergence and restarts for the outlier re-fit, and an `ignoreOutliers` pass runs before the
   fit. Its default tolerance changed from 1e-12 to 1e-4 (same accuracy with fewer passes in the benchmark).
+
+=== Breaking changes of the sequence re-constructors
+
+[cols="2,3",options="header"]
+|===
+|Change |How to migrate
+
+|Samples need an id, unique in their view, otherwise the view is rejected.
+|Call `setId` on every sample of `onRequestSamples`, with the same id for a feature while you track it.
+
+|Matches identify samples and points by id, and `MatchedSamples.getCameras()` / `setCameras()` are removed.
+|Name earlier samples by view id and sample id, or the point by its id. Remove the code that kept cameras.
+
+|Point ids no longer restart at "0" on each view.
+|Use them as keys of the point for the whole reconstruction.
+
+|Samples and points are marked as outliers (`isInlier()`).
+|Filter on the marks. Set `pointTriangulatorThreshold` for your noise, and enable the local adjustment with noisy data.
+
+|`onRequestSamples` receives the id of the last accepted view as previous view id.
+|Remove any workaround for the value 0 on the third view.
+
+|Points are triangulated with `robustPointTriangulatorMethod` (`PROMEDS`), not with the method of the cameras.
+|Set it if you relied on the previous one, or to `null` for no robust method.
+
+|Finished, cancelled and failed are final states.
+|Call `reset()` before processing views again.
+
+|With EPnP and no intrinsic parameters the view is rejected.
+|Set `additionalCamerasIntrinsics`, or enable DIAC or DAQ to estimate them.
+|===
+
+Before, the caller kept earlier samples and cameras to build a match:
+
+[source,java]
+----
+match.setSamples(new Sample2D[]{previousSample, currentSample});
+match.setViewIds(new int[]{previousViewId, currentViewId});
+match.setCameras(new EstimatedCamera[]{previousCamera, currentCamera});
+----
+
+After, ids are enough:
+
+[source,java]
+----
+currentSample.setId(featureId); // in onRequestSamples
+
+final var previousSample = new Sample2D(); // in onRequestMatches
+previousSample.setId(featureId);
+
+final var match = new MatchedSamples();
+match.setSamples(new Sample2D[]{previousSample, currentSample});
+match.setViewIds(new int[]{previousViewId, currentViewId});
+----
 
 == 1.6.2
 
