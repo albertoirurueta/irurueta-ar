@@ -32,9 +32,10 @@ import java.util.stream.IntStream;
  * Reprojection function of one bundle adjustment, as fitted by a
  * {@link com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFitter}, and reader of its samples.
  * <p>
- * The fitter has one group of samples for each group of the problem that has at least one point taking part. When the
- * problem works by blocks, the samples of a group are built each time the fitter reads it, and only those of the last
- * group read are needed. Otherwise, they are built once.
+ * When the problem works by blocks, the fitter has one group of samples for each group of the problem that has at least
+ * one point taking part. The samples of a group are built each time the fitter reads it, and only those of the last
+ * group read are needed. Otherwise, the fitter has a single group with all the samples, which is built once, because
+ * the fitter evaluates every sample twice in each iteration when there are several groups.
  * <p>
  * The <i>used samples</i> are those of the selection, in the order of the problem, and sample {@code 2 i + c} of a
  * group of the fitter is coordinate {@code c} (0 horizontal, 1 vertical) of used sample {@code i} of that group. Its
@@ -222,9 +223,16 @@ final class ReprojectionEvaluator
                 sampleStarts[groups] = used;
             }
         }
-        groupBlockStarts = Arrays.copyOf(blockStarts, groups + 1);
-        groupSampleStarts = Arrays.copyOf(sampleStarts, groups + 1);
-        sampleGroups = problem.isByBlocks() ? null : new BlockLevenbergMarquardtSampleGroup[groups];
+        if (problem.isByBlocks()) {
+            groupBlockStarts = Arrays.copyOf(blockStarts, groups + 1);
+            groupSampleStarts = Arrays.copyOf(sampleStarts, groups + 1);
+            sampleGroups = null;
+        } else {
+            // all the data is in memory, and a single group lets the fitter evaluate each sample once per iteration
+            groupBlockStarts = new int[]{0, blockPoints.length};
+            groupSampleStarts = new int[]{0, usedSamples.length};
+            sampleGroups = new BlockLevenbergMarquardtSampleGroup[1];
+        }
     }
 
     /**
@@ -316,7 +324,7 @@ final class ReprojectionEvaluator
     /**
      * Gets the number of groups of the fitter.
      *
-     * @return number of groups of the problem with at least one point taking part.
+     * @return number of groups of the problem with at least one point taking part if it works by blocks, otherwise 1.
      */
     @Override
     public int getNumberOfGroups() {

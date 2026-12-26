@@ -92,6 +92,11 @@ class ReprojectionEvaluatorTest {
     private static final int SAMPLE_SIZE = 2;
 
     /**
+     * Number of points of each group of an input that is split into several groups.
+     */
+    private static final int POINTS_PER_INPUT_GROUP = 7;
+
+    /**
      * Step of the central differences.
      */
     private static final double STEP = 1e-6;
@@ -230,6 +235,25 @@ class ReprojectionEvaluatorTest {
         final var evaluator = evaluator(problem(scene(0.0), new BundleAdjusterConfiguration()));
 
         assertEquals(1, evaluator.getNumberOfDimensions());
+    }
+
+    /**
+     * Checks that a problem kept in memory gives the fitter a single group, whatever the groups of its input, so that
+     * the fitter evaluates each sample once per iteration.
+     *
+     * @throws ReconstructionException if the scene cannot be read.
+     */
+    @Test
+    void getNumberOfGroups_whenInMemoryAndInputHasSeveralGroups_returnsOne() throws ReconstructionException {
+        final var input = GroupedBundleAdjusterInputs.split(scene(0.0).toInput(), POINTS_PER_INPUT_GROUP);
+        final var problem = new BundleAdjustmentProblem(input, new BundleAdjusterConfiguration());
+
+        final var evaluator = evaluator(problem);
+
+        assertTrue(input.getNumberOfGroups() > 1);
+        assertEquals(1, evaluator.getNumberOfGroups());
+        assertEquals(POINTS, evaluator.getNumberOfBlocks(0));
+        assertEquals(SAMPLE_SIZE * SAMPLES, evaluator.getNumberOfSamples(0));
     }
 
     /**
