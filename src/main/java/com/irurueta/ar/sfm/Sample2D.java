@@ -75,6 +75,42 @@ public class Sample2D implements Serializable {
     private PointColorData colorData;
 
     /**
+     * Id of the reconstructed point this sample belongs to, or null if it belongs to no point. It is set by the
+     * reconstructor.
+     */
+    private String pointId;
+
+    /**
+     * Indicates whether this sample is an inlier. It is false when its reprojection error exceeds the triangulation
+     * threshold.
+     */
+    private boolean inlier = true;
+
+    /**
+     * Creates a sample with default values.
+     */
+    public Sample2D() {
+        // fields keep their default values
+    }
+
+    /**
+     * Creates a copy of another sample. Every field is copied except the reconstructed point, which is null in the
+     * copy. The copy is shallow: the point, covariance and color data instances are shared with the other sample.
+     *
+     * @param other sample to copy from.
+     */
+    Sample2D(final Sample2D other) {
+        id = other.id;
+        viewId = other.viewId;
+        point = other.point;
+        qualityScore = other.qualityScore;
+        covariance = other.covariance;
+        colorData = other.colorData;
+        pointId = other.pointId;
+        inlier = other.inlier;
+    }
+
+    /**
      * Gets id to identify this instance. This is useful in case that this data
      * is stored in some sort of database and must be set externally.
      *
@@ -216,5 +252,43 @@ public class Sample2D implements Serializable {
      */
     public void setColorData(final PointColorData colorData) {
         this.colorData = colorData;
+    }
+
+    /**
+     * Gets id of the reconstructed point this sample belongs to.
+     *
+     * @return id of the reconstructed point this sample belongs to, or null if it belongs to no point.
+     */
+    public String getPointId() {
+        return pointId;
+    }
+
+    /**
+     * Sets id of the reconstructed point this sample belongs to. It is set by the reconstructor.
+     *
+     * @param pointId id of the reconstructed point this sample belongs to, or null if it belongs to no point.
+     */
+    public void setPointId(final String pointId) {
+        this.pointId = pointId;
+    }
+
+    /**
+     * Indicates whether this sample is an inlier. It is false when its reprojection error exceeds the triangulation
+     * threshold.
+     *
+     * @return true if this sample is an inlier, false otherwise.
+     */
+    public boolean isInlier() {
+        return inlier;
+    }
+
+    /**
+     * Sets whether this sample is an inlier. It is false when its reprojection error exceeds the triangulation
+     * threshold.
+     *
+     * @param inlier true if this sample is an inlier, false otherwise.
+     */
+    public void setInlier(final boolean inlier) {
+        this.inlier = inlier;
     }
 }

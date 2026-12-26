@@ -34,9 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 import java.util.function.Function;
 import java.util.stream.LongStream;
@@ -364,22 +362,18 @@ class SeededReconstructionTest {
         configuration.setPointTriangulatorThreshold(THRESHOLD);
 
         final var result = new MultipleViewsResult();
-        final var cameras = new HashMap<Integer, EstimatedCamera>();
-        final var samples = new HashMap<Integer, List<Sample2D>>();
+        final var requestedViews = new int[1];
         final var listener = listener(SparseReconstructorListener.class, (method, args) -> {
             return switch (method) {
-                case "hasMoreViewsAvailable" -> samples.size() < NUM_VIEWS;
+                case "hasMoreViewsAvailable" -> requestedViews[0] < NUM_VIEWS;
                 case "onRequestSamples" -> {
                     final var currentViewId = (int) args[2];
-                    if (!samples.isEmpty()) {
-                        Scene.<List<Sample2D>>cast(args[3]).addAll(samples.get((int) args[1]));
-                    }
-                    samples.put(currentViewId, scene.samples(currentViewId, currentViewId));
-                    Scene.<List<Sample2D>>cast(args[4]).addAll(samples.get(currentViewId));
+                    requestedViews[0]++;
+                    Scene.<List<Sample2D>>cast(args[4]).addAll(scene.samples(currentViewId, currentViewId));
                     yield null;
                 }
                 case "onRequestMatches" -> {
-                    addTracks(samples, cameras, (int) args[5], Scene.cast(args[6]));
+                    addTracks(Scene.cast(args[1]), Scene.cast(args[3]), (int) args[5], Scene.cast(args[6]));
                     yield null;
                 }
                 case "onFundamentalMatrixEstimated" -> {
@@ -388,8 +382,6 @@ class SeededReconstructionTest {
                     yield null;
                 }
                 case "onMetricCameraEstimated" -> {
-                    cameras.put((int) args[1], (EstimatedCamera) args[3]);
-                    cameras.put((int) args[2], (EstimatedCamera) args[4]);
                     addAll(result.cameras, ((EstimatedCamera) args[4]).getCamera().getInternalMatrix().getBuffer());
                     yield null;
                 }
@@ -400,8 +392,9 @@ class SeededReconstructionTest {
                 default -> null;
             };
         });
-        new SparseReconstructor(configuration, listener).start();
-        assertEquals(NUM_VIEWS, cameras.size());
+        final var reconstructor = new SparseReconstructor(configuration, listener);
+        reconstructor.start();
+        assertEquals(NUM_VIEWS, reconstructor.getMetricCameras().size());
         return result;
     }
 
@@ -440,35 +433,31 @@ class SeededReconstructionTest {
     }
 
     /**
-     * Matches the samples of all the views up to the current one.
+     * Matches the samples of all the views up to the current one, naming the samples of earlier views by their ids.
      *
-     * @param samples       samples of each view.
-     * @param cameras       cameras already estimated for each view.
-     * @param currentViewId id of the current view.
-     * @param matches       list where matches are added.
+     * @param previousSamples samples of the last accepted view, in the order of the points.
+     * @param currentSamples  samples of the current view, in the order of the points.
+     * @param currentViewId   id of the current view.
+     * @param matches         list where matches are added.
      */
     private static void addTracks(
-            final Map<Integer, List<Sample2D>> samples, final Map<Integer, EstimatedCamera> cameras,
-            final int currentViewId, final List<MatchedSamples> matches) {
+            final List<Sample2D> previousSamples, final List<Sample2D> currentSamples, final int currentViewId,
+            final List<MatchedSamples> matches) {
         for (var i = 0; i < NUM_POINTS; i++) {
             final var track = new Sample2D[currentViewId + 1];
             final var viewIds = new int[currentViewId + 1];
-            for (var viewId = 0; viewId <= currentViewId; viewId++) {
-                track[viewId] = samples.get(viewId).get(i);
+            for (var viewId = 0; viewId < currentViewId; viewId++) {
+                track[viewId] = new Sample2D();
+                track[viewId].setId(String.valueOf(i));
                 viewIds[viewId] = viewId;
             }
+            track[currentViewId] = currentSamples.get(i);
+            viewIds[currentViewId] = currentViewId;
 
             final var match = new MatchedSamples();
             match.setSamples(track);
             match.setViewIds(viewIds);
-            if (!cameras.isEmpty()) {
-                final var estimatedCameras = new EstimatedCamera[currentViewId];
-                for (var viewId = 0; viewId < currentViewId; viewId++) {
-                    estimatedCameras[viewId] = cameras.get(viewId);
-                }
-                match.setCameras(estimatedCameras);
-                match.setReconstructedPoint(track[currentViewId - 1].getReconstructedPoint());
-            }
+            match.setReconstructedPoint(previousSamples.get(i).getReconstructedPoint());
             matches.add(match);
         }
     }
@@ -619,6 +608,7 @@ class SeededReconstructionTest {
             final var result = new ArrayList<Sample2D>();
             for (final var point : views.get(view)) {
                 final var sample = new Sample2D();
+                sample.setId(String.valueOf(result.size()));
                 sample.setPoint(point);
                 sample.setViewId(viewId);
                 result.add(sample);

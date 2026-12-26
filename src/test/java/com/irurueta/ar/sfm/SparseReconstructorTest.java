@@ -37,12 +37,38 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Tests for {@link SparseReconstructor}.
  */
 @ExtendWith(MockitoExtension.class)
 class SparseReconstructorTest {
+
+    /**
+     * Prefix of the ids of the samples of the points seen since the first view, followed by the index of the point.
+     */
+    private static final String FIRST_POINTS_ID_PREFIX = "first-";
+    /**
+     * Prefix of the ids of the samples of the points seen since the second view, followed by the index of the point.
+     */
+    private static final String SPAWNED_POINTS_ID_PREFIX = "spawned-";
+
+    /**
+     * Number of views of the sequences reconstructed to check what is kept.
+     */
+    private static final int SEQUENCE_VIEWS = 6;
+
+    /**
+     * Noise, in pixels, of the sequences that are adjusted.
+     */
+    private static final double SEQUENCE_NOISE = 0.5;
+    /**
+     * Seed of a noisy sequence whose initial pair is accurately estimated with the eight points algorithm.
+     */
+    private static final long NOISY_SEQUENCE_SEED = 6L;
+
 
     /**
      * Minimum random coordinate value.
@@ -344,6 +370,77 @@ class SparseReconstructorTest {
     }
 
     /**
+     * Checks that the given storage and adjuster are used.
+     */
+    @Test
+    void constructor_whenStorageAndAdjuster_keepsThem() {
+        final var configuration = new SparseReconstructorConfiguration();
+        final var listener = mock(SparseReconstructorListener.class);
+        final var storage = new InMemoryReconstructionStorage();
+        final var adjuster = new InMemoryBundleAdjuster();
+
+        final var reconstructor = new SparseReconstructor(configuration, listener, storage, adjuster);
+
+        assertSame(configuration, reconstructor.getConfiguration());
+        assertSame(listener, reconstructor.getListener());
+        assertSame(storage, reconstructor.getStorage());
+        assertSame(adjuster, reconstructor.getBundleAdjuster());
+    }
+
+    /**
+     * Checks that all cameras, points and samples of a sequence are kept after it finishes.
+     */
+    @Test
+    void start_whenSequence_keepsCamerasAndPoints() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene), listener);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.isFinished());
+        final var viewIds = reconstructor.getMetricCameras().stream().map(EstimatedCamera::getViewId).toList();
+        assertEquals(java.util.stream.IntStream.range(0, SEQUENCE_VIEWS).boxed().toList(), viewIds);
+        assertEquals(scene.getNumberOfPoints(), reconstructor.getPointIds().size());
+        assertEquals(reconstructor.getPointIds().size(), reconstructor.getMetricPoints().size());
+        // the Euclidean stratum of this re-constructor is the metric one
+        assertSame(reconstructor.getMetricCamera(0), reconstructor.getEuclideanCamera(0));
+        assertSame(reconstructor.getMetricPoints().getFirst(), reconstructor.getEuclideanPoints().getFirst());
+        final var samples = reconstructor.getPointSamples(reconstructor.getPointIds().getFirst());
+        assertEquals(SEQUENCE_VIEWS, samples.size());
+        verify(listener).onFinish(reconstructor);
+        verify(listener, never()).onReconstructionAdjusted(any(), anyBoolean(), anyList(), anyList());
+    }
+
+    /**
+     * Checks that the local and final adjustments are notified, and that the current cameras are refreshed.
+     */
+    @Test
+    void start_whenAdjustmentsEnabled_notifiesChanges() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).seed(NOISY_SEQUENCE_SEED)
+                .noise(SEQUENCE_NOISE).build();
+        final var configuration = SequenceViews.configure(new SparseReconstructorConfiguration(), scene)
+                .setLocalAdjustmentEnabled(true)
+                .setFinalAdjustmentEnabled(true)
+                .setNonRobustFundamentalMatrixEstimatorMethod(
+                        com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new SparseReconstructor(configuration, listener);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.isFinished());
+        verify(listener, atLeastOnce()).onReconstructionAdjusted(eq(reconstructor), eq(false), anyList(), anyList());
+        verify(listener).onReconstructionAdjusted(eq(reconstructor), eq(true), anyList(), anyList());
+        assertSame(reconstructor.getMetricCamera(SEQUENCE_VIEWS - 1), reconstructor.getCurrentMetricEstimatedCamera());
+        assertSame(reconstructor.getMetricCamera(SEQUENCE_VIEWS - 2),
+                reconstructor.getPreviousMetricEstimatedCamera());
+    }
+
+    /**
      * Checks that the scene is reconstructed from general points in two views when the initial cameras are estimated
      * using the essential matrix.
      */
@@ -550,6 +647,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -558,6 +656,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -565,6 +664,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -573,6 +673,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -1151,6 +1252,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -1159,6 +1261,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -1166,6 +1269,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -1174,6 +1278,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -1764,6 +1869,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -1772,6 +1878,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -1779,6 +1886,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -1787,6 +1895,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -2372,6 +2481,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -2380,6 +2490,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -2387,6 +2498,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -2395,6 +2507,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -2972,6 +3085,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -2980,6 +3094,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -2987,6 +3102,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -2995,6 +3111,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -3534,6 +3651,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -3542,6 +3660,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -3549,6 +3668,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -3557,6 +3677,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -4155,6 +4276,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -4163,6 +4285,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -4170,6 +4293,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -4178,6 +4302,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -4739,6 +4864,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -4747,6 +4873,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -4754,6 +4881,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -4762,6 +4890,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -5351,6 +5480,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5359,6 +5489,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -5366,6 +5497,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5374,6 +5506,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -5877,6 +6010,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5885,6 +6019,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -5892,6 +6027,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5900,6 +6036,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -5908,6 +6045,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -5915,6 +6053,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -5922,6 +6061,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5929,6 +6069,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -5985,32 +6126,6 @@ class SparseReconstructorTest {
                         final int previousViewId, final int currentViewId, final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -6043,10 +6158,6 @@ class SparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }
@@ -6640,6 +6751,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -6648,6 +6760,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -6655,6 +6768,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -6663,6 +6777,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -6671,6 +6786,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -6678,6 +6794,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -6685,6 +6802,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -6692,6 +6810,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -6748,32 +6867,6 @@ class SparseReconstructorTest {
                         final int previousViewId, final int currentViewId, final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -6806,10 +6899,6 @@ class SparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }
@@ -7441,6 +7530,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7449,6 +7539,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7456,6 +7547,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7464,6 +7556,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -7472,6 +7565,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7479,6 +7573,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -7486,6 +7581,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7493,6 +7589,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -7549,32 +7646,6 @@ class SparseReconstructorTest {
                         final int previousViewId, final int currentViewId, final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -7607,10 +7678,6 @@ class SparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }
@@ -8179,6 +8246,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8187,6 +8255,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8194,6 +8263,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8202,6 +8272,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -8210,6 +8281,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8217,6 +8289,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8224,6 +8297,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8231,6 +8305,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8287,32 +8362,6 @@ class SparseReconstructorTest {
                         final int previousViewId, final int currentViewId, final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -8345,10 +8394,6 @@ class SparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }
@@ -8948,6 +8993,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8956,6 +9002,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints1.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8963,6 +9010,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -8971,6 +9019,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewNewlySpawnedSamples.add(sample);
                         }
@@ -8979,6 +9028,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8986,6 +9036,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints2b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(previousViewId);
                             previousViewTrackedSamples.add(sample);
                         }
@@ -8993,6 +9044,7 @@ class SparseReconstructorTest {
                         for (var i = start; i < numPoints1; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3.get(i));
+                            sample.setId(FIRST_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -9000,6 +9052,7 @@ class SparseReconstructorTest {
                         for (var i = 0; i < numPoints2; i++) {
                             sample = new Sample2D();
                             sample.setPoint(projectedPoints3b.get(i));
+                            sample.setId(SPAWNED_POINTS_ID_PREFIX + i);
                             sample.setViewId(currentViewId);
                             currentViewTrackedSamples.add(sample);
                         }
@@ -9056,32 +9109,6 @@ class SparseReconstructorTest {
                         final int previousViewId, final int currentViewId, final List<MatchedSamples> matches) {
                     matches.clear();
 
-                    var numCameras = 0;
-                    if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                            || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-                    if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                            || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                        numCameras++;
-                    }
-
-                    EstimatedCamera[] estimatedCameras = null;
-                    if (numCameras > 0) {
-                        estimatedCameras = new EstimatedCamera[numCameras];
-
-                        var pos = 0;
-                        if (estimatedMetricCamera1 != null && (estimatedMetricCamera1.getViewId() == previousViewId
-                                || estimatedMetricCamera1.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera1;
-                            pos++;
-                        }
-                        if (estimatedMetricCamera2 != null && (estimatedMetricCamera2.getViewId() == previousViewId
-                                || estimatedMetricCamera2.getViewId() == currentViewId)) {
-                            estimatedCameras[pos] = estimatedMetricCamera2;
-                        }
-                    }
-
                     final var allPreviousPoints = new ArrayList<Point2D>();
                     for (final var sample : allPreviousViewSamples) {
                         allPreviousPoints.add(sample.getPoint());
@@ -9114,10 +9141,6 @@ class SparseReconstructorTest {
                         match.setViewIds(new int[]{previousViewId, currentViewId});
 
                         match.setReconstructedPoint(nearestSample.getReconstructedPoint());
-
-                        if (estimatedCameras != null) {
-                            match.setCameras(estimatedCameras);
-                        }
 
                         matches.add(match);
                     }

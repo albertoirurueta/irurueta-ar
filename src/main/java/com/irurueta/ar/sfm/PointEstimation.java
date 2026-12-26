@@ -1,0 +1,194 @@
+/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.List;
+
+/**
+ * Triangulates a 3D point from its samples on several views, and decides which samples and points are inliers,
+ * using the point triangulation settings of the configuration of the sparse re-constructors.
+ * The samples and cameras given to the methods are aligned: the camera at a position is the one of the view of the
+ * sample at the same position.
+ */
+final class PointEstimation {
+    /**
+     * Minimum number of inlier samples of an inlier point.
+     */
+    private static final int MIN_INLIER_SAMPLES = 2;
+
+    /**
+     * Configuration of the re-constructor.
+     */
+    private final BaseSparseReconstructorConfiguration<?> configuration;
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration of the re-constructor.
+     */
+    PointEstimation(final BaseSparseReconstructorConfiguration<?> configuration) {
+        this.configuration = configuration;
+    }
+
+    /**
+     * Triangulates a point. The robust method of the configuration for points is used, or the non-robust triangulator
+     * when it is null.
+     *
+     * @param samples samples of the point.
+     * @param cameras camera of each sample.
+     * @return the triangulated point, or null if there are fewer than 2 samples, the triangulation fails or its
+     * result is not finite.
+     */
+    Point3D triangulate(final List<Sample2D> samples, final List<PinholeCamera> cameras) {
+        if (samples.size() < SinglePoint3DTriangulator.MIN_REQUIRED_VIEWS) {
+            return null;
+        }
+
+        try {
+            final var points = samples.stream().map(Sample2D::getPoint).toList();
+            final var method = configuration.getRobustPointTriangulatorMethod();
+            final var point = method != null
+                    ? triangulateRobust(method, samples, points, cameras)
+                    : triangulateNonRobust(points, cameras);
+            return isFinite(point) ? point : null;
+
+        } catch (final LockedException | NotReadyException | RobustEstimatorException | Point3DTriangulationException
+                       | RuntimeException e) {
+            // point cannot be triangulated
+            return null;
+        }
+    }
+
+    /**
+     * Marks each sample of a point as inlier when the distance between it and the projection of the point is at most
+     * the point triangulator threshold, and indicates whether the point is an inlier.
+     *
+     * @param point   point.
+     * @param samples samples of the point, whose inlier mark is updated.
+     * @param cameras camera of each sample.
+     * @return true if the point has at least 2 inlier samples and is in front of the cameras of all its samples,
+     * outlier samples included.
+     */
+    boolean classify(final Point3D point, final List<Sample2D> samples, final List<PinholeCamera> cameras) {
+        final var threshold = configuration.getPointTriangulatorThreshold();
+        var inliers = 0;
+        for (var i = 0; i < samples.size(); i++) {
+            final var sample = samples.get(i);
+            final var inlier = cameras.get(i).project(point).distanceTo(sample.getPoint()) <= threshold;
+            sample.setInlier(inlier);
+            if (inlier) {
+                inliers++;
+            }
+        }
+
+        return inliers >= MIN_INLIER_SAMPLES && cameras.stream().allMatch(camera -> isInFront(camera, point));
+    }
+
+    /**
+     * Triangulates a point with a robust method.
+     *
+     * @param method  robust method.
+     * @param samples samples of the point, whose quality scores are used by PROSAC and PROMedS.
+     * @param points  coordinates of the samples.
+     * @param cameras camera of each sample.
+     * @return the triangulated point.
+     * @throws LockedException          if triangulator is locked.
+     * @throws NotReadyException        if triangulator is not ready.
+     * @throws RobustEstimatorException if robust estimation fails.
+     */
+    private Point3D triangulateRobust(
+            final RobustEstimatorMethod method, final List<Sample2D> samples, final List<Point2D> points,
+            final List<PinholeCamera> cameras) throws LockedException, NotReadyException, RobustEstimatorException {
+        final var triangulator = RobustSinglePoint3DTriangulator.create(method);
+        triangulator.setPointsAndCameras(points, cameras);
+        triangulator.setConfidence(configuration.getPointTriangulatorConfidence());
+        triangulator.setMaxIterations(configuration.getPointTriangulatorMaxIterations());
+        triangulator.setSeed(configuration.getSeed());
+
+        final var threshold = configuration.getPointTriangulatorThreshold();
+        switch (method) {
+            case LMEDS -> ((LMedSRobustSinglePoint3DTriangulator) triangulator).setStopThreshold(threshold);
+            case MSAC -> ((MSACRobustSinglePoint3DTriangulator) triangulator).setThreshold(threshold);
+            case PROMEDS -> ((PROMedSRobustSinglePoint3DTriangulator) triangulator).setStopThreshold(threshold);
+            case PROSAC -> ((PROSACRobustSinglePoint3DTriangulator) triangulator).setThreshold(threshold);
+            case RANSAC -> ((RANSACRobustSinglePoint3DTriangulator) triangulator).setThreshold(threshold);
+            default -> {
+                // no additional settings are required
+            }
+        }
+
+        if (method == RobustEstimatorMethod.PROSAC || method == RobustEstimatorMethod.PROMEDS) {
+            triangulator.setQualityScores(samples.stream().mapToDouble(Sample2D::getQualityScore).toArray());
+        }
+
+        return triangulator.triangulate();
+    }
+
+    /**
+     * Triangulates a point with the non-robust triangulator.
+     *
+     * @param points  coordinates of the samples.
+     * @param cameras camera of each sample.
+     * @return the triangulated point.
+     * @throws LockedException               if triangulator is locked.
+     * @throws NotReadyException             if triangulator is not ready.
+     * @throws Point3DTriangulationException if triangulation fails.
+     */
+    private Point3D triangulateNonRobust(final List<Point2D> points, final List<PinholeCamera> cameras)
+            throws LockedException, NotReadyException, Point3DTriangulationException {
+        final var triangulator = SinglePoint3DTriangulator.create(configuration.isHomogeneousPointTriangulatorUsed()
+                ? Point3DTriangulatorType.LMSE_HOMOGENEOUS_TRIANGULATOR
+                : Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR);
+        triangulator.setPointsAndCameras(points, cameras);
+        return triangulator.triangulate();
+    }
+
+    /**
+     * Indicates whether all the inhomogeneous coordinates of a point are finite.
+     *
+     * @param point point.
+     * @return true if all coordinates are finite, false otherwise.
+     */
+    private static boolean isFinite(final Point3D point) {
+        return Double.isFinite(point.getInhomX()) && Double.isFinite(point.getInhomY())
+                && Double.isFinite(point.getInhomZ());
+    }
+
+    /**
+     * Indicates whether a point is in front of a camera.
+     *
+     * @param camera camera.
+     * @param point  point.
+     * @return true if the point is in front of the camera, false if it is not or it cannot be determined.
+     */
+    private static boolean isInFront(final PinholeCamera camera, final Point3D point) {
+        try {
+            return camera.isPointInFrontOfCamera(point);
+        } catch (final CameraException e) {
+            return false;
+        }
+    }
+}

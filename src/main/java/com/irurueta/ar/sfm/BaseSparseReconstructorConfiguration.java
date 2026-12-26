@@ -251,6 +251,26 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
             PROSACRobustSinglePoint3DTriangulator.DEFAULT_THRESHOLD;
 
     /**
+     * Default value indicating that no local bundle adjustment is run after adding a view.
+     */
+    public static final boolean DEFAULT_LOCAL_ADJUSTMENT_ENABLED = false;
+
+    /**
+     * Default number of the most recent views whose cameras are refined by a local bundle adjustment.
+     */
+    public static final int DEFAULT_LOCAL_ADJUSTMENT_VIEWS = 5;
+
+    /**
+     * Default value indicating that no final bundle adjustment is run once there are no more views.
+     */
+    public static final boolean DEFAULT_FINAL_ADJUSTMENT_ENABLED = false;
+
+    /**
+     * Minimum number of views of a local bundle adjustment.
+     */
+    private static final int MIN_LOCAL_ADJUSTMENT_VIEWS = 2;
+
+    /**
      * Indicates that additional cameras intrinsics are estimated using the Dual Absolute
      * Quadric (DAQ).
      */
@@ -454,7 +474,7 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
 
     /**
      * Robust method for point triangulation when points are matched in more
-     * than two views.
+     * than two views. {@code null} means that no robust method is used.
      */
     private RobustEstimatorMethod robustPointTriangulatorMethod = DEFAULT_ROBUST_POINT_TRIANGULATOR_METHOD;
 
@@ -471,9 +491,25 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
 
     /**
      * Threshold to determine whether samples for robust point triangulator are
-     * inliers or not.
+     * inliers or not. It also decides which samples are outliers: those whose
+     * reprojection error exceeds it.
      */
     private double pointTriangulatorThreshold = DEFAULT_POINT_TRIANGULATOR_THRESHOLD;
+
+    /**
+     * Indicates whether a local bundle adjustment is run after adding a view.
+     */
+    private boolean localAdjustmentEnabled = DEFAULT_LOCAL_ADJUSTMENT_ENABLED;
+
+    /**
+     * Number of the most recent views whose cameras are refined by a local bundle adjustment.
+     */
+    private int localAdjustmentViews = DEFAULT_LOCAL_ADJUSTMENT_VIEWS;
+
+    /**
+     * Indicates whether a final bundle adjustment is run once there are no more views.
+     */
+    private boolean finalAdjustmentEnabled = DEFAULT_FINAL_ADJUSTMENT_ENABLED;
 
     /**
      * Constructor.
@@ -1316,7 +1352,8 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * Gets robust method for point triangulation when points are matched in more
      * than two views.
      *
-     * @return robust method for point triangulation.
+     * @return robust method for point triangulation, or {@code null} if no robust
+     * method is used.
      */
     public RobustEstimatorMethod getRobustPointTriangulatorMethod() {
         return robustPointTriangulatorMethod;
@@ -1326,7 +1363,8 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * Sets robust method for point triangulation when points are matched in more
      * than two views.
      *
-     * @param newRobustPointTriangulatorMethod robust method for point triangulation.
+     * @param newRobustPointTriangulatorMethod robust method for point triangulation, or
+     *                                          {@code null} to use no robust method.
      * @return this instance so that method can be easily chained.
      */
     public T setRobustPointTriangulatorMethod(final RobustEstimatorMethod newRobustPointTriangulatorMethod) {
@@ -1383,7 +1421,8 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
 
     /**
      * Gets threshold to determine whether samples for robust point triangulator are
-     * inliers or not.
+     * inliers or not. This threshold also decides which samples are outliers: those
+     * whose reprojection error exceeds it.
      *
      * @return threshold to determine whether samples for robust point triangulator
      * are inliers or not.
@@ -1394,7 +1433,8 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
 
     /**
      * Sets threshold to determine whether samples for robust point triangulator are
-     * inliers or not.
+     * inliers or not. This threshold also decides which samples are outliers: those
+     * whose reprojection error exceeds it.
      *
      * @param newPointTriangulatorThreshold threshold to determine whether samples for
      *                                   robust point triangulator are inliers or not.
@@ -1402,6 +1442,75 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      */
     public T setPointTriangulatorThreshold(final double newPointTriangulatorThreshold) {
         this.pointTriangulatorThreshold = newPointTriangulatorThreshold;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Indicates whether a local bundle adjustment is run after adding a view.
+     *
+     * @return true if local adjustments are run, false otherwise.
+     */
+    public boolean isLocalAdjustmentEnabled() {
+        return localAdjustmentEnabled;
+    }
+
+    /**
+     * Specifies whether a local bundle adjustment is run after adding a view.
+     *
+     * @param newLocalAdjustmentEnabled true to run local adjustments, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setLocalAdjustmentEnabled(final boolean newLocalAdjustmentEnabled) {
+        localAdjustmentEnabled = newLocalAdjustmentEnabled;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the number of the most recent views whose cameras are refined by a local
+     * bundle adjustment. By default, this is 5 views.
+     *
+     * @return number of views of a local adjustment.
+     */
+    public int getLocalAdjustmentViews() {
+        return localAdjustmentViews;
+    }
+
+    /**
+     * Sets the number of the most recent views whose cameras are refined by a local
+     * bundle adjustment. By default, this is 5 views.
+     *
+     * @param newLocalAdjustmentViews number of views of a local adjustment, 2 or greater.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is less than 2.
+     */
+    public T setLocalAdjustmentViews(final int newLocalAdjustmentViews) {
+        if (newLocalAdjustmentViews < MIN_LOCAL_ADJUSTMENT_VIEWS) {
+            throw new IllegalArgumentException("localAdjustmentViews must be 2 or greater");
+        }
+        localAdjustmentViews = newLocalAdjustmentViews;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Indicates whether a final bundle adjustment is run once there are no more views.
+     *
+     * @return true if the final adjustment is run, false otherwise.
+     */
+    public boolean isFinalAdjustmentEnabled() {
+        return finalAdjustmentEnabled;
+    }
+
+    /**
+     * Specifies whether a final bundle adjustment is run once there are no more views.
+     *
+     * @param newFinalAdjustmentEnabled true to run the final adjustment, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setFinalAdjustmentEnabled(final boolean newFinalAdjustmentEnabled) {
+        finalAdjustmentEnabled = newFinalAdjustmentEnabled;
         //noinspection unchecked
         return (T) this;
     }

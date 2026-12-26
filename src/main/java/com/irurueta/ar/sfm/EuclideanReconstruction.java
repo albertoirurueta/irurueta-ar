@@ -49,6 +49,7 @@ final class EuclideanReconstruction {
     static EstimatedCamera createCamera(final EstimatedCamera metricCamera, final PinholeCamera euclideanCamera,
                                         final double sqrScale) {
         final var result = new EstimatedCamera();
+        result.setId(metricCamera.getId());
         result.setCamera(euclideanCamera);
         result.setViewId(metricCamera.getViewId());
         result.setQualityScore(metricCamera.getQualityScore());

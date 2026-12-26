@@ -160,6 +160,15 @@ class SparseReconstructorConfigurationTest {
     /** Value of the point triangulator threshold of the serialized configuration. */
     private static final double SERIALIZED_POINT_TRIANGULATOR_THRESHOLD = 0.5;
 
+    /** Value assigned to the number of views of a local adjustment. */
+    private static final int NEW_LOCAL_ADJUSTMENT_VIEWS = 7;
+
+    /** Number of views rejected for a local adjustment. */
+    private static final int REJECTED_LOCAL_ADJUSTMENT_VIEWS = 1;
+
+    /** Number of views of a local adjustment of the serialized configuration. */
+    private static final int SERIALIZED_LOCAL_ADJUSTMENT_VIEWS = 3;
+
     /** Verifies the values set by the constructor without arguments. */
     @Test
     void constructor_whenNoArguments_setsDefaultValues() {
@@ -276,6 +285,11 @@ class SparseReconstructorConfigurationTest {
                 cfg.getPointTriangulatorMaxIterations());
         assertEquals(SparseReconstructorConfiguration.DEFAULT_POINT_TRIANGULATOR_THRESHOLD,
                 cfg.getPointTriangulatorThreshold(), 0.0);
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_LOCAL_ADJUSTMENT_ENABLED,
+                cfg.isLocalAdjustmentEnabled());
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_LOCAL_ADJUSTMENT_VIEWS, cfg.getLocalAdjustmentViews());
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_FINAL_ADJUSTMENT_ENABLED,
+                cfg.isFinalAdjustmentEnabled());
     }
 
     /** Verifies the values of the instance created by the factory method. */
@@ -396,6 +410,11 @@ class SparseReconstructorConfigurationTest {
                 cfg.getPointTriangulatorMaxIterations());
         assertEquals(SparseReconstructorConfiguration.DEFAULT_POINT_TRIANGULATOR_THRESHOLD,
                 cfg.getPointTriangulatorThreshold(), 0.0);
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_LOCAL_ADJUSTMENT_ENABLED,
+                cfg.isLocalAdjustmentEnabled());
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_LOCAL_ADJUSTMENT_VIEWS, cfg.getLocalAdjustmentViews());
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_FINAL_ADJUSTMENT_ENABLED,
+                cfg.isFinalAdjustmentEnabled());
     }
 
     /** Verifies the default value returned by {@code getNonRobustFundamentalMatrixEstimatorMethod}. */
@@ -1933,6 +1952,78 @@ class SparseReconstructorConfigurationTest {
         assertEquals(NEW_POINT_TRIANGULATOR_THRESHOLD, cfg.getPointTriangulatorThreshold(), 0.0);
     }
 
+    /** Verifies that local adjustments are disabled by default. */
+    @Test
+    void isLocalAdjustmentEnabled_whenDefault_returnsFalse() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        assertFalse(cfg.isLocalAdjustmentEnabled());
+    }
+
+    /** Verifies that {@code setLocalAdjustmentEnabled} returns the same instance and updates the value. */
+    @Test
+    void setLocalAdjustmentEnabled_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setLocalAdjustmentEnabled(true));
+
+        // check correctness
+        assertTrue(cfg.isLocalAdjustmentEnabled());
+    }
+
+    /** Verifies the default value returned by {@code getLocalAdjustmentViews}. */
+    @Test
+    void getLocalAdjustmentViews_whenDefault_returnsDefaultValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // check default value
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_LOCAL_ADJUSTMENT_VIEWS, cfg.getLocalAdjustmentViews());
+    }
+
+    /** Verifies that {@code setLocalAdjustmentViews} returns the same instance and updates the value. */
+    @Test
+    void setLocalAdjustmentViews_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setLocalAdjustmentViews(NEW_LOCAL_ADJUSTMENT_VIEWS));
+
+        // check correctness
+        assertEquals(NEW_LOCAL_ADJUSTMENT_VIEWS, cfg.getLocalAdjustmentViews());
+    }
+
+    /** Verifies that {@code setLocalAdjustmentViews} rejects fewer than 2 views. */
+    @Test
+    void setLocalAdjustmentViews_whenFewerThanTwo_throwsIllegalArgumentException() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> cfg.setLocalAdjustmentViews(REJECTED_LOCAL_ADJUSTMENT_VIEWS));
+
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_LOCAL_ADJUSTMENT_VIEWS, cfg.getLocalAdjustmentViews());
+    }
+
+    /** Verifies that the final adjustment is disabled by default. */
+    @Test
+    void isFinalAdjustmentEnabled_whenDefault_returnsFalse() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        assertFalse(cfg.isFinalAdjustmentEnabled());
+    }
+
+    /** Verifies that {@code setFinalAdjustmentEnabled} returns the same instance and updates the value. */
+    @Test
+    void setFinalAdjustmentEnabled_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        // set new value
+        assertSame(cfg, cfg.setFinalAdjustmentEnabled(true));
+
+        // check correctness
+        assertTrue(cfg.isFinalAdjustmentEnabled());
+    }
+
     /**
      * Verifies that a configuration with custom values keeps them after being serialized and deserialized.
      *
@@ -2013,6 +2104,9 @@ class SparseReconstructorConfigurationTest {
         cfg1.setPointTriangulatorConfidence(SERIALIZED_POINT_TRIANGULATOR_CONFIDENCE);
         cfg1.setPointTriangulatorMaxIterations(SERIALIZED_POINT_TRIANGULATOR_MAX_ITERATIONS);
         cfg1.setPointTriangulatorThreshold(SERIALIZED_POINT_TRIANGULATOR_THRESHOLD);
+        cfg1.setLocalAdjustmentEnabled(true);
+        cfg1.setLocalAdjustmentViews(SERIALIZED_LOCAL_ADJUSTMENT_VIEWS);
+        cfg1.setFinalAdjustmentEnabled(true);
 
         // check
         assertEquals(FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM,
@@ -2181,5 +2275,8 @@ class SparseReconstructorConfigurationTest {
         assertEquals(cfg1.getPointTriangulatorConfidence(), cfg2.getPointTriangulatorConfidence(), 0.0);
         assertEquals(cfg1.getPointTriangulatorMaxIterations(), cfg2.getPointTriangulatorMaxIterations());
         assertEquals(cfg1.getPointTriangulatorThreshold(), cfg2.getPointTriangulatorThreshold(), 0.0);
+        assertTrue(cfg2.isLocalAdjustmentEnabled());
+        assertEquals(SERIALIZED_LOCAL_ADJUSTMENT_VIEWS, cfg2.getLocalAdjustmentViews());
+        assertTrue(cfg2.isFinalAdjustmentEnabled());
     }
 }

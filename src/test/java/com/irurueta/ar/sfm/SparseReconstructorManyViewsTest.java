@@ -1,0 +1,1010 @@
+/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.estimators.LockedException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Tests of {@link SparseReconstructor} with sequences of many views of a {@link SequenceScene}.
+ */
+class SparseReconstructorManyViewsTest {
+
+    /**
+     * Number of views of most sequences.
+     */
+    private static final int VIEWS = 10;
+
+    /**
+     * Number of views of the sequences used to measure drift.
+     */
+    private static final int DRIFT_VIEWS = 20;
+
+    /**
+     * Number of seeds, starting at 0, used to measure drift.
+     */
+    private static final int DRIFT_SEEDS = 20;
+
+    /**
+     * Threshold, in pixels, of triangulation and camera estimation used to measure drift. Without adjustments the errors
+     * of the cameras accumulate, and with the threshold of 3 pixels some sequences cannot be completed.
+     */
+    private static final double DRIFT_THRESHOLD = 10.0;
+
+    /**
+     * Standard deviation, in pixels, of the noise of noisy sequences.
+     */
+    private static final double NOISE = 0.5;
+
+    /**
+     * Fraction of displaced samples of the sequence with outliers.
+     */
+    private static final double DISPLACED_FRACTION = 0.05;
+
+    /**
+     * Displacement, in pixels, of the displaced samples.
+     */
+    private static final double DISPLACEMENT = 50.0;
+
+    /**
+     * Threshold, in pixels, used to decide which samples are outliers.
+     */
+    private static final double THRESHOLD = 3.0;
+
+    /**
+     * Minimum number of views of the points counted when checking outliers.
+     */
+    private static final int COUNTED_VIEWS = 5;
+
+    /**
+     * Minimum fraction of displaced samples that must be marked as outliers.
+     */
+    private static final double MINIMUM_DETECTED = 0.9;
+
+    /**
+     * Maximum fraction of the samples that are not displaced that can be marked as outliers.
+     */
+    private static final double MAXIMUM_FALSE_OUTLIERS = 0.1;
+
+    /**
+     * Number of views of the local adjustment.
+     */
+    private static final int WINDOW = 5;
+
+    /**
+     * First number of accepted views at which some camera is older than the window.
+     */
+    private static final int FIRST_HELD_COUNT = 7;
+
+    /**
+     * Number of views that is too small to adjust intrinsic parameters per view.
+     */
+    private static final int FEW_VIEWS = 7;
+
+    /**
+     * Focal length, in pixels, of the sequence reconstructed with the Dual Image of Absolute Conic. The estimator of the
+     * conic is not numerically reliable with the focal length of the other sequences.
+     */
+    private static final double DIAC_FOCAL_LENGTH = 100.0;
+
+    /**
+     * Coordinate, in pixels, of the principal point of the sequence reconstructed with the Dual Image of Absolute Conic.
+     */
+    private static final double DIAC_PRINCIPAL_POINT = 10.0;
+
+    /**
+     * Maximum root mean square error of the camera centres of sequences without noise.
+     */
+    private static final double EXACT_ERROR = 1e-3;
+
+    /**
+     * Tolerance to compare intrinsic parameters, in pixels.
+     */
+    private static final double INTRINSICS_TOLERANCE = 1e-6;
+
+    /**
+     * Displacement of the points made by the custom adjuster.
+     */
+    private static final double ADJUSTER_SHIFT = 1e-6;
+
+    /**
+     * Error reported by the custom adjuster before adjusting.
+     */
+    private static final double INITIAL_ERROR = 1.0;
+
+    /**
+     * Error reported by the custom adjuster after adjusting.
+     */
+    private static final double FINAL_ERROR = 0.5;
+
+    /**
+     * Point seen by the first six views of the default sequence.
+     */
+    private static final int SEEN_POINT = 0;
+
+    /**
+     * Last view that sees {@link #SEEN_POINT}.
+     */
+    private static final int LAST_SEEING_VIEW = 5;
+
+    /**
+     * Number of views that see each point in the sequence used to join points.
+     */
+    private static final int LONG_TRACK = 8;
+
+    /**
+     * Point whose track is split into two points, which are joined later. It is seen by views 0 to 7.
+     */
+    private static final int SPLIT_POINT = 0;
+
+    /**
+     * First point of the pair that cannot be joined, seen by views 0 to 7.
+     */
+    private static final int FIRST_KEPT_POINT = 3;
+
+    /**
+     * Second point of the pair that cannot be joined, seen by views 0 to 7.
+     */
+    private static final int SECOND_KEPT_POINT = 6;
+
+    /**
+     * Point whose match of {@link #CONFLICT_VIEW} names an unknown sample. It is seen by views 0 to 7.
+     */
+    private static final int UNKNOWN_POINT = 9;
+
+    /**
+     * First view of the second track of {@link #SPLIT_POINT}.
+     */
+    private static final int SPLIT_VIEW = 4;
+
+    /**
+     * View whose matches try to join two points having a sample in the same view, and name an unknown sample.
+     */
+    private static final int CONFLICT_VIEW = 5;
+
+    /**
+     * View whose matches join both tracks of {@link #SPLIT_POINT}.
+     */
+    private static final int JOIN_VIEW = 6;
+
+    /**
+     * View that gives a repeated sample id the first time it is requested.
+     */
+    private static final int REPEATED_ID_VIEW = 2;
+
+    /**
+     * Suffix of the sample ids of the second track of {@link #SPLIT_POINT}.
+     */
+    private static final String SECOND_TRACK_SUFFIX = "b";
+
+    /**
+     * Id of a sample that does not exist.
+     */
+    private static final String UNKNOWN_SAMPLE_ID = "unknown";
+
+    /**
+     * Position of the id of the view when samples are requested.
+     */
+    private static final int CURRENT_VIEW_ARGUMENT = 2;
+
+    /**
+     * Position of the tracked samples of the view when samples are requested.
+     */
+    private static final int CURRENT_SAMPLES_ARGUMENT = 4;
+
+    /**
+     * Position of the id of the view when matches are requested.
+     */
+    private static final int MATCHES_VIEW_ARGUMENT = 5;
+
+    /**
+     * Position of the list of matches when matches are requested.
+     */
+    private static final int MATCHES_ARGUMENT = 6;
+
+    /**
+     * Position of the matches when points are notified.
+     */
+    private static final int POINT_MATCHES_ARGUMENT = 1;
+
+    /**
+     * After ten views all cameras and points are kept in both stratums, with consecutive view ids.
+     *
+     * @param method method used to estimate the initial pair of cameras.
+     * @throws CameraException        if a camera cannot be decomposed.
+     * @throws NotAvailableException if a camera centre is not available.
+     */
+    @ParameterizedTest
+    @EnumSource(value = InitialCamerasEstimatorMethod.class,
+            names = {"ESSENTIAL_MATRIX", "DUAL_IMAGE_OF_ABSOLUTE_CONIC"})
+    void start_whenTenViews_keepsWholeReconstruction(final InitialCamerasEstimatorMethod method)
+            throws CameraException, NotAvailableException {
+        final var diac = method == InitialCamerasEstimatorMethod.DUAL_IMAGE_OF_ABSOLUTE_CONIC;
+        final var builder = SequenceScene.builder().views(VIEWS);
+        if (diac) {
+            builder.intrinsics(new PinholeCameraIntrinsicParameters(DIAC_FOCAL_LENGTH, DIAC_FOCAL_LENGTH,
+                    DIAC_PRINCIPAL_POINT, DIAC_PRINCIPAL_POINT, 0.0));
+        }
+        final var scene = builder.build();
+        final var listener = listener(scene);
+        final var configuration = configuration(scene).setInitialCamerasEstimatorMethod(method);
+        if (diac) {
+            configuration.setPrincipalPointX(DIAC_PRINCIPAL_POINT);
+            configuration.setPrincipalPointY(DIAC_PRINCIPAL_POINT);
+        }
+        final var reconstructor = new SparseReconstructor(configuration, listener);
+
+        reconstructor.start();
+
+        final var expectedViewIds = IntStream.range(0, VIEWS).boxed().toList();
+        final var pointIds = reconstructor.getPointIds();
+        assertAll(
+                () -> assertEquals(expectedViewIds,
+                        reconstructor.getMetricCameras().stream().map(EstimatedCamera::getViewId).toList()),
+                () -> assertEquals(expectedViewIds,
+                        reconstructor.getEuclideanCameras().stream().map(EstimatedCamera::getViewId).toList()),
+                () -> assertEquals(scene.getNumberOfPoints(), pointIds.size()),
+                () -> assertEquals(pointIds, ids(reconstructor.getMetricPoints())),
+                () -> assertEquals(pointIds, ids(reconstructor.getEuclideanPoints())));
+        assertEquals(0.0, scene.centreError(reconstructor.getMetricCameras()), EXACT_ERROR);
+        verify(listener).onFinish(reconstructor);
+    }
+
+    /**
+     * A point seen by six views has the same id in all of them and six samples.
+     */
+    @Test
+    void start_whenPointSeenAgain_keepsId() {
+        final var scene = SequenceScene.builder().views(VIEWS).build();
+        final var listener = listener(scene);
+        final var notifiedIds = new ArrayList<String>();
+        doAnswer(invocation -> {
+            invocation.<List<MatchedSamples>>getArgument(POINT_MATCHES_ARGUMENT).stream()
+                    .filter(match -> String.valueOf(SEEN_POINT)
+                            .equals(match.getSamples()[match.getSamples().length - 1].getId()))
+                    .forEach(match -> notifiedIds.add(match.getReconstructedPoint().getId()));
+            return null;
+        }).when(listener).onMetricReconstructedPointsEstimated(any(), anyList(), anyList());
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+
+        reconstructor.start();
+
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        final var pointId = pointId(reconstructor, 0, SEEN_POINT);
+        assertNotNull(pointId);
+        for (var view = 1; view <= LAST_SEEING_VIEW; view++) {
+            assertEquals(pointId, pointId(reconstructor, view, SEEN_POINT));
+        }
+        assertEquals(LAST_SEEING_VIEW, notifiedIds.size());
+        assertEquals(Set.of(pointId), Set.copyOf(notifiedIds));
+        assertEquals(LAST_SEEING_VIEW + 1, reconstructor.getPointSamples(pointId).size());
+    }
+
+    /**
+     * A match that joins two points keeps the oldest one, unless both have a sample in the same view. A match naming an
+     * unknown sample is ignored, and a view with a repeated sample id is rejected.
+     */
+    @Test
+    void start_whenMatchJoinsPoints_keepsOldest() {
+        final var scene = SequenceScene.builder().views(VIEWS).viewsPerPoint(LONG_TRACK).build();
+        final var listener = listener(scene);
+        supplySplitTrack(listener, scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+        final var splitIds = new ArrayList<String>();
+        final var keptIds = new ArrayList<String>();
+        final var unknownPointIds = new ArrayList<String>();
+
+        while (reconstructor.processOneView()) {
+            final var last = reconstructor.getViewCount() - 1;
+            if (last == CONFLICT_VIEW && splitIds.isEmpty()) {
+                splitIds.add(pointId(reconstructor, 0, SPLIT_POINT));
+                splitIds.add(reconstructor.getStorage()
+                        .getSample(SPLIT_VIEW, SPLIT_POINT + SECOND_TRACK_SUFFIX).getPointId());
+                keptIds.add(pointId(reconstructor, CONFLICT_VIEW, FIRST_KEPT_POINT));
+                keptIds.add(pointId(reconstructor, CONFLICT_VIEW, SECOND_KEPT_POINT));
+                unknownPointIds.add(pointId(reconstructor, CONFLICT_VIEW, UNKNOWN_POINT));
+            }
+        }
+
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        verify(listener, times(1)).onSamplesRejected(eq(reconstructor), eq(REPEATED_ID_VIEW), anyList(), anyList());
+
+        final var oldest = splitIds.getFirst();
+        final var joined = splitIds.getLast();
+        assertNotEquals(oldest, joined);
+        assertEquals(oldest, reconstructor.getStorage()
+                .getSample(SPLIT_VIEW, SPLIT_POINT + SECOND_TRACK_SUFFIX).getPointId());
+        assertEquals(IntStream.range(0, LONG_TRACK).boxed().toList(),
+                reconstructor.getPointSamples(oldest).stream().map(Sample2D::getViewId).toList());
+        assertNull(reconstructor.getMetricPoints(List.of(joined)).getFirst());
+
+        assertNotEquals(keptIds.getFirst(), keptIds.getLast());
+        assertEquals(LONG_TRACK, reconstructor.getPointSamples(keptIds.getFirst()).size());
+        assertEquals(LONG_TRACK, reconstructor.getPointSamples(keptIds.getLast()).size());
+        assertEquals(keptIds.getFirst(), pointId(reconstructor, 0, FIRST_KEPT_POINT));
+        assertEquals(keptIds.getLast(), pointId(reconstructor, 0, SECOND_KEPT_POINT));
+
+        assertNull(unknownPointIds.getFirst());
+    }
+
+    /**
+     * A storage and an adjuster of the caller receive the data of the reconstruction and are used by it, and the storage
+     * is empty after a reset.
+     */
+    @Test
+    void start_whenCustomStorageAndAdjuster_usesThem() {
+        final var scene = SequenceScene.builder().views(VIEWS).build();
+        final var listener = listener(scene);
+        final var storage = CopyingStorage.create();
+        final var adjuster = new ShiftingBundleAdjuster();
+        final var configuration = configuration(scene)
+                .setLocalAdjustmentEnabled(true)
+                .setFinalAdjustmentEnabled(true);
+        final var reconstructor = new SparseReconstructor(configuration, listener, storage, adjuster);
+
+        reconstructor.start();
+
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        assertEquals(VIEWS, storage.getViewIds().size());
+        assertEquals(storage.getPointIds(), reconstructor.getPointIds());
+        assertEquals(scene.getNumberOfPoints(), storage.getPointIds().size());
+        verify(storage, atLeastOnce()).putCamera(any());
+        verify(storage, atLeastOnce()).putPoints(anyList());
+        verify(storage, atLeastOnce()).putSamples(anyList());
+
+        // local adjustments from the second view on, and the final one
+        assertEquals(VIEWS, adjuster.inputViews.size());
+        assertEquals(VIEWS, adjuster.inputViews.getLast());
+        assertEquals(scene.getNumberOfPoints(), adjuster.lastPoints.size());
+        final var stored = storage.getPoints(storage.getPointIds());
+        for (var i = 0; i < stored.size(); i++) {
+            assertEquals(0.0, stored.get(i).getPoint().distanceTo(adjuster.lastPoints.get(i).getPoint()),
+                    0.0);
+        }
+        verify(listener).onReconstructionAdjusted(eq(reconstructor), eq(true), anyList(), anyList());
+
+        reconstructor.reset();
+
+        assertTrue(storage.getViewIds().isEmpty());
+        assertTrue(storage.getPointIds().isEmpty());
+        assertTrue(storage.getViewSamples(0).isEmpty());
+    }
+
+    /**
+     * With enough views per point, displaced samples are marked as outliers and the others are not. The local
+     * adjustment is needed, since the error of the initial pair would otherwise mark many correct samples.
+     */
+    @Test
+    void start_whenOutliers_marksThem() {
+        final var scene = SequenceScene.builder()
+                .views(VIEWS)
+                .noise(NOISE)
+                .displacedFraction(DISPLACED_FRACTION)
+                .displacement(DISPLACEMENT)
+                .build();
+        final var configuration = configuration(scene)
+                .setPointTriangulatorThreshold(THRESHOLD)
+                .setLocalAdjustmentEnabled(true);
+        final var reconstructor = new SparseReconstructor(configuration, listener(scene));
+
+        reconstructor.start();
+
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        var displaced = 0;
+        var detected = 0;
+        var others = 0;
+        var falseOutliers = 0;
+        for (final var pointId : reconstructor.getPointIds()) {
+            final var samples = reconstructor.getPointSamples(pointId);
+            if (samples.size() < COUNTED_VIEWS) {
+                continue;
+            }
+            for (final var sample : samples) {
+                if (scene.isDisplaced(sample)) {
+                    displaced++;
+                    detected += sample.isInlier() ? 0 : 1;
+                } else {
+                    others++;
+                    falseOutliers += sample.isInlier() ? 0 : 1;
+                }
+            }
+        }
+        assertTrue(displaced > 0);
+        final var detectedFraction = (double) detected / displaced;
+        final var falseFraction = (double) falseOutliers / others;
+        assertTrue(detectedFraction >= MINIMUM_DETECTED, "detected " + detectedFraction);
+        assertTrue(falseFraction <= MAXIMUM_FALSE_OUTLIERS, "false outliers " + falseFraction);
+    }
+
+    /**
+     * Over twenty sequences, the median error of the camera centres is lower with the final adjustment, and with the
+     * local one, than without any adjustment.
+     */
+    @Test
+    void start_whenAdjusted_reducesDrift() {
+        final var withoutAdjustment = new double[DRIFT_SEEDS];
+        final var withLocal = new double[DRIFT_SEEDS];
+        final var withFinal = new double[DRIFT_SEEDS];
+
+        for (var seed = 0; seed < DRIFT_SEEDS; seed++) {
+            final var scene = SequenceScene.builder().views(DRIFT_VIEWS).noise(NOISE).seed(seed).build();
+            withoutAdjustment[seed] = driftError(scene, false, false);
+            withLocal[seed] = driftError(scene, true, false);
+            withFinal[seed] = driftError(scene, false, true);
+        }
+
+        final var reference = median(withoutAdjustment);
+        final var local = median(withLocal);
+        final var full = median(withFinal);
+        assertTrue(full < reference, "final " + full + ", none " + reference);
+        assertTrue(local < reference, "local " + local + ", none " + reference);
+    }
+
+    /**
+     * Without adjustments the adjuster is not called. With the local one, older cameras and intrinsic parameters do not
+     * change, and the listener is told the views of the window. A window of one view is rejected.
+     *
+     * @throws CameraException        if a camera cannot be decomposed.
+     * @throws NotAvailableException if intrinsic parameters are not available.
+     * @throws LockedException        if the adjuster is locked.
+     * @throws ReconstructionException if the adjuster fails.
+     */
+    @Test
+    void start_whenLocalAdjustment_keepsOlderCameras()
+            throws CameraException, NotAvailableException, LockedException,
+            ReconstructionException {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+
+        final var unused = mock(BundleAdjuster.class);
+        final var disabled = new SparseReconstructor(configuration(scene), listener(scene),
+                new InMemoryReconstructionStorage(), unused);
+        disabled.start();
+        assertEquals(VIEWS, disabled.getMetricCameras().size());
+        verify(unused, never()).adjust(any());
+
+        final var listener = listener(scene);
+        final var configuration = configuration(scene)
+                .setLocalAdjustmentEnabled(true)
+                .setLocalAdjustmentViews(WINDOW)
+                .setFinalAdjustmentEnabled(true);
+        final var adjuster = new InMemoryBundleAdjuster(BundleAdjusterConfiguration.make()
+                .setIntrinsicsMode(BundleAdjusterIntrinsicsMode.SHARED));
+        final var reconstructor = new SparseReconstructor(configuration, listener,
+                new InMemoryReconstructionStorage(), adjuster);
+
+        var previous = Map.<Integer, Matrix>of();
+        var checkedCounts = 0;
+        while (reconstructor.processOneView()) {
+            final var count = reconstructor.getViewCount();
+            final var current = cameraMatrices(reconstructor);
+            if (count >= FIRST_HELD_COUNT) {
+                for (var viewId = 0; viewId < count - WINDOW; viewId++) {
+                    assertEquals(previous.get(viewId), current.get(viewId), "view " + viewId + " of " + count);
+                }
+                final var window = IntStream.range(count - WINDOW, count).boxed().toList();
+                verify(listener).onReconstructionAdjusted(eq(reconstructor), eq(false), eq(window), anyList());
+                checkedCounts++;
+            }
+            for (final var camera : reconstructor.getMetricCameras()) {
+                assertIntrinsics(scene.getIntrinsics(), camera);
+            }
+            previous = current;
+        }
+
+        assertEquals(VIEWS - FIRST_HELD_COUNT + 1, checkedCounts);
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        verify(listener).onReconstructionAdjusted(eq(reconstructor), eq(true), anyList(), anyList());
+        final var adjusted = intrinsics(reconstructor.getMetricCameras().getFirst());
+        assertNotEquals(scene.getIntrinsics().getHorizontalFocalLength(), adjusted.getHorizontalFocalLength(),
+                INTRINSICS_TOLERANCE);
+        final var invalid = new SparseReconstructorConfiguration();
+        assertThrows(IllegalArgumentException.class, () -> invalid.setLocalAdjustmentViews(1));
+    }
+
+    /**
+     * An adjuster that fails leaves the reconstruction as it was and the process finishes, while a storage that fails
+     * during the adjustment makes the process fail once.
+     *
+     * @throws LockedException         if the adjuster is locked.
+     * @throws ReconstructionException if the adjuster fails.
+     */
+    @Test
+    void start_whenAdjusterFails_continues() throws LockedException, ReconstructionException {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var unadjusted = new SparseReconstructor(configuration(scene), listener(scene));
+        unadjusted.start();
+        assertEquals(VIEWS, unadjusted.getMetricCameras().size());
+
+        final var failingAdjuster = adjusterMock(input -> {
+            throw new IllegalStateException();
+        });
+        final var listener = listener(scene);
+        final var configuration = configuration(scene)
+                .setLocalAdjustmentEnabled(true)
+                .setFinalAdjustmentEnabled(true);
+        final var reconstructor = new SparseReconstructor(configuration, listener,
+                new InMemoryReconstructionStorage(), failingAdjuster);
+
+        reconstructor.start();
+
+        verify(failingAdjuster, atLeastOnce()).adjust(any());
+        verify(listener).onFinish(reconstructor);
+        verify(listener, never()).onFail(any());
+        verify(listener, never()).onReconstructionAdjusted(any(), anyBoolean(), anyList(), anyList());
+        assertEquals(cameraMatrices(unadjusted), cameraMatrices(reconstructor));
+        assertEquals(pointCoordinates(unadjusted), pointCoordinates(reconstructor));
+
+        final var storage = CopyingStorage.create();
+        final var adjuster = adjusterMock(input -> doAnswer(invocation -> {
+            throw new IllegalStateException();
+        }).when(storage).getPoints(anyList()));
+        final var failedListener = listener(scene);
+        final var failed = new SparseReconstructor(configuration(scene).setFinalAdjustmentEnabled(true),
+                failedListener, storage, adjuster);
+
+        failed.start();
+
+        verify(adjuster).adjust(any());
+        verify(failedListener, times(1)).onFail(failed);
+        verify(failedListener, never()).onFinish(any());
+    }
+
+    /**
+     * Cancelling while the final adjustment runs ends the process as cancelled.
+     */
+    @Test
+    void cancel_whenAdjusting_stops() {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var listener = listener(scene);
+        final var adjusterListener = mock(BundleAdjusterListener.class);
+        final var adjuster = new InMemoryBundleAdjuster(adjusterListener);
+        final var reconstructor = new SparseReconstructor(configuration(scene).setFinalAdjustmentEnabled(true),
+                listener, new InMemoryReconstructionStorage(), adjuster);
+        doAnswer(invocation -> {
+            reconstructor.cancel();
+            return null;
+        }).when(adjusterListener).onAdjustStart(adjuster);
+
+        reconstructor.start();
+
+        verify(adjusterListener).onAdjustStart(adjuster);
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        verify(listener).onCancel(reconstructor);
+        verify(listener, never()).onFinish(any());
+        verify(listener, never()).onReconstructionAdjusted(any(), anyBoolean(), anyList(), anyList());
+    }
+
+    /**
+     * Local and final adjustments together leave a lower error than no adjustment.
+     */
+    @Test
+    void start_whenBothAdjustments_reducesError() {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var unadjusted = new SparseReconstructor(configuration(scene), listener(scene));
+        unadjusted.start();
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene)
+                .setLocalAdjustmentEnabled(true)
+                .setFinalAdjustmentEnabled(true), listener);
+
+        reconstructor.start();
+
+        assertEquals(VIEWS, unadjusted.getMetricCameras().size());
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        verify(listener, atLeastOnce())
+                .onReconstructionAdjusted(eq(reconstructor), eq(false), anyList(), anyList());
+        verify(listener).onFinish(reconstructor);
+        assertTrue(scene.centreError(reconstructor.getMetricCameras())
+                < scene.centreError(unadjusted.getMetricCameras()));
+    }
+
+    /**
+     * The final adjustment refines the intrinsic parameters as configured in the adjuster, either the same ones for all
+     * cameras or different ones for each of them.
+     *
+     * @param mode how intrinsic parameters are refined.
+     * @throws CameraException        if a camera cannot be decomposed.
+     * @throws NotAvailableException if intrinsic parameters are not available.
+     */
+    @ParameterizedTest
+    @EnumSource(value = BundleAdjusterIntrinsicsMode.class, names = {"SHARED", "PER_VIEW"})
+    void start_whenFinalAdjustmentRefinesIntrinsics_changesThem(final BundleAdjusterIntrinsicsMode mode)
+            throws CameraException, NotAvailableException {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var adjuster = new InMemoryBundleAdjuster(BundleAdjusterConfiguration.make().setIntrinsicsMode(mode));
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene)
+                .setLocalAdjustmentEnabled(true)
+                .setFinalAdjustmentEnabled(true), listener, new InMemoryReconstructionStorage(), adjuster);
+
+        reconstructor.start();
+
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        verify(listener).onReconstructionAdjusted(eq(reconstructor), eq(true), anyList(), anyList());
+        final var cameras = reconstructor.getMetricCameras();
+        final var first = intrinsics(cameras.getFirst()).getHorizontalFocalLength();
+        final var last = intrinsics(cameras.getLast()).getHorizontalFocalLength();
+        assertNotEquals(scene.getIntrinsics().getHorizontalFocalLength(), first, INTRINSICS_TOLERANCE);
+        assertEquals(mode == BundleAdjusterIntrinsicsMode.SHARED, Math.abs(first - last) < INTRINSICS_TOLERANCE);
+    }
+
+    /**
+     * Intrinsic parameters per view cannot be adjusted with few views, in which case the process finishes with the
+     * reconstruction as it was.
+     */
+    @Test
+    void start_whenPerViewIntrinsicsAndFewViews_finishesUnadjusted() {
+        final var scene = SequenceScene.builder().views(FEW_VIEWS).noise(NOISE).build();
+        final var unadjusted = new SparseReconstructor(configuration(scene), listener(scene));
+        unadjusted.start();
+        final var adjuster = new InMemoryBundleAdjuster(BundleAdjusterConfiguration.make()
+                .setIntrinsicsMode(BundleAdjusterIntrinsicsMode.PER_VIEW));
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene).setFinalAdjustmentEnabled(true),
+                listener, new InMemoryReconstructionStorage(), adjuster);
+
+        reconstructor.start();
+
+        assertEquals(FEW_VIEWS, reconstructor.getMetricCameras().size());
+        verify(listener).onFinish(reconstructor);
+        verify(listener, never()).onReconstructionAdjusted(any(), anyBoolean(), anyList(), anyList());
+        assertEquals(cameraMatrices(unadjusted), cameraMatrices(reconstructor));
+    }
+
+    /**
+     * Creates a mocked listener supplying the views of a scene.
+     *
+     * @param scene scene to be reconstructed.
+     * @return the listener.
+     */
+    private static SparseReconstructorListener listener(final SequenceScene scene) {
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        return listener;
+    }
+
+    /**
+     * Creates the configuration to reconstruct a scene.
+     *
+     * @param scene scene to be reconstructed.
+     * @return the configuration.
+     */
+    private static SparseReconstructorConfiguration configuration(final SequenceScene scene) {
+        return SequenceViews.configure(new SparseReconstructorConfiguration(), scene);
+    }
+
+    /**
+     * Makes a listener give the second half of the views of {@link #SPLIT_POINT} a different id, so that it becomes
+     * two points that are joined at {@link #JOIN_VIEW}. It also adds a match that would join two points with samples in
+     * the same view, replaces another by one naming an unknown sample, and repeats a sample id the first time that
+     * {@link #REPEATED_ID_VIEW} is requested. Views are supplied until all of them are accepted.
+     *
+     * @param listener listener to be set up.
+     * @param scene    scene to be reconstructed.
+     */
+    private static void supplySplitTrack(final SparseReconstructorListener listener, final SequenceScene scene) {
+        when(listener.hasMoreViewsAvailable(any())).thenAnswer(invocation ->
+                invocation.<SparseReconstructor>getArgument(0).getViewCount() < scene.getNumberOfViews());
+        final var repeated = new boolean[1];
+        doAnswer(invocation -> {
+            final var viewId = invocation.<Integer>getArgument(CURRENT_VIEW_ARGUMENT);
+            final var samples = invocation.<List<Sample2D>>getArgument(CURRENT_SAMPLES_ARGUMENT);
+            samples.addAll(scene.createViewSamples(viewId));
+            if (viewId >= SPLIT_VIEW) {
+                samples.stream()
+                        .filter(sample -> sample.getId().equals(String.valueOf(SPLIT_POINT)))
+                        .forEach(sample -> sample.setId(SPLIT_POINT + SECOND_TRACK_SUFFIX));
+            }
+            if (viewId == REPEATED_ID_VIEW && !repeated[0]) {
+                repeated[0] = true;
+                final var copy = new Sample2D(samples.getFirst());
+                samples.add(copy);
+            }
+            return null;
+        }).when(listener).onRequestSamples(any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
+        doAnswer(invocation -> {
+            final var viewId = invocation.<Integer>getArgument(MATCHES_VIEW_ARGUMENT);
+            final var matches = invocation.<List<MatchedSamples>>getArgument(MATCHES_ARGUMENT);
+            for (final var match : scene.createMatches(viewId)) {
+                addSplitMatch(matches, match, viewId);
+            }
+            return null;
+        }).when(listener).onRequestMatches(any(), anyList(), anyList(), anyList(), anyInt(), anyInt(), anyList());
+    }
+
+    /**
+     * Adds a match of the scene, altered as required by {@link #supplySplitTrack}.
+     *
+     * @param matches matches to be given to the re-constructor.
+     * @param match   match of the scene.
+     * @param viewId  id of the view of the match.
+     */
+    private static void addSplitMatch(
+            final List<MatchedSamples> matches, final MatchedSamples match, final int viewId) {
+        final var samples = Arrays.asList(match.getSamples());
+        final var point = Integer.parseInt(samples.getLast().getId());
+        if (point == SPLIT_POINT && viewId >= SPLIT_VIEW) {
+            if (viewId == SPLIT_VIEW) {
+                // the second track starts without any match
+                return;
+            }
+            final var secondTrack = new ArrayList<Sample2D>();
+            if (viewId == JOIN_VIEW) {
+                secondTrack.add(named(SPLIT_VIEW - 1, String.valueOf(point)));
+            }
+            samples.stream()
+                    .filter(sample -> sample.getViewId() >= SPLIT_VIEW)
+                    .forEach(sample -> {
+                        sample.setId(point + SECOND_TRACK_SUFFIX);
+                        secondTrack.add(sample);
+                    });
+            matches.add(match(secondTrack));
+            return;
+        }
+        if (point == FIRST_KEPT_POINT && viewId == CONFLICT_VIEW) {
+            matches.add(match(List.of(
+                    named(SPLIT_VIEW - 1, String.valueOf(SECOND_KEPT_POINT)),
+                    named(SPLIT_VIEW, String.valueOf(FIRST_KEPT_POINT)),
+                    new Sample2D(samples.getLast()))));
+        }
+        if (point == UNKNOWN_POINT && viewId == CONFLICT_VIEW) {
+            matches.add(match(List.of(named(SPLIT_VIEW, UNKNOWN_SAMPLE_ID), samples.getLast())));
+            return;
+        }
+        matches.add(match);
+    }
+
+    /**
+     * Creates a sample that only names an earlier one.
+     *
+     * @param viewId id of its view.
+     * @param id     id of the sample.
+     * @return the sample.
+     */
+    private static Sample2D named(final int viewId, final String id) {
+        final var sample = new Sample2D();
+        sample.setViewId(viewId);
+        sample.setId(id);
+        return sample;
+    }
+
+    /**
+     * Creates a match of some samples.
+     *
+     * @param samples samples ordered by view.
+     * @return the match.
+     */
+    private static MatchedSamples match(final List<Sample2D> samples) {
+        final var match = new MatchedSamples();
+        match.setSamples(samples.toArray(Sample2D[]::new));
+        match.setViewIds(samples.stream().mapToInt(Sample2D::getViewId).toArray());
+        return match;
+    }
+
+    /**
+     * Creates a mocked adjuster.
+     *
+     * @param adjustment what the adjuster does with its input before failing to return a result.
+     * @return the adjuster.
+     * @throws LockedException if the adjuster is locked.
+     * @throws ReconstructionException             if the adjuster fails.
+     */
+    private static BundleAdjuster adjusterMock(final Consumer<BundleAdjusterInput> adjustment)
+            throws LockedException, ReconstructionException {
+        final var adjuster = mock(BundleAdjuster.class);
+        when(adjuster.getConfiguration()).thenReturn(BundleAdjusterConfiguration.make());
+        when(adjuster.adjust(any())).thenAnswer(invocation -> {
+            final var input = invocation.<BundleAdjusterInput>getArgument(0);
+            adjustment.accept(input);
+            input.read(0);
+            throw new ReconstructionException();
+        });
+        return adjuster;
+    }
+
+    /**
+     * Reconstructs a scene and measures the error of its cameras.
+     *
+     * @param scene      scene to be reconstructed.
+     * @param local      true to enable the local adjustment.
+     * @param finalOne   true to enable the final adjustment.
+     * @return root mean square error of the camera centres.
+     */
+    private static double driftError(final SequenceScene scene, final boolean local, final boolean finalOne) {
+        final var configuration = configuration(scene)
+                .setPointTriangulatorThreshold(DRIFT_THRESHOLD)
+                .setAdditionalCamerasThreshold(DRIFT_THRESHOLD)
+                .setLocalAdjustmentEnabled(local)
+                .setFinalAdjustmentEnabled(finalOne);
+        final var reconstructor = new SparseReconstructor(configuration, listener(scene));
+
+        reconstructor.start();
+
+        assertEquals(scene.getNumberOfViews(), reconstructor.getMetricCameras().size());
+        return scene.centreError(reconstructor.getMetricCameras());
+    }
+
+    /**
+     * Computes the median of an even number of values.
+     *
+     * @param values values, which are sorted.
+     * @return the median.
+     */
+    private static double median(final double[] values) {
+        Arrays.sort(values);
+        return (values[values.length / 2 - 1] + values[values.length / 2]) / 2.0;
+    }
+
+    /**
+     * Gets the id of the point of a sample.
+     *
+     * @param reconstructor re-constructor having the sample.
+     * @param viewId        id of the view of the sample.
+     * @param point         index of the point of the scene that the sample observes.
+     * @return id of the reconstructed point, or null if the sample has none.
+     */
+    private static String pointId(final SparseReconstructor reconstructor, final int viewId, final int point) {
+        return reconstructor.getStorage().getSample(viewId, String.valueOf(point)).getPointId();
+    }
+
+    /**
+     * Gets the ids of some points.
+     *
+     * @param points points, which must not be null.
+     * @return their ids.
+     */
+    private static List<String> ids(final List<ReconstructedPoint3D> points) {
+        return points.stream().map(point -> Objects.requireNonNull(point).getId()).toList();
+    }
+
+    /**
+     * Gets the matrices of the metric cameras.
+     *
+     * @param reconstructor a re-constructor.
+     * @return matrices by view id.
+     */
+    private static Map<Integer, Matrix> cameraMatrices(final SparseReconstructor reconstructor) {
+        final var result = new LinkedHashMap<Integer, Matrix>();
+        reconstructor.getMetricCameras().forEach(
+                camera -> result.put(camera.getViewId(), camera.getCamera().getInternalMatrix()));
+        return result;
+    }
+
+    /**
+     * Gets the coordinates of the metric points.
+     *
+     * @param reconstructor a re-constructor.
+     * @return coordinates by point id.
+     */
+    private static Map<String, InhomogeneousPoint3D> pointCoordinates(final SparseReconstructor reconstructor) {
+        final var result = new LinkedHashMap<String, InhomogeneousPoint3D>();
+        reconstructor.getMetricPoints().forEach(
+                point -> result.put(point.getId(), new InhomogeneousPoint3D(point.getPoint())));
+        return result;
+    }
+
+    /**
+     * Gets the intrinsic parameters of a camera.
+     *
+     * @param camera a camera.
+     * @return its intrinsic parameters.
+     * @throws CameraException        if the camera cannot be decomposed.
+     * @throws NotAvailableException if the parameters are not available.
+     */
+    private static PinholeCameraIntrinsicParameters intrinsics(final EstimatedCamera camera)
+            throws CameraException, NotAvailableException {
+        final var copy = camera.getCamera().copy();
+        copy.decompose(true, false);
+        return copy.getIntrinsicParameters();
+    }
+
+    /**
+     * Checks that a camera has some intrinsic parameters.
+     *
+     * @param expected expected intrinsic parameters.
+     * @param camera   camera to be checked.
+     * @throws CameraException        if the camera cannot be decomposed.
+     * @throws NotAvailableException if the parameters are not available.
+     */
+    private static void assertIntrinsics(
+            final PinholeCameraIntrinsicParameters expected, final EstimatedCamera camera)
+            throws CameraException, NotAvailableException {
+        final var actual = intrinsics(camera);
+        assertAll(
+                () -> assertEquals(expected.getHorizontalFocalLength(), actual.getHorizontalFocalLength(),
+                        INTRINSICS_TOLERANCE),
+                () -> assertEquals(expected.getVerticalFocalLength(), actual.getVerticalFocalLength(),
+                        INTRINSICS_TOLERANCE),
+                () -> assertEquals(expected.getHorizontalPrincipalPoint(), actual.getHorizontalPrincipalPoint(),
+                        INTRINSICS_TOLERANCE),
+                () -> assertEquals(expected.getVerticalPrincipalPoint(), actual.getVerticalPrincipalPoint(),
+                        INTRINSICS_TOLERANCE),
+                () -> assertEquals(expected.getSkewness(), actual.getSkewness(), INTRINSICS_TOLERANCE));
+    }
+
+    /**
+     * Adjuster that moves every point a little along the horizontal axis and keeps the cameras, reporting an
+     * improvement.
+     */
+    private static final class ShiftingBundleAdjuster extends BundleAdjuster {
+
+        /**
+         * Number of cameras of each input.
+         */
+        private final List<Integer> inputViews = new ArrayList<>();
+
+        /**
+         * Points of the last result.
+         */
+        private List<ReconstructedPoint3D> lastPoints = List.of();
+
+        @Override
+        protected BundleAdjusterResult doAdjust(final BundleAdjusterInput input) throws ReconstructionException {
+            final var cameras = input.getCameras();
+            inputViews.add(cameras.size());
+            final var points = new ArrayList<ReconstructedPoint3D>();
+            for (var group = 0; group < input.getNumberOfGroups(); group++) {
+                for (final var point : input.read(group).points()) {
+                    final var moved = SparseReconstruction.copy(point);
+                    moved.setPoint(new InhomogeneousPoint3D(point.getPoint().getInhomX() + ADJUSTER_SHIFT,
+                            point.getPoint().getInhomY(), point.getPoint().getInhomZ()));
+                    points.add(moved);
+                }
+            }
+            lastPoints = points;
+            return new BundleAdjusterResult(cameras, points, List.of(), Set.of(), Set.of(), true, INITIAL_ERROR,
+                    FINAL_ERROR, 1, false);
+        }
+    }
+}

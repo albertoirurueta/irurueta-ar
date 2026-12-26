@@ -37,9 +37,12 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
 
     /**
      * Called when samples containing points of interest for current view must be retrieved.
+     * <p>
+     * Each sample of the current view, either tracked or new, must have an id that no other sample of the view has,
+     * otherwise the view is rejected. The view id of those samples is set by the re-constructor.
      *
      * @param reconstructor                  re-constructor raising this event.
-     * @param previousViewId                 id of previous view.
+     * @param previousViewId                 id of the last accepted view.
      * @param currentViewId                  id of current view.
      * @param previousViewTrackedSamples     tracked samples from previous view.
      * @param currentViewTrackedSamples      tracked samples from previous view containing points of
@@ -89,8 +92,22 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * samples from previous views to increase the accuracy of reconstructed
      * points.
      *
+     * <p>
+     * A match gives, at the same positions, samples and the ids of their views. Samples are identified by their view id
+     * and {@link Sample2D#getId()}.
+     * <p>
+     * For the first two views, a match must name one sample of each view. For later views, a match has the sample of the
+     * current view and names at least one of: a reconstructed point, by setting a
+     * {@link MatchedSamples#setReconstructedPoint(ReconstructedPoint3D)} having its id, or samples of earlier views.
+     * Earlier samples only require their id, so they do not need to be kept by the caller. A match naming samples of
+     * two points joins them, and the oldest one remains.
+     * <p>
+     * A match is ignored when it names an unknown sample or point, when it has no sample or several samples of the
+     * current view, or when what it would join has two different samples of the same view.
+     *
      * @param reconstructor              re-constructor raising this event.
-     * @param allPreviousViewSamples     all samples on previous views.
+     * @param allPreviousViewSamples     all samples of the last accepted view. From the third view on, each one has the
+     *                                   id of its point and its metric reconstructed point, when it has one.
      * @param previousViewTrackedSamples tracked samples on previous view.
      * @param currentViewTrackedSamples  tracked samples on current view.
      * @param previousViewId             id of previous view.
@@ -173,6 +190,22 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      */
     void onEuclideanReconstructedPointsEstimated(R reconstructor, double scale,
                                                  List<ReconstructedPoint3D> points);
+
+    /**
+     * Called when a local or final bundle adjustment has changed cameras or points. Changed values can be retrieved
+     * from the re-constructor.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor   re-constructor raising this event.
+     * @param finalAdjustment true for the adjustment of the whole reconstruction, false for the one of the last views.
+     * @param viewIds         ids of the views whose camera has changed.
+     * @param pointIds        ids of the points whose coordinates or outlier marks have changed.
+     */
+    default void onReconstructionAdjusted(final R reconstructor, final boolean finalAdjustment,
+                                          final List<Integer> viewIds, final List<String> pointIds) {
+        // listeners that do not use adjustments need not implement this method
+    }
 
     /**
      * Called when reconstruction starts.

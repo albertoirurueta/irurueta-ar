@@ -39,6 +39,10 @@ class Sample2DTest {
     private static final int NEW_VIEW_ID = 5;
     /** Quality score set on the instance under test. */
     private static final double NEW_QUALITY_SCORE = 15.0;
+    /** Sample identifier set on the instance under test. */
+    private static final String NEW_ID = "sample";
+    /** Point identifier set on the instance under test. */
+    private static final String NEW_POINT_ID = "7";
 
     /**
      * Checks the values of a newly created instance.
@@ -55,6 +59,42 @@ class Sample2DTest {
         assertEquals(Sample2D.DEFAULT_QUALITY_SCORE, s.getQualityScore(), 0.0);
         assertNull(s.getCovariance());
         assertNull(s.getColorData());
+        assertNull(s.getPointId());
+        assertTrue(s.isInlier());
+    }
+
+    /**
+     * Checks that the copy has every value of the original, except the reconstructed point.
+     */
+    @Test
+    void constructor_whenCopy_copiesAllFieldsButReconstructedPoint() throws WrongSizeException {
+        final var s1 = new Sample2D();
+        s1.setId(NEW_ID);
+        s1.setViewId(NEW_VIEW_ID);
+        final var point = Point2D.create();
+        s1.setPoint(point);
+        final var reconstructedPoint = new ReconstructedPoint3D();
+        s1.setReconstructedPoint(reconstructedPoint);
+        s1.setQualityScore(NEW_QUALITY_SCORE);
+        final var cov = new Matrix(2, 2);
+        s1.setCovariance(cov);
+        final var data = createPointColorData();
+        s1.setColorData(data);
+        s1.setPointId(NEW_POINT_ID);
+        s1.setInlier(false);
+
+        final var s2 = new Sample2D(s1);
+
+        assertEquals(NEW_ID, s2.getId());
+        assertEquals(NEW_VIEW_ID, s2.getViewId());
+        assertSame(point, s2.getPoint());
+        assertNull(s2.getReconstructedPoint());
+        assertEquals(NEW_QUALITY_SCORE, s2.getQualityScore(), 0.0);
+        assertSame(cov, s2.getCovariance());
+        assertSame(data, s2.getColorData());
+        assertEquals(NEW_POINT_ID, s2.getPointId());
+        assertFalse(s2.isInlier());
+        assertSame(reconstructedPoint, s1.getReconstructedPoint());
     }
 
     /**
@@ -216,6 +256,50 @@ class Sample2DTest {
     }
 
     /**
+     * Checks the default point identifier.
+     */
+    @Test
+    void getPointId_whenDefault_returnsNull() {
+        final var s = new Sample2D();
+
+        assertNull(s.getPointId());
+    }
+
+    /**
+     * Checks that the point identifier can be modified.
+     */
+    @Test
+    void setPointId_whenValid_updatesValue() {
+        final var s = new Sample2D();
+
+        s.setPointId(NEW_POINT_ID);
+
+        assertEquals(NEW_POINT_ID, s.getPointId());
+    }
+
+    /**
+     * Checks that a sample is an inlier by default.
+     */
+    @Test
+    void isInlier_whenDefault_returnsTrue() {
+        final var s = new Sample2D();
+
+        assertTrue(s.isInlier());
+    }
+
+    /**
+     * Checks that the inlier mark can be modified.
+     */
+    @Test
+    void setInlier_whenFalse_updatesValue() {
+        final var s = new Sample2D();
+
+        s.setInlier(false);
+
+        assertFalse(s.isInlier());
+    }
+
+    /**
      * Checks that all values survive serialization and deserialization.
      */
     @Test
@@ -239,6 +323,8 @@ class Sample2DTest {
         data.setId("3");
         data.setQualityScore(1.0);
         s1.setColorData(data);
+        s1.setPointId(NEW_POINT_ID);
+        s1.setInlier(false);
 
         // check
         assertEquals("id", s1.getId());
@@ -264,6 +350,8 @@ class Sample2DTest {
         assertEquals(s1.getCovariance(), s2.getCovariance());
         assertEquals(s1.getColorData().getId(), s2.getColorData().getId());
         assertEquals(s1.getColorData().getQualityScore(), s2.getColorData().getQualityScore(), 0.0);
+        assertEquals(NEW_POINT_ID, s2.getPointId());
+        assertFalse(s2.isInlier());
     }
 
     /**

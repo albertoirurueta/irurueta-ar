@@ -16,29 +16,41 @@
 
 package com.irurueta.ar.sfm;
 
-import com.irurueta.algebra.Matrix;
-import com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimator;
-import com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimatorException;
-import com.irurueta.geometry.CameraException;
-import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
-import com.irurueta.geometry.NotAvailableException;
-import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.MetricTransformation3D;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
-import com.irurueta.geometry.estimators.*;
-import com.irurueta.geometry.estimators.LockedException;
-import com.irurueta.geometry.estimators.NotReadyException;
-import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.geometry.estimators.PointCorrespondencePinholeCameraRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
 import java.util.ArrayList;
-import java.util.BitSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Base class in charge of estimating cameras and 3D reconstructed points from sparse
  * image point correspondences for multiple views.
+ * <p>
+ * All accepted cameras, all reconstructed points and all samples are kept in a {@link ReconstructionStorage}, and can be
+ * retrieved while views are added and after the process finishes, is cancelled or fails, until it is reset. The storage
+ * keeps the metric reconstruction, and the Euclidean one is computed from it with the current scale.
+ * <p>
+ * Each view must give its samples an id that is unique in the view. A view with a missing or repeated sample id, or
+ * whose camera cannot be estimated, is rejected, and the next one can be processed. Points are given ids that do not
+ * change, except when a match joins points, in which case the oldest one remains.
+ * <p>
+ * A local bundle adjustment after each accepted view, and a final one before finishing, can be enabled in the
+ * configuration.
+ * <p>
+ * The process ends with exactly one call to {@code onFinish}, {@code onCancel} or {@code onFail} of the listener. A
+ * runtime exception raised by the storage, by a listener or by any step of the process makes it fail. After the process
+ * ends, no more views are processed until {@link #reset()} is called.
  *
  * @param <C> type of configuration.
  * @param <R> type of re-constructor.
@@ -97,14 +109,34 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     protected List<ReconstructedPoint3D> activeEuclideanReconstructedPoints;
 
     /**
+     * Storage given to this instance.
+     */
+    private final ReconstructionStorage storage;
+
+    /**
+     * Adjuster of cameras and points.
+     */
+    private final BundleAdjuster bundleAdjuster;
+
+    /**
+     * Points and samples of the reconstruction, on the storage.
+     */
+    private final SparseReconstruction reconstruction;
+
+    /**
+     * Local and final adjustment of the reconstruction.
+     */
+    private final ReconstructionAdjustment adjustment;
+
+    /**
+     * Samples of the first view, which are kept here until the camera of that view is estimated.
+     */
+    private final List<Sample2D> firstViewSamples = new ArrayList<>();
+
+    /**
      * Current estimated fundamental matrix.
      */
     private EstimatedFundamentalMatrix currentEstimatedFundamentalMatrix;
-
-    /**
-     * All samples (tracked and non-tracked) on previous view.
-     */
-    private List<Sample2D> allPreviousViewSamples;
 
     /**
      * Tracked samples on previous view.
@@ -122,29 +154,43 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     private List<Sample2D> currentViewNewlySpawnedSamples;
 
     /**
-     * Active matches between current and previous views.
+     * Indicates that a view is being processed, to ignore reentrant calls made by the listener.
      */
-    private final List<MatchedSamples> matches = new ArrayList<>();
+    private boolean processing;
 
     /**
-     * ID of previous view.
+     * Indicates that the process has finished, has been cancelled or has failed, and that it has been notified.
      */
-    private int previousViewId;
+    private boolean ended;
 
     /**
-     * ID of current view.
-     */
-    private int currentViewId;
-
-    /**
-     * Constructor.
+     * Constructor using a storage in memory and an adjuster in memory.
      *
      * @param configuration configuration for this re-constructor.
      * @param listener      listener in charge of handling events.
      * @throws NullPointerException if listener or configuration is not provided.
      */
     protected BaseSparseReconstructor(final C configuration, final L listener) {
+        this(configuration, listener, new InMemoryReconstructionStorage(), new InMemoryBundleAdjuster());
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @param storage       storage of cameras, points and samples, which is emptied when the process is started or
+     *                      reset. Closing it is up to the caller.
+     * @param adjuster      adjuster of cameras and points, used by the local and final adjustments.
+     * @throws NullPointerException if any argument is not provided.
+     */
+    protected BaseSparseReconstructor(final C configuration, final L listener, final ReconstructionStorage storage,
+                                      final BundleAdjuster adjuster) {
         super(configuration, listener);
+        this.storage = Objects.requireNonNull(storage);
+        bundleAdjuster = Objects.requireNonNull(adjuster);
+        reconstruction = new SparseReconstruction(storage, new PointEstimation(configuration));
+        adjustment = new ReconstructionAdjustment(adjuster, reconstruction, this::isCancelled);
     }
 
     /**
@@ -251,69 +297,179 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
+     * Gets the storage of cameras, points and samples.
+     *
+     * @return the storage given to this instance.
+     */
+    public ReconstructionStorage getStorage() {
+        return storage;
+    }
+
+    /**
+     * Gets the adjuster of cameras and points.
+     *
+     * @return the adjuster.
+     */
+    public BundleAdjuster getBundleAdjuster() {
+        return bundleAdjuster;
+    }
+
+    /**
+     * Gets the cameras of all accepted views in a metric stratum (i.e. up to scale). Returned objects must not be
+     * modified.
+     *
+     * @return metric cameras in ascending order of view id. A camera is only estimated once two views have been
+     * accepted.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List<EstimatedCamera> getMetricCameras() {
+        final var guarded = reconstruction.getStorage();
+        return guarded.getViewIds().stream().map(guarded::getCamera).toList();
+    }
+
+    /**
+     * Gets the cameras of all accepted views in a Euclidean stratum (i.e. with actual scale). Returned objects must not
+     * be modified.
+     *
+     * @return Euclidean cameras in ascending order of view id.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List<EstimatedCamera> getEuclideanCameras() {
+        return getMetricCameras().stream().map(this::createEuclideanCamera).toList();
+    }
+
+    /**
+     * Gets the camera of a view in a metric stratum (i.e. up to scale). The returned object must not be modified.
+     *
+     * @param viewId id of a view.
+     * @return the metric camera, or null if the view has no camera.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public EstimatedCamera getMetricCamera(final int viewId) {
+        return reconstruction.getStorage().getCamera(viewId);
+    }
+
+    /**
+     * Gets the camera of a view in a Euclidean stratum (i.e. with actual scale). The returned object must not be
+     * modified.
+     *
+     * @param viewId id of a view.
+     * @return the Euclidean camera, or null if the view has no camera.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public EstimatedCamera getEuclideanCamera(final int viewId) {
+        final var camera = getMetricCamera(viewId);
+        return camera != null ? createEuclideanCamera(camera) : null;
+    }
+
+    /**
+     * Gets the ids of all reconstructed points.
+     *
+     * @return ids of the points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List<String> getPointIds() {
+        return reconstruction.getStorage().getPointIds();
+    }
+
+    /**
+     * Gets all reconstructed points in a metric stratum (i.e. up to scale), outliers included. Returned objects must
+     * not be modified.
+     *
+     * @return metric points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List<ReconstructedPoint3D> getMetricPoints() {
+        return getMetricPoints(getPointIds());
+    }
+
+    /**
+     * Gets reconstructed points in a metric stratum (i.e. up to scale). Returned objects must not be modified.
+     *
+     * @param ids ids of the points.
+     * @return the metric point of each id, or null for unknown ids.
+     * @throws NullPointerException           if ids are not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List<ReconstructedPoint3D> getMetricPoints(final List<String> ids) {
+        Objects.requireNonNull(ids);
+        return reconstruction.getStorage().getPoints(ids);
+    }
+
+    /**
+     * Gets all reconstructed points in a Euclidean stratum (i.e. with actual scale), outliers included. Returned
+     * objects must not be modified.
+     *
+     * @return Euclidean points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List<ReconstructedPoint3D> getEuclideanPoints() {
+        return getEuclideanPoints(getPointIds());
+    }
+
+    /**
+     * Gets reconstructed points in a Euclidean stratum (i.e. with actual scale). Returned objects must not be modified.
+     *
+     * @param ids ids of the points.
+     * @return the Euclidean point of each id, or null for unknown ids.
+     * @throws NullPointerException           if ids are not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List<ReconstructedPoint3D> getEuclideanPoints(final List<String> ids) {
+        return createEuclideanPoints(getMetricPoints(ids));
+    }
+
+    /**
+     * Gets the samples of a point, outliers included. Returned objects must not be modified.
+     *
+     * @param pointId id of a point.
+     * @return samples of the point in ascending order of view id, which is empty if the point is unknown.
+     * @throws NullPointerException           if the id is not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List<Sample2D> getPointSamples(final String pointId) {
+        Objects.requireNonNull(pointId);
+        return reconstruction.getStorage().getPointSamples(List.of(pointId)).getFirst();
+    }
+
+    /**
      * Process one view of all the available data during the reconstruction.
      * This method can be called multiple times instead of {@link #start()} to build the
      * reconstruction step by step, one view at a time.
      * This method is useful when data is gathered on real time from a camera and the
      * number of views is unknown.
+     * <p>
+     * Once the process has finished, has been cancelled or has failed, or if it is cancelled before being started, this
+     * method does nothing until {@link #reset()} is called.
      *
-     * @return true if more views can be processed, false when reconstruction has finished.
+     * @return true if more views can be processed, false when the process has ended.
      */
     public boolean processOneView() {
-        if (getViewCount() == 0) {
-            if (running) {
-                // already started
-                return true;
-            }
-
-            reset();
-            running = true;
-
-            //noinspection unchecked
-            listener.onStart((R) this);
+        if (processing) {
+            // reentrant call made by the listener
+            return true;
         }
-
-        //noinspection unchecked
-        if (!listener.hasMoreViewsAvailable((R) this)) {
-            //noinspection unchecked
-            listener.onFinish((R) this);
-            running = false;
-            setFinished(true);
+        if (ended || !running && isCancelled()) {
             return false;
         }
 
-        previousViewTrackedSamples = new ArrayList<>();
-        currentViewTrackedSamples = new ArrayList<>();
-        currentViewNewlySpawnedSamples = new ArrayList<>();
-        //noinspection unchecked
-        listener.onRequestSamples((R) this, previousViewId, getViewCount(), previousViewTrackedSamples,
-                currentViewTrackedSamples, currentViewNewlySpawnedSamples);
-
-        boolean processed;
-        if (isFirstView()) {
-            currentEstimatedFundamentalMatrix = null;
-            // for first view we simply keep samples (if enough are provided)
-            processed = processFirstView();
-        } else {
-
-            if (isSecondView()) {
-                // for second view, check that we have enough samples
-                processed = processSecondView();
-            } else {
-                processed = processAdditionalView();
-            }
+        processing = true;
+        Step step;
+        try {
+            // a cancellation requested between two views ends the process
+            step = isCancelled() ? Step.END : processStep();
+        } catch (final RuntimeException e) {
+            step = Step.FAIL;
+        } finally {
+            processing = false;
         }
 
-        if (processed) {
-            addProcessedViews(1);
+        if (step == Step.CONTINUE && !isCancelled()) {
+            return true;
         }
 
-        if (isCancelled()) {
-            //noinspection unchecked
-            listener.onCancel((R) this);
-        }
-
-        return !isFinished();
+        end(step == Step.FAIL);
+        return false;
     }
 
     /**
@@ -350,16 +506,22 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * This method is useful when all data is available before starting the reconstruction.
      */
     public void start() {
-        while (processOneView()) {
-            if (isCancelled()) {
-                break;
-            }
+        if (processing) {
+            return;
         }
+
+        boolean more;
+        do {
+            more = processOneView();
+        } while (more);
     }
 
     /**
      * Resets this instance so that a reconstruction can be started from the beginning without cancelling
-     * current one.
+     * current one. The storage is emptied.
+     *
+     * @throws ReconstructionStorageException if the storage cannot be emptied, in which case the state of this instance
+     *                                        is reset anyway.
      */
     public void reset() {
         if (previousViewTrackedSamples != null) {
@@ -371,9 +533,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         if (currentViewNewlySpawnedSamples != null) {
             currentViewNewlySpawnedSamples.clear();
         }
-        matches.clear();
+        firstViewSamples.clear();
 
         resetState();
+        ended = false;
 
         currentEstimatedFundamentalMatrix = null;
         currentMetricEstimatedCamera = previousMetricEstimatedCamera = null;
@@ -382,14 +545,22 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         currentEuclideanEstimatedCamera = previousEuclideanEstimatedCamera = null;
         activeEuclideanReconstructedPoints = null;
 
-        previousViewId = 0;
-        currentViewId = 0;
-
+        reconstruction.clear();
     }
 
     /**
-     * Called when processing one frame is successfully finished. This can be done to estimate scale on
-     * those implementations where scale can be measured or is already known.
+     * Cancels the reconstruction, including any adjustment being run.
+     */
+    @Override
+    public void cancel() {
+        super.cancel();
+        bundleAdjuster.cancel();
+    }
+
+    /**
+     * Called when processing one frame is successfully finished, and after an adjustment changes the reconstruction.
+     * This can be done to estimate scale on those implementations where scale can be measured or is already known.
+     * Implementations must not notify failures to the listener.
      *
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if post-processing succeeded, false otherwise.
@@ -397,759 +568,524 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     protected abstract boolean postProcessOne(boolean isInitialPairOfViews);
 
     /**
+     * Starts the process if needed, and either processes one view or completes the reconstruction when there are no
+     * more views.
+     *
+     * @return what must be done next.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Step processStep() {
+        if (!running) {
+            reset();
+            running = true;
+
+            //noinspection unchecked
+            listener.onStart((R) this);
+        }
+
+        //noinspection unchecked
+        if (!listener.hasMoreViewsAvailable((R) this)) {
+            final var adjust = configuration.isFinalAdjustmentEnabled() && getViewCount() >= MIN_NUMBER_OF_VIEWS
+                    && !isCancelled();
+            return !adjust || adjust(true) ? Step.END : Step.FAIL;
+        }
+
+        final var outcome = processView();
+        if (outcome == ViewOutcome.FAILED) {
+            return Step.FAIL;
+        }
+
+        if (outcome == ViewOutcome.ACCEPTED) {
+            addProcessedViews(1);
+
+            final var adjust = configuration.isLocalAdjustmentEnabled() && getViewCount() >= MIN_NUMBER_OF_VIEWS
+                    && !isCancelled();
+            if (adjust && !adjust(false)) {
+                return Step.FAIL;
+            }
+        }
+
+        return Step.CONTINUE;
+    }
+
+    /**
+     * Ends the process and notifies the listener.
+     *
+     * @param failure true if the process has failed.
+     */
+    private void end(final boolean failure) {
+        running = false;
+        ended = true;
+
+        if (failure) {
+            failed = true;
+            //noinspection unchecked
+            listener.onFail((R) this);
+        } else if (isCancelled()) {
+            //noinspection unchecked
+            listener.onCancel((R) this);
+        } else {
+            setFinished(true);
+            //noinspection unchecked
+            listener.onFinish((R) this);
+        }
+    }
+
+    /**
+     * Requests the samples of a new view and processes them.
+     *
+     * @return outcome of the view.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private ViewOutcome processView() {
+        final var viewId = getViewCount();
+
+        previousViewTrackedSamples = new ArrayList<>();
+        currentViewTrackedSamples = new ArrayList<>();
+        currentViewNewlySpawnedSamples = new ArrayList<>();
+        //noinspection unchecked
+        listener.onRequestSamples((R) this, lastViewId(viewId), viewId, previousViewTrackedSamples,
+                currentViewTrackedSamples, currentViewNewlySpawnedSamples);
+
+        final var viewSamples = Stream.concat(currentViewTrackedSamples.stream(),
+                currentViewNewlySpawnedSamples.stream()).toList();
+        viewSamples.stream().filter(Objects::nonNull).forEach(sample -> sample.setViewId(viewId));
+        final var validIds = SparseReconstruction.hasValidIds(viewSamples);
+
+        if (viewId == 0) {
+            currentEstimatedFundamentalMatrix = null;
+            // for first view we simply keep samples (if enough are provided)
+            return validIds ? processFirstView(viewSamples) : reject();
+        }
+        if (!validIds) {
+            return reject();
+        }
+
+        final var samplesById = viewSamples.stream().collect(Collectors.toMap(
+                Sample2D::getId, Function.identity(), (first, second) -> second, LinkedHashMap::new));
+        return viewId == 1 ? processSecondView(samplesById) : processAdditionalView(samplesById);
+    }
+
+    /**
      * Processes data for first view.
      *
-     * @return true if view was successfully processed, false otherwise.
+     * @param viewSamples samples of the view, with valid ids.
+     * @return outcome of the view.
      */
-    private boolean processFirstView() {
-        if (FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
-            //noinspection unchecked
-            listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
-            if (allPreviousViewSamples == null) {
-                allPreviousViewSamples = new ArrayList<>();
-            } else {
-                allPreviousViewSamples.clear();
-            }
-
-            allPreviousViewSamples.addAll(currentViewTrackedSamples);
-            allPreviousViewSamples.addAll(currentViewNewlySpawnedSamples);
-
-            previousViewTrackedSamples = currentViewTrackedSamples;
-            previousViewId = getViewCount();
-            return true;
-        } else {
-            //noinspection unchecked
-            listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
-            return false;
+    private ViewOutcome processFirstView(final List<Sample2D> viewSamples) {
+        if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
+            return reject();
         }
+
+        notifySamplesAccepted();
+        firstViewSamples.clear();
+        viewSamples.forEach(sample -> firstViewSamples.add(new Sample2D(sample)));
+        return ViewOutcome.ACCEPTED;
     }
 
     /**
      * Processes data for second view.
      *
-     * @return true if view was successfully processed, false otherwise.
+     * @param viewSamples samples of the view by id.
+     * @return outcome of the view.
+     * @throws ReconstructionStorageException if the storage fails.
      */
-    private boolean processSecondView() {
-        if (FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
-
-            // find matches
-            matches.clear();
-
-            // matching is up to listener implementation
-            //noinspection unchecked
-            listener.onRequestMatches((R) this, allPreviousViewSamples, previousViewTrackedSamples,
-                    currentViewTrackedSamples, previousViewId, getViewCount(), matches);
-
-            if (FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {
-                // if enough matches are retrieved, attempt to compute
-                // fundamental matrix
-                if ((configuration.isGeneralSceneAllowed()
-                        && estimateFundamentalMatrix(matches, previousViewId, getViewCount(), true))
-                        || (configuration.isPlanarSceneAllowed()
-                        && estimatePlanarFundamentalMatrix(matches, previousViewId, getViewCount(), true))) {
-                    // fundamental matrix could be estimated
-                    //noinspection unchecked
-                    listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples,
-                            currentViewTrackedSamples);
-
-                    allPreviousViewSamples.clear();
-                    allPreviousViewSamples.addAll(currentViewTrackedSamples);
-                    allPreviousViewSamples.addAll(currentViewNewlySpawnedSamples);
-
-                    previousViewTrackedSamples = currentViewTrackedSamples;
-                    previousViewId = currentViewId;
-                    currentViewId = getViewCount();
-
-                    //noinspection unchecked
-                    listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
-
-                    if (estimateInitialCamerasAndPoints()) {
-                        // cameras and points have been estimated
-                        //noinspection unchecked
-                        listener.onMetricCameraEstimated((R) this, previousViewId, currentViewId,
-                                previousMetricEstimatedCamera, currentMetricEstimatedCamera);
-                        //noinspection unchecked
-                        listener.onMetricReconstructedPointsEstimated((R) this, matches,
-                                activeMetricReconstructedPoints);
-
-                        if (!postProcessOne(true)) {
-                            // something failed
-                            failed = true;
-                            //noinspection unchecked
-                            listener.onFail((R) this);
-                            return false;
-                        } else {
-                            // post-processing succeeded
-                            //noinspection unchecked
-                            listener.onEuclideanCameraEstimated((R) this, previousViewId, currentViewId, currentScale,
-                                    previousEuclideanEstimatedCamera, currentEuclideanEstimatedCamera);
-                            //noinspection unchecked
-                            listener.onEuclideanReconstructedPointsEstimated((R) this, currentScale,
-                                    activeEuclideanReconstructedPoints);
-                            return true;
-                        }
-                    } else {
-                        // initial cameras failed
-                        failed = true;
-                        //noinspection unchecked
-                        listener.onFail((R) this);
-                        return false;
-                    }
-                } else {
-                    // estimation of fundamental matrix failed
-                    //noinspection unchecked
-                    listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples,
-                            currentViewTrackedSamples);
-                    return false;
-                }
-            }
+    private ViewOutcome processSecondView(final Map<String, Sample2D> viewSamples) {
+        if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
+            return reject();
         }
 
+        final var viewId = getViewCount();
+        final var previousViewId = lastViewId(viewId);
+
+        // matching is up to listener implementation
+        final var requestedMatches = new ArrayList<MatchedSamples>();
+        final var previousSamples = firstViewSamples.stream().map(Sample2D::new)
+                .collect(Collectors.toCollection(ArrayList::new));
         //noinspection unchecked
-        listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
-        return false;
+        listener.onRequestMatches((R) this, previousSamples, previousViewTrackedSamples, currentViewTrackedSamples,
+                previousViewId, viewId, requestedMatches);
+        final var matches = createInitialMatches(requestedMatches, viewSamples);
+
+        // if enough matches are retrieved, attempt to compute fundamental matrix
+        if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)
+                || !estimateAnyFundamentalMatrix(matches, previousViewId, viewId, true)) {
+            return reject();
+        }
+
+        notifySamplesAccepted();
+        //noinspection unchecked
+        listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
+
+        final var estimation = estimateInitialCamerasAndPoints(matches, previousViewId, viewId);
+        if (estimation == null) {
+            return ViewOutcome.FAILED;
+        }
+
+        final var points = reconstruction.addInitialPoints(
+                estimation, firstViewSamples, List.copyOf(viewSamples.values()), matches);
+        previousMetricEstimatedCamera = estimation.previousCamera();
+        currentMetricEstimatedCamera = estimation.currentCamera();
+
+        final var activePoints = readPoints(points.stream().map(ReconstructedPoint3D::getId).toList());
+        final var pointsById = byId(activePoints);
+        final var storedSamples = reconstruction.getStorage().getViewSamples(viewId).stream()
+                .collect(Collectors.toMap(Sample2D::getId, Function.identity()));
+        for (final var match : matches) {
+            final var sampleId = match.getSamples()[1].getId();
+            match.setReconstructedPoint(pointsById.get(storedSamples.get(sampleId).getPointId()));
+        }
+        activeMetricReconstructedPoints = activePoints;
+
+        //noinspection unchecked
+        listener.onMetricCameraEstimated((R) this, previousViewId, viewId, previousMetricEstimatedCamera,
+                currentMetricEstimatedCamera);
+        //noinspection unchecked
+        listener.onMetricReconstructedPointsEstimated((R) this, matches, activeMetricReconstructedPoints);
+
+        return completeView(true);
     }
 
     /**
      * Processes data for one additional view.
      *
-     * @return true if view was successfully processed, false otherwise.
+     * @param viewSamples samples of the view by id.
+     * @return outcome of the view.
+     * @throws ReconstructionStorageException if the storage fails.
      */
-    private boolean processAdditionalView() {
-        // find matches
-        matches.clear();
+    private ViewOutcome processAdditionalView(final Map<String, Sample2D> viewSamples) {
+        final var viewId = getViewCount();
+        final var previousViewId = lastViewId(viewId);
 
+        final var matches = new ArrayList<MatchedSamples>();
         //noinspection unchecked
-        listener.onRequestMatches((R) this, allPreviousViewSamples, previousViewTrackedSamples,
-                currentViewTrackedSamples, currentViewId, getViewCount(), matches);
+        listener.onRequestMatches((R) this, createStoredViewSamples(previousViewId), previousViewTrackedSamples,
+                currentViewTrackedSamples, previousViewId, viewId, matches);
 
-        final var points3D = new ArrayList<Point3D>();
-        final var points2D = new ArrayList<Point2D>();
-        final var qualityScores = setUpCameraEstimatorMatches(points3D, points2D);
-        var samplesRejected = false;
-
-        if (hasEnoughSamplesForCameraEstimation(points3D, points2D) && hasEnoughMatchesForCameraEstimation(matches)) {
-            // enough matches available.
-            PinholeCamera currentCamera = null;
-            Matrix currentCameraCovariance = null;
-            if (configuration.getUseEPnPForAdditionalCamerasEstimation()) {
-                // use EPnP for additional cameras' estimation.
-                // EPnP requires knowledge of camera intrinsics
-
-                PinholeCameraIntrinsicParameters intrinsicParameters = null;
-                if ((configuration.getUseDAQForAdditionalCamerasIntrinsics()
-                        || configuration.getUseDIACForAdditionalCamerasIntrinsics())
-                        && FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {
-
-                    // compute fundamental matrix to estimate intrinsics
-                    if ((configuration.isGeneralSceneAllowed()
-                            && estimateFundamentalMatrix(matches, currentViewId, getViewCount(), false))
-                            || (configuration.isPlanarSceneAllowed()
-                            && estimatePlanarFundamentalMatrix(matches, currentViewId, getViewCount(),
-                            false))) {
-                        // fundamental matrix could be estimated
-                        //noinspection unchecked
-                        listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
-
-                        // use fundamental matrix to estimate intrinsics using DIAC or DAQ
-                        if (configuration.getUseDIACForAdditionalCamerasIntrinsics()) {
-                            intrinsicParameters = estimateIntrinsicsDIAC();
-                        } else if (configuration.getUseDAQForAdditionalCamerasIntrinsics()) {
-                            intrinsicParameters = estimateIntrinsicsDAQ();
-                        }
-
-                    } else {
-                        // fundamental matrix estimation failed
-
-                        //noinspection unchecked
-                        listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples,
-                                currentViewTrackedSamples);
-                        return false;
-                    }
-
-                } else if (configuration.getAdditionalCamerasIntrinsics() != null) {
-                    // use configuration provided intrinsics
-                    intrinsicParameters = configuration.getAdditionalCamerasIntrinsics();
-
-                    if (intrinsicParameters == null) {
-                        // something failed or bad configuration
-                        failed = true;
-                        //noinspection unchecked
-                        listener.onFail((R) this);
-                        return false;
-                    }
-                }
-
-                try {
-                    if (intrinsicParameters != null) {
-                        // use EPnP for additional cameras estimation
-                        final var cameraEstimator = EPnPPointCorrespondencePinholeCameraRobustEstimator.create(
-                                intrinsicParameters, points3D, points2D, qualityScores,
-                                configuration.getAdditionalCamerasRobustEstimationMethod());
-                        cameraEstimator.setPlanarConfigurationAllowed(
-                                configuration.getAdditionalCamerasAllowPlanarConfiguration());
-                        cameraEstimator.setNullspaceDimension2Allowed(
-                                configuration.getAdditionalCamerasAllowNullspaceDimension2());
-                        cameraEstimator.setNullspaceDimension3Allowed(
-                                configuration.getAdditionalCamerasAllowNullspaceDimension3());
-                        cameraEstimator.setPlanarThreshold(configuration.getAdditionalCamerasPlanarThreshold());
-                        configureCameraEstimator(cameraEstimator);
-
-                        switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
-                            case LMEDS -> ((LMedSEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                    .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                            case MSAC -> ((MSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                    .setThreshold(configuration.getAdditionalCamerasThreshold());
-                            case PROMEDS ->
-                                ((PROMedSEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                        .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                            case PROSAC -> {
-                                final var prosacCameraEstimator =
-                                        (PROSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
-                                prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
-                                prosacCameraEstimator.setComputeAndKeepInliersEnabled(
-                                        configuration.getAdditionalCamerasComputeAndKeepInliers());
-                                prosacCameraEstimator.setComputeAndKeepResidualsEnabled(
-                                        configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                            }
-                            case RANSAC -> {
-                                final var ransacCameraEstimator =
-                                        (RANSACEPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
-                                ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
-                                ransacCameraEstimator.setComputeAndKeepInliersEnabled(
-                                        configuration.getAdditionalCamerasComputeAndKeepInliers());
-                                ransacCameraEstimator.setComputeAndKeepResidualsEnabled(
-                                        configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                            }
-                            default -> {
-                                // no additional settings are required
-                            }
-                        }
-
-                        configureCameraEstimatorSuggestions(cameraEstimator);
-
-                        currentCamera = cameraEstimator.estimate();
-                        currentCameraCovariance = cameraEstimator.getCovariance();
-
-                        acceptCurrentViewSamples();
-                    }
-
-                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
-                    // camera estimation failed
-                    samplesRejected = true;
-                }
-
-            } else if (configuration.getUseUPnPForAdditionalCamerasEstimation()) {
-
-                try {
-                    // use UPnP for additional cameras estimation
-                    final var cameraEstimator = UPnPPointCorrespondencePinholeCameraRobustEstimator.create(points3D,
-                            points2D, qualityScores, configuration.getAdditionalCamerasRobustEstimationMethod());
-                    cameraEstimator.setPlanarConfigurationAllowed(
-                            configuration.getAdditionalCamerasAllowPlanarConfiguration());
-                    cameraEstimator.setNullspaceDimension2Allowed(
-                            configuration.getAdditionalCamerasAllowNullspaceDimension2());
-                    cameraEstimator.setPlanarThreshold(configuration.getAdditionalCamerasPlanarThreshold());
-                    configureCameraEstimator(cameraEstimator);
-
-                    switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
-                        case LMEDS -> ((LMedSUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                        case MSAC -> ((MSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                .setThreshold(configuration.getAdditionalCamerasThreshold());
-                        case PROMEDS -> ((PROMedSUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                        case PROSAC -> {
-                            final var prosacCameraEstimator =
-                                    (PROSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
-                            prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
-                            prosacCameraEstimator.setComputeAndKeepInliersEnabled(
-                                    configuration.getAdditionalCamerasComputeAndKeepInliers());
-                            prosacCameraEstimator.setComputeAndKeepResidualsEnabled(
-                                    configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                        }
-                        case RANSAC -> {
-                            final var ransacCameraEstimator =
-                                    (RANSACUPnPPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
-                            ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
-                            ransacCameraEstimator.setComputeAndKeepInliersEnabled(
-                                    configuration.getAdditionalCamerasComputeAndKeepInliers());
-                            ransacCameraEstimator.setComputeAndKeepResidualsEnabled(
-                                    configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                        }
-                        default -> {
-                            // no additional settings are required
-                        }
-                    }
-
-                    cameraEstimator.setSkewness(configuration.getAdditionalCamerasSkewness());
-                    cameraEstimator.setHorizontalPrincipalPoint(
-                            configuration.getAdditionalCamerasHorizontalPrincipalPoint());
-                    cameraEstimator.setVerticalPrincipalPoint(
-                            configuration.getAdditionalCamerasVerticalPrincipalPoint());
-
-                    configureCameraEstimatorSuggestions(cameraEstimator);
-
-                    currentCamera = cameraEstimator.estimate();
-                    currentCameraCovariance = cameraEstimator.getCovariance();
-
-                    acceptCurrentViewSamples();
-
-                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
-                    // camera estimation failed
-                    samplesRejected = true;
-                }
-
-            } else {
-
-                try {
-                    // use DLT for additional cameras estimation
-                    final var cameraEstimator = DLTPointCorrespondencePinholeCameraRobustEstimator.create(points3D,
-                            points2D, qualityScores, configuration.getAdditionalCamerasRobustEstimationMethod());
-                    configureCameraEstimator(cameraEstimator);
-
-                    switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
-                        case LMEDS -> ((LMedSDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                        case MSAC -> ((MSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                .setThreshold(configuration.getAdditionalCamerasThreshold());
-                        case PROMEDS -> ((PROMedSDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator)
-                                .setStopThreshold(configuration.getAdditionalCamerasThreshold());
-                        case PROSAC -> {
-                            final var prosacCameraEstimator =
-                                    (PROSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
-                            prosacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
-                            prosacCameraEstimator.setComputeAndKeepInliersEnabled(
-                                    configuration.getAdditionalCamerasComputeAndKeepInliers());
-                            prosacCameraEstimator.setComputeAndKeepResidualsEnabled(
-                                    configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                        }
-                        case RANSAC -> {
-                            final var ransacCameraEstimator =
-                                    (RANSACDLTPointCorrespondencePinholeCameraRobustEstimator) cameraEstimator;
-                            ransacCameraEstimator.setThreshold(configuration.getAdditionalCamerasThreshold());
-                            ransacCameraEstimator.setComputeAndKeepInliersEnabled(
-                                    configuration.getAdditionalCamerasComputeAndKeepInliers());
-                            ransacCameraEstimator.setComputeAndKeepResidualsEnabled(
-                                    configuration.getAdditionalCamerasComputeAndKeepResiduals());
-                        }
-                        default -> {
-                            // no additional settings are required
-                        }
-                    }
-
-                    configureCameraEstimatorSuggestions(cameraEstimator);
-
-                    currentCamera = cameraEstimator.estimate();
-                    currentCameraCovariance = cameraEstimator.getCovariance();
-
-                    acceptCurrentViewSamples();
-
-                } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
-                    // camera estimation failed
-                    samplesRejected = true;
-                }
-            }
-
-            if (!samplesRejected) {
-                previousMetricEstimatedCamera = currentMetricEstimatedCamera;
-
-                currentMetricEstimatedCamera = new EstimatedCamera();
-                currentMetricEstimatedCamera.setCamera(currentCamera);
-                currentMetricEstimatedCamera.setViewId(currentViewId);
-                currentMetricEstimatedCamera.setCovariance(currentCameraCovariance);
-
-                // notify camera estimation
-                //noinspection unchecked
-                listener.onMetricCameraEstimated((R) this, previousViewId, currentViewId, previousMetricEstimatedCamera,
-                        currentMetricEstimatedCamera);
-
-                // reconstruct all matches and refine existing reconstructed points
-                reconstructAndRefineMatches();
-
-                // notify reconstruction update
-                //noinspection unchecked
-                listener.onMetricReconstructedPointsEstimated((R) this, matches, activeMetricReconstructedPoints);
-
-                if (!postProcessOne(false)) {
-                    // something failed
-                    failed = true;
-                    //noinspection unchecked
-                    listener.onFail((R) this);
-                    return false;
-                } else {
-                    // post-processing succeeded
-                    //noinspection unchecked
-                    listener.onEuclideanCameraEstimated((R) this, previousViewId, currentViewId, currentScale,
-                            previousEuclideanEstimatedCamera, currentEuclideanEstimatedCamera);
-                    //noinspection unchecked
-                    listener.onEuclideanReconstructedPointsEstimated((R) this, currentScale,
-                            activeEuclideanReconstructedPoints);
-                    return true;
-                }
+        final var validMatches = new ArrayList<ValidMatch>();
+        for (final var match : matches) {
+            final var resolution = reconstruction.resolve(match, viewId, viewSamples);
+            if (resolution != null) {
+                validMatches.add(new ValidMatch(match, resolution));
             }
         }
 
+        final var estimation = estimateAdditionalCamera(validMatches, viewId);
+        if (estimation == null) {
+            return reject();
+        }
+
+        notifySamplesAccepted();
+
+        final var camera = new EstimatedCamera();
+        camera.setCamera(estimation.camera());
+        camera.setViewId(viewId);
+        camera.setCovariance(estimation.covariance());
+        reconstruction.acceptView(camera, List.copyOf(viewSamples.values()));
+
+        previousMetricEstimatedCamera = currentMetricEstimatedCamera;
+        currentMetricEstimatedCamera = camera;
+
+        // notify camera estimation
         //noinspection unchecked
-        listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
-        return false;
+        listener.onMetricCameraEstimated((R) this, previousViewId, viewId, previousMetricEstimatedCamera,
+                currentMetricEstimatedCamera);
+
+        // reconstruct all matches and refine existing reconstructed points
+        final var usedMatches = applyMatches(validMatches, viewId, viewSamples);
+
+        // notify reconstruction update
+        //noinspection unchecked
+        listener.onMetricReconstructedPointsEstimated((R) this, usedMatches, activeMetricReconstructedPoints);
+
+        return completeView(false);
     }
 
     /**
-     * Configures the settings of a robust camera estimator that are common to all methods used to estimate
-     * additional cameras.
+     * Estimates the camera of an additional view from the inlier points named by its matches.
      *
-     * @param cameraEstimator estimator to be configured.
-     * @throws LockedException if estimator is locked.
+     * @param validMatches matches that can be applied.
+     * @param viewId       id of the view.
+     * @return the estimation, or null if the camera cannot be estimated.
+     * @throws ReconstructionStorageException if the storage fails.
      */
-    private void configureCameraEstimator(final PinholeCameraRobustEstimator cameraEstimator)
-            throws LockedException {
-        cameraEstimator.setResultRefined(configuration.areAdditionalCamerasRefined());
-        cameraEstimator.setCovarianceKept(configuration.isAdditionalCamerasCovarianceKept());
-        cameraEstimator.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());
-        cameraEstimator.setConfidence(configuration.getAdditionalCamerasConfidence());
-        cameraEstimator.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());
-        cameraEstimator.setSeed(configuration.getSeed());
+    private AdditionalCameraEstimation.Result estimateAdditionalCamera(
+            final List<ValidMatch> validMatches, final int viewId) {
+        final var points3D = new ArrayList<Point3D>();
+        final var points2D = new ArrayList<Point2D>();
+        final var scores = new ArrayList<Double>();
+        for (final var validMatch : validMatches) {
+            // one point for each match
+            final var pointIds = validMatch.resolution().pointIds();
+            final var point = reconstruction.getStorage().getPoints(pointIds).stream()
+                    .filter(candidate -> candidate.isInlier() && candidate.getPoint() != null)
+                    .findFirst();
+            if (point.isPresent()) {
+                points3D.add(point.get().getPoint());
+                points2D.add(validMatch.resolution().newSample().getPoint());
+                scores.add(validMatch.match().getQualityScore());
+            }
+        }
+
+        if (!hasEnoughSamplesOrMatchesForCameraEstimation(points3D.size())) {
+            return null;
+        }
+
+        PinholeCameraIntrinsicParameters intrinsicParameters = null;
+        if (configuration.getUseEPnPForAdditionalCamerasEstimation()) {
+            // EPnP requires knowledge of camera intrinsics
+            final var pairs = configuration.getUseDAQForAdditionalCamerasIntrinsics()
+                    || configuration.getUseDIACForAdditionalCamerasIntrinsics()
+                    ? createPairMatches(validMatches, viewId) : List.<MatchedSamples>of();
+            if (FundamentalMatrixEstimation.hasEnoughMatches(configuration, pairs)) {
+                // compute fundamental matrix to estimate intrinsics
+                if (!estimateAnyFundamentalMatrix(pairs, lastViewId(viewId), viewId, false)) {
+                    return null;
+                }
+                //noinspection unchecked
+                listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
+
+                // use fundamental matrix to estimate intrinsics using DIAC or DAQ
+                intrinsicParameters = configuration.getUseDIACForAdditionalCamerasIntrinsics()
+                        ? AdditionalCameraEstimation.estimateIntrinsicsDIAC(configuration,
+                        currentEstimatedFundamentalMatrix)
+                        : AdditionalCameraEstimation.estimateIntrinsicsDAQ(configuration,
+                        currentEstimatedFundamentalMatrix);
+            } else {
+                // use configuration provided intrinsics
+                intrinsicParameters = configuration.getAdditionalCamerasIntrinsics();
+            }
+        }
+
+        final var method = configuration.getAdditionalCamerasRobustEstimationMethod();
+        final var qualityScores = method == RobustEstimatorMethod.PROSAC || method == RobustEstimatorMethod.PROMEDS
+                ? scores.stream().mapToDouble(Double::doubleValue).toArray() : null;
+        return AdditionalCameraEstimation.estimate(configuration, points3D, points2D, qualityScores,
+                intrinsicParameters);
     }
 
     /**
-     * Configures the suggested values of a robust camera estimator, which are common to all methods used to
-     * estimate additional cameras.
+     * Creates the matches between the last accepted view and a new one, which are used to estimate a fundamental matrix.
      *
-     * @param cameraEstimator estimator to be configured.
-     * @throws LockedException if estimator is locked.
+     * @param validMatches matches that can be applied.
+     * @param viewId       id of the new view.
+     * @return a match for each given one that has a sample on the last accepted view.
+     * @throws ReconstructionStorageException if the storage fails.
      */
-    private void configureCameraEstimatorSuggestions(final PinholeCameraRobustEstimator cameraEstimator)
-            throws LockedException {
-        cameraEstimator.setSuggestSkewnessValueEnabled(
-                configuration.isAdditionalCamerasSuggestSkewnessValueEnabled());
-        cameraEstimator.setSuggestedSkewnessValue(
-                configuration.getAdditionalCamerasSuggestedSkewnessValue());
-
-        cameraEstimator.setSuggestHorizontalFocalLengthEnabled(
-                configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled());
-        cameraEstimator.setSuggestedHorizontalFocalLengthValue(
-                configuration.getAdditionalCamerasSuggestedHorizontalFocalLengthValue());
-
-        cameraEstimator.setSuggestVerticalFocalLengthEnabled(
-                configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled());
-        cameraEstimator.setSuggestedVerticalFocalLengthValue(
-                configuration.getAdditionalCamerasSuggestedVerticalFocalLengthValue());
-
-        cameraEstimator.setSuggestAspectRatioEnabled(
-                configuration.isAdditionalCamerasSuggestAspectRatioEnabled());
-        cameraEstimator.setSuggestedAspectRatioValue(
-                configuration.getAdditionalCamerasSuggestedAspectRatioValue());
-
-        cameraEstimator.setSuggestPrincipalPointEnabled(
-                configuration.isAdditionalCamerasSuggestPrincipalPointEnabled());
-        cameraEstimator.setSuggestedPrincipalPointValue(
-                configuration.getAdditionalCamerasSuggestedPrincipalPointValue());
+    private List<MatchedSamples> createPairMatches(final List<ValidMatch> validMatches, final int viewId) {
+        final var previousViewId = lastViewId(viewId);
+        final var result = new ArrayList<MatchedSamples>();
+        for (final var validMatch : validMatches) {
+            validMatch.resolution().earlierSamples().stream()
+                    .filter(sample -> sample.getViewId() == previousViewId)
+                    .findFirst()
+                    .ifPresent(sample -> result.add(createPairMatch(validMatch.match(), new Sample2D(sample),
+                            validMatch.resolution().newSample())));
+        }
+        return result;
     }
 
     /**
-     * Notifies that samples of current view have been accepted and updates the samples and ids of the views to
-     * be used by the next one.
+     * Creates the matches of the initial pair of views, using only the matches that name a known sample of each view.
+     *
+     * @param requestedMatches matches given by the listener.
+     * @param viewSamples      samples of the second view by id.
+     * @return matches having the known samples of both views.
      */
-    private void acceptCurrentViewSamples() {
+    private List<MatchedSamples> createInitialMatches(
+            final List<MatchedSamples> requestedMatches, final Map<String, Sample2D> viewSamples) {
+        final var previousSamples = firstViewSamples.stream()
+                .collect(Collectors.toMap(Sample2D::getId, Function.identity()));
+
+        final var result = new ArrayList<MatchedSamples>();
+        for (final var match : requestedMatches) {
+            final var previous = findSample(match, 0, previousSamples);
+            final var current = findSample(match, 1, viewSamples);
+            if (previous != null && current != null) {
+                result.add(createPairMatch(match, new Sample2D(previous), current));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Applies the matches of an accepted additional view, and updates the active points and the reconstructed point of
+     * each match.
+     *
+     * @param validMatches matches that can be applied.
+     * @param viewId       id of the view.
+     * @param viewSamples  samples of the view by id.
+     * @return the applied matches.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List<MatchedSamples> applyMatches(
+            final List<ValidMatch> validMatches, final int viewId, final Map<String, Sample2D> viewSamples) {
+        final var pointIds = new ArrayList<String>(validMatches.size());
+        for (final var validMatch : validMatches) {
+            final var point = reconstruction.applyMatch(validMatch.match(), viewId, viewSamples);
+            pointIds.add(point != null ? point.getId() : null);
+        }
+
+        // a later match can have joined a point into another one
+        pointIds.replaceAll(id -> id != null ? reconstruction.resolvePointId(id) : null);
+        activeMetricReconstructedPoints = readPoints(pointIds.stream().filter(Objects::nonNull).distinct().toList());
+        final var pointsById = byId(activeMetricReconstructedPoints);
+
+        final var result = new ArrayList<MatchedSamples>(validMatches.size());
+        for (var i = 0; i < validMatches.size(); i++) {
+            final var match = validMatches.get(i).match();
+            match.setReconstructedPoint(pointsById.get(pointIds.get(i)));
+            result.add(match);
+        }
+        return result;
+    }
+
+    /**
+     * Post-processes an accepted view and notifies the Euclidean reconstruction.
+     *
+     * @param isInitialPairOfViews true if the initial pair of views is being processed.
+     * @return outcome of the view.
+     */
+    private ViewOutcome completeView(final boolean isInitialPairOfViews) {
+        if (!postProcessOne(isInitialPairOfViews)) {
+            return ViewOutcome.FAILED;
+        }
+
+        final var viewId = getViewCount();
+        //noinspection unchecked
+        listener.onEuclideanCameraEstimated((R) this, lastViewId(viewId), viewId, currentScale,
+                previousEuclideanEstimatedCamera, currentEuclideanEstimatedCamera);
+        //noinspection unchecked
+        listener.onEuclideanReconstructedPointsEstimated((R) this, currentScale, activeEuclideanReconstructedPoints);
+        return ViewOutcome.ACCEPTED;
+    }
+
+    /**
+     * Runs an adjustment and, if anything changes, refreshes the current cameras and active points and notifies it.
+     *
+     * @param finalAdjustment true to adjust the whole reconstruction, false to adjust the last views.
+     * @return false if post-processing the adjusted reconstruction fails, true otherwise.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private boolean adjust(final boolean finalAdjustment) {
+        final var changes = finalAdjustment
+                ? adjustment.adjustAll() : adjustment.adjustLocal(configuration.getLocalAdjustmentViews());
+        if (changes.isEmpty()) {
+            return true;
+        }
+
+        final var viewCount = getViewCount();
+        previousMetricEstimatedCamera = reconstruction.getStorage().getCamera(viewCount - 2);
+        currentMetricEstimatedCamera = reconstruction.getStorage().getCamera(viewCount - 1);
+        activeMetricReconstructedPoints = readPoints(
+                activeMetricReconstructedPoints.stream().map(ReconstructedPoint3D::getId).toList());
+        if (!postProcessOne(false)) {
+            return false;
+        }
+
+        //noinspection unchecked
+        listener.onReconstructionAdjusted((R) this, finalAdjustment, changes.viewIds(), changes.pointIds());
+        return true;
+    }
+
+    /**
+     * Notifies that samples of current view have been accepted and keeps its tracked samples.
+     */
+    private void notifySamplesAccepted() {
         //noinspection unchecked
         listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples,
                 currentViewTrackedSamples);
 
-        allPreviousViewSamples.clear();
-        allPreviousViewSamples.addAll(currentViewTrackedSamples);
-        allPreviousViewSamples.addAll(currentViewNewlySpawnedSamples);
-
         previousViewTrackedSamples = currentViewTrackedSamples;
-        previousViewId = currentViewId;
-        currentViewId = getViewCount();
     }
 
     /**
-     * Reconstructs new 3D points or refines existing ones taking into account existing matches and estimated cameras.
+     * Notifies that samples of current view have been rejected.
+     *
+     * @return outcome of a rejected view.
      */
-    private void reconstructAndRefineMatches() {
-        if (matches.isEmpty()) {
-            return;
+    private ViewOutcome reject() {
+        //noinspection unchecked
+        listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
+        return ViewOutcome.REJECTED;
+    }
+
+    /**
+     * Reads the stored samples of a view, along with the reconstructed point of each one of them.
+     *
+     * @param viewId id of an accepted view.
+     * @return copies of the samples, which can be modified.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List<Sample2D> createStoredViewSamples(final int viewId) {
+        final var samples = reconstruction.getStorage().getViewSamples(viewId).stream()
+                .map(Sample2D::new)
+                .collect(Collectors.toCollection(ArrayList::new));
+        final var pointsById = byId(readPoints(
+                samples.stream().map(Sample2D::getPointId).filter(Objects::nonNull).distinct().toList()));
+        samples.forEach(sample -> sample.setReconstructedPoint(pointsById.get(sample.getPointId())));
+        return samples;
+    }
+
+    /**
+     * Reads stored points.
+     *
+     * @param ids ids of existing points.
+     * @return copies of the points, so that stored instances cannot be modified.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List<ReconstructedPoint3D> readPoints(final List<String> ids) {
+        return reconstruction.getStorage().getPoints(ids).stream()
+                .map(SparseReconstruction::copy)
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /**
+     * Creates the Euclidean camera of a metric one.
+     *
+     * @param camera metric camera.
+     * @return the Euclidean camera, which is the given one if the current scale is 1.
+     * @throws IllegalStateException if the camera cannot be transformed.
+     */
+    private EstimatedCamera createEuclideanCamera(final EstimatedCamera camera) {
+        if (Double.compare(currentScale, DEFAULT_SCALE) == 0) {
+            return camera;
         }
 
         try {
-            RobustSinglePoint3DTriangulator robustTriangulator = null;
-            SinglePoint3DTriangulator triangulator = null;
-            var qualityScoresRequired = false;
-            if (configuration.getAdditionalCamerasRobustEstimationMethod() != null) {
-                robustTriangulator = RobustSinglePoint3DTriangulator.create(
-                        configuration.getAdditionalCamerasRobustEstimationMethod());
-                robustTriangulator.setConfidence(configuration.getPointTriangulatorConfidence());
-                robustTriangulator.setMaxIterations(configuration.getPointTriangulatorMaxIterations());
-                robustTriangulator.setSeed(configuration.getSeed());
-
-                final var threshold = configuration.getPointTriangulatorThreshold();
-                switch (configuration.getAdditionalCamerasRobustEstimationMethod()) {
-                    case LMEDS ->
-                        ((LMedSRobustSinglePoint3DTriangulator) robustTriangulator).setStopThreshold(threshold);
-                    case MSAC -> ((MSACRobustSinglePoint3DTriangulator) robustTriangulator).setThreshold(threshold);
-                    case PROMEDS -> {
-                        ((PROMedSRobustSinglePoint3DTriangulator) robustTriangulator).setStopThreshold(threshold);
-                        qualityScoresRequired = true;
-                    }
-                    case PROSAC -> {
-                        ((PROSACRobustSinglePoint3DTriangulator) robustTriangulator).setThreshold(threshold);
-                        qualityScoresRequired = true;
-                    }
-                    case RANSAC -> ((RANSACRobustSinglePoint3DTriangulator) robustTriangulator).setThreshold(threshold);
-                    default -> {
-                        // no additional settings are required
-                    }
-                }
-
-            } else {
-                if (configuration.isHomogeneousPointTriangulatorUsed()) {
-                    triangulator = SinglePoint3DTriangulator.create(
-                            Point3DTriangulatorType.LMSE_HOMOGENEOUS_TRIANGULATOR);
-                } else {
-                    triangulator = SinglePoint3DTriangulator.create(
-                            Point3DTriangulatorType.LMSE_INHOMOGENEOUS_TRIANGULATOR);
-                }
-            }
-
-            activeMetricReconstructedPoints = new ArrayList<>();
-            ReconstructedPoint3D reconstructedPoint;
-            var matchPos = 0;
-            for (final var match : matches) {
-                final var samples = match.getSamples();
-                final var estimatedCameras = match.getCameras();
-
-                // estimated cameras does not yet contain last estimated camera
-                if (samples.length != estimatedCameras.length + 1) {
-                    continue;
-                }
-
-                final var points = new ArrayList<Point2D>();
-                final var cameras = new ArrayList<PinholeCamera>();
-                final var validSamples = new BitSet(samples.length);
-                PinholeCamera camera = null;
-                Point2D point2D;
-                var numValid = 0;
-                final var samplesLength = samples.length;
-                final var samplesLengthMinusOne = samplesLength - 1;
-                boolean isLast;
-                for (var i = 0; i < samples.length; i++) {
-                    isLast = (i == samplesLengthMinusOne);
-                    point2D = samples[i].getPoint();
-
-                    if (!isLast) {
-                        camera = estimatedCameras[i].getCamera();
-                    }
-
-                    if (point2D == null || (camera == null && !isLast)) {
-                        validSamples.clear(i);
-                    } else {
-                        validSamples.set(i);
-
-                        points.add(point2D);
-                        if (!isLast) {
-                            cameras.add(camera);
-                        }
-
-                        numValid++;
-                    }
-                }
-
-                // also add current camera which is not yet available on estimated cameras array
-                cameras.add(currentMetricEstimatedCamera.getCamera());
-
-                if (points.size() < SinglePoint3DTriangulator.MIN_REQUIRED_VIEWS || points.size() != cameras.size()) {
-                    // point cannot be triangulated
-                    continue;
-                }
-
-                Point3D point3D;
-                if (robustTriangulator != null) {
-                    robustTriangulator.setPointsAndCameras(points, cameras);
-                    if (qualityScoresRequired) {
-                        // copy quality scores
-                        final var qualityScores = new double[numValid];
-                        var j = 0;
-                        for (var i = 0; i < samples.length; i++) {
-                            if (validSamples.get(i)) {
-                                qualityScores[j] = samples[i].getQualityScore();
-                                j++;
-                            }
-                        }
-                        robustTriangulator.setQualityScores(qualityScores);
-                    }
-
-                    point3D = robustTriangulator.triangulate();
-
-                } else if (triangulator != null) {
-                    triangulator.setPointsAndCameras(points, cameras);
-                    point3D = triangulator.triangulate();
-
-                } else {
-                    continue;
-                }
-
-                // save triangulated point
-                reconstructedPoint = new ReconstructedPoint3D();
-                reconstructedPoint.setPoint(point3D);
-                reconstructedPoint.setInlier(true);
-                reconstructedPoint.setId(String.valueOf(matchPos));
-                match.setReconstructedPoint(reconstructedPoint);
-
-                activeMetricReconstructedPoints.add(reconstructedPoint);
-
-                matchPos++;
-            }
-        } catch (final LockedException | NotReadyException | RobustEstimatorException | Point3DTriangulationException
-                | RuntimeException e) {
-            // something failed
-            failed = true;
-            //noinspection all
-            listener.onFail((R) this);
+            return EuclideanReconstruction.createCamera(camera,
+                    new MetricTransformation3D(currentScale).transformAndReturnNew(camera.getCamera()),
+                    currentScale * currentScale);
+        } catch (final AlgebraException e) {
+            throw new IllegalStateException(e);
         }
     }
 
     /**
-     * Setups current matched 3D/2D points to estimate a pinhole camera.
+     * Creates the Euclidean points of metric ones.
      *
-     * @param points3D 3D matched points.
-     * @param points2D 2D matched points.
-     * @return quality scores for matched points.
+     * @param points metric points, which can contain null elements.
+     * @return the Euclidean points, which are the given ones if the current scale is 1.
+     * @throws IllegalStateException if any point cannot be transformed.
      */
-    private double[] setUpCameraEstimatorMatches(final List<Point3D> points3D, final List<Point2D> points2D) {
-        if (matches.isEmpty()) {
-            return null;
+    private List<ReconstructedPoint3D> createEuclideanPoints(final List<ReconstructedPoint3D> points) {
+        if (Double.compare(currentScale, DEFAULT_SCALE) == 0) {
+            return points;
         }
-
-        points3D.clear();
-        points2D.clear();
-
-        final var qualityScoresRequired =
-                configuration.getAdditionalCamerasRobustEstimationMethod() == RobustEstimatorMethod.PROSAC
-                        || configuration.getAdditionalCamerasRobustEstimationMethod() == RobustEstimatorMethod.PROMEDS;
-
-        int[] positions = null;
-        if (qualityScoresRequired) {
-            positions = new int[matches.size()];
-        }
-
-        var numMatches = 0;
-        var i = 0;
-        for (final var match : matches) {
-            final var samples = match.getSamples();
-            final var viewIds = match.getViewIds();
-            final var pos = FundamentalMatrixEstimation.getPositionForViewId(viewIds, getViewCount());
-            if (pos < 0) {
-                continue;
-            }
-            if (positions != null) {
-                positions[i] = pos;
-            }
-
-            final var sample = samples[pos];
-            final var reconstructedPoint3D = match.getReconstructedPoint();
-
-            if (sample == null || sample.getPoint() == null || reconstructedPoint3D == null
-                    || reconstructedPoint3D.getPoint() == null) {
-                if (positions != null) {
-                    positions[i] = -1;
-                }
-            } else {
-                points2D.add(sample.getPoint());
-                points3D.add(reconstructedPoint3D.getPoint());
-                numMatches++;
-            }
-
-            i++;
-        }
-
-        // pick quality scores
-        double[] qualityScores = null;
-        if (qualityScoresRequired && numMatches > 0) {
-            qualityScores = new double[numMatches];
-            var j = 0;
-            for (i = 0; i < positions.length; i++) {
-                if (positions[i] < 0) {
-                    continue;
-                }
-
-                qualityScores[j] = matches.get(i).getQualityScore();
-                j++;
-            }
-        }
-
-        return qualityScores;
-    }
-
-    /**
-     * Estimates additional camera intrinsics using DIAC (Dual Image of Absolute Conic) method.
-     *
-     * @return additional camera intrinsics or null if something fails.
-     */
-    private PinholeCameraIntrinsicParameters estimateIntrinsicsDIAC() {
-        final var fundamentalMatrix = currentEstimatedFundamentalMatrix.getFundamentalMatrix();
 
         try {
-            final var diacEstimator = new KruppaDualImageOfAbsoluteConicEstimator(fundamentalMatrix);
-            diacEstimator.setPrincipalPointX(configuration.getAdditionalCamerasHorizontalPrincipalPoint());
-            diacEstimator.setPrincipalPointY(configuration.getAdditionalCamerasVerticalPrincipalPoint());
-            diacEstimator.setFocalDistanceAspectRatioKnown(true);
-            diacEstimator.setFocalDistanceAspectRatio(configuration.getAdditionalCamerasAspectRatio());
-
-            final var diac = diacEstimator.estimate();
-            return diac.getIntrinsicParameters();
-
-        } catch (final LockedException | InvalidPinholeCameraIntrinsicParametersException | NotReadyException
-                | KruppaDualImageOfAbsoluteConicEstimatorException | RuntimeException e) {
-            return null;
+            final var transformation = new MetricTransformation3D(currentScale);
+            final var sqrScale = currentScale * currentScale;
+            final var result = new ArrayList<ReconstructedPoint3D>(points.size());
+            for (final var point : points) {
+                result.add(point != null
+                        ? EuclideanReconstruction.createPoints(List.of(point), transformation, sqrScale).getFirst()
+                        : null);
+            }
+            return result;
+        } catch (final AlgebraException e) {
+            throw new IllegalStateException(e);
         }
-    }
-
-    /**
-     * Estimates additional cameras intrinsics using DAQ (Dual Absolute Quadric) method.
-     *
-     * @return additional camera intrinsics or null if something fails.
-     */
-    private PinholeCameraIntrinsicParameters estimateIntrinsicsDAQ() {
-        try {
-            final var fundamentalMatrix = currentEstimatedFundamentalMatrix.getFundamentalMatrix();
-            fundamentalMatrix.normalize();
-
-            final var estimator = new DualAbsoluteQuadricInitialCamerasEstimator(fundamentalMatrix);
-            estimator.setAspectRatio(configuration.getInitialCamerasAspectRatio());
-            estimator.estimate();
-
-            final var camera = estimator.getEstimatedLeftCamera();
-            camera.decompose();
-            return camera.getIntrinsicParameters();
-
-        } catch (final NotReadyException | LockedException | CameraException | NotAvailableException
-                | InitialCamerasEstimationFailedException | RuntimeException e) {
-            return null;
-        }
-    }
-
-    /**
-     * Indicates whether there are enough matched points to estimate an additional camera.
-     *
-     * @param points3D 3D matched points to check.
-     * @param points2D 2D matched points to check.
-     * @return true if there are enough matched points, false otherwise.
-     */
-    private boolean hasEnoughSamplesForCameraEstimation(final List<Point3D> points3D, final List<Point2D> points2D) {
-        return points3D != null && points2D != null && points3D.size() == points2D.size()
-                && hasEnoughSamplesOrMatchesForCameraEstimation(points3D.size());
-    }
-
-    /**
-     * Indicates whether there are enough newMatches to estimate an additional camera.
-     *
-     * @param newMatches newMatches to check.
-     * @return true if there are enough newMatches, false otherwise.
-     */
-    private boolean hasEnoughMatchesForCameraEstimation(final List<MatchedSamples> newMatches) {
-        return hasEnoughSamplesOrMatchesForCameraEstimation(newMatches != null ? newMatches.size() : 0);
     }
 
     /**
@@ -1170,6 +1106,26 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             // matrix. Only 6 matches are required
             return count >= PointCorrespondencePinholeCameraRobustEstimator.MIN_NUMBER_OF_POINT_CORRESPONDENCES;
         }
+    }
+
+    /**
+     * Estimates a fundamental matrix for provided newMatches, trying a general scene and a planar one, as allowed by
+     * the configuration.
+     *
+     * @param newMatches           pairs of newMatches to find fundamental matrix.
+     * @param viewId1              id of first view being related by estimated fundamental matrix.
+     * @param viewId2              id of second view being related by estimated fundamental matrix.
+     * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
+     *                             pair of views, false otherwise.
+     * @return true if estimation succeeded, false otherwise.
+     */
+    private boolean estimateAnyFundamentalMatrix(
+            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
+            final boolean isInitialPairOfViews) {
+        return (configuration.isGeneralSceneAllowed()
+                && estimateFundamentalMatrix(newMatches, viewId1, viewId2, isInitialPairOfViews))
+                || (configuration.isPlanarSceneAllowed()
+                && estimatePlanarFundamentalMatrix(newMatches, viewId1, viewId2, isInitialPairOfViews));
     }
 
     /**
@@ -1268,17 +1224,20 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     /**
      * Estimates initial cameras and reconstructed points.
      *
-     * @return true if cameras and points could be estimated, false if something
-     * failed.
+     * @param matches        matches of the initial pair of views, whose reconstructed points are set.
+     * @param previousViewId id of the first view.
+     * @param currentViewId  id of the second view.
+     * @return cameras and points, or null if they cannot be estimated.
      */
-    private boolean estimateInitialCamerasAndPoints() {
+    private InitialCamerasEstimation.Result estimateInitialCamerasAndPoints(
+            final List<MatchedSamples> matches, final int previousViewId, final int currentViewId) {
         final var settings = new InitialCamerasEstimation.Settings(configuration.getInitialCamerasAspectRatio(),
                 configuration.getPrincipalPointX(), configuration.getPrincipalPointY(),
                 configuration.getInitialCamerasCorrectorType(),
                 configuration.getInitialCamerasMarkValidTriangulatedPoints(),
                 configuration.getDaqUseHomogeneousPointTriangulator());
         final var wiring = new InitialCamerasEstimation.Wiring(matches, previousViewId, currentViewId);
-        final var result = switch (configuration.getInitialCamerasEstimatorMethod()) {
+        return switch (configuration.getInitialCamerasEstimatorMethod()) {
             case ESSENTIAL_MATRIX -> InitialCamerasEstimation.estimateEssential(currentEstimatedFundamentalMatrix,
                     configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic2(), settings, wiring);
             case DUAL_IMAGE_OF_ABSOLUTE_CONIC ->
@@ -1288,13 +1247,111 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             default -> InitialCamerasEstimation.estimateDAQAndEssential(currentEstimatedFundamentalMatrix, settings,
                     wiring);
         };
-        if (result == null) {
-            return false;
+    }
+
+    /**
+     * Gets the id of the last accepted view before a new one.
+     *
+     * @param viewId id of the new view.
+     * @return id of the last accepted view, or zero for the first view.
+     */
+    private static int lastViewId(final int viewId) {
+        return Math.max(viewId - 1, 0);
+    }
+
+    /**
+     * Indexes points by id.
+     *
+     * @param points points with different ids.
+     * @return a map of the points by id.
+     */
+    private static Map<String, ReconstructedPoint3D> byId(final List<ReconstructedPoint3D> points) {
+        return points.stream().collect(Collectors.toMap(ReconstructedPoint3D::getId, Function.identity()));
+    }
+
+    /**
+     * Finds the sample that a match of the initial pair names on a view.
+     *
+     * @param match       a match.
+     * @param viewId      id of the view.
+     * @param viewSamples samples of the view by id.
+     * @return the sample of the view, or null if the match does not relate two views or names no sample of the view
+     * having coordinates.
+     */
+    private static Sample2D findSample(
+            final MatchedSamples match, final int viewId, final Map<String, Sample2D> viewSamples) {
+        if (match == null || match.getSamples() == null || match.getViewIds() == null
+                || match.getSamples().length != MIN_NUMBER_OF_VIEWS
+                || match.getViewIds().length != MIN_NUMBER_OF_VIEWS) {
+            return null;
         }
 
-        previousMetricEstimatedCamera = result.previousCamera();
-        currentMetricEstimatedCamera = result.currentCamera();
-        activeMetricReconstructedPoints = result.points();
-        return true;
+        final var position = FundamentalMatrixEstimation.getPositionForViewId(match.getViewIds(), viewId);
+        final var named = position < 0 ? null : match.getSamples()[position];
+        final var sample = named != null && named.getId() != null ? viewSamples.get(named.getId()) : null;
+        return sample != null && sample.getPoint() != null ? sample : null;
+    }
+
+    /**
+     * Creates a match between two views.
+     *
+     * @param match    match whose quality score and inliers are kept.
+     * @param previous sample of the earlier view.
+     * @param current  sample of the later view.
+     * @return the match, having no reconstructed point.
+     */
+    private static MatchedSamples createPairMatch(
+            final MatchedSamples match, final Sample2D previous, final Sample2D current) {
+        final var result = new MatchedSamples();
+        result.setSamples(new Sample2D[]{previous, current});
+        result.setViewIds(new int[]{previous.getViewId(), current.getViewId()});
+        result.setQualityScore(match.getQualityScore());
+        result.setInliers(match.getInliers());
+        return result;
+    }
+
+    /**
+     * What must be done after a step of the process.
+     */
+    private enum Step {
+        /**
+         * More views can be processed.
+         */
+        CONTINUE,
+        /**
+         * The process has no more views or has been cancelled.
+         */
+        END,
+        /**
+         * The process has failed.
+         */
+        FAIL
+    }
+
+    /**
+     * Outcome of processing a view.
+     */
+    private enum ViewOutcome {
+        /**
+         * The view has been accepted.
+         */
+        ACCEPTED,
+        /**
+         * The view has been rejected, and the next one can be processed.
+         */
+        REJECTED,
+        /**
+         * The process cannot go on.
+         */
+        FAILED
+    }
+
+    /**
+     * A match of an additional view that can be applied.
+     *
+     * @param match      match given by the listener.
+     * @param resolution what the match refers to.
+     */
+    private record ValidMatch(MatchedSamples match, SparseReconstruction.Resolution resolution) {
     }
 }

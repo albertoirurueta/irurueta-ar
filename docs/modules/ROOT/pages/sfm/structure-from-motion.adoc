@@ -98,12 +98,529 @@ family:
 |The two-views pipeline using a known baseline between both views to obtain metric scale.
 |===
 
-Each step of these pipelines takes the previous ones as exact. To refine all the cameras and points of a finished
-reconstruction together, run xref:sfm/bundle-adjustment.adoc[bundle adjustment] on them. The re-constructors do not run
-it themselves.
+Each step of these pipelines takes the previous ones as exact, so errors accumulate along a sequence.
+`SparseReconstructor` and `KnownBaselineSparseReconstructor` can correct them while views are added, with
+<<_local_and_final_adjustment,local and final bundle adjustments>>. To refine the results of the other
+re-constructors, run xref:sfm/bundle-adjustment.adoc[bundle adjustment] on them.
 
 NOTE: Images alone give geometry up to scale. A known baseline gives exact scale, with arbitrary position and
 orientation.
+
+== Sequences of views
+
+`SparseReconstructor` and `KnownBaselineSparseReconstructor` ask their listener for one view at a time and keep the
+whole reconstruction: every accepted camera, every point and every sample.
+
+[mermaid]
+....
+flowchart TD
+    A[processOneView] --> B{More views available?}
+    B -- no --> C[Final adjustment, if enabled]
+    C --> D[onFinish]
+    B -- yes --> E[onRequestSamples]
+    E --> F{Sample ids present and unique?}
+    F -- no --> R[onSamplesRejected]
+    F -- yes --> G[onRequestMatches and resolve them]
+    G --> H{Camera can be estimated?}
+    H -- no --> R
+    H -- yes --> I[onSamplesAccepted, store camera and samples]
+    I --> J[Create, extend and join points, triangulate, mark outliers]
+    J --> K[Local adjustment, if enabled]
+    K --> L{Cancelled?}
+    L -- yes --> M[onCancel]
+    L -- no --> N[Next view]
+    R --> N
+....
+
+The diagram shows a third or later view. The first view only keeps its samples, and the second one estimates the
+<<_two_paths_from_the_fundamental_matrix,initial pair of cameras and their points>>; neither has a camera to resect.
+A rejected view stores nothing, does not use up a view id, and the next one can be processed. A failure in any step ends
+the process with `onFail`.
+
+[mermaid]
+....
+flowchart LR
+    L[Your listener] -->|samples and matches| S[SparseReconstructor]
+    S -->|notifications| L
+    S -->|cameras, points, samples| T[ReconstructionStorage]
+    S -->|local and final| A[BundleAdjuster]
+    A -->|reads points by groups| T
+    T -.-> M[InMemoryReconstructionStorage or your own]
+    A -.-> B[InMemoryBundleAdjuster or your own]
+....
+
+The process ends with exactly one call to `onFinish`, `onCancel` or `onFail`. All three are final states:
+`processOneView()` returns `false` and notifies nothing until `reset()` is called, which also empties the storage.
+`cancel()` also cancels an adjustment that is running, and that adjustment changes nothing. A `RuntimeException` thrown
+by the storage, by your listener or by a step of the process makes it fail.
+
+=== Reading the reconstruction
+
+The results can be read while views are added, and after the process finishes, is cancelled or fails:
+
+[cols="2,3",options="header"]
+|===
+|Method |Result
+
+|`getMetricCameras()`, `getMetricCamera(viewId)`
+|Cameras up to scale, in ascending order of view id. There are none until two views have been accepted.
+
+|`getEuclideanCameras()`, `getEuclideanCamera(viewId)`
+|Cameras with the current scale.
+
+|`getPointIds()`, `getMetricPoints()`, `getEuclideanPoints()`
+|All points, outliers included, in the order they were created. Both point getters also accept a list of ids.
+
+|`getPointSamples(pointId)`
+|Samples of a point, outliers included, in ascending order of view id.
+|===
+
+Returned objects must not be modified. Only the metric reconstruction is stored: the Euclidean one is computed from it
+with the current scale, so both always agree. `SparseReconstructor` uses a scale of 1, and
+`KnownBaselineSparseReconstructor` takes it from the baseline of the first pair.
+
+=== Sample ids and matches
+
+Every sample given in `onRequestSamples`, tracked or new, needs an id (`Sample2D.setId`) that is unique in its view.
+The re-constructor sets the view id. The previous view id passed to that method is the one of the last accepted view.
+
+A `MatchedSamples` gives samples and the ids of their views, at the same positions, and optionally a reconstructed
+point. Samples are identified by view id and sample id, and points by point id, so you do not need to keep earlier
+samples, cameras or points.
+
+* For the first two views, a match names one sample of each view.
+* For later views, a match has the sample of the current view and names a point (`setReconstructedPoint` with a point
+  having its id), samples of earlier views, or both. Earlier samples only need their id.
+* A match naming two points joins them: the oldest one remains, and its old id is still accepted as a name of it.
+
+A match is ignored when it names an unknown sample or point, or a sample without coordinates, when it has no sample or
+several samples of the current view, when it names nothing besides that sample, or when what it would join has two
+different samples of the same view. `allPreviousViewSamples`, given to `onRequestMatches`, are the samples of the last
+accepted view. From the third view on, each one has the id of its point and the point itself, when it has one.
+
+Points are numbered when created and keep their id. A new point is only created if it can be triangulated; an existing
+one that cannot be triangulated again keeps its coordinates and gains the sample.
+
+=== Outlier marks
+
+`Sample2D.isInlier()` is `false` when the reprojection error of the sample exceeds `pointTriangulatorThreshold`.
+`ReconstructedPoint3D.isInlier()` is `false` when the point has fewer than 2 inlier samples, or is behind a camera that
+sees it. Outlier points are not used to estimate the next camera, and adjustments only use inlier samples of inlier
+points. Marks are evaluated again after each adjustment, so a sample can be recovered.
+
+The points of the first pair are an exception: they keep the validity marks of the initial cameras estimator, and their
+samples are only marked by reprojection error once a later view extends the point or an adjustment marks it again.
+
+IMPORTANT: With noisy data, rely on the marks only with the local adjustment enabled. Without it, the error of the
+estimated cameras is large enough to mark many correct samples. In test sequences of 10 views and 200 points, with 0.5 px
+of noise, 5% of the samples displaced by 50 px, a threshold of 3 px and counting points seen by 5 or more views, seeds 0
+to 19 marked from 28% to 73% of the correct samples without any adjustment. With the local adjustment, seed 1 marked
+2.7% of them, and 18 of the 20 seeds marked at most 10% (the worst one marked 48%).
+
+[#_local_and_final_adjustment]
+=== Local and final adjustment
+
+Both are disabled by default. `setLocalAdjustmentEnabled(true)` refines the last views after each accepted one, and
+`setFinalAdjustmentEnabled(true)` refines everything before `onFinish`. See
+xref:sfm/bundle-adjustment.adoc#_adjustment_during_a_reconstruction[what each one refines and holds]. When something
+changes, `onReconstructionAdjusted` gives the ids of the views and points that changed. An adjustment that fails, or
+does not reduce the error, changes nothing and the process goes on.
+
+Adjusting lowers the typical drift, but not that of every sequence. The figure shows the error of the camera centres,
+after aligning them with the true ones, in test sequences of 20 views with 0.5 px of noise. Over seeds 0 to 19 the
+median is lower with either adjustment, but some sequences stay near 1 (the distance between the first two cameras), and
+with the final adjustment 3 of the 20 end worse than without any.
+
+image::sfm/reconstruction-drift.svg[Camera centre error of each view of one sequence and of 20 sequences without adjustment and with local and final adjustment,860,role=text-center]
+
+=== Options
+
+These options are set on the configuration of the re-constructor:
+
+[cols="2,1,3",options="header"]
+|===
+|Option |Default |Meaning
+
+|`localAdjustmentEnabled`
+|`false`
+|Run a local adjustment after each accepted view, from the second one on.
+
+|`localAdjustmentViews`
+|5
+|Number of last views of a local adjustment. 2 or greater, otherwise `IllegalArgumentException`.
+
+|`finalAdjustmentEnabled`
+|`false`
+|Adjust the whole reconstruction before `onFinish`, when there are 2 or more views.
+
+|`pointTriangulatorThreshold`
+|1.0 px
+|Inlier threshold of the robust point triangulator, and of the outlier marks.
+
+|`robustPointTriangulatorMethod`
+|`PROMEDS`
+|Robust method to triangulate points. `null` uses the non-robust triangulator.
+
+|`pointTriangulatorConfidence`
+|0.99
+|Confidence of the robust point triangulator.
+
+|`pointTriangulatorMaxIterations`
+|5000
+|Maximum iterations of the robust point triangulator.
+|===
+
+With EPnP, additional cameras need intrinsic parameters; without them the view is rejected.
+
+=== Example with adjustment
+
+A sequence of images of a calibrated camera. `FeatureTracker` stands for your feature detection and tracking.
+
+[source,java]
+----
+import com.irurueta.ar.sfm.EstimatedCamera;
+import com.irurueta.ar.sfm.EstimatedFundamentalMatrix;
+import com.irurueta.ar.sfm.InitialCamerasEstimatorMethod;
+import com.irurueta.ar.sfm.MatchedSamples;
+import com.irurueta.ar.sfm.ReconstructedPoint3D;
+import com.irurueta.ar.sfm.Sample2D;
+import com.irurueta.ar.sfm.SparseReconstructor;
+import com.irurueta.ar.sfm.SparseReconstructorConfiguration;
+import com.irurueta.ar.sfm.SparseReconstructorListener;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+public final class SequenceReconstruction {
+
+    /** Your feature tracker: a feature keeps its id in all the images where it is tracked. */
+    public interface FeatureTracker {
+        boolean hasNextImage();
+
+        Map<String, Point2D> nextImage();
+    }
+
+    public static SparseReconstructor reconstruct(
+            final FeatureTracker tracker, final PinholeCameraIntrinsicParameters intrinsics) {
+        final var configuration = new SparseReconstructorConfiguration()
+                .setInitialCamerasEstimatorMethod(InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX)
+                .setInitialIntrinsic1(intrinsics)
+                .setInitialIntrinsic2(intrinsics)
+                .setUseEPnPForAdditionalCamerasEstimation(true)
+                .setUseUPnPForAdditionalCamerasEstimation(false)
+                .setUseDAQForAdditionalCamerasIntrinics(false)
+                .setUseDIACForAdditionalCamerasIntrinsics(false)
+                .setAdditionalCamerasIntrinsics(intrinsics)
+                .setAdditionalCamerasThreshold(3.0)
+                .setPointTriangulatorThreshold(3.0)
+                .setLocalAdjustmentEnabled(true)
+                .setLocalAdjustmentViews(5)
+                .setFinalAdjustmentEnabled(true);
+
+        final var reconstructor = new SparseReconstructor(configuration, new TrackerListener(tracker));
+        reconstructor.start();
+        return reconstructor;
+    }
+
+    /** Reads the whole reconstruction, which stays available until reset() is called. */
+    public static long countObservations(final SparseReconstructor reconstructor) {
+        var observations = 0L;
+        for (final var point : reconstructor.getEuclideanPoints()) {
+            if (point.isInlier()) {
+                observations += reconstructor.getPointSamples(point.getId()).stream()
+                        .filter(Sample2D::isInlier)
+                        .count();
+            }
+        }
+        return observations;
+    }
+
+    private static final class TrackerListener implements SparseReconstructorListener {
+
+        private final FeatureTracker tracker;
+
+        private TrackerListener(final FeatureTracker tracker) {
+            this.tracker = tracker;
+        }
+
+        @Override
+        public boolean hasMoreViewsAvailable(final SparseReconstructor reconstructor) {
+            return tracker.hasNextImage();
+        }
+
+        @Override
+        public void onRequestSamples(
+                final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
+                final List<Sample2D> previousViewTrackedSamples, final List<Sample2D> currentViewTrackedSamples,
+                final List<Sample2D> currentViewNewlySpawnedSamples) {
+            tracker.nextImage().forEach((featureId, position) -> {
+                final var sample = new Sample2D();
+                sample.setId(featureId); // required, unique in the view
+                sample.setPoint(position);
+                currentViewTrackedSamples.add(sample);
+            });
+        }
+
+        @Override
+        public void onRequestMatches(
+                final SparseReconstructor reconstructor, final List<Sample2D> allPreviousViewSamples,
+                final List<Sample2D> previousViewTrackedSamples, final List<Sample2D> currentViewTrackedSamples,
+                final int previousViewId, final int currentViewId, final List<MatchedSamples> matches) {
+            final var previous = allPreviousViewSamples.stream()
+                    .collect(Collectors.toMap(Sample2D::getId, Function.identity()));
+            for (final var sample : currentViewTrackedSamples) {
+                if (!previous.containsKey(sample.getId())) {
+                    continue;
+                }
+                // the id and the view id are all that is needed to name an earlier sample
+                final var earlier = new Sample2D();
+                earlier.setId(sample.getId());
+
+                final var match = new MatchedSamples();
+                match.setSamples(new Sample2D[]{earlier, sample});
+                match.setViewIds(new int[]{previousViewId, currentViewId});
+                matches.add(match);
+            }
+        }
+
+        @Override
+        public void onReconstructionAdjusted(
+                final SparseReconstructor reconstructor, final boolean finalAdjustment,
+                final List<Integer> viewIds, final List<String> pointIds) {
+            // refresh what you keep of these cameras and points, e.g. reconstructor.getEuclideanCamera(viewId)
+        }
+
+        @Override
+        public void onSamplesAccepted(
+                final SparseReconstructor reconstructor, final int viewId,
+                final List<Sample2D> previousViewTrackedSamples, final List<Sample2D> currentViewTrackedSamples) {
+        }
+
+        @Override
+        public void onSamplesRejected(
+                final SparseReconstructor reconstructor, final int viewId,
+                final List<Sample2D> previousViewTrackedSamples, final List<Sample2D> currentViewTrackedSamples) {
+        }
+
+        @Override
+        public void onFundamentalMatrixEstimated(
+                final SparseReconstructor reconstructor, final EstimatedFundamentalMatrix fundamentalMatrix) {
+        }
+
+        @Override
+        public void onMetricCameraEstimated(
+                final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
+                final EstimatedCamera previousCamera, final EstimatedCamera currentCamera) {
+        }
+
+        @Override
+        public void onMetricReconstructedPointsEstimated(
+                final SparseReconstructor reconstructor, final List<MatchedSamples> matches,
+                final List<ReconstructedPoint3D> points) {
+        }
+
+        @Override
+        public void onEuclideanCameraEstimated(
+                final SparseReconstructor reconstructor, final int previousViewId, final int currentViewId,
+                final double scale, final EstimatedCamera previousCamera, final EstimatedCamera currentCamera) {
+        }
+
+        @Override
+        public void onEuclideanReconstructedPointsEstimated(
+                final SparseReconstructor reconstructor, final double scale,
+                final List<ReconstructedPoint3D> points) {
+        }
+
+        @Override
+        public void onStart(final SparseReconstructor reconstructor) {
+        }
+
+        @Override
+        public void onFinish(final SparseReconstructor reconstructor) {
+        }
+
+        @Override
+        public void onCancel(final SparseReconstructor reconstructor) {
+        }
+
+        @Override
+        public void onFail(final SparseReconstructor reconstructor) {
+        }
+    }
+}
+----
+
+=== Example of a custom storage
+
+`InMemoryReconstructionStorage` is used by default. Pass your own `ReconstructionStorage` to the constructor to keep the
+data elsewhere. A storage may keep the instances that are put or copies of them, and `Sample2D.getReconstructedPoint()`
+need not be kept. Report errors with `ReconstructionStorageException`; any runtime exception of a storage ends the
+process with `onFail`. The caller closes the storage. A custom `BundleAdjuster` is passed in the same way, and can build
+its `BundleAdjusterResult` with the public constructor.
+
+[source,java]
+----
+import com.irurueta.ar.sfm.EstimatedCamera;
+import com.irurueta.ar.sfm.ReconstructedPoint3D;
+import com.irurueta.ar.sfm.ReconstructionStorage;
+import com.irurueta.ar.sfm.ReconstructionStorageException;
+import com.irurueta.ar.sfm.Sample2D;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
+
+/**
+ * Keeps everything as serialized bytes, as a file or database storage would, so every read returns a new copy.
+ * Reading the samples of points scans all samples: a real storage would index them by point id.
+ */
+public class SerializingStorage implements ReconstructionStorage {
+
+    private record StoredSample(String pointId, byte[] data) {
+    }
+
+    private final NavigableMap<Integer, byte[]> cameras = new TreeMap<>();
+
+    // LinkedHashMap keeps the order in which points and samples were first put
+    private final Map<String, byte[]> points = new LinkedHashMap<>();
+
+    private final NavigableMap<Integer, Map<String, StoredSample>> samples = new TreeMap<>();
+
+    @Override
+    public void putCamera(final EstimatedCamera camera) {
+        cameras.put(camera.getViewId(), write(camera));
+    }
+
+    @Override
+    public EstimatedCamera getCamera(final int viewId) {
+        return read(cameras.get(viewId), EstimatedCamera.class);
+    }
+
+    @Override
+    public List<Integer> getViewIds() {
+        return List.copyOf(cameras.keySet());
+    }
+
+    @Override
+    public void putPoints(final List<ReconstructedPoint3D> newPoints) {
+        newPoints.forEach(point -> points.put(point.getId(), write(point)));
+    }
+
+    @Override
+    public void removePoint(final String pointId) {
+        points.remove(pointId);
+    }
+
+    @Override
+    public List<String> getPointIds() {
+        return List.copyOf(points.keySet());
+    }
+
+    @Override
+    public List<ReconstructedPoint3D> getPoints(final List<String> pointIds) {
+        // one element per id, null when unknown
+        return pointIds.stream().map(id -> read(points.get(id), ReconstructedPoint3D.class)).toList();
+    }
+
+    @Override
+    public void putSamples(final List<Sample2D> newSamples) {
+        for (final var sample : newSamples) {
+            // the reconstructed point is stored on its own, and is not kept with the sample
+            final var reconstructedPoint = sample.getReconstructedPoint();
+            sample.setReconstructedPoint(null);
+            final var data = write(sample);
+            sample.setReconstructedPoint(reconstructedPoint);
+
+            samples.computeIfAbsent(sample.getViewId(), viewId -> new LinkedHashMap<>())
+                    .put(sample.getId(), new StoredSample(sample.getPointId(), data));
+        }
+    }
+
+    @Override
+    public Sample2D getSample(final int viewId, final String sampleId) {
+        final var stored = samples.getOrDefault(viewId, Map.of()).get(sampleId);
+        return stored != null ? read(stored.data(), Sample2D.class) : null;
+    }
+
+    @Override
+    public List<Sample2D> getViewSamples(final int viewId) {
+        return samples.getOrDefault(viewId, Map.of()).values().stream()
+                .map(stored -> read(stored.data(), Sample2D.class))
+                .toList();
+    }
+
+    @Override
+    public List<List<Sample2D>> getPointSamples(final List<String> pointIds) {
+        final var result = new LinkedHashMap<String, List<Sample2D>>();
+        pointIds.forEach(id -> result.put(id, new ArrayList<>()));
+        // views are visited in ascending order
+        for (final var viewSamples : samples.values()) {
+            for (final var stored : viewSamples.values()) {
+                final var list = stored.pointId() != null ? result.get(stored.pointId()) : null;
+                if (list != null) {
+                    list.add(read(stored.data(), Sample2D.class));
+                }
+            }
+        }
+        return pointIds.stream().map(result::get).toList();
+    }
+
+    @Override
+    public void clear() {
+        cameras.clear();
+        points.clear();
+        samples.clear();
+    }
+
+    @Override
+    public void close() {
+        clear();
+    }
+
+    private static byte[] write(final Object object) {
+        final var bytes = new ByteArrayOutputStream();
+        try (final var output = new ObjectOutputStream(bytes)) {
+            output.writeObject(object);
+        } catch (final IOException e) {
+            throw new ReconstructionStorageException(e);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static <T> T read(final byte[] data, final Class<T> type) {
+        if (data == null) {
+            return null;
+        }
+        try (final var input = new ObjectInputStream(new ByteArrayInputStream(data))) {
+            return type.cast(input.readObject());
+        } catch (final IOException | ClassNotFoundException e) {
+            throw new ReconstructionStorageException(e);
+        }
+    }
+}
+----
+
+It is given to the re-constructor along with an adjuster:
+
+[source,java]
+----
+try (var storage = new SerializingStorage()) {
+    final var reconstructor = new SparseReconstructor(configuration, listener, storage,
+            new InMemoryBundleAdjuster());
+    reconstructor.start();
+    // read what is needed before the storage is closed
+}
+----
 
 == Repeatable reconstructions
 
@@ -118,7 +635,7 @@ sampling unseeded.
 configuration.setSeed(42L); // null (default) means unseeded sampling
 ----
 
-== Example
+== Two views example
 
 [source,java]
 ----
@@ -136,6 +653,42 @@ reconstructor.start();
 [cols="2,1,1",options="header"]
 |===
 |Class |Repository |Javadoc
+
+|`SparseReconstructor`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/SparseReconstructor.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/SparseReconstructor.html[Javadoc]
+
+|`KnownBaselineSparseReconstructor`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/KnownBaselineSparseReconstructor.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/KnownBaselineSparseReconstructor.html[Javadoc]
+
+|`SparseReconstructorConfiguration`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/SparseReconstructorConfiguration.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/SparseReconstructorConfiguration.html[Javadoc]
+
+|`SparseReconstructorListener`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/SparseReconstructorListener.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/SparseReconstructorListener.html[Javadoc]
+
+|`ReconstructionStorage`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionStorage.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionStorage.html[Javadoc]
+
+|`InMemoryReconstructionStorage`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/InMemoryReconstructionStorage.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/InMemoryReconstructionStorage.html[Javadoc]
+
+|`ReconstructionStorageException`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionStorageException.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionStorageException.html[Javadoc]
+
+|`MatchedSamples`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/MatchedSamples.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/MatchedSamples.html[Javadoc]
+
+|`Sample2D`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/Sample2D.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/Sample2D.html[Javadoc]
 
 |`TwoViewsSparseReconstructorConfiguration`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/TwoViewsSparseReconstructorConfiguration.java[Source]

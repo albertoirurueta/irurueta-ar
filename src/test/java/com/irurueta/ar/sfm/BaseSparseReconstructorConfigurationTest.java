@@ -40,6 +40,26 @@ class BaseSparseReconstructorConfigurationTest {
     private static final int NEW_ITERATIONS = 10;
 
     /**
+     * Value assigned to the number of views of a local adjustment.
+     */
+    private static final int NEW_LOCAL_ADJUSTMENT_VIEWS = 7;
+
+    /**
+     * Minimum number of views accepted for a local adjustment.
+     */
+    private static final int MIN_LOCAL_ADJUSTMENT_VIEWS = 2;
+
+    /**
+     * Largest number of views rejected for a local adjustment.
+     */
+    private static final int REJECTED_LOCAL_ADJUSTMENT_VIEWS = 1;
+
+    /**
+     * Expected default number of views of a local adjustment.
+     */
+    private static final int EXPECTED_DEFAULT_LOCAL_ADJUSTMENT_VIEWS = 5;
+
+    /**
      * Checks the default values of the properties declared by the class.
      */
     @Test
@@ -121,6 +141,18 @@ class BaseSparseReconstructorConfigurationTest {
     }
 
     /**
+     * Checks that adjustments are disabled by default and that local adjustments use 5 views.
+     */
+    @Test
+    void constructor_whenCalled_setsAdjustmentDefaultValues() {
+        final var configuration = createConfiguration();
+
+        assertFalse(configuration.isLocalAdjustmentEnabled());
+        assertEquals(EXPECTED_DEFAULT_LOCAL_ADJUSTMENT_VIEWS, configuration.getLocalAdjustmentViews());
+        assertFalse(configuration.isFinalAdjustmentEnabled());
+    }
+
+    /**
      * Checks that every setter declared by the class returns the configuration to allow chaining.
      */
     @Test
@@ -165,6 +197,70 @@ class BaseSparseReconstructorConfigurationTest {
         assertSame(configuration, configuration.setPointTriangulatorConfidence(NEW_VALUE));
         assertSame(configuration, configuration.setPointTriangulatorMaxIterations(NEW_ITERATIONS));
         assertSame(configuration, configuration.setPointTriangulatorThreshold(NEW_VALUE));
+        assertSame(configuration, configuration.setLocalAdjustmentEnabled(true));
+        assertSame(configuration, configuration.setLocalAdjustmentViews(NEW_LOCAL_ADJUSTMENT_VIEWS));
+        assertSame(configuration, configuration.setFinalAdjustmentEnabled(true));
+    }
+
+    /**
+     * Checks that the number of views of a local adjustment is updated.
+     */
+    @Test
+    void setLocalAdjustmentViews_whenValid_updatesValue() {
+        final var configuration = createConfiguration();
+
+        configuration.setLocalAdjustmentViews(NEW_LOCAL_ADJUSTMENT_VIEWS);
+
+        assertEquals(NEW_LOCAL_ADJUSTMENT_VIEWS, configuration.getLocalAdjustmentViews());
+    }
+
+    /**
+     * Checks that the minimum number of views of a local adjustment is accepted.
+     */
+    @Test
+    void setLocalAdjustmentViews_whenMinimum_updatesValue() {
+        final var configuration = createConfiguration();
+
+        configuration.setLocalAdjustmentViews(MIN_LOCAL_ADJUSTMENT_VIEWS);
+
+        assertEquals(MIN_LOCAL_ADJUSTMENT_VIEWS, configuration.getLocalAdjustmentViews());
+    }
+
+    /**
+     * Checks that fewer than 2 views are rejected and the previous value is kept.
+     */
+    @Test
+    void setLocalAdjustmentViews_whenFewerThanTwo_throwsIllegalArgumentException() {
+        final var configuration = createConfiguration();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> configuration.setLocalAdjustmentViews(REJECTED_LOCAL_ADJUSTMENT_VIEWS));
+
+        assertEquals(EXPECTED_DEFAULT_LOCAL_ADJUSTMENT_VIEWS, configuration.getLocalAdjustmentViews());
+    }
+
+    /**
+     * Checks that local adjustments can be enabled.
+     */
+    @Test
+    void setLocalAdjustmentEnabled_whenTrue_updatesValue() {
+        final var configuration = createConfiguration();
+
+        configuration.setLocalAdjustmentEnabled(true);
+
+        assertTrue(configuration.isLocalAdjustmentEnabled());
+    }
+
+    /**
+     * Checks that the final adjustment can be enabled.
+     */
+    @Test
+    void setFinalAdjustmentEnabled_whenTrue_updatesValue() {
+        final var configuration = createConfiguration();
+
+        configuration.setFinalAdjustmentEnabled(true);
+
+        assertTrue(configuration.isFinalAdjustmentEnabled());
     }
 
     /**

@@ -37,6 +37,23 @@ public class SparseReconstructor extends
     }
 
     /**
+     * Constructor using a given storage and adjuster.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @param storage       storage of cameras, points and samples, which is emptied when the process is started or
+     *                      reset. Closing it is up to the caller.
+     * @param adjuster      adjuster of cameras and points, used by the local and final adjustments.
+     * @throws NullPointerException if any argument is not provided.
+     */
+    public SparseReconstructor(
+            final SparseReconstructorConfiguration configuration,
+            final SparseReconstructorListener listener,
+            final ReconstructionStorage storage, final BundleAdjuster adjuster) {
+        super(configuration, listener, storage, adjuster);
+    }
+
+    /**
      * Constructor with default configuration.
      *
      * @param listener listener in charge of handling events.
@@ -47,8 +64,8 @@ public class SparseReconstructor extends
     }
 
     /**
-     * Called when processing one frame is successfully finished. This can be done to estimate scale on those
-     * implementations where scale can be measured or is already known.
+     * Called when processing one frame is successfully finished, and after an adjustment changes the reconstruction.
+     * This can be done to estimate scale on those implementations where scale can be measured or is already known.
      *
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if post-processing succeeded, false otherwise.

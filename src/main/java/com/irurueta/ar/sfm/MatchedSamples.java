@@ -20,6 +20,11 @@ import java.util.BitSet;
 
 /**
  * Contains data relating matched 2D points and their reconstructions.
+ * <p>
+ * Samples are identified by their view id, given by {@link #getViewIds()} at the position of the sample, and by
+ * {@link Sample2D#getId()}, which is unique in its view. A reconstructed point is identified by
+ * {@link ReconstructedPoint3D#getId()}. Sparse re-constructors keep samples, cameras and points themselves, so a match
+ * only needs those ids for earlier samples and points, along with the sample of the new view.
  */
 public class MatchedSamples implements Serializable {
 
@@ -34,11 +39,6 @@ public class MatchedSamples implements Serializable {
      * different views.
      */
     private Sample2D[] samples;
-
-    /**
-     * Cameras associated to the views of each of the matched points.
-     */
-    private EstimatedCamera[] cameras;
 
     /**
      * ID's of views where matched points belong to.
@@ -84,25 +84,6 @@ public class MatchedSamples implements Serializable {
      */
     public void setSamples(final Sample2D[] samples) {
         this.samples = samples;
-    }
-
-    /**
-     * Gets cameras associated to the views of each of the matched points.
-     *
-     * @return cameras associated to the views of each of the matched points.
-     */
-    public EstimatedCamera[] getCameras() {
-        return cameras;
-    }
-
-    /**
-     * Sets cameras associated to the views of each of the matched points.
-     *
-     * @param cameras cameras associated to the views of each of the matched
-     *                points.
-     */
-    public void setCameras(final EstimatedCamera[] cameras) {
-        this.cameras = cameras;
     }
 
     /**
