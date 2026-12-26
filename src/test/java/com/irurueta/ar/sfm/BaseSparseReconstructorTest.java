@@ -27,6 +27,8 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
@@ -216,6 +218,61 @@ class BaseSparseReconstructorTest {
         final var storage = new InMemoryReconstructionStorage();
 
         final var exception = assertThrows(MockitoException.class, () -> createReconstructor(storage, null));
+
+        assertTrue(isCausedByNullPointer(exception));
+    }
+
+    /**
+     * Checks that the adjuster depends on the kinds of data that are kept on disk.
+     *
+     * @param camerasOnDisk whether cameras are on disk.
+     * @param pointsOnDisk  whether points are on disk.
+     * @param samplesOnDisk whether samples are on disk.
+     * @param expected      expected type of adjuster.
+     */
+    @ParameterizedTest
+    @MethodSource("adjustersByKindOnDisk")
+    void constructor_whenOnlyStorage_choosesAdjuster(
+            final boolean camerasOnDisk, final boolean pointsOnDisk, final boolean samplesOnDisk,
+            final Class<? extends BundleAdjuster> expected) {
+        final var storageConfiguration = TemporaryFileReconstructionStorageConfiguration.make()
+                .setCamerasOnDisk(camerasOnDisk)
+                .setPointsOnDisk(pointsOnDisk)
+                .setSamplesOnDisk(samplesOnDisk);
+
+        try (final var storage = new TemporaryFileReconstructionStorage(storageConfiguration)) {
+            final var reconstructor = createReconstructor(storage);
+
+            assertSame(storage, reconstructor.getStorage());
+            assertInstanceOf(expected, reconstructor.getBundleAdjuster());
+        }
+    }
+
+    /**
+     * Checks that a storage of the caller that limits points or samples gets an adjuster by blocks.
+     *
+     * @param maxPoints  maximum number of points in memory.
+     * @param maxSamples maximum number of samples in memory.
+     */
+    @ParameterizedTest
+    @CsvSource({"100, 2147483647", "2147483647, 100"})
+    void constructor_whenCustomLimitedStorage_usesTemporaryFileAdjuster(final int maxPoints, final int maxSamples) {
+        final var storage = mock(ReconstructionStorage.class);
+        when(storage.getMaxPointsInMemory()).thenReturn(maxPoints);
+        lenient().when(storage.getMaxSamplesInMemory()).thenReturn(maxSamples);
+
+        final var reconstructor = createReconstructor(storage);
+
+        assertInstanceOf(TemporaryFileBundleAdjuster.class, reconstructor.getBundleAdjuster());
+    }
+
+    /**
+     * Checks that a storage is required when no adjuster is given.
+     */
+    @Test
+    void constructor_whenOnlyStorageIsNull_throwsNullPointerException() {
+        final var exception = assertThrows(MockitoException.class,
+                () -> createReconstructor((ReconstructionStorage) null));
 
         assertTrue(isCausedByNullPointer(exception));
     }
@@ -1047,6 +1104,32 @@ class BaseSparseReconstructorTest {
         return mock(BaseSparseReconstructor.class, withSettings()
                 .useConstructor(configuration, listener, storage, adjuster)
                 .defaultAnswer(CALLS_REAL_METHODS));
+    }
+
+    /**
+     * Creates a reconstructor using a given storage and the adjuster that suits it.
+     *
+     * @param storage storage of the reconstructor.
+     * @return a new reconstructor.
+     */
+    private BaseSparseReconstructor createReconstructor(final ReconstructionStorage storage) {
+        return mock(BaseSparseReconstructor.class, withSettings()
+                .useConstructor(configuration, listener, storage)
+                .defaultAnswer(CALLS_REAL_METHODS));
+    }
+
+    /**
+     * Provides which kinds of data are on disk and the adjuster expected for them.
+     *
+     * @return arguments of the test.
+     */
+    private static Stream<Arguments> adjustersByKindOnDisk() {
+        return Stream.of(
+                Arguments.of(false, false, false, InMemoryBundleAdjuster.class),
+                Arguments.of(true, false, false, InMemoryBundleAdjuster.class),
+                Arguments.of(false, true, false, TemporaryFileBundleAdjuster.class),
+                Arguments.of(false, false, true, TemporaryFileBundleAdjuster.class),
+                Arguments.of(true, true, true, TemporaryFileBundleAdjuster.class));
     }
 
     /**

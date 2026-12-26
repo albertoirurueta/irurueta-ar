@@ -17,6 +17,8 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -105,7 +108,7 @@ class StorageBundleAdjusterInputTest {
         for (var group = 0; group < GROUPS; group++) {
             final var data = input.read(group);
             final var expectedPoints = group < GROUPS - 1
-                    ? StorageBundleAdjusterInput.POINTS_PER_GROUP : LAST_GROUP_POINTS;
+                    ? GuardedReconstructionStorage.MAX_POINTS_PER_BLOCK : LAST_GROUP_POINTS;
             assertEquals(expectedPoints, input.getNumberOfPoints(group));
             assertEquals(expectedPoints, data.points().size());
             assertEquals(input.getNumberOfSamples(group), data.samples().stream().mapToInt(List::size).sum());
@@ -114,6 +117,32 @@ class StorageBundleAdjusterInputTest {
         }
         assertEquals(POINT_IDS, ids);
         assertEquals(POINTS * VIEWS_PER_POINT, samples);
+    }
+
+    /**
+     * Checks that groups have the size allowed by the limits of the storage.
+     *
+     * @param maxPoints      maximum number of points in memory.
+     * @param maxSamples     maximum number of samples in memory.
+     * @param pointsPerGroup expected number of points of a full group.
+     * @throws ReconstructionException if a group cannot be read.
+     */
+    @ParameterizedTest
+    @CsvSource({"100, 2147483647, 100", "2147483647, 1000, 250", "300, 1000, 250"})
+    void read_whenStorageIsLimited_givesGroupsWithinLimits(
+            final int maxPoints, final int maxSamples, final int pointsPerGroup) throws ReconstructionException {
+        final var delegate = CopyingStorage.create();
+        final var storage = createStorage(delegate, createData());
+        doReturn(maxPoints).when(delegate).getMaxPointsInMemory();
+        doReturn(maxSamples).when(delegate).getMaxSamplesInMemory();
+
+        final var input = createInput(storage, VIEW_IDS);
+
+        assertEquals(POINTS / pointsPerGroup, input.getNumberOfGroups());
+        for (var group = 0; group < input.getNumberOfGroups(); group++) {
+            assertEquals(pointsPerGroup, input.getNumberOfPoints(group));
+            assertEquals(pointsPerGroup, input.read(group).points().size());
+        }
     }
 
     /**

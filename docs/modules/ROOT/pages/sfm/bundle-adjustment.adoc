@@ -1,7 +1,7 @@
 = Bundle adjustment
 :stem: latexmath
 :description: How irurueta-ar refines all cameras and 3D points together by minimizing the reprojection error, with a sparse Levenberg-Marquardt solver, keeping position, orientation and scale.
-:keywords: bundle adjustment, reprojection error, Levenberg-Marquardt, Schur complement, structure from motion, gauge freedom, outliers, covariance, InMemoryBundleAdjuster
+:keywords: bundle adjustment, reprojection error, Levenberg-Marquardt, Schur complement, structure from motion, gauge freedom, outliers, covariance, InMemoryBundleAdjuster, TemporaryFileBundleAdjuster, memory
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -10,8 +10,9 @@ triangulated points, then further cameras resected against them. Each step takes
 accumulate. Bundle adjustment corrects all cameras and 3D points together, so that the projections of the points are as
 close as possible to the observed 2D samples xref:reference.adoc#ref-triggs-2000[Triggs et al., 2000].
 
-`com.irurueta.ar.sfm.InMemoryBundleAdjuster` does it for data held in memory. It can be called on any reconstruction,
-and `SparseReconstructor` and `KnownBaselineSparseReconstructor` can run it
+`com.irurueta.ar.sfm.InMemoryBundleAdjuster` does it for data held in memory, and
+<<_adjustment_by_blocks,`TemporaryFileBundleAdjuster`>> reads points and samples in blocks, for data that does not fit.
+Either can be called on any reconstruction, and `SparseReconstructor` and `KnownBaselineSparseReconstructor` can run them
 <<_adjustment_during_a_reconstruction,while views are added and when they finish>>.
 
 image::sfm/bundle-of-rays.svg[Rays from two cameras to 3D points and the reprojection errors on each image,660,role=text-center]
@@ -443,6 +444,117 @@ result. Progress never decreases and reaches 1.0 only at the end. `cancel()`, ca
 thread, makes `adjust` throw `CancelledReconstructionException`. While an adjustment runs the adjuster is locked, and
 changing it throws `LockedException`.
 
+== Adjustment by blocks
+
+`TemporaryFileBundleAdjuster` has the same constructors, configuration, listener, cancellation and results as
+`InMemoryBundleAdjuster`. It takes the groups of its `BundleAdjusterInput` as blocks and keeps only one of them loaded,
+reading them again on each pass. It creates no files itself: they are those of the storage that the input reads, such as
+a xref:sfm/structure-from-motion.adoc#_temporary_files[`TemporaryFileReconstructionStorage`]. An input with a single
+group, such as `InMemoryBundleAdjusterInput`, gives no advantage.
+
+The re-constructors choose it when their storage
+xref:sfm/structure-from-motion.adoc#_what_the_maximum_limits_and_what_it_does_not[limits the data in memory], with groups
+of that size. To use it on your own data, implement `BundleAdjusterInput` giving the points in several groups:
+
+[source,java]
+----
+import com.irurueta.ar.sfm.BundleAdjusterInput;
+import com.irurueta.ar.sfm.BundleAdjusterResult;
+import com.irurueta.ar.sfm.ReconstructionException;
+import com.irurueta.ar.sfm.TemporaryFileBundleAdjuster;
+import com.irurueta.geometry.estimators.LockedException;
+
+public class BlockBundleAdjustment {
+
+    public static BundleAdjusterResult adjust(final BundleAdjusterInput input)
+            throws LockedException, ReconstructionException {
+        return new TemporaryFileBundleAdjuster().adjust(input);
+    }
+}
+----
+
+Cameras, points, errors and outliers are those of the adjustment in memory: in the tests, within a relative stem:[10^{-6}]
+element by element with `FIXED` and `SHARED` intrinsic parameters (elements that are nearly zero are compared with the scale of
+their vector or matrix). With `PER_VIEW`, some elements differ by a few
+stem:[10^{-6}] when the points are split into groups. `getNumberOfPasses()` can differ.
+
+=== The reduced camera system, block by block
+
+Let stem:[\mathcal{P}_g] be the points of group stem:[g], and stem:[\mathbf{U}^{(g)}], stem:[\mathbf{b}_c^{(g)}] the camera
+blocks of the <<_normal_equations_and_schur_complement,normal equations>> of its samples. With the damped blocks
+stem:[\mathbf{V}_j^{*} = \mathbf{V}_j + \lambda\,\operatorname{diag}(\mathbf{V}_j)], the solver starts from
+stem:[\mathbf{S} = \mathbf{0}] and stem:[\mathbf{e} = \mathbf{0}] and, for each group, adds
+
+[stem]
+++++
+\mathbf{S} \leftarrow \mathbf{S} + \mathbf{U}^{(g)} - \sum_{j \in \mathcal{P}_g}
+\mathbf{W}_j\,{\mathbf{V}_j^{*}}^{-1}\,\mathbf{W}_j^{T},\qquad
+\mathbf{e} \leftarrow \mathbf{e} + \mathbf{b}_c^{(g)} - \sum_{j \in \mathcal{P}_g}
+\mathbf{W}_j\,{\mathbf{V}_j^{*}}^{-1}\,\mathbf{b}_j
+++++
+
+Once all groups are added, it damps the diagonal with the one of stem:[\mathbf{U} = \sum_g \mathbf{U}^{(g)}], adding
+stem:[\lambda\,\operatorname{diag}(\mathbf{U})] to stem:[\mathbf{S}], and solves
+stem:[\mathbf{S}\,\boldsymbol{\delta}_c = \mathbf{e}]. The points are then obtained group by group:
+
+[stem]
+++++
+\boldsymbol{\delta}_j = {\mathbf{V}_j^{*}}^{-1}\,(\mathbf{b}_j - \mathbf{W}_j^{T}\,\boldsymbol{\delta}_c),
+\qquad j \in \mathcal{P}_g
+++++
+
+So only the equations of one group exist at a time, while stem:[\mathbf{S}] has a size set by the cameras.
+
+image::sfm/bundle-adjustment-memory.svg[One group of points and samples is read from disk and added to the reduced camera system during a pass,760,role=text-center]
+
+=== Memory needed
+
+Let stem:[V] be the number of views, stem:[P] the number of points, stem:[S] the number of samples, and stem:[n_c] the
+number of camera parameters: stem:[6V] with `FIXED` intrinsic parameters, stem:[6V + 5] with `SHARED` and stem:[11V] with
+`PER_VIEW`. The reduced camera system is a dense matrix of stem:[8\,n_c^2] bytes. The memory of each adjuster grows as
+
+[stem]
+++++
+\begin{aligned}
+M_{\text{memory}} &\approx \alpha\,n_c^2 + \beta\,P + (\gamma + \varepsilon)\,S \\
+M_{\text{blocks}} &\approx \alpha\,n_c^2 + \beta\,P + \gamma\,S + \varepsilon\,s_g,
+\qquad s_g \le n\,V
+\end{aligned}
+++++
+
+where stem:[s_g] is the number of samples of the largest group, and stem:[n] its number of points, at most
+xref:sfm/structure-from-motion.adoc#_what_the_maximum_limits_and_what_it_does_not[the block size]. stem:[\beta] covers
+what both keep for every point (coordinates, solver parameters, marks and the result), stem:[\gamma] the distance and
+marks of every sample, and stem:[\varepsilon] the objects, coordinates and equations of a sample, which by blocks are
+only those of one group. The coefficients depend on the virtual machine, so measure your own case. Besides,
+`InMemoryReconstructionStorage` keeps all the data, while a file storage keeps a cache and an index.
+
+The following was measured on a whole final adjustment of a reconstruction, storage included, with 20 views, 100 000
+points seen by 5 views each (500 000 samples), 0.5 px of noise, `FIXED` intrinsic parameters, on an Apple M5 (10 cores,
+32 GB) with OpenJDK 21.0.10 and the G1 collector. Both converged in 17 passes to an error of 0.4179 px.
+
+[cols="2,2,2",options="header"]
+|===
+| |`InMemoryReconstructionStorage` and `InMemoryBundleAdjuster` |Points and samples on disk and
+`TemporaryFileBundleAdjuster`
+
+|Smallest maximum heap tried that completed
+|384 MB (352 MB ran out of memory)
+|128 MB (96 MB ran out of memory)
+
+|Time with that heap
+|4.5 to 4.7 s
+|6.5 s
+
+|Time with `-Xmx256m`
+|out of memory
+|4.8 to 5.1 s
+
+|Time with `-Xmx1024m`
+|3.3 to 3.4 s
+|4.9 s
+|===
+
 == Measured times
 
 Time of `adjust` with the default configuration, 0.5 px of noise and 5 views per point, on an Apple M5 (10 cores,
@@ -635,6 +747,10 @@ public class RobustBundleAdjustment {
 |`InMemoryBundleAdjuster`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/InMemoryBundleAdjuster.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/InMemoryBundleAdjuster.html[Javadoc]
+
+|`TemporaryFileBundleAdjuster`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/TemporaryFileBundleAdjuster.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/TemporaryFileBundleAdjuster.html[Javadoc]
 
 |`BundleAdjuster`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjuster.java[Source]

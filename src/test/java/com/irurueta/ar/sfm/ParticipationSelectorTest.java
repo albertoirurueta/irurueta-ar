@@ -235,7 +235,7 @@ class ParticipationSelectorTest {
         final var input = scene().createInput();
         input.points().getFirst().setPoint(new HomogeneousPoint3D(1.0, 0.0, 0.0, 0.0));
 
-        final var selection = select(new BundleAdjustmentProblem(input.toInput(), BundleAdjusterConfiguration.make()));
+        final var selection = select(createProblem(input.toInput(), BundleAdjusterConfiguration.make()));
 
         assertFalse(selection.isPointUsed(0));
         assertTrue(selection.isPointUsed(1));
@@ -698,6 +698,20 @@ class ParticipationSelectorTest {
     }
 
     /**
+     * Creates the problem under test. Subclasses create it in another mode.
+     *
+     * @param input         input of the problem.
+     * @param configuration configuration of the adjustment.
+     * @return the problem.
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    BundleAdjustmentProblem createProblem(
+            final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration)
+            throws ReconstructionException {
+        return new BundleAdjustmentProblem(input, configuration);
+    }
+
+    /**
      * Creates a problem from a scene.
      *
      * @param scene         the scene.
@@ -705,10 +719,10 @@ class ParticipationSelectorTest {
      * @return the problem.
      * @throws ReconstructionException if the input cannot be read.
      */
-    private static BundleAdjustmentProblem problem(
+    private BundleAdjustmentProblem problem(
             final BundleAdjustmentScene scene, final BundleAdjusterConfiguration configuration)
             throws ReconstructionException {
-        return new BundleAdjustmentProblem(scene.createInput().toInput(), configuration);
+        return createProblem(scene.createInput().toInput(), configuration);
     }
 
     /**

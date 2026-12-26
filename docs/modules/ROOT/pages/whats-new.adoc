@@ -6,6 +6,12 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ A reconstruction can keep cameras, points and samples, each on its own choice, in temporary files with
+  `TemporaryFileReconstructionStorage`, and is then adjusted in blocks with `TemporaryFileBundleAdjuster`.
+  `ReconstructionStorage` is split into `CameraStorage`, `PointStorage` and `SampleStorage`, so that only one of them
+  needs to be implemented, and `CompositeReconstructionStorage` joins them. Everything stays in memory by default. See
+  xref:sfm/structure-from-motion.adoc#_storage_of_the_reconstruction[Storage of the reconstruction] and
+  xref:sfm/bundle-adjustment.adoc#_adjustment_by_blocks[Adjustment by blocks].
 * ✨ `SparseReconstructor` and `KnownBaselineSparseReconstructor` keep the whole reconstruction in a replaceable
   `ReconstructionStorage`, give points stable ids, mark outliers, and can run local and final bundle adjustments. See
   xref:sfm/structure-from-motion.adoc#_sequences_of_views[Sequences of views].

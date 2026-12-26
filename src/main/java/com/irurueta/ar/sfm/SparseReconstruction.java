@@ -44,11 +44,6 @@ import java.util.stream.Collectors;
 final class SparseReconstruction {
 
     /**
-     * Number of points read at once when points are marked again.
-     */
-    private static final int BLOCK_SIZE = 1000;
-
-    /**
      * Storage of the reconstruction.
      */
     private final GuardedReconstructionStorage storage;
@@ -328,8 +323,9 @@ final class SparseReconstruction {
 
         final var cameraCache = new HashMap<Integer, PinholeCamera>();
         final var changed = new ArrayList<String>();
-        for (var start = 0; start < pointIds.size(); start += BLOCK_SIZE) {
-            final var block = pointIds.subList(start, Math.min(start + BLOCK_SIZE, pointIds.size()));
+        final var blockSize = storage.getPointsPerBlock(storage.getViewIds().size());
+        for (var start = 0; start < pointIds.size(); start += blockSize) {
+            final var block = pointIds.subList(start, Math.min(start + blockSize, pointIds.size()));
             final var points = storage.getPoints(block);
             final var pointSamples = storage.getPointSamples(block);
             for (var i = 0; i < block.size(); i++) {
