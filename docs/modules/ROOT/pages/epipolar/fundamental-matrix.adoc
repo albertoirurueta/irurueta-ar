@@ -104,6 +104,21 @@ xref:reference.adoc#ref-thesis[Irurueta, PhD thesis] xref:attachment$irurueta-ph
 Maps to `{RANSAC,LMedS,MSAC,PROSAC,PROMedS}FundamentalMatrixRobustEstimator`, all subclasses of the abstract
 `FundamentalMatrixRobustEstimator` (factory: `FundamentalMatrixRobustEstimator.create(...)`).
 
+== Refinement
+
+With `refineResult` enabled, which is the default, the robust estimators re-fit stem:[\mathbf{F}] to its inliers with
+`com.irurueta.ar.epipolar.refiners.FundamentalMatrixRefiner`, using Levenberg-Marquardt. The fit cannot leave the rank-2
+matrices: with the SVD of the initial matrix stem:[\mathbf{U}_0 \mathbf{S}_0 \mathbf{V}_0^{T}], the refined one is
+
+[stem]
+++++
+\mathbf{F}(\mathbf{a}, \mathbf{b}, t) = \mathbf{U}_0 \exp([\mathbf{a}]_\times)\, \mathrm{diag}(\cos t, \sin t, 0)\, \left(\mathbf{V}_0 \exp([\mathbf{b}]_\times)\right)^{T}
+++++
+
+where the rotation vectors stem:[\mathbf{a}], stem:[\mathbf{b}] and the angle stem:[t] are the 7 fitted parameters. Each inlier
+contributes the mean of its distances to the two epipolar lines, with the sign of its algebraic error. When the
+covariance is kept, it is that of the 9 elements of stem:[\mathbf{F}], propagated from the 7 parameters.
+
 == Example
 
 [source,java]

@@ -31,16 +31,46 @@ import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
  * Estimates the camera of an additional view from its correspondences with already reconstructed points, using the
  * EPnP, UPnP or DLT method set in the configuration of the sparse re-constructors.
+ * Cameras estimated with EPnP are then refined to fit all the samples that agree with them.
  * Methods do not write any field of the re-constructors nor notify any listener. Instead, they return their result,
  * or null when it cannot be estimated.
  */
 final class AdditionalCameraEstimation {
+    /**
+     * Maximum number of times that samples are selected and the camera is adjusted to them.
+     */
+    private static final int MAX_REFINEMENT_ROUNDS = 5;
+
+    /**
+     * Minimum number of samples required to adjust a camera.
+     */
+    private static final int MIN_REFINEMENT_SAMPLES = 6;
+
+    /**
+     * Samples whose reprojection error is at most this number of times the median error are used to adjust a camera.
+     */
+    private static final double MEDIAN_ERROR_FACTOR = 2.5;
+
+    /**
+     * Identifier of the view whose camera is adjusted.
+     */
+    private static final int REFINED_VIEW_ID = 0;
+
+    /**
+     * Identifier of the copy of the view that is held during the adjustment.
+     */
+    private static final int HELD_VIEW_ID = 1;
+
     /**
      * Constructor.
      */
@@ -50,6 +80,11 @@ final class AdditionalCameraEstimation {
     /**
      * Estimates a camera with a robust estimator of the method set in the configuration: EPnP when enabled, otherwise
      * UPnP when enabled, and otherwise DLT.
+     * The camera estimated with EPnP is also refined, keeping its intrinsic parameters, when the refinement of
+     * additional cameras is enabled in the configuration and no value is suggested. In that case, when most of the
+     * points are behind the camera estimated with EPnP, which makes it wrong, the refinement starts instead at the
+     * pose estimated with DLT, if that one has most of the points in front of it. The covariance is the one of the
+     * robust estimator, and there is none when the DLT pose is used.
      *
      * @param configuration       configuration of the re-constructor.
      * @param points3D            reconstructed 3D points.
@@ -82,7 +117,19 @@ final class AdditionalCameraEstimation {
                 return null;
             }
 
-            return new Result(camera, cameraEstimator.getCovariance());
+            if (!isRefinementRequired(configuration)) {
+                return new Result(camera, cameraEstimator.getCovariance());
+            }
+
+            // refinement cannot move a camera that has the points behind it to the right pose, so another start is
+            // needed
+            final var alternative = isMostlyInFront(camera, points3D) ? null
+                    : estimateWithDLT(configuration, points3D, points2D, qualityScores, intrinsicParameters);
+            final var refined = refine(configuration, alternative != null ? alternative : camera, points3D,
+                    points2D);
+
+            // the adjuster gives no covariance, so the one of the estimator is kept
+            return new Result(refined, alternative != null ? null : cameraEstimator.getCovariance());
 
         } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
             // camera estimation failed
@@ -145,6 +192,206 @@ final class AdditionalCameraEstimation {
                 | InitialCamerasEstimationFailedException | RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * Indicates whether the camera of the robust estimator must be refined here. This is only the case for EPnP when
+     * no value is suggested, because then the estimator returns its initial camera without refining it.
+     *
+     * @param configuration configuration of the re-constructor.
+     * @return true if the camera must be refined, false otherwise.
+     */
+    private static boolean isRefinementRequired(final BaseSparseReconstructorConfiguration<?> configuration) {
+        return configuration.getUseEPnPForAdditionalCamerasEstimation()
+                && configuration.areAdditionalCamerasRefined()
+                && !configuration.isAdditionalCamerasSuggestSkewnessValueEnabled()
+                && !configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled()
+                && !configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled()
+                && !configuration.isAdditionalCamerasSuggestAspectRatioEnabled()
+                && !configuration.isAdditionalCamerasSuggestPrincipalPointEnabled();
+    }
+
+    /**
+     * Indicates whether more than half of the points are in front of a camera.
+     *
+     * @param camera   camera.
+     * @param points3D points.
+     * @return true if most points are in front of the camera, false otherwise or if it cannot be determined.
+     */
+    private static boolean isMostlyInFront(final PinholeCamera camera, final List<Point3D> points3D) {
+        var inFront = 0;
+        try {
+            for (final var point : points3D) {
+                if (camera.isPointInFrontOfCamera(point)) {
+                    inFront++;
+                }
+            }
+        } catch (final CameraException e) {
+            return false;
+        }
+        return 2 * inFront > points3D.size();
+    }
+
+    /**
+     * Estimates the pose of a camera with a robust DLT estimator and combines it with the known intrinsic parameters.
+     *
+     * @param configuration       configuration of the re-constructor.
+     * @param points3D            reconstructed 3D points.
+     * @param points2D            points of the view matching the 3D points, in the same order.
+     * @param qualityScores       quality score of each correspondence, only required by PROSAC and PROMedS.
+     * @param intrinsicParameters intrinsic parameters of the camera.
+     * @return the camera, or null if it cannot be estimated or most points are not in front of it.
+     */
+    private static PinholeCamera estimateWithDLT(
+            final BaseSparseReconstructorConfiguration<?> configuration, final List<Point3D> points3D,
+            final List<Point2D> points2D, final double[] qualityScores,
+            final PinholeCameraIntrinsicParameters intrinsicParameters) {
+        try {
+            final var estimator = createDLTEstimator(configuration, points3D, points2D, qualityScores);
+            configureCameraEstimatorSuggestions(configuration, estimator);
+
+            final var camera = estimator.estimate();
+            camera.decompose();
+            final var result = new PinholeCamera(intrinsicParameters, camera.getCameraRotation(),
+                    camera.getCameraCenter());
+            return isFinite(result) && isMostlyInFront(result, points3D) ? result : null;
+
+        } catch (final LockedException | NotReadyException | RobustEstimatorException | CameraException
+                       | NotAvailableException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Refines the pose of a camera so that it fits the samples that agree with it. Samples are selected again with
+     * each adjusted camera, until the selection does not change.
+     *
+     * @param configuration configuration of the re-constructor.
+     * @param camera        camera of the robust estimator.
+     * @param points3D      reconstructed 3D points.
+     * @param points2D      points of the view matching the 3D points, in the same order.
+     * @return the last camera that improved the previous one, which is the given camera if none did.
+     */
+    private static PinholeCamera refine(
+            final BaseSparseReconstructorConfiguration<?> configuration, final PinholeCamera camera,
+            final List<Point3D> points3D, final List<Point2D> points2D) {
+        var result = camera;
+        var previousSelection = new BitSet();
+        for (var round = 0; round < MAX_REFINEMENT_ROUNDS; round++) {
+            final var selection = selectSamples(configuration, result, points3D, points2D);
+            if (selection.equals(previousSelection) || selection.cardinality() < MIN_REFINEMENT_SAMPLES) {
+                break;
+            }
+            previousSelection = selection;
+
+            final var adjusted = adjust(result, selection, points3D, points2D);
+            if (adjusted == null) {
+                break;
+            }
+            result = adjusted;
+        }
+        return result;
+    }
+
+    /**
+     * Selects the samples whose reprojection error is at most the threshold of additional cameras or a multiple of
+     * the median error, whichever is larger.
+     *
+     * @param configuration configuration of the re-constructor.
+     * @param camera        camera used to project the points.
+     * @param points3D      reconstructed 3D points.
+     * @param points2D      points of the view matching the 3D points, in the same order.
+     * @return positions of the selected samples.
+     */
+    private static BitSet selectSamples(
+            final BaseSparseReconstructorConfiguration<?> configuration, final PinholeCamera camera,
+            final List<Point3D> points3D, final List<Point2D> points2D) {
+        final var errors = IntStream.range(0, points3D.size())
+                .mapToDouble(i -> camera.project(points3D.get(i)).distanceTo(points2D.get(i)))
+                .toArray();
+        final var sortedErrors = errors.clone();
+        Arrays.sort(sortedErrors);
+        final var limit = Math.max(configuration.getAdditionalCamerasThreshold(),
+                MEDIAN_ERROR_FACTOR * sortedErrors[sortedErrors.length / 2]);
+
+        final var result = new BitSet(errors.length);
+        IntStream.range(0, errors.length).filter(i -> errors[i] <= limit).forEach(result::set);
+        return result;
+    }
+
+    /**
+     * Adjusts the pose of a camera to the selected samples, keeping its intrinsic parameters and the 3D points.
+     *
+     * @param camera    camera to be adjusted, which is not modified.
+     * @param selection positions of the samples to be used.
+     * @param points3D  reconstructed 3D points.
+     * @param points2D  points of the view matching the 3D points, in the same order.
+     * @return the adjusted camera, or null if the adjustment fails or does not reduce the error.
+     */
+    private static PinholeCamera adjust(
+            final PinholeCamera camera, final BitSet selection, final List<Point3D> points3D,
+            final List<Point2D> points2D) {
+        // The adjuster needs at least 2 views, so a copy of the camera with the same samples is added. Both that
+        // view and all the points are held, so the residuals of the copy are constant and do not affect the result.
+        final var points = new ArrayList<ReconstructedPoint3D>();
+        final var samples = new ArrayList<Sample2D>();
+        selection.stream().forEach(i -> {
+            final var point = new ReconstructedPoint3D();
+            point.setPoint(points3D.get(i));
+            points.add(point);
+            samples.add(createSample(REFINED_VIEW_ID, points2D.get(i), point));
+            samples.add(createSample(HELD_VIEW_ID, points2D.get(i), point));
+        });
+
+        final var cameras = List.of(createCamera(REFINED_VIEW_ID, camera),
+                createCamera(HELD_VIEW_ID, camera.copy()));
+        final var heldPoints = IntStream.range(0, points.size()).boxed().toList();
+        final var adjusterConfiguration = BundleAdjusterConfiguration.make()
+                .setHeldViewIds(Set.of(HELD_VIEW_ID))
+                .setHeldPoints(Set.copyOf(heldPoints));
+
+        try {
+            final var result = new InMemoryBundleAdjuster(adjusterConfiguration)
+                    .adjust(new InMemoryBundleAdjusterInput(cameras, points, samples));
+            final var adjusted = result.getCameras().getFirst().getCamera();
+            // a NaN error is not an improvement
+            return result.getFinalError() < result.getInitialError() && isFinite(adjusted) ? adjusted : null;
+
+        } catch (final LockedException | ReconstructionException
+                | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Creates the camera of a view of the adjustment.
+     *
+     * @param viewId identifier of the view.
+     * @param camera pinhole camera of the view.
+     * @return the camera of the view.
+     */
+    private static EstimatedCamera createCamera(final int viewId, final PinholeCamera camera) {
+        final var result = new EstimatedCamera();
+        result.setViewId(viewId);
+        result.setCamera(camera);
+        return result;
+    }
+
+    /**
+     * Creates a sample of a view of the adjustment.
+     *
+     * @param viewId  identifier of the view.
+     * @param point   projection on the view.
+     * @param point3D reconstructed point of the sample.
+     * @return the sample.
+     */
+    private static Sample2D createSample(
+            final int viewId, final Point2D point, final ReconstructedPoint3D point3D) {
+        final var result = new Sample2D();
+        result.setViewId(viewId);
+        result.setPoint(point);
+        result.setReconstructedPoint(point3D);
+        return result;
     }
 
     /**

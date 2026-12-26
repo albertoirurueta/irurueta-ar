@@ -32,7 +32,8 @@ xref:epipolar/point-correction.adoc[]), there are two ways to obtain an initial 
 available for both views, xref:epipolar/essential-matrix.adoc[] gives stem:[\mathbf{E} = \mathbf{K}'^{T}\mathbf{F}\mathbf{K}] directly, and its
 four-fold cheirality-disambiguated decomposition gives a metric camera pair immediately -- no self-calibration
 needed. Maps to `EssentialMatrixInitialCamerasEstimator`
-(`InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX`).
+(`InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX`). With noisy points, the relative pose is
+xref:epipolar/essential-matrix.adoc#_refining_the_relative_pose[refined] before the cameras are built.
 
 **Intrinsics unknown -- projective first, metric later.** Without any known stem:[\mathbf{K}], only stem:[\mathbf{F}] is
 available. As shown in xref:epipolar/fundamental-matrix.adoc[], any stem:[\mathbf{F}] can generate *some* pair of
@@ -59,6 +60,15 @@ Maps to `DualImageOfAbsoluteConicInitialCamerasEstimator` / `DualAbsoluteQuadric
 Either way, the common entry point is `com.irurueta.ar.sfm.InitialCamerasEstimator.create(...)`, which
 dispatches to the right concrete estimator for the chosen `InitialCamerasEstimatorMethod`.
 
+The accuracy of the first pair depends on the method. In test sequences with 200 points, a focal length of 1000 px and
+0.5 px of noise (seeds 0 to 19, RANSAC fundamental matrix), the median reprojection error of the points of the first pair
+was from 0.1 to 0.3 px with `ESSENTIAL_MATRIX`, `DUAL_ABSOLUTE_QUADRIC` and `DUAL_ABSOLUTE_QUADRIC_AND_ESSENTIAL_MATRIX`,
+and from 0.2 to 5.3 px (above 1 px in 19 of the 20) with `DUAL_IMAGE_OF_ABSOLUTE_CONIC`.
+
+IMPORTANT: The limit of `DUAL_IMAGE_OF_ABSOLUTE_CONIC` is the intrinsic parameters that it estimates, which are not
+accurate with long focal lengths. Refining the relative pose cannot correct them. Use `ESSENTIAL_MATRIX` when you know the
+intrinsic parameters, or a dual absolute quadric method when you do not.
+
 == Triangulation
 
 Given a camera pair (in whichever stratum) and corrected correspondences, 3D points are recovered with the same
@@ -73,7 +83,8 @@ correspondences (across more than 2 views) might themselves be wrong.
 Once an initial two-view (or paired-views) reconstruction exists, each new view is resected by matching its
 image points against already-triangulated 3D points and solving for its camera matrix with DLT + a robust
 estimator (the same RANSAC/DLT combination used for camera resectioning throughout this library)
-xref:reference.adoc#ref-thesis[Irurueta, PhD thesis] xref:attachment$irurueta-phd-thesis.pdf#page=164[&sect;4.3] (algorithm 4.3). `irurueta-ar` packages this
+xref:reference.adoc#ref-thesis[Irurueta, PhD thesis] xref:attachment$irurueta-phd-thesis.pdf#page=164[&sect;4.3] (algorithm 4.3).
+The sequence re-constructors can also use EPnP or UPnP instead of DLT. `irurueta-ar` packages this
 whole loop -- initial pair selection, point correction, initial cameras, triangulation, self-calibration when
 needed, and incremental resectioning of further views -- into the `com.irurueta.ar.sfm.SparseReconstructor`
 family:
@@ -212,14 +223,51 @@ points. Marks are evaluated again after each adjustment, so a sample can be reco
 again, a robust method uses all its samples, while the non-robust triangulator leaves out those marked as outliers if 2
 or more inliers remain.
 
-The points of the first pair are an exception: they keep the validity marks of the initial cameras estimator, and their
-samples are only marked by reprojection error once a later view extends the point or an adjustment marks it again.
+All points are marked this way, those of the first pair included, whatever method estimated its cameras. A point that the
+initial cameras estimator gives as not valid stays an outlier until it is marked again.
 
-IMPORTANT: With noisy data, rely on the marks only with the local adjustment enabled. Without it, the error of the
-estimated cameras is large enough to mark many correct samples. In test sequences of 10 views and 200 points, with 0.5 px
-of noise, 5% of the samples displaced by 50 px, a threshold of 3 px and counting points seen by 5 or more views, seeds 0
-to 19 marked from 28% to 73% of the correct samples without any adjustment. With the local adjustment, seed 1 marked
-2.7% of them, and 18 of the 20 seeds marked at most 10% (the worst one marked 48%).
+How reliable the marks are depends on the accuracy of the cameras. The following figures were measured in test sequences
+of 10 views with 0.5 px of noise, 5% of the samples displaced by 50 px, a threshold of 3 px, EPnP and seeds 0 to 19,
+counting points seen by 5 or more views. A sequence passes when at least 90% of the displaced samples and at most 10% of
+the other ones are marked.
+
+[cols="2,1,2,2",options="header"]
+|===
+|Points and adjustment |Sequences that pass |Correct samples marked, median |Correct samples marked, worst
+
+|200 points (40 in the first pair), no adjustment
+|11 of 20
+|9.6%
+|54%
+
+|200 points, local adjustment
+|19 of 20
+|below 0.1%
+|42%
+
+|1000 points (200 in the first pair), no adjustment
+|19 of 20
+|1.0%
+|12%
+|===
+
+IMPORTANT: With few points, rely on the marks only with the local adjustment enabled. With 40 points in the first pair,
+even the best relative pose that can be fitted to them is some degrees off with that noise. This is a limit of the data,
+and its error marks correct samples of later views.
+
+=== Accuracy of cameras and points
+
+Some estimates of the pipeline come from a minimal subset of the data, or are not fitted to it at all, so they are refined:
+
+* *First pair.* The essential matrix of a noisy fundamental matrix does not give a pose that fits the points. The relative
+rotation and translation are xref:epipolar/essential-matrix.adoc#_refining_the_relative_pose[fitted to the matched
+points] by all the re-constructors that obtain the cameras from the essential matrix.
+* *Later cameras.* In `SparseReconstructor` and `KnownBaselineSparseReconstructor`, a camera estimated with EPnP is
+adjusted to all the samples that agree with it, keeping the intrinsic parameters and the points. This needs
+`setAdditionalCamerasRefined(true)`, which is the default, and no suggested values. When EPnP places most points behind
+the camera, the adjustment starts from the pose estimated with DLT, and the camera then has no covariance.
+* *Points.* In the same re-constructors, a point triangulated with a robust method, which solves a minimal subset of its
+samples, is triangulated again with all the samples within `pointTriangulatorThreshold`, when there are 3 or more.
 
 [#_local_and_final_adjustment]
 === Local and final adjustment
@@ -233,8 +281,9 @@ a result that cannot be used, `onReconstructionAdjustmentFailed` is called.
 
 Adjusting lowers the typical drift, but not that of every sequence. The figure shows the error of the camera centres,
 after aligning them with the true ones, in test sequences of 20 views with 0.5 px of noise. Over seeds 0 to 19 the
-median is lower with either adjustment, but some sequences stay near 1 (the distance between the first two cameras), and
-with the final adjustment 3 of the 20 end worse than without any.
+median is about 0.11 without adjustment and 0.009 with either one (the distance between the first two cameras is 1). The
+worst sequence is still at 0.64 with the local adjustment, and at 1.6 with the final one, which leaves 1 of the 20 worse
+than without any.
 
 image::sfm/reconstruction-drift.svg[Camera centre error of each view of one sequence and of 20 sequences without adjustment and with local and final adjustment,860,role=text-center]
 

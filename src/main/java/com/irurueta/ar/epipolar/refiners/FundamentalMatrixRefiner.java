@@ -17,9 +17,9 @@ package com.irurueta.ar.epipolar.refiners;
 
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
-import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
-import com.irurueta.geometry.CoordinatesType;
+import com.irurueta.geometry.AxisRotation3D;
 import com.irurueta.geometry.Line2D;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.estimators.LockedException;
@@ -27,12 +27,13 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.refiners.PairMatchesAndInliersDataRefiner;
 import com.irurueta.geometry.refiners.RefinerException;
 import com.irurueta.numerical.EvaluationException;
-import com.irurueta.numerical.GradientEstimator;
-import com.irurueta.numerical.MultiDimensionFunctionEvaluatorListener;
+import com.irurueta.numerical.JacobianEstimator;
+import com.irurueta.numerical.MultiVariateFunctionEvaluatorListener;
 import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFitter;
 import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFunctionEvaluator;
 import com.irurueta.numerical.robust.InliersData;
 
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
@@ -41,10 +42,53 @@ import java.util.List;
  * inlier matches and their residuals.
  * This class can be used to find a solution that minimizes error of inliers
  * in LMSE terms.
+ * <p>
+ * The fit keeps the matrix at rank 2 by construction. Given the singular value decomposition of the initial matrix,
+ * the refined matrix is {@code U0 exp(a) diag(cos t, sin t, 0) (V0 exp(b))^T}, where the 7 fitted parameters are the
+ * rotation vectors {@code a} and {@code b}, and the increment of the angle {@code t}. Each inlier contributes its
+ * mean distance to the epipolar lines, with the sign of its algebraic epipolar error.
+ * <p>
  * Typically, a refiner is used by a robust estimator, however it can also be
  * useful in some other situations.
  */
 public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<FundamentalMatrix, Point2D, Point2D> {
+
+    /**
+     * Number of fitted parameters: two rotation vectors and one angle.
+     */
+    private static final int PARAMETERS = 7;
+
+    /**
+     * Position of the right rotation vector within the fitted parameters.
+     */
+    private static final int RIGHT_ROTATION_POSITION = 3;
+
+    /**
+     * Position of the angle of the singular values within the fitted parameters.
+     */
+    private static final int ANGLE_POSITION = 6;
+
+    /**
+     * Number of elements of a fundamental matrix.
+     */
+    private static final int ELEMENTS = FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS
+            * FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS;
+
+    /**
+     * Convergence tolerance of Levenberg-Marquardt fitting.
+     */
+    private static final double TOLERANCE = 1e-8;
+
+    /**
+     * Factor to compute the mean of the left and right distances.
+     */
+    private static final double MEAN_FACTOR = 0.5;
+
+    /**
+     * Step used to differentiate the matrix respect to its parameters. It is absolute because parameters are zero
+     * at the initial matrix, where a step relative to their value would vanish.
+     */
+    private static final double DIFFERENCE_STEP = 1e-7;
 
     /**
      * Test line to compute epipolar residuals.
@@ -197,98 +241,32 @@ public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<F
         final var initialTotalResidual = totalResidual(initialEstimation);
 
         try {
-            final var internalMatrix = initialEstimation.getInternalMatrix();
-            final var initParams = internalMatrix.getBuffer();
+            final var parameterization = new Parameterization(initialEstimation.getInternalMatrix());
 
-            // output values to be fitted/optimized will contain residuals
-            final var y = new double[numInliers];
             // input values will contain 2 points to compute residuals
             final var nDims = 2 * Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH;
             final var x = new Matrix(numInliers, nDims);
+            final var y = new double[numInliers];
             RefinementSupport.fillInliers(inliers, samples1, samples2, residuals, true, x, y);
+            // the fitted values are the signed epipolar distances, which must vanish
+            Arrays.fill(y, 0.0);
 
-            final var evaluator = new LevenbergMarquardtMultiDimensionFunctionEvaluator() {
-
-                private final Point2D leftPoint = Point2D.create(CoordinatesType.HOMOGENEOUS_COORDINATES);
-
-                private final Point2D rightPoint = Point2D.create(CoordinatesType.HOMOGENEOUS_COORDINATES);
-
-                private final FundamentalMatrix fundMatrix = new FundamentalMatrix();
-
-                private Matrix internalMatrix;
-
-                private final GradientEstimator gradientEstimator = new GradientEstimator(
-                        new MultiDimensionFunctionEvaluatorListener() {
-
-                            @Override
-                            public double evaluate(final double[] params) {
-
-                                try {
-                                    internalMatrix.fromArray(params);
-                                    fundMatrix.setInternalMatrix(internalMatrix);
-
-                                    return residual(fundMatrix, leftPoint, rightPoint);
-                                } catch (final AlgebraException | InvalidFundamentalMatrixException e) {
-                                    return initialTotalResidual;
-                                }
-                            }
-                        });
-
-                @Override
-                public int getNumberOfDimensions() {
-                    return nDims;
-                }
-
-                @Override
-                public double[] createInitialParametersArray() {
-                    return initParams;
-                }
-
-                @Override
-                public double evaluate(
-                        final int i, final double[] point, final double[] params, final double[] derivatives)
-                        throws EvaluationException {
-                    leftPoint.setHomogeneousCoordinates(point[0], point[1], point[2]);
-                    rightPoint.setHomogeneousCoordinates(point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX],
-                            point[RefinementSupport.RIGHT_HOMOGENEOUS_Y_INDEX],
-                            point[RefinementSupport.RIGHT_HOMOGENEOUS_W_INDEX]);
-
-                    double y;
-                    try {
-                        if (internalMatrix == null) {
-                            internalMatrix = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
-                                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
-                        }
-                        internalMatrix.fromArray(params);
-
-
-                        fundMatrix.setInternalMatrix(internalMatrix);
-
-                        y = residual(fundMatrix, leftPoint, rightPoint);
-                    } catch (final AlgebraException | InvalidFundamentalMatrixException e) {
-                        y = initialTotalResidual;
-                    }
-                    gradientEstimator.gradient(params, derivatives);
-
-                    return y;
-                }
-            };
-
-            final var fitter = new LevenbergMarquardtMultiDimensionFitter(evaluator, x, y,
+            final var fitter = new LevenbergMarquardtMultiDimensionFitter(new Evaluator(parameterization), x, y,
                     getRefinementStandardDeviation());
-
+            fitter.setTol(TOLERANCE);
             fitter.fit();
 
             // obtain estimated params
             final var params = fitter.getA();
 
             // update fundamental matrix
-            internalMatrix.fromArray(params);
-            result.setInternalMatrix(internalMatrix);
+            result.setInternalMatrix(parameterization.matrix(params));
 
             if (keepCovariance) {
-                // keep covariance
-                covariance = fitter.getCovar();
+                // keep covariance, propagated from the fitted parameters to the elements of the matrix
+                final var jacobian = parameterization.jacobian(params);
+                covariance = jacobian.multiplyAndReturnNew(fitter.getCovar())
+                        .multiplyAndReturnNew(jacobian.transposeAndReturnNew());
             }
 
             final var finalTotalResidual = totalResidual(result);
@@ -308,20 +286,6 @@ public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<F
     }
 
     /**
-     * Computes the residual between a fundamental matrix and a pair of matched
-     * points.
-     *
-     * @param fundamentalMatrix a fundamental matrix.
-     * @param leftPoint         left 2D point.
-     * @param rightPoint        right 2D point.
-     * @return residual (distance of point to epipolar line).
-     */
-    private double residual(final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint,
-                            final Point2D rightPoint) {
-        return RefinementSupport.residual(fundamentalMatrix, leftPoint, rightPoint, testLine);
-    }
-
-    /**
      * Computes total residual among all provided inlier samples.
      *
      * @param fundamentalMatrix a fundamental matrix.
@@ -329,5 +293,232 @@ public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner<F
      */
     private double totalResidual(final FundamentalMatrix fundamentalMatrix) {
         return RefinementSupport.totalResidual(fundamentalMatrix, inliers, samples1, samples2, testLine);
+    }
+
+    /**
+     * Fundamental matrices of rank 2 and unit Frobenius norm around an initial one, as a function of 7 parameters
+     * which are all zero at the initial matrix.
+     */
+    private static final class Parameterization implements MultiVariateFunctionEvaluatorListener {
+
+        /**
+         * Left singular vectors of the initial matrix.
+         */
+        private final Matrix u;
+
+        /**
+         * Right singular vectors of the initial matrix.
+         */
+        private final Matrix v;
+
+        /**
+         * Angle whose cosine and sine are proportional to the two non-zero singular values of the initial matrix.
+         */
+        private final double angle;
+
+        /**
+         * Computes the derivatives of the elements of the matrix respect to the parameters.
+         */
+        private final JacobianEstimator jacobianEstimator = new JacobianEstimator(
+                this, JacobianEstimator.EPS, DIFFERENCE_STEP);
+
+        /**
+         * Constructor.
+         *
+         * @param initialMatrix internal matrix of the initial fundamental matrix.
+         * @throws AlgebraException if the matrix cannot be decomposed.
+         */
+        private Parameterization(final Matrix initialMatrix) throws AlgebraException {
+            final var decomposer = new SingularValueDecomposer(initialMatrix);
+            decomposer.decompose();
+            u = decomposer.getU();
+            v = decomposer.getV();
+            final var singularValues = decomposer.getSingularValues();
+            angle = Math.atan2(singularValues[1], singularValues[0]);
+        }
+
+        @Override
+        public int getNumberOfVariables() {
+            return ELEMENTS;
+        }
+
+        @Override
+        public void evaluate(final double[] point, final double[] result) throws EvaluationException {
+            try {
+                final var buffer = matrix(point).getBuffer();
+                System.arraycopy(buffer, 0, result, 0, ELEMENTS);
+            } catch (final AlgebraException e) {
+                throw new EvaluationException(e);
+            }
+        }
+
+        /**
+         * Builds the matrix corresponding to some parameters.
+         *
+         * @param params 7 parameters.
+         * @return a 3x3 matrix of rank 2.
+         * @throws AlgebraException if matrices cannot be operated.
+         */
+        private Matrix matrix(final double[] params) throws AlgebraException {
+            final var singularValues = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
+                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
+            final var t = angle + params[ANGLE_POSITION];
+            singularValues.setElementAt(0, 0, Math.cos(t));
+            singularValues.setElementAt(1, 1, Math.sin(t));
+
+            final var left = u.multiplyAndReturnNew(rotation(params, 0));
+            final var right = v.multiplyAndReturnNew(rotation(params, RIGHT_ROTATION_POSITION));
+            return left.multiplyAndReturnNew(singularValues).multiplyAndReturnNew(right.transposeAndReturnNew());
+        }
+
+        /**
+         * Computes the derivatives of the elements of the matrix, in the order of its internal buffer, respect to the
+         * parameters.
+         *
+         * @param params 7 parameters.
+         * @return a 9x7 matrix.
+         * @throws EvaluationException if the matrix cannot be evaluated.
+         */
+        private Matrix jacobian(final double[] params) throws EvaluationException {
+            return jacobianEstimator.jacobian(params);
+        }
+
+        /**
+         * Builds the rotation matrix of a rotation vector contained in the parameters.
+         *
+         * @param params   7 parameters.
+         * @param position position of the first coordinate of the rotation vector.
+         * @return a 3x3 rotation matrix.
+         * @throws AlgebraException if the matrix cannot be created.
+         */
+        private static Matrix rotation(final double[] params, final int position) throws AlgebraException {
+            final var x = params[position];
+            final var y = params[position + 1];
+            final var z = params[position + 2];
+            final var theta = Math.sqrt(x * x + y * y + z * z);
+            if (theta == 0.0) {
+                return Matrix.identity(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
+                        FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
+            }
+            return new AxisRotation3D(x / theta, y / theta, z / theta, theta).asInhomogeneousMatrix();
+        }
+    }
+
+    /**
+     * Model fitted by Levenberg-Marquardt: the signed mean distance of a pair of matched points to their epipolar
+     * lines. Its absolute value is the residual of the pair, and unlike the latter it is differentiable at zero.
+     */
+    private static final class Evaluator implements LevenbergMarquardtMultiDimensionFunctionEvaluator {
+
+        /**
+         * Matrices being fitted.
+         */
+        private final Parameterization parameterization;
+
+        /**
+         * Parameters of the last built matrix, or null if none has been built yet.
+         */
+        private double[] lastParams;
+
+        /**
+         * Elements of the matrix for the last parameters.
+         */
+        private double[] elements;
+
+        /**
+         * Derivatives of the elements of the matrix for the last parameters.
+         */
+        private Matrix jacobian;
+
+        /**
+         * Constructor.
+         *
+         * @param parameterization matrices being fitted.
+         */
+        private Evaluator(final Parameterization parameterization) {
+            this.parameterization = parameterization;
+        }
+
+        @Override
+        public int getNumberOfDimensions() {
+            return 2 * Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH;
+        }
+
+        @Override
+        public double[] createInitialParametersArray() {
+            return new double[PARAMETERS];
+        }
+
+        @Override
+        public double evaluate(final int i, final double[] point, final double[] params, final double[] derivatives)
+                throws EvaluationException {
+            update(params);
+
+            // epipolar line of the left point on the right view, and vice versa
+            final var rightLine = new double[Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH];
+            final var leftLine = new double[Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH];
+            for (var r = 0; r < FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS; r++) {
+                for (var c = 0; c < FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS; c++) {
+                    final var element = elements[r + c * FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS];
+                    rightLine[r] += element * point[c];
+                    leftLine[c] += element * point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX + r];
+                }
+            }
+
+            var error = 0.0;
+            for (var r = 0; r < FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS; r++) {
+                error += point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX + r] * rightLine[r];
+            }
+
+            // the distance of each point to its line is the error divided by these values
+            final var rightW = point[RefinementSupport.RIGHT_HOMOGENEOUS_W_INDEX];
+            final var leftW = point[2];
+            final var rightScale = Math.abs(rightW) * Math.hypot(rightLine[0], rightLine[1]);
+            final var leftScale = Math.abs(leftW) * Math.hypot(leftLine[0], leftLine[1]);
+            final var inverseScales = 1.0 / rightScale + 1.0 / leftScale;
+            final var rightFactor = rightW * rightW / (rightScale * rightScale * rightScale);
+            final var leftFactor = leftW * leftW / (leftScale * leftScale * leftScale);
+
+            Arrays.fill(derivatives, 0.0);
+            for (var r = 0; r < FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS; r++) {
+                for (var c = 0; c < FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS; c++) {
+                    final var right = point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX + r];
+                    var scaleDerivative = 0.0;
+                    // only the first 2 coordinates of a line take part in its norm
+                    if (r < Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH) {
+                        scaleDerivative += rightFactor * rightLine[r] * point[c];
+                    }
+                    if (c < Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH) {
+                        scaleDerivative += leftFactor * leftLine[c] * right;
+                    }
+                    final var elementDerivative = MEAN_FACTOR
+                            * (right * point[c] * inverseScales - error * scaleDerivative);
+
+                    final var element = r + c * FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS;
+                    for (var k = 0; k < PARAMETERS; k++) {
+                        derivatives[k] += elementDerivative * jacobian.getElementAt(element, k);
+                    }
+                }
+            }
+
+            return MEAN_FACTOR * error * inverseScales;
+        }
+
+        /**
+         * Builds the matrix and its derivatives when parameters change.
+         *
+         * @param params parameters of the model.
+         * @throws EvaluationException if the matrix cannot be built.
+         */
+        private void update(final double[] params) throws EvaluationException {
+            if (lastParams != null && Arrays.equals(lastParams, params)) {
+                return;
+            }
+
+            elements = new double[ELEMENTS];
+            parameterization.evaluate(params, elements);
+            jacobian = parameterization.jacobian(params);
+            lastParams = params.clone();
+        }
     }
 }

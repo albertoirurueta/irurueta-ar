@@ -42,6 +42,14 @@ import java.util.List;
  * of rotation and translation on estimated cameras so that triangulated 3D
  * points obtained from provided matched 2D points are located in front of
  * the estimated cameras.
+ * <p>
+ * The essential matrix computed from a fundamental matrix estimated from noisy
+ * points does not have two equal singular values, and its decomposition alone
+ * gives a pose that no longer fits the points. For that reason, the relative
+ * rotation and translation are first refined so that the matched points fit
+ * their epipolar geometry, and both the cameras and the corrected points are
+ * obtained from the refined pose. The provided fundamental matrix is not
+ * modified.
  */
 @SuppressWarnings("DuplicatedCode")
 public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCamerasEstimator {
@@ -431,6 +439,9 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * intrinsic parameters of left and right cameras, and choosing the best
      * pair of camera pose and translation that yields the largest number of
      * triangulated points laying in front of both of the estimated cameras.
+     * Before choosing among them, the relative pose is refined so that the
+     * provided points fit its epipolar geometry. The provided fundamental matrix
+     * is not modified.
      * This method uses default corrector type and does not keep triangulated
      * points or valid triangulated points.
      *
@@ -474,6 +485,9 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * intrinsic parameters of left and right cameras, and choosing the best
      * pair of camera pose and translation that yields the largest number of
      * triangulated points laying in front of both of the estimated cameras.
+     * Before choosing among them, the relative pose is refined so that the
+     * provided points fit its epipolar geometry. The provided fundamental matrix
+     * is not modified.
      * This method does not keep triangulated points or valid triangulated
      * points.
      *
@@ -490,8 +504,8 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      *                          so they can be triangulated using estimated cameras. Both lists of points
      *                          must have the same size.
      * @param correctorType     corrector type to be used to correct 2D points, so
-     *                          they follow the epipolar geometry defined by provided fundamental matrix
-     *                          so that error on triangulated points is reduced. If null, no corrector
+     *                          they follow the epipolar geometry of the refined relative pose, which
+     *                          reduces the error on triangulated points. If null, no corrector
      *                          will be used.
      * @param leftCamera        instance where estimated left camera will be stored.
      * @param rightCamera       instance where estimated right camera will be stored.
@@ -523,6 +537,9 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * intrinsic parameters of left and right cameras, and choosing the best
      * pair of camera pose and translation that yields the largest number of
      * triangulated points laying in front of both of the estimated cameras.
+     * Before choosing among them, the relative pose is refined so that the
+     * provided points fit its epipolar geometry. The provided fundamental matrix
+     * is not modified.
      * This method uses default corrector type.
      *
      * @param fundamentalMatrix       fundamental matrix relating both left and right
@@ -574,6 +591,9 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      * intrinsic parameters of left and right cameras, and choosing the best
      * pair of camera pose and translation that yields the largest number of
      * triangulated points laying in front of both of the estimated cameras.
+     * Before choosing among them, the relative pose is refined so that the
+     * provided points fit its epipolar geometry. The provided fundamental matrix
+     * is not modified.
      *
      * @param fundamentalMatrix       fundamental matrix relating both left and right
      *                                views.
@@ -588,8 +608,8 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
      *                                so they can be triangulated using estimated cameras. Both lists
      *                                of points must have the same size.
      * @param correctorType           corrector type to be used to correct 2D points, so
-     *                                they follow the epipolar geometry defined by provided fundamental
-     *                                matrix so that error on triangulated points is reduced. If null,
+     *                                they follow the epipolar geometry of the refined relative pose,
+     *                                which reduces the error on triangulated points. If null,
      *                                no corrector will be used.
      * @param leftCamera              instance where estimated left camera will be stored.
      * @param rightCamera             instance where estimated right camera will be stored.
@@ -629,8 +649,15 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
         final Point2D translation1;
         final Point2D translation2;
         try {
-            final var essential = new EssentialMatrix(fundamentalMatrix, leftIntrinsic, rightIntrinsic);
+            var essential = new EssentialMatrix(fundamentalMatrix, leftIntrinsic, rightIntrinsic);
 
+            essential.computePossibleRotationAndTranslations();
+
+            // the 4 candidates share the same epipolar geometry, so refining any of them refines all of them
+            final var refined = RelativePoseRefinement.refine(fundamentalMatrix, leftIntrinsic, rightIntrinsic,
+                    essential.getFirstPossibleRotation(), essential.getFirstPossibleTranslation(), leftPoints,
+                    rightPoints);
+            essential = new EssentialMatrix(refined.rotation(), refined.translation());
             essential.computePossibleRotationAndTranslations();
 
             rotation1 = essential.getFirstPossibleRotation();
@@ -641,7 +668,8 @@ public class EssentialMatrixInitialCamerasEstimator extends PointsInitialCameras
 
             if (correctorType != null) {
                 // use corrector
-                final var corrector = Corrector.create(leftPoints, rightPoints, fundamentalMatrix, correctorType);
+                final var corrector = Corrector.create(leftPoints, rightPoints, refined.fundamentalMatrix(),
+                        correctorType);
                 corrector.correct();
 
                 correctedLeftPoints = corrector.getLeftCorrectedPoints();

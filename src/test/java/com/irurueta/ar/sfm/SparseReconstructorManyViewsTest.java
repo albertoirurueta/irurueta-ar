@@ -20,8 +20,10 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -34,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.ObjDoubleConsumer;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
@@ -124,9 +127,45 @@ class SparseReconstructorManyViewsTest {
     private static final int OUTLIER_SEEDS = 20;
 
     /**
-     * Minimum number of sequences with outliers whose marks must be as required. 18 of the 20 were measured.
+     * Minimum number of sequences with outliers whose marks must be as required. 19 of the 20 were measured.
      */
     private static final int MINIMUM_MARKED_SEQUENCES = 16;
+
+    /**
+     * Number of points of the sequences with outliers whose reconstruction uses the local adjustment.
+     */
+    private static final int OUTLIER_POINTS = 200;
+
+    /**
+     * Number of points of the sequences with outliers whose reconstruction uses no adjustment, so that 200 of them are
+     * seen by the first pair of views.
+     */
+    private static final int UNADJUSTED_OUTLIER_POINTS = 1000;
+
+    /**
+     * Number of seeds, starting at 0, of the sequences used to measure the accuracy of the first pair.
+     */
+    private static final int FIRST_PAIR_SEEDS = 20;
+
+    /**
+     * Minimum number of sequences whose first pair must be accurate.
+     */
+    private static final int MINIMUM_ACCURATE_SEQUENCES = 18;
+
+    /**
+     * Maximum median reprojection error, in pixels, of an accurate first pair.
+     */
+    private static final double ACCURATE_ERROR = 1.0;
+
+    /**
+     * Id of the second view of a sequence, which completes the first pair.
+     */
+    private static final int SECOND_VIEW = 1;
+
+    /**
+     * Position of the id of the current view when an estimated camera is notified.
+     */
+    private static final int ESTIMATED_VIEW_ARGUMENT = 2;
 
     /**
      * Number of views of the local adjustment.
@@ -461,16 +500,71 @@ class SparseReconstructorManyViewsTest {
 
     /**
      * With enough views per point, displaced samples are marked as outliers and the others are not, in most of the
-     * sequences of twenty seeds. The local adjustment is needed, since the error of the initial pair would otherwise mark
-     * many correct samples.
+     * sequences of twenty seeds, when the local adjustment is enabled.
      */
     @Test
     void start_whenOutliers_marksThem() {
         final var marked = LongStream.range(0, OUTLIER_SEEDS)
-                .filter(SparseReconstructorManyViewsTest::marksOutliers)
+                .filter(seed -> marksOutliers(seed, OUTLIER_POINTS, true))
                 .count();
 
         assertTrue(marked >= MINIMUM_MARKED_SEQUENCES, "sequences marked as required: " + marked);
+    }
+
+    /**
+     * The marks of {@link #start_whenOutliers_marksThem()} are also obtained without any adjustment. Sequences have 1000
+     * points, 200 of them seen by the first pair of views, since with the 40 points of the first pair of the other
+     * sequences even the best relative pose that can be fitted to them is some degrees off, and that error marks correct
+     * samples of later views.
+     */
+    @Test
+    void start_whenOutliersAndNoAdjustment_marksThem() {
+        final var marked = LongStream.range(0, OUTLIER_SEEDS)
+                .filter(seed -> marksOutliers(seed, UNADJUSTED_OUTLIER_POINTS, false))
+                .count();
+
+        assertTrue(marked >= MINIMUM_MARKED_SEQUENCES, "sequences marked as required: " + marked);
+    }
+
+    /**
+     * With 0.5 pixels of noise, the median reprojection error of the points of the first pair is below 1 pixel in most
+     * of the sequences of twenty seeds.
+     */
+    @Test
+    void start_whenNoise_estimatesAccurateFirstPair() {
+        final var accurate = LongStream.range(0, FIRST_PAIR_SEEDS)
+                .filter(seed -> firstPairMedianError(seed) < ACCURATE_ERROR)
+                .count();
+
+        assertTrue(accurate >= MINIMUM_ACCURATE_SEQUENCES, "sequences with an accurate first pair: " + accurate);
+    }
+
+    /**
+     * Without adjustments all views are accepted, and each sample of the first pair is an inlier only when its
+     * reprojection error is within the threshold.
+     */
+    @Test
+    void start_whenNoAdjustment_marksFirstPair() {
+        final var scene = SequenceScene.builder()
+                .views(VIEWS)
+                .noise(NOISE)
+                .displacedFraction(DISPLACED_FRACTION)
+                .displacement(DISPLACEMENT)
+                .build();
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+        final var marks = new ArrayList<Boolean>();
+        final var expectedMarks = new ArrayList<Boolean>();
+        onFirstPair(listener, () -> forEachFirstPairSample(reconstructor, (sample, error) -> {
+            marks.add(sample.isInlier());
+            expectedMarks.add(error <= THRESHOLD);
+        }));
+
+        reconstructor.start();
+
+        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
+        assertEquals(Set.of(true, false), Set.copyOf(expectedMarks));
+        assertEquals(expectedMarks, marks);
     }
 
     /**
@@ -737,12 +831,15 @@ class SparseReconstructorManyViewsTest {
     /**
      * Reconstructs a sequence with noise and displaced samples, and checks its outlier marks.
      *
-     * @param seed seed of the sequence.
+     * @param seed            seed of the sequence.
+     * @param points          number of points of the sequence.
+     * @param localAdjustment true to enable the local adjustment.
      * @return true if all views are accepted, and the required fractions of displaced and other samples are marked.
      */
-    private static boolean marksOutliers(final long seed) {
+    private static boolean marksOutliers(final long seed, final int points, final boolean localAdjustment) {
         final var scene = SequenceScene.builder()
                 .views(VIEWS)
+                .points(points)
                 .seed(seed)
                 .noise(NOISE)
                 .displacedFraction(DISPLACED_FRACTION)
@@ -750,7 +847,7 @@ class SparseReconstructorManyViewsTest {
                 .build();
         final var configuration = configuration(scene)
                 .setPointTriangulatorThreshold(THRESHOLD)
-                .setLocalAdjustmentEnabled(true);
+                .setLocalAdjustmentEnabled(localAdjustment);
         final var reconstructor = new SparseReconstructor(configuration, listener(scene));
 
         reconstructor.start();
@@ -779,6 +876,62 @@ class SparseReconstructorManyViewsTest {
         }
         return displaced > 0 && (double) detected / displaced >= MINIMUM_DETECTED
                 && (double) falseOutliers / others <= MAXIMUM_FALSE_OUTLIERS;
+    }
+
+    /**
+     * Reconstructs a noisy sequence, estimating the fundamental matrix with RANSAC, and measures the reprojection errors
+     * of the points of the first pair when its cameras are notified.
+     *
+     * @param seed seed of the sequence.
+     * @return median reprojection error of the samples of the first pair, in pixels, or infinity if there is no first
+     * pair.
+     */
+    private static double firstPairMedianError(final long seed) {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).seed(seed).build();
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(
+                configuration(scene).setRobustFundamentalMatrixEstimatorMethod(RobustEstimatorMethod.RANSAC),
+                listener);
+        final var errors = new ArrayList<Double>();
+        onFirstPair(listener, () -> forEachFirstPairSample(reconstructor, (sample, error) -> errors.add(error)));
+
+        reconstructor.start();
+
+        return errors.isEmpty() ? Double.POSITIVE_INFINITY
+                : median(errors.stream().mapToDouble(Double::doubleValue).toArray());
+    }
+
+    /**
+     * Makes a listener run an action when the cameras of the first pair are notified.
+     *
+     * @param listener listener to be set up.
+     * @param action   action to be run.
+     */
+    private static void onFirstPair(final SparseReconstructorListener listener, final Runnable action) {
+        doAnswer(invocation -> {
+            if (invocation.<Integer>getArgument(ESTIMATED_VIEW_ARGUMENT) == SECOND_VIEW) {
+                action.run();
+            }
+            return null;
+        }).when(listener).onMetricCameraEstimated(any(), anyInt(), anyInt(), any(), any());
+    }
+
+    /**
+     * Passes each sample of the points of the first pair, and its reprojection error, to a consumer.
+     *
+     * @param reconstructor re-constructor having only the first pair of views.
+     * @param consumer      receives each sample and the distance, in pixels, to the projection of its point.
+     */
+    private static void forEachFirstPairSample(
+            final SparseReconstructor reconstructor, final ObjDoubleConsumer<Sample2D> consumer) {
+        final var cameras = new LinkedHashMap<Integer, PinholeCamera>();
+        reconstructor.getMetricCameras().forEach(camera -> cameras.put(camera.getViewId(), camera.getCamera()));
+        for (final var point : reconstructor.getMetricPoints()) {
+            for (final var sample : reconstructor.getPointSamples(point.getId())) {
+                final var projection = cameras.get(sample.getViewId()).project(point.getPoint());
+                consumer.accept(sample, projection.distanceTo(sample.getPoint()));
+            }
+        }
     }
 
     /**

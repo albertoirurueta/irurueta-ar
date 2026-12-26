@@ -255,10 +255,8 @@ final class SparseReconstruction {
      * get no point. A match gets no point either when it does not name a sample with coordinates of each view, or when
      * any of those samples already belongs to the point of an earlier match.
      * <p>
-     * The validity marks of the estimator are kept, and samples remain inliers until the point is extended or marked
-     * again, whatever method estimated the cameras: the initial pair comes from a linear estimation, so its cameras need
-     * not reproject the points within the threshold, and marking them with their reprojection errors could leave no
-     * point to estimate the camera of the next view.
+     * Whatever method estimated the cameras, the samples are marked as inliers or outliers with their reprojection
+     * errors, as those of any other point, and so is the point. A point estimated as not valid stays an outlier.
      * <p>
      * The id of the estimated points that are stored is set on the given instances.
      *
@@ -294,6 +292,9 @@ final class SparseReconstruction {
 
             final var samples = List.of(new Sample2D(previous), new Sample2D(current));
             point.setId(nextPointId());
+            final var inlier = pointEstimation.classify(point.getPoint(), samples,
+                    List.of(previousCamera.getCamera(), currentCamera.getCamera()));
+            point.setInlier(point.isInlier() && inlier);
             store(point, samples);
 
             samples.forEach(sample -> {

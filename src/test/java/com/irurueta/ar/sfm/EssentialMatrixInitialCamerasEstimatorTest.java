@@ -23,14 +23,19 @@ import com.irurueta.ar.epipolar.CorrectorType;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
 import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
+import com.irurueta.ar.epipolar.estimators.EightPointsFundamentalMatrixEstimator;
 import com.irurueta.geometry.*;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -118,6 +123,26 @@ class EssentialMatrixInitialCamerasEstimatorTest {
      * Number of rows and columns of an inhomogeneous rotation matrix.
      */
     private static final int ROTATION_SIZE = 3;
+
+    /**
+     * Standard deviation of the noise of each coordinate of noisy points, in pixels.
+     */
+    private static final double NOISE = 0.5;
+
+    /**
+     * Maximum median reprojection error of noisy points, in pixels.
+     */
+    private static final double MAXIMUM_MEDIAN_ERROR = 1.0;
+
+    /**
+     * Number of noisy scenes.
+     */
+    private static final int NOISY_SCENES = 10;
+
+    /**
+     * Tolerance of values that only differ because of rounding errors.
+     */
+    private static final double ROUNDING_ERROR = 1e-12;
 
     /**
      * Listener notified by the estimators under test.
@@ -2649,6 +2674,50 @@ class EssentialMatrixInitialCamerasEstimatorTest {
         }
 
         assertTrue(numValidTimes > 0);
+    }
+
+    /**
+     * With noisy points, the estimated cameras fit them: the median reprojection error of the triangulated points stays
+     * below a pixel, both with any corrector and without one. The fundamental matrix given by the caller is not
+     * modified.
+     *
+     * @param correctorType corrector type, or null to use none.
+     * @throws Exception if the fundamental matrix or the cameras cannot be estimated.
+     */
+    @ParameterizedTest
+    @NullSource
+    @EnumSource(CorrectorType.class)
+    void generateInitialMetricCamerasFromEssentialMatrix_whenPointsAreNoisy_fitsPoints(
+            final CorrectorType correctorType) throws Exception {
+        for (var seed = 1; seed <= NOISY_SCENES; seed++) {
+            final var scene = SequenceScene.builder().views(2).noise(NOISE).seed(seed).build();
+            final var leftPoints = scene.createViewSamples(0).stream().map(Sample2D::getPoint).toList();
+            final var rightPoints = scene.createViewSamples(1).stream().map(Sample2D::getPoint).toList();
+            final var intrinsic = scene.getIntrinsics();
+            final var fundamentalMatrix =
+                    new EightPointsFundamentalMatrixEstimator(leftPoints, rightPoints).estimate();
+            fundamentalMatrix.normalize();
+            final var givenMatrix = fundamentalMatrix.getInternalMatrix();
+
+            final var leftCamera = new PinholeCamera();
+            final var rightCamera = new PinholeCamera();
+            final var triangulatedPoints = new ArrayList<Point3D>();
+            EssentialMatrixInitialCamerasEstimator.generateInitialMetricCamerasFromEssentialMatrix(
+                    fundamentalMatrix, intrinsic, intrinsic, leftPoints, rightPoints, correctorType, leftCamera,
+                    rightCamera, triangulatedPoints, null);
+
+            final var errors = new double[2 * leftPoints.size()];
+            for (var i = 0; i < leftPoints.size(); i++) {
+                errors[2 * i] = leftCamera.project(triangulatedPoints.get(i)).distanceTo(leftPoints.get(i));
+                errors[2 * i + 1] = rightCamera.project(triangulatedPoints.get(i)).distanceTo(rightPoints.get(i));
+            }
+            Arrays.sort(errors);
+            final var median = errors[errors.length / 2];
+            assertTrue(median < MAXIMUM_MEDIAN_ERROR, "seed " + seed + ": median error " + median);
+            // the given matrix is not replaced by the refined one, at most it is normalized again
+            fundamentalMatrix.normalize();
+            assertArrayEquals(givenMatrix.toArray(), fundamentalMatrix.getInternalMatrix().toArray(), ROUNDING_ERROR);
+        }
     }
 
     /**
