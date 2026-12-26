@@ -20,14 +20,15 @@ import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.numerical.EvaluationException;
 import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFitter;
-import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupReader;
 import com.irurueta.numerical.fitting.FittingException;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -89,6 +90,11 @@ class ReprojectionEvaluatorTest {
      * Number of coordinates of a sample.
      */
     private static final int SAMPLE_SIZE = 2;
+
+    /**
+     * Number of points of each group of an input that is split into several groups.
+     */
+    private static final int POINTS_PER_INPUT_GROUP = 7;
 
     /**
      * Step of the central differences.
@@ -187,6 +193,17 @@ class ReprojectionEvaluatorTest {
     }
 
     /**
+     * Checks that a listener which only watches the passes lets every group be read.
+     */
+    @Test
+    void onGroupRead_whenNotOverridden_doesNothing() {
+        final ReprojectionEvaluator.PassListener listener = pass -> {
+        };
+
+        assertDoesNotThrow(() -> listener.onGroupRead(0));
+    }
+
+    /**
      * Checks that all used views start from the shared intrinsic parameters.
      *
      * @throws ReconstructionException if the scene cannot be read.
@@ -218,6 +235,25 @@ class ReprojectionEvaluatorTest {
         final var evaluator = evaluator(problem(scene(0.0), new BundleAdjusterConfiguration()));
 
         assertEquals(1, evaluator.getNumberOfDimensions());
+    }
+
+    /**
+     * Checks that a problem kept in memory gives the fitter a single group, whatever the groups of its input, so that
+     * the fitter evaluates each sample once per iteration.
+     *
+     * @throws ReconstructionException if the scene cannot be read.
+     */
+    @Test
+    void getNumberOfGroups_whenInMemoryAndInputHasSeveralGroups_returnsOne() throws ReconstructionException {
+        final var input = GroupedBundleAdjusterInputs.split(scene(0.0).toInput(), POINTS_PER_INPUT_GROUP);
+        final var problem = new BundleAdjustmentProblem(input, new BundleAdjusterConfiguration());
+
+        final var evaluator = evaluator(problem);
+
+        assertTrue(input.getNumberOfGroups() > 1);
+        assertEquals(1, evaluator.getNumberOfGroups());
+        assertEquals(POINTS, evaluator.getNumberOfBlocks(0));
+        assertEquals(SAMPLE_SIZE * SAMPLES, evaluator.getNumberOfSamples(0));
     }
 
     /**
@@ -423,7 +459,7 @@ class ReprojectionEvaluatorTest {
      * @throws Exception if the fit fails.
      */
     @Test
-    void getSampleGroup_whenFitted_reachesSamples() throws Exception {
+    void read_whenFitted_reachesSamples() throws Exception {
         final var problem = problem(scene(0.0), new BundleAdjusterConfiguration());
         final var selection = select(problem);
         final var evaluator = new ReprojectionEvaluator(
@@ -433,7 +469,7 @@ class ReprojectionEvaluatorTest {
         fitter.fit();
         evaluator.accept(fitter.getA());
 
-        assertEquals(SAMPLE_SIZE * SAMPLES, evaluator.getSampleGroup().getNumberOfSamples());
+        assertEquals(SAMPLE_SIZE * SAMPLES, numberOfSamples(evaluator));
         assertTrue(problem.currentSumOfSquares(selection.getUsedSamples()) < FITTED_SUM_OF_SQUARES);
         assertTrue(evaluator.getNumberOfPasses() > 1);
     }
@@ -444,7 +480,7 @@ class ReprojectionEvaluatorTest {
      * @throws Exception if the fit fails.
      */
     @Test
-    void getSampleGroup_whenQualityScoresUsed_weightsSamples() throws Exception {
+    void read_whenQualityScoresUsed_weightsSamples() throws Exception {
         final var input = scene(NOISE);
         for (var i = 0; i < input.samples().size(); i++) {
             input.samples().get(i).setQualityScore(QUALITY_SCORES[i % QUALITY_SCORES.length]);
@@ -486,7 +522,7 @@ class ReprojectionEvaluatorTest {
         final var sizes = new int[POINTS - 1];
         Arrays.fill(sizes, POINT_SIZE);
         assertArrayEquals(sizes, evaluator.getBlockSizes());
-        assertEquals(SAMPLE_SIZE * (SAMPLES - VIEWS), evaluator.getSampleGroup().getNumberOfSamples());
+        assertEquals(SAMPLE_SIZE * (SAMPLES - VIEWS), numberOfSamples(evaluator));
     }
 
     /**
@@ -512,6 +548,20 @@ class ReprojectionEvaluatorTest {
         assertArrayEquals(held, coordinates(problem.getPoint(0)), 0.0);
         assertArrayEquals(Arrays.copyOfRange(parameters, offset + POINT_SIZE, offset + 2 * POINT_SIZE),
                 coordinates(problem.getPoint(1)), 0.0);
+    }
+
+    /**
+     * Creates the problem under test. Subclasses create it in another mode.
+     *
+     * @param input         input of the problem.
+     * @param configuration configuration of the adjustment.
+     * @return the problem.
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    BundleAdjustmentProblem createProblem(
+            final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration)
+            throws ReconstructionException {
+        return new BundleAdjustmentProblem(input, configuration);
     }
 
     /**
@@ -586,10 +636,10 @@ class ReprojectionEvaluatorTest {
      * @return the problem.
      * @throws ReconstructionException if the input cannot be read.
      */
-    private static BundleAdjustmentProblem problem(
+    private BundleAdjustmentProblem problem(
             final BundleAdjustmentScene.SceneInput input, final BundleAdjusterConfiguration configuration)
             throws ReconstructionException {
-        return new BundleAdjustmentProblem(input.toInput(), configuration);
+        return createProblem(input.toInput(), configuration);
     }
 
     /**
@@ -620,8 +670,7 @@ class ReprojectionEvaluatorTest {
      * @return the fitter.
      */
     private static BlockLevenbergMarquardtGroupFitter fitter(final ReprojectionEvaluator evaluator) {
-        final var result = new BlockLevenbergMarquardtGroupFitter(evaluator,
-                BlockLevenbergMarquardtGroupReader.of(evaluator.getSampleGroup(), evaluator.getNumberOfBlocks()),
+        final var result = new BlockLevenbergMarquardtGroupFitter(evaluator, evaluator,
                 evaluator.getNumberOfCommonParameters(), evaluator.getBlockSizes());
         result.setCovarianceEnabled(false);
         result.setItmax(ITERATIONS);
@@ -673,9 +722,25 @@ class ReprojectionEvaluatorTest {
         final var commons = positions(problem, sample);
         final var commonParams = Arrays.stream(commons).mapToDouble(position -> parameters[position]).toArray();
         final var offset = evaluator.getNumberOfCommonParameters() + POINT_SIZE * block;
-        return evaluator.evaluate(0, i, block, new double[1], commonParams,
+        var group = 0;
+        var inGroup = i;
+        while (inGroup >= evaluator.getNumberOfSamples(group)) {
+            inGroup -= evaluator.getNumberOfSamples(group);
+            group++;
+        }
+        return evaluator.evaluate(group, inGroup, block, new double[1], commonParams,
                 Arrays.copyOfRange(parameters, offset, offset + POINT_SIZE), new double[commons.length],
                 new double[POINT_SIZE]);
+    }
+
+    /**
+     * Counts the samples of all the groups of an evaluator.
+     *
+     * @param evaluator an evaluator.
+     * @return number of samples.
+     */
+    private static int numberOfSamples(final ReprojectionEvaluator evaluator) {
+        return IntStream.range(0, evaluator.getNumberOfGroups()).map(evaluator::getNumberOfSamples).sum();
     }
 
     /**

@@ -1,7 +1,7 @@
 = Structure from Motion
 :stem: latexmath
 :description: The end-to-end Structure-from-Motion pipeline in irurueta-ar: pair selection, projective/metric camera recovery, triangulation, and incremental reconstruction.
-:keywords: structure from motion, SfM, SparseReconstructor, 3D reconstruction, triangulation, projective stratum, metric stratum, camera resectioning
+:keywords: structure from motion, SfM, SparseReconstructor, 3D reconstruction, triangulation, projective stratum, metric stratum, camera resectioning, ReconstructionStorage, temporary files, memory
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -145,8 +145,8 @@ flowchart LR
     S -->|cameras, points, samples| T[ReconstructionStorage]
     S -->|local and final| A[BundleAdjuster]
     A -->|reads points by groups| T
-    T -.-> M[InMemoryReconstructionStorage or your own]
-    A -.-> B[InMemoryBundleAdjuster or your own]
+    T -.-> M[InMemory or TemporaryFile storage, or your own]
+    A -.-> B[InMemory or TemporaryFile adjuster, or your own]
 ....
 
 The process ends with exactly one call to `onFinish`, `onCancel` or `onFail`. All three are final states:
@@ -458,68 +458,243 @@ public final class SequenceReconstruction {
 }
 ----
 
-=== Example of a custom storage
+=== Storage of the reconstruction
 
-`InMemoryReconstructionStorage` is used by default. Pass your own `ReconstructionStorage` to the constructor to keep the
-data elsewhere. A storage may keep the instances that are put or copies of them, and `Sample2D.getReconstructedPoint()`
-need not be kept. The samples of the first view are stored when it is accepted, before its camera is known, so a storage
-must accept samples of a view that has no camera yet. Report errors with `ReconstructionStorageException`; any runtime exception of a storage ends the
-process with `onFail`. The caller closes the storage. A custom `BundleAdjuster` is passed in the same way, and can build
-its `BundleAdjusterResult` with the public constructor.
+`SparseReconstructor` and `KnownBaselineSparseReconstructor` keep cameras, points and samples in a
+`ReconstructionStorage`. By default everything is in memory. A long sequence can keep part of it, or all of it, in
+temporary files, and you can keep any kind of data elsewhere, such as in a database.
+
+`ReconstructionStorage` is made of one interface for each kind of data. Implement only the ones you want to replace, and
+join them with `CompositeReconstructionStorage`:
+
+[mermaid]
+....
+classDiagram
+    class CameraStorage {
+        &lt;&lt;interface>>
+    }
+    class PointStorage {
+        &lt;&lt;interface>>
+        +getMaxPointsInMemory() int
+    }
+    class SampleStorage {
+        &lt;&lt;interface>>
+        +getMaxSamplesInMemory() int
+    }
+    class ReconstructionStorage {
+        &lt;&lt;interface>>
+    }
+    CameraStorage <|-- ReconstructionStorage
+    PointStorage <|-- ReconstructionStorage
+    SampleStorage <|-- ReconstructionStorage
+    ReconstructionStorage <|.. InMemoryReconstructionStorage
+    ReconstructionStorage <|.. TemporaryFileReconstructionStorage
+    ReconstructionStorage <|.. CompositeReconstructionStorage
+    CompositeReconstructionStorage o-- CameraStorage
+    CompositeReconstructionStorage o-- PointStorage
+    CompositeReconstructionStorage o-- SampleStorage
+....
+
+[cols="2,3",options="header"]
+|===
+|Interface |Methods, besides `clear()` and `close()`
+
+|`CameraStorage`
+|`putCamera`, `getCamera`, `getViewIds`
+
+|`PointStorage`
+|`putPoints`, `removePoint`, `getPointIds`, `getPoints`, `getMaxPointsInMemory`
+
+|`SampleStorage`
+|`putSamples`, `getSample`, `getViewSamples`, `getPointSamples`, `getMaxSamplesInMemory`
+|===
+
+`CompositeReconstructionStorage` clears and closes each different instance once, even if one of them fails.
+
+==== Temporary files
+
+`TemporaryFileReconstructionStorage` takes a `TemporaryFileReconstructionStorageConfiguration`, which it copies. A kind
+of data that is not on disk is kept in memory, so the default configuration creates no file.
+
+[cols="2,1,4",options="header"]
+|===
+|Option |Default |Meaning and when to use it
+
+|`camerasOnDisk`
+|`false`
+|Keep cameras in files. There is one camera per view, so this is rarely worth it.
+
+|`pointsOnDisk`
+|`false`
+|Keep points, and their colors, in files. For scenes with many points.
+
+|`samplesOnDisk`
+|`false`
+|Keep samples, and their colors, in files. There is one sample per point and view that sees it, so they are usually the
+largest part.
+
+|`directory`
+|`null`
+|Directory of the files. `null` uses the temporary directory of the system. The storage does not create it, so it must
+exist when the first data is stored.
+
+|`maxCamerasInMemory`
+|100
+|Maximum number of cameras cached, when cameras are on disk. 1 or greater.
+
+|`maxPointsInMemory`
+|10 000
+|Maximum number of points cached and read at once, when points are on disk. 1 or greater.
+
+|`maxSamplesInMemory`
+|10 000
+|Maximum number of samples cached and read at once, when samples are on disk. 1 or greater.
+|===
+
+For data kept in files, changing an instance after putting it does not change what is stored, returned instances must not
+be modified, `Sample2D.getReconstructedPoint()` is not kept, and color data must be serializable.
+
+==== What the maximum limits, and what it does not
+
+The maximum limits the number of elements that the storage keeps in its cache, and the size of the blocks that the
+library asks for. With stem:[V] views, a maximum of points stem:[M_P] and a maximum of samples stem:[M_S], the
+re-constructor reads blocks of
+
+[stem]
+++++
+n = \max\left(1,\ \min\left(1000,\ M_P,\ \left\lfloor \frac{M_S}{\max(1, V)} \right\rfloor\right)\right)
+++++
+
+points, because a point has at most one sample on each view. With more views than stem:[M_S], one point is read at a
+time.
+
+It does not limit:
+
+* A list that is returned to you, which has everything you asked for: `getMetricPoints()` and `getEuclideanPoints()`
+  without ids build all the points.
+* The samples of one view, which `getViewSamples` returns together. The re-constructor reads them, for example, to give
+  you `allPreviousViewSamples`.
+* The ids of all points and views, and the index that the storage keeps of the elements in its files. Memory still grows
+  with the size of the scene, only much more slowly.
+
+A storage says that it is limited with `getMaxPointsInMemory()` and `getMaxSamplesInMemory()`, which give
+`Integer.MAX_VALUE` when a kind of data is in memory. The constructors with a storage and no adjuster use
+xref:sfm/bundle-adjustment.adoc#_adjustment_by_blocks[`TemporaryFileBundleAdjuster`] when either of them gives a lower
+value, and `InMemoryBundleAdjuster` otherwise, including when only cameras are on disk. The constructors with an adjuster
+use the one you give.
+
+==== Life of the files
+
+* Files are created when the first data of their kind is stored. On POSIX systems only the owner can access them.
+* `clear()` and `close()` delete them. The re-constructor calls `clear()` when the process starts and on `reset()`, but
+  never closes the storage: that is up to you. Read what you need before closing it.
+* A virtual machine that ends normally, by returning or with `System.exit`, deletes the files of storages that were not
+  closed. If the process is killed or the machine stops, they stay in the directory.
+* A closed storage cannot be used again: every method but `close()` throws `ReconstructionStorageException`.
+* A file error, such as a missing directory or a full disk, throws `ReconstructionStorageException`, which makes the
+  re-constructor end with `onFail`.
+* Interrupting a thread while it reads or writes a file closes that file, so that operation and the following ones that
+  need it fail until the storage is cleared.
+* Storages create files with unique names, so several reconstructions can share a directory. A storage instance is not
+  thread safe, and must not be shared by two re-constructors.
+
+==== Examples
 
 [source,java]
 ----
-import com.irurueta.ar.sfm.EstimatedCamera;
+import com.irurueta.ar.sfm.SparseReconstructor;
+import com.irurueta.ar.sfm.SparseReconstructorConfiguration;
+import com.irurueta.ar.sfm.SparseReconstructorListener;
+import com.irurueta.ar.sfm.TemporaryFileReconstructionStorage;
+import com.irurueta.ar.sfm.TemporaryFileReconstructionStorageConfiguration;
+
+import java.nio.file.Path;
+
+public final class StorageChoices {
+
+    /** Everything in memory, which is the default. No file is created. */
+    public static void inMemory(
+            final SparseReconstructorConfiguration configuration, final SparseReconstructorListener listener) {
+        final var reconstructor = new SparseReconstructor(configuration, listener);
+        reconstructor.start();
+        final var points = reconstructor.getEuclideanPoints();
+    }
+
+    /** Samples, the largest part, on disk. Cameras and points stay in memory. */
+    public static void mixed(
+            final SparseReconstructorConfiguration configuration, final SparseReconstructorListener listener) {
+        final var storageConfiguration = TemporaryFileReconstructionStorageConfiguration.make()
+                .setSamplesOnDisk(true)
+                .setMaxSamplesInMemory(20_000);
+        try (var storage = new TemporaryFileReconstructionStorage(storageConfiguration)) {
+            // TemporaryFileBundleAdjuster is used, because the storage limits the samples in memory
+            final var reconstructor = new SparseReconstructor(configuration, listener, storage);
+            reconstructor.start();
+            // read what is needed before the storage is closed
+            final var points = reconstructor.getEuclideanPoints();
+        }
+    }
+
+    /** Everything on disk, in a given directory, which must exist. */
+    public static void onDisk(
+            final SparseReconstructorConfiguration configuration, final SparseReconstructorListener listener,
+            final Path directory) {
+        final var storageConfiguration = TemporaryFileReconstructionStorageConfiguration.make()
+                .setCamerasOnDisk(true)
+                .setPointsOnDisk(true)
+                .setSamplesOnDisk(true)
+                .setDirectory(directory);
+        try (var storage = new TemporaryFileReconstructionStorage(storageConfiguration)) {
+            final var reconstructor = new SparseReconstructor(configuration, listener, storage);
+            reconstructor.start();
+            // read the points by ids, a block at a time, so that they are not all in memory
+            final var ids = reconstructor.getPointIds();
+            for (var start = 0; start < ids.size(); start += 1000) {
+                final var block = reconstructor.getEuclideanPoints(
+                        ids.subList(start, Math.min(start + 1000, ids.size())));
+            }
+        }
+    }
+}
+----
+
+==== A custom storage for one kind of data
+
+To keep one kind of data elsewhere, implement its interface only. A storage may keep the instances that are put or copies
+of them. Report errors with `ReconstructionStorageException`; any runtime exception of a storage ends the process with
+`onFail`. This one keeps points as serialized bytes, as a database would, so every read returns a new copy:
+
+[source,java]
+----
+import com.irurueta.ar.sfm.PointStorage;
 import com.irurueta.ar.sfm.ReconstructedPoint3D;
-import com.irurueta.ar.sfm.ReconstructionStorage;
 import com.irurueta.ar.sfm.ReconstructionStorageException;
-import com.irurueta.ar.sfm.Sample2D;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableMap;
-import java.util.TreeMap;
 
-/**
- * Keeps everything as serialized bytes, as a file or database storage would, so every read returns a new copy.
- * Reading the samples of points scans all samples: a real storage would index them by point id.
- */
-public class SerializingStorage implements ReconstructionStorage {
+public class SerializingPointStorage implements PointStorage {
 
-    private record StoredSample(String pointId, byte[] data) {
-    }
-
-    private final NavigableMap<Integer, byte[]> cameras = new TreeMap<>();
-
-    // LinkedHashMap keeps the order in which points and samples were first put
+    // LinkedHashMap keeps the order in which points were first put
     private final Map<String, byte[]> points = new LinkedHashMap<>();
-
-    private final NavigableMap<Integer, Map<String, StoredSample>> samples = new TreeMap<>();
-
-    @Override
-    public void putCamera(final EstimatedCamera camera) {
-        cameras.put(camera.getViewId(), write(camera));
-    }
-
-    @Override
-    public EstimatedCamera getCamera(final int viewId) {
-        return read(cameras.get(viewId), EstimatedCamera.class);
-    }
-
-    @Override
-    public List<Integer> getViewIds() {
-        return List.copyOf(cameras.keySet());
-    }
 
     @Override
     public void putPoints(final List<ReconstructedPoint3D> newPoints) {
-        newPoints.forEach(point -> points.put(point.getId(), write(point)));
+        for (final var point : newPoints) {
+            final var bytes = new ByteArrayOutputStream();
+            try (final var output = new ObjectOutputStream(bytes)) {
+                output.writeObject(point);
+            } catch (final IOException e) {
+                throw new ReconstructionStorageException(e);
+            }
+            points.put(point.getId(), bytes.toByteArray());
+        }
     }
 
     @Override
@@ -535,57 +710,18 @@ public class SerializingStorage implements ReconstructionStorage {
     @Override
     public List<ReconstructedPoint3D> getPoints(final List<String> pointIds) {
         // one element per id, null when unknown
-        return pointIds.stream().map(id -> read(points.get(id), ReconstructedPoint3D.class)).toList();
+        return pointIds.stream().map(id -> read(points.get(id))).toList();
     }
 
+    /** Says that points are not in memory, so they are read in blocks of at most 1000. */
     @Override
-    public void putSamples(final List<Sample2D> newSamples) {
-        for (final var sample : newSamples) {
-            // the reconstructed point is stored on its own, and is not kept with the sample
-            final var reconstructedPoint = sample.getReconstructedPoint();
-            sample.setReconstructedPoint(null);
-            final var data = write(sample);
-            sample.setReconstructedPoint(reconstructedPoint);
-
-            samples.computeIfAbsent(sample.getViewId(), viewId -> new LinkedHashMap<>())
-                    .put(sample.getId(), new StoredSample(sample.getPointId(), data));
-        }
-    }
-
-    @Override
-    public Sample2D getSample(final int viewId, final String sampleId) {
-        final var stored = samples.getOrDefault(viewId, Map.of()).get(sampleId);
-        return stored != null ? read(stored.data(), Sample2D.class) : null;
-    }
-
-    @Override
-    public List<Sample2D> getViewSamples(final int viewId) {
-        return samples.getOrDefault(viewId, Map.of()).values().stream()
-                .map(stored -> read(stored.data(), Sample2D.class))
-                .toList();
-    }
-
-    @Override
-    public List<List<Sample2D>> getPointSamples(final List<String> pointIds) {
-        final var result = new LinkedHashMap<String, List<Sample2D>>();
-        pointIds.forEach(id -> result.put(id, new ArrayList<>()));
-        // views are visited in ascending order
-        for (final var viewSamples : samples.values()) {
-            for (final var stored : viewSamples.values()) {
-                final var list = stored.pointId() != null ? result.get(stored.pointId()) : null;
-                if (list != null) {
-                    list.add(read(stored.data(), Sample2D.class));
-                }
-            }
-        }
-        return pointIds.stream().map(result::get).toList();
+    public int getMaxPointsInMemory() {
+        return 1000;
     }
 
     @Override
     public void clear() {
-        cameras.clear();
         points.clear();
-        samples.clear();
     }
 
     @Override
@@ -593,22 +729,12 @@ public class SerializingStorage implements ReconstructionStorage {
         clear();
     }
 
-    private static byte[] write(final Object object) {
-        final var bytes = new ByteArrayOutputStream();
-        try (final var output = new ObjectOutputStream(bytes)) {
-            output.writeObject(object);
-        } catch (final IOException e) {
-            throw new ReconstructionStorageException(e);
-        }
-        return bytes.toByteArray();
-    }
-
-    private static <T> T read(final byte[] data, final Class<T> type) {
+    private static ReconstructedPoint3D read(final byte[] data) {
         if (data == null) {
             return null;
         }
         try (final var input = new ObjectInputStream(new ByteArrayInputStream(data))) {
-            return type.cast(input.readObject());
+            return (ReconstructedPoint3D) input.readObject();
         } catch (final IOException | ClassNotFoundException e) {
             throw new ReconstructionStorageException(e);
         }
@@ -616,15 +742,34 @@ public class SerializingStorage implements ReconstructionStorage {
 }
 ----
 
-It is given to the re-constructor along with an adjuster:
+It is combined with a storage in memory for the cameras, and one on disk for the samples. The samples of the first view
+are stored when it is accepted, before its camera is known, so a custom `SampleStorage` must accept samples of a view that
+has no camera yet. A custom `BundleAdjuster` is passed as a fourth argument, and can build its `BundleAdjusterResult`
+with the public constructor.
 
 [source,java]
 ----
-try (var storage = new SerializingStorage()) {
-    final var reconstructor = new SparseReconstructor(configuration, listener, storage,
-            new InMemoryBundleAdjuster());
-    reconstructor.start();
-    // read what is needed before the storage is closed
+import com.irurueta.ar.sfm.CompositeReconstructionStorage;
+import com.irurueta.ar.sfm.InMemoryReconstructionStorage;
+import com.irurueta.ar.sfm.SparseReconstructor;
+import com.irurueta.ar.sfm.SparseReconstructorConfiguration;
+import com.irurueta.ar.sfm.SparseReconstructorListener;
+import com.irurueta.ar.sfm.TemporaryFileReconstructionStorage;
+import com.irurueta.ar.sfm.TemporaryFileReconstructionStorageConfiguration;
+
+public final class CustomPointStorageExample {
+
+    public static void reconstruct(
+            final SparseReconstructorConfiguration configuration, final SparseReconstructorListener listener) {
+        final var samples = new TemporaryFileReconstructionStorage(
+                TemporaryFileReconstructionStorageConfiguration.make().setSamplesOnDisk(true));
+        // closing the composite storage closes the three of them
+        try (var storage = new CompositeReconstructionStorage(
+                new InMemoryReconstructionStorage(), new SerializingPointStorage(), samples)) {
+            final var reconstructor = new SparseReconstructor(configuration, listener, storage);
+            reconstructor.start();
+        }
+    }
 }
 ----
 
@@ -679,6 +824,30 @@ reconstructor.start();
 |`ReconstructionStorage`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionStorage.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionStorage.html[Javadoc]
+
+|`CameraStorage`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/CameraStorage.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/CameraStorage.html[Javadoc]
+
+|`PointStorage`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/PointStorage.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/PointStorage.html[Javadoc]
+
+|`SampleStorage`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/SampleStorage.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/SampleStorage.html[Javadoc]
+
+|`CompositeReconstructionStorage`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/CompositeReconstructionStorage.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/CompositeReconstructionStorage.html[Javadoc]
+
+|`TemporaryFileReconstructionStorage`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/TemporaryFileReconstructionStorage.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/TemporaryFileReconstructionStorage.html[Javadoc]
+
+|`TemporaryFileReconstructionStorageConfiguration`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/TemporaryFileReconstructionStorageConfiguration.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/TemporaryFileReconstructionStorageConfiguration.html[Javadoc]
 
 |`InMemoryReconstructionStorage`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/InMemoryReconstructionStorage.java[Source]

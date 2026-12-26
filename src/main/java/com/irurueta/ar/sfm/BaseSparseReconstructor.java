@@ -175,6 +175,24 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
+     * Constructor using a given storage and the adjuster that suits it.
+     * <p>
+     * A {@link TemporaryFileBundleAdjuster}, which reads points and samples by blocks, is used when
+     * {@link PointStorage#getMaxPointsInMemory()} or {@link SampleStorage#getMaxSamplesInMemory()} of the storage is not
+     * {@link Integer#MAX_VALUE}, and an {@link InMemoryBundleAdjuster} otherwise.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @param storage       storage of cameras, points and samples, which is emptied when the process is started or
+     *                      reset. Closing it is up to the caller.
+     * @throws NullPointerException           if any argument is not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    protected BaseSparseReconstructor(final C configuration, final L listener, final ReconstructionStorage storage) {
+        this(configuration, listener, storage, createAdjuster(storage));
+    }
+
+    /**
      * Constructor.
      *
      * @param configuration configuration for this re-constructor.
@@ -1342,6 +1360,21 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         result.setQualityScore(match.getQualityScore());
         result.setInliers(match.getInliers());
         return result;
+    }
+
+    /**
+     * Creates the adjuster that suits a storage.
+     *
+     * @param storage storage of the reconstruction.
+     * @return an adjuster by blocks if the storage limits the points or samples that it keeps in memory, otherwise an
+     * adjuster in memory.
+     * @throws NullPointerException           if storage is null.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private static BundleAdjuster createAdjuster(final ReconstructionStorage storage) {
+        return storage.getMaxPointsInMemory() == Integer.MAX_VALUE
+                && storage.getMaxSamplesInMemory() == Integer.MAX_VALUE
+                ? new InMemoryBundleAdjuster() : new TemporaryFileBundleAdjuster();
     }
 
     /**

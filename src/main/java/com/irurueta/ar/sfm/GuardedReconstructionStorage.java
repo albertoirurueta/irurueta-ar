@@ -28,6 +28,11 @@ import java.util.function.Supplier;
 final class GuardedReconstructionStorage implements ReconstructionStorage {
 
     /**
+     * Maximum number of points that the library reads or writes at once.
+     */
+    static final int MAX_POINTS_PER_BLOCK = 1000;
+
+    /**
      * Wrapped storage.
      */
     private final ReconstructionStorage storage;
@@ -82,6 +87,11 @@ final class GuardedReconstructionStorage implements ReconstructionStorage {
     }
 
     @Override
+    public int getMaxPointsInMemory() {
+        return call(storage::getMaxPointsInMemory);
+    }
+
+    @Override
     public void putSamples(final List<Sample2D> samples) {
         run(() -> storage.putSamples(samples));
     }
@@ -101,6 +111,11 @@ final class GuardedReconstructionStorage implements ReconstructionStorage {
         return call(() -> storage.getPointSamples(pointIds));
     }
 
+    @Override
+    public int getMaxSamplesInMemory() {
+        return call(storage::getMaxSamplesInMemory);
+    }
+
     /**
      * {@inheritDoc}
      * The remembered failure is forgotten before clearing the wrapped storage.
@@ -114,6 +129,23 @@ final class GuardedReconstructionStorage implements ReconstructionStorage {
     @Override
     public void close() {
         run(storage::close);
+    }
+
+    /**
+     * Gets the number of points to be read or written at once, so that a block of points and its samples do not exceed
+     * the maximum numbers of points and samples that the wrapped storage keeps in memory. A point has at most one sample
+     * on each view.
+     * <p>
+     * At least one point is given, so the maximum number of samples is only exceeded when there are more views than that
+     * maximum.
+     *
+     * @param views number of views of the storage.
+     * @return the number of points of a block, from 1 to {@value #MAX_POINTS_PER_BLOCK}.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    int getPointsPerBlock(final int views) {
+        final var pointsOfSamples = getMaxSamplesInMemory() / Math.max(1, views);
+        return Math.max(1, Math.min(MAX_POINTS_PER_BLOCK, Math.min(getMaxPointsInMemory(), pointsOfSamples)));
     }
 
     /**

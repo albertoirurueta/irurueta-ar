@@ -21,6 +21,7 @@ import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.numerical.EvaluationException;
 import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFunctionEvaluator;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupReader;
 import com.irurueta.numerical.fitting.BlockLevenbergMarquardtSampleGroup;
 
 import java.util.Arrays;
@@ -29,11 +30,16 @@ import java.util.stream.IntStream;
 
 /**
  * Reprojection function of one bundle adjustment, as fitted by a
- * {@link com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFitter} with a single group of samples.
+ * {@link com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFitter}, and reader of its samples.
  * <p>
- * The <i>used samples</i> are those of the selection, in the order of the problem, and sample {@code 2 i + c} of the
- * fitter is coordinate {@code c} (0 horizontal, 1 vertical) of used sample {@code i}. Its measured value is the
- * coordinate of the input sample, and its standard deviation is {@code 1 / sqrt(weight)}.
+ * When the problem works by blocks, the fitter has one group of samples for each group of the problem that has at least
+ * one point taking part. The samples of a group are built each time the fitter reads it, and only those of the last
+ * group read are needed. Otherwise, the fitter has a single group with all the samples, which is built once, because
+ * the fitter evaluates every sample twice in each iteration when there are several groups.
+ * <p>
+ * The <i>used samples</i> are those of the selection, in the order of the problem, and sample {@code 2 i + c} of a
+ * group of the fitter is coordinate {@code c} (0 horizontal, 1 vertical) of used sample {@code i} of that group. Its
+ * measured value is the coordinate of the input sample, and its standard deviation is {@code 1 / sqrt(weight)}.
  * <p>
  * The <i>blocks</i> of the fitter are the points that take part, in the order of the problem, with their 3 coordinates,
  * including the points held by the caller, whose coordinates must be held in the fitter. The parameters are the common
@@ -47,7 +53,8 @@ import java.util.stream.IntStream;
  * <p>
  * Instances are not thread safe.
  */
-final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctionEvaluator {
+final class ReprojectionEvaluator
+        implements BlockLevenbergMarquardtGroupFunctionEvaluator, BlockLevenbergMarquardtGroupReader {
 
     /**
      * Residual, on each coordinate, of a sample whose projection is not finite for the parameters being tried. It is
@@ -107,9 +114,19 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
     private final int numberOfCommonParameters;
 
     /**
-     * Samples given to the fitter.
+     * Position among the used samples of the first one of each group of the fitter, followed by their number.
      */
-    private final BlockLevenbergMarquardtSampleGroup sampleGroup;
+    private final int[] groupSampleStarts;
+
+    /**
+     * Position of the first block of each group of the fitter, followed by the number of blocks.
+     */
+    private final int[] groupBlockStarts;
+
+    /**
+     * Samples of each group of the fitter once built, or null if the problem works by blocks.
+     */
+    private final BlockLevenbergMarquardtSampleGroup[] sampleGroups;
 
     /**
      * Image coordinates of the last projection.
@@ -184,7 +201,38 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
             }
         }
 
-        sampleGroup = createSampleGroup();
+        final var blockStarts = new int[problem.getNumberOfGroups() + 1];
+        final var sampleStarts = new int[problem.getNumberOfGroups() + 1];
+        var groups = 0;
+        var block = 0;
+        var used = 0;
+        for (var group = 0; group < problem.getNumberOfGroups(); group++) {
+            final var endPoint = problem.getGroupFirstPoint(group + 1);
+            final var firstBlock = block;
+            while (block < blockPoints.length && blockPoints[block] < endPoint) {
+                block++;
+            }
+            if (block > firstBlock) {
+                // used samples are sorted by point, and every used sample belongs to a used point
+                final var endSample = problem.getEndSample(blockPoints[block - 1]);
+                while (used < usedSamples.length && usedSamples[used] < endSample) {
+                    used++;
+                }
+                groups++;
+                blockStarts[groups] = block;
+                sampleStarts[groups] = used;
+            }
+        }
+        if (problem.isByBlocks()) {
+            groupBlockStarts = Arrays.copyOf(blockStarts, groups + 1);
+            groupSampleStarts = Arrays.copyOf(sampleStarts, groups + 1);
+            sampleGroups = null;
+        } else {
+            // all the data is in memory, and a single group lets the fitter evaluate each sample once per iteration
+            groupBlockStarts = new int[]{0, blockPoints.length};
+            groupSampleStarts = new int[]{0, usedSamples.length};
+            sampleGroups = new BlockLevenbergMarquardtSampleGroup[1];
+        }
     }
 
     /**
@@ -224,12 +272,12 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
     /**
      * Evaluates one coordinate of the projection of a sample. Both coordinates come from one projection, so the
      * vertical one must be evaluated right after the horizontal one with the same parameters to reuse it. The first
-     * sample starts a new pass.
+     * sample of the first group starts a new pass.
      * <p>
      * If the projection is not finite, the value is the measured one plus {@link #UNEVALUABLE_RESIDUAL}, and all
      * derivatives are zero.
      *
-     * @param group             position of the group, which is 0.
+     * @param group             position of the group of the fitter.
      * @param i                 position of the sample within the group.
      * @param block             position of the block of the sample.
      * @param point             input point of the sample, which is not used.
@@ -252,7 +300,7 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
             listener.onPass(numberOfPasses);
         }
 
-        final var used = i / SAMPLE_SIZE;
+        final var used = groupSampleStarts[group] + i / SAMPLE_SIZE;
         final var coordinate = i % SAMPLE_SIZE;
         final var sample = usedSamples[used];
         if (coordinate == 0 || projectedSample != used) {
@@ -274,21 +322,24 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
     }
 
     /**
-     * Gets the samples of all blocks, to be read by the fitter as a single group.
+     * Gets the number of groups of the fitter.
      *
-     * @return group of samples.
+     * @return number of groups of the problem with at least one point taking part if it works by blocks, otherwise 1.
      */
-    BlockLevenbergMarquardtSampleGroup getSampleGroup() {
-        return sampleGroup;
+    @Override
+    public int getNumberOfGroups() {
+        return groupBlockStarts.length - 1;
     }
 
     /**
-     * Gets the number of common parameters of the fitter.
+     * Gets the number of blocks of a group of the fitter.
      *
-     * @return number of common parameters of the selection, or 1 if it has none.
+     * @param group position of the group of the fitter.
+     * @return number of points of the group that take part.
      */
-    int getNumberOfCommonParameters() {
-        return numberOfCommonParameters;
+    @Override
+    public int getNumberOfBlocks(final int group) {
+        return groupBlockStarts[group + 1] - groupBlockStarts[group];
     }
 
     /**
@@ -298,6 +349,49 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
      */
     int getNumberOfBlocks() {
         return blockPoints.length;
+    }
+
+    /**
+     * Gets the number of samples of a group of the fitter, which is known without reading it.
+     *
+     * @param group position of the group of the fitter.
+     * @return number of samples, two for each used sample of the group.
+     */
+    @Override
+    public int getNumberOfSamples(final int group) {
+        return SAMPLE_SIZE * (groupSampleStarts[group + 1] - groupSampleStarts[group]);
+    }
+
+    /**
+     * Reads the samples of a group of the fitter.
+     *
+     * @param group position of the group of the fitter.
+     * @return group of samples.
+     * @throws EvaluationException                                    if the listener throws it.
+     * @throws IllegalArgumentException                               if a group of the problem has changed.
+     * @throws BundleAdjustmentProblem.UncheckedReconstructionException if a group of the problem cannot be read.
+     */
+    @Override
+    public BlockLevenbergMarquardtSampleGroup read(final int group) throws EvaluationException {
+        listener.onGroupRead(group);
+        // samples projected for another group must not be reused
+        projectedSample = NONE;
+        if (sampleGroups == null) {
+            return createSampleGroup(group);
+        }
+        if (sampleGroups[group] == null) {
+            sampleGroups[group] = createSampleGroup(group);
+        }
+        return sampleGroups[group];
+    }
+
+    /**
+     * Gets the number of common parameters of the fitter.
+     *
+     * @return number of common parameters of the selection, or 1 if it has none.
+     */
+    int getNumberOfCommonParameters() {
+        return numberOfCommonParameters;
     }
 
     /**
@@ -354,19 +448,21 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
     }
 
     /**
-     * Creates the samples given to the fitter. Samples of a view share the array of its common parameters.
+     * Creates the samples of a group of the fitter. Samples of a view share the array of its common parameters.
      *
+     * @param group position of the group of the fitter.
      * @return group of samples.
      */
-    private BlockLevenbergMarquardtSampleGroup createSampleGroup() {
-        final var numberOfSamples = SAMPLE_SIZE * usedSamples.length;
+    private BlockLevenbergMarquardtSampleGroup createSampleGroup(final int group) {
+        final var numberOfSamples = getNumberOfSamples(group);
+        final var first = groupSampleStarts[group];
         final var sampleBlocks = new int[numberOfSamples];
         final var commonParameters = new int[numberOfSamples][];
         final var y = new double[numberOfSamples];
         final var sig = new double[numberOfSamples];
 
-        var block = 0;
-        for (var used = 0; used < usedSamples.length; used++) {
+        var block = groupBlockStarts[group];
+        for (var used = first; used < groupSampleStarts[group + 1]; used++) {
             final var sample = usedSamples[used];
             // samples and blocks are both sorted by point, and every used sample belongs to a used point
             while (blockPoints[block] != problem.getSamplePoint(sample)) {
@@ -376,7 +472,7 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
             final var deviation = 1.0 / Math.sqrt(problem.getWeight(sample));
             final var observation = problem.getObservation(sample);
             for (var coordinate = 0; coordinate < SAMPLE_SIZE; coordinate++) {
-                final var i = SAMPLE_SIZE * used + coordinate;
+                final var i = SAMPLE_SIZE * (used - first) + coordinate;
                 sampleBlocks[i] = block;
                 commonParameters[i] = positions;
                 y[i] = coordinate == 0 ? observation.getInhomX() : observation.getInhomY();
@@ -416,5 +512,14 @@ final class ReprojectionEvaluator implements BlockLevenbergMarquardtGroupFunctio
          * @throws EvaluationException to stop the fit, which then fails with this exception as its cause.
          */
         void onPass(int pass) throws EvaluationException;
+
+        /**
+         * Called before the samples of a group of the fitter are read. It does nothing by default.
+         *
+         * @param group position of the group of the fitter.
+         * @throws EvaluationException to stop the fit, which then fails with this exception as its cause.
+         */
+        default void onGroupRead(final int group) throws EvaluationException {
+        }
     }
 }

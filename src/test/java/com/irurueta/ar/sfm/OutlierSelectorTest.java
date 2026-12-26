@@ -276,6 +276,20 @@ class OutlierSelectorTest {
     }
 
     /**
+     * Creates the problem under test. Subclasses create it in another mode.
+     *
+     * @param input         input of the problem.
+     * @param configuration configuration of the adjustment.
+     * @return the problem.
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    BundleAdjustmentProblem createProblem(
+            final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration)
+            throws ReconstructionException {
+        return new BundleAdjustmentProblem(input, configuration);
+    }
+
+    /**
      * Creates a scene whose cameras all have an exact initial pose.
      *
      * @param noise standard deviation of the noise of the samples, in pixels.
@@ -317,10 +331,10 @@ class OutlierSelectorTest {
      * @return the problem, whose current points are the exact ones.
      * @throws ReconstructionException if the input cannot be read.
      */
-    private static BundleAdjustmentProblem adjusted(
+    private BundleAdjustmentProblem adjusted(
             final BundleAdjustmentScene scene, final BundleAdjustmentScene.SceneInput input,
             final BundleAdjusterConfiguration configuration) throws ReconstructionException {
-        final var problem = new BundleAdjustmentProblem(input.toInput(), configuration);
+        final var problem = createProblem(input.toInput(), configuration);
         setTruePoints(problem, scene);
         return problem;
     }
