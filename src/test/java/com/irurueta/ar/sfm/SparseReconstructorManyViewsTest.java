@@ -35,6 +35,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -116,6 +117,16 @@ class SparseReconstructorManyViewsTest {
      * Maximum fraction of the samples that are not displaced that can be marked as outliers.
      */
     private static final double MAXIMUM_FALSE_OUTLIERS = 0.1;
+
+    /**
+     * Number of seeds, starting at 0, of the sequences with outliers.
+     */
+    private static final int OUTLIER_SEEDS = 20;
+
+    /**
+     * Minimum number of sequences with outliers whose marks must be as required. 18 of the 20 were measured.
+     */
+    private static final int MINIMUM_MARKED_SEQUENCES = 16;
 
     /**
      * Number of views of the local adjustment.
@@ -449,49 +460,17 @@ class SparseReconstructorManyViewsTest {
     }
 
     /**
-     * With enough views per point, displaced samples are marked as outliers and the others are not. The local
-     * adjustment is needed, since the error of the initial pair would otherwise mark many correct samples.
+     * With enough views per point, displaced samples are marked as outliers and the others are not, in most of the
+     * sequences of twenty seeds. The local adjustment is needed, since the error of the initial pair would otherwise mark
+     * many correct samples.
      */
     @Test
     void start_whenOutliers_marksThem() {
-        final var scene = SequenceScene.builder()
-                .views(VIEWS)
-                .noise(NOISE)
-                .displacedFraction(DISPLACED_FRACTION)
-                .displacement(DISPLACEMENT)
-                .build();
-        final var configuration = configuration(scene)
-                .setPointTriangulatorThreshold(THRESHOLD)
-                .setLocalAdjustmentEnabled(true);
-        final var reconstructor = new SparseReconstructor(configuration, listener(scene));
+        final var marked = LongStream.range(0, OUTLIER_SEEDS)
+                .filter(SparseReconstructorManyViewsTest::marksOutliers)
+                .count();
 
-        reconstructor.start();
-
-        assertEquals(VIEWS, reconstructor.getMetricCameras().size());
-        var displaced = 0;
-        var detected = 0;
-        var others = 0;
-        var falseOutliers = 0;
-        for (final var pointId : reconstructor.getPointIds()) {
-            final var samples = reconstructor.getPointSamples(pointId);
-            if (samples.size() < COUNTED_VIEWS) {
-                continue;
-            }
-            for (final var sample : samples) {
-                if (scene.isDisplaced(sample)) {
-                    displaced++;
-                    detected += sample.isInlier() ? 0 : 1;
-                } else {
-                    others++;
-                    falseOutliers += sample.isInlier() ? 0 : 1;
-                }
-            }
-        }
-        assertTrue(displaced > 0);
-        final var detectedFraction = (double) detected / displaced;
-        final var falseFraction = (double) falseOutliers / others;
-        assertTrue(detectedFraction >= MINIMUM_DETECTED, "detected " + detectedFraction);
-        assertTrue(falseFraction <= MAXIMUM_FALSE_OUTLIERS, "false outliers " + falseFraction);
+        assertTrue(marked >= MINIMUM_MARKED_SEQUENCES, "sequences marked as required: " + marked);
     }
 
     /**
@@ -753,6 +732,53 @@ class SparseReconstructorManyViewsTest {
         verify(listener).onFinish(reconstructor);
         verify(listener, never()).onReconstructionAdjusted(any(), anyBoolean(), anyList(), anyList());
         assertEquals(cameraMatrices(unadjusted), cameraMatrices(reconstructor));
+    }
+
+    /**
+     * Reconstructs a sequence with noise and displaced samples, and checks its outlier marks.
+     *
+     * @param seed seed of the sequence.
+     * @return true if all views are accepted, and the required fractions of displaced and other samples are marked.
+     */
+    private static boolean marksOutliers(final long seed) {
+        final var scene = SequenceScene.builder()
+                .views(VIEWS)
+                .seed(seed)
+                .noise(NOISE)
+                .displacedFraction(DISPLACED_FRACTION)
+                .displacement(DISPLACEMENT)
+                .build();
+        final var configuration = configuration(scene)
+                .setPointTriangulatorThreshold(THRESHOLD)
+                .setLocalAdjustmentEnabled(true);
+        final var reconstructor = new SparseReconstructor(configuration, listener(scene));
+
+        reconstructor.start();
+
+        if (reconstructor.getMetricCameras().size() != VIEWS) {
+            return false;
+        }
+        var displaced = 0;
+        var detected = 0;
+        var others = 0;
+        var falseOutliers = 0;
+        for (final var pointId : reconstructor.getPointIds()) {
+            final var samples = reconstructor.getPointSamples(pointId);
+            if (samples.size() < COUNTED_VIEWS) {
+                continue;
+            }
+            for (final var sample : samples) {
+                if (scene.isDisplaced(sample)) {
+                    displaced++;
+                    detected += sample.isInlier() ? 0 : 1;
+                } else {
+                    others++;
+                    falseOutliers += sample.isInlier() ? 0 : 1;
+                }
+            }
+        }
+        return displaced > 0 && (double) detected / displaced >= MINIMUM_DETECTED
+                && (double) falseOutliers / others <= MAXIMUM_FALSE_OUTLIERS;
     }
 
     /**

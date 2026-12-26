@@ -98,7 +98,8 @@ public interface ReconstructionStorage extends AutoCloseable {
 
     /**
      * Stores a block of samples, replacing those having the same view id and id. A sample that is put again with
-     * another point id no longer belongs to the previous point.
+     * another point id no longer belongs to the previous point. Samples can belong to a view that has no camera yet,
+     * as happens with the first view until the second one is accepted.
      *
      * @param samples samples to be stored, identified by their view ids and ids. Ids must not be null.
      * @throws ReconstructionStorageException if the samples cannot be stored.
