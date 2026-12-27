@@ -93,6 +93,19 @@ public class KnownBaselineSparseReconstructor extends
     }
 
     /**
+     * Gets the relative error of the scale of the reconstruction, which is the standard deviation of the baseline
+     * divided by the absolute value of the baseline, both taken from the configuration.
+     * <p>
+     * Covariances of cameras and points do not include this error.
+     *
+     * @return relative error of the scale, or zero if the standard deviation of the baseline is zero.
+     */
+    public double getRelativeScaleError() {
+        final var standardDeviation = configuration.getBaselineStandardDeviation();
+        return standardDeviation == 0.0 ? 0.0 : standardDeviation / Math.abs(configuration.getBaseline());
+    }
+
+    /**
      * Called when processing one frame is successfully finished, and after an adjustment changes the reconstruction.
      * This can be done to estimate scale on those implementations where scale can be measured or is already known.
      *
@@ -124,8 +137,6 @@ public class KnownBaselineSparseReconstructor extends
                 scale = currentScale;
             }
 
-            final var sqrScale = scale * scale;
-
             final var scaleTransformation = new MetricTransformation3D(scale);
 
             // update scale of cameras
@@ -133,13 +144,13 @@ public class KnownBaselineSparseReconstructor extends
             final var euclideanCamera2 = scaleTransformation.transformAndReturnNew(metricCamera2);
 
             previousEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(previousMetricEstimatedCamera,
-                    euclideanCamera1, sqrScale);
+                    euclideanCamera1, scale);
             currentEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(currentMetricEstimatedCamera,
-                    euclideanCamera2, sqrScale);
+                    euclideanCamera2, scale);
 
             // update scale of reconstructed points
             activeEuclideanReconstructedPoints = EuclideanReconstruction.createPoints(
-                    activeMetricReconstructedPoints, scaleTransformation, sqrScale);
+                    activeMetricReconstructedPoints, scaleTransformation, scale);
 
             return true;
         } catch (final CameraException | NotAvailableException | AlgebraException | RuntimeException ignored) {

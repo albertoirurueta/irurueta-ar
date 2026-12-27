@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added a covariance for every inlier point and every camera of `SparseReconstructor` and
+  `KnownBaselineSparseReconstructor`, with or without bundle adjustment, propagated from the noise of the 2D samples;
+  `setPointsCovarianceKept(boolean)` and `setInitialCamerasCovarianceKept(boolean)` (both enabled by default) in their
+  configurations; `setBaselineStandardDeviation(double)` in `KnownBaselineSparseReconstructorConfiguration` (0 by
+  default); and `KnownBaselineSparseReconstructor.getRelativeScaleError()` (#88).
 - Added bundle adjustment of cameras and 3D points to `com.irurueta.ar.sfm`, which refines all of them together by
   minimizing the squared distances between the 2D samples and the projections of the points, keeping position,
   orientation and scale: `BundleAdjuster` and `InMemoryBundleAdjuster`; the input `BundleAdjusterInput`, readable by
@@ -72,6 +77,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Breaking: additional cameras of `SparseReconstructor` and `KnownBaselineSparseReconstructor` have the covariance
+  layout of `BundleAdjusterResult`, 6 x 6 with EPnP and no suggested values and 11 x 11 otherwise, instead of the one of
+  their robust estimator. `additionalCamerasCovarianceKept` now applies to every additional camera, refined or not, and
+  also after an adjustment. With `covariancesKept`, adjustments with fixed intrinsic parameters give 6 x 6 covariances,
+  which replace the 11 x 11 ones of UPnP cameras and of the second camera of the first pair. The first pair has
+  covariances in this layout too (#88).
+- Breaking: with refinement of additional cameras enabled, cameras estimated with UPnP, DLT, or EPnP with suggested
+  values are fitted to their inlier samples. With refinement disabled, the robust estimator is no longer asked to keep
+  its covariance, which also refined the camera, so unrefined cameras can differ from earlier versions (#88).
+- Breaking: when a scale is applied, only the camera centre rows and columns of a camera covariance are multiplied by
+  the scale, instead of the whole matrix by the squared scale (#88).
 - `ErrorOptimizationCameraCalibrator` now fits with `BlockLevenbergMarquardtMultiDimensionFitter` of
   `irurueta-numerical`, which eliminates the views with the Schur complement, so the cost of each pass grows linearly
   with the number of views and no dense matrix of all the parameters is built. With a circles pattern, 0.5 px of noise,
@@ -176,6 +192,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed the single point triangulators (`LMSEHomogeneousSinglePoint3DTriangulator`,
+  `LMSEInhomogeneousSinglePoint3DTriangulator`, `WeightedHomogeneousSinglePoint3DTriangulator` and
+  `WeightedInhomogeneousSinglePoint3DTriangulator`), which only used the vertical coordinate of the sample of the last
+  view: the first equation of each view overwrote the second one of the previous view. Points triangulated from noisy
+  samples change. When an LMSE solution is not allowed, the first 2 views are used, instead of 3.
+  The re-constructors now allow it, so that their points are fitted to all their inlier samples (#88).
 - The relative pose of the first pair of cameras obtained from an essential matrix is now fitted to the matched points,
   so that its reprojection error is close to that of the fundamental matrix instead of several pixels (#83). This affects
   `EssentialMatrixInitialCamerasEstimator` and the initial methods and re-constructors that use it, whose results differ

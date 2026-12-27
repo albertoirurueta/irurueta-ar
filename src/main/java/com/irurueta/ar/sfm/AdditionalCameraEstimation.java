@@ -41,7 +41,7 @@ import java.util.stream.IntStream;
 /**
  * Estimates the camera of an additional view from its correspondences with already reconstructed points, using the
  * EPnP, UPnP or DLT method set in the configuration of the sparse re-constructors.
- * Cameras estimated with EPnP are then refined to fit all the samples that agree with them.
+ * When enabled in the configuration, cameras are then refined to fit all the samples that agree with them.
  * Methods do not write any field of the re-constructors nor notify any listener. Instead, they return their result,
  * or null when it cannot be estimated.
  */
@@ -62,11 +62,6 @@ final class AdditionalCameraEstimation {
     private static final double MEDIAN_ERROR_FACTOR = 2.5;
 
     /**
-     * Number of parameters of the pose of a camera: 3 of its rotation and 3 of its centre.
-     */
-    private static final int POSE_PARAMETERS = 6;
-
-    /**
      * Identifier of the view whose camera is adjusted.
      */
     private static final int REFINED_VIEW_ID = 0;
@@ -85,24 +80,31 @@ final class AdditionalCameraEstimation {
     /**
      * Estimates a camera with a robust estimator of the method set in the configuration: EPnP when enabled, otherwise
      * UPnP when enabled, and otherwise DLT.
-     * The camera estimated with EPnP is also refined, keeping its intrinsic parameters, when the refinement of
-     * additional cameras is enabled in the configuration and no value is suggested.
      * <p>
-     * The covariance always describes the returned camera. When the camera of the robust estimator is returned as it
-     * is, the covariance is the one of that estimator. When the camera has been refined, and the configuration keeps
-     * the covariance of additional cameras, it is the 6 x 6 covariance of the pose that the adjustment gives, with the
-     * order described in {@link BundleAdjusterResult}: 3 rotation increments followed by the 3 coordinates of the
-     * camera centre. It is null when that covariance cannot be computed.
+     * When the refinement of additional cameras is enabled in the configuration, the camera is also fitted to all the
+     * samples that agree with it, which are selected again with each fitted camera. EPnP with no suggested value only
+     * fits the pose, keeping the given intrinsic parameters. UPnP, DLT and EPnP with suggested values fit the pose and
+     * the 5 intrinsic parameters, with the suggested values acting as in the robust estimators.
+     * <p>
+     * The covariance, only computed when the configuration keeps the covariance of additional cameras, describes the
+     * returned camera, whether it has been refined or not. The noise of the samples that agree with the camera is
+     * propagated to it, taking the points as exact. It has the layout described in {@link BundleAdjusterResult}:
+     * 3 rotation increments and the 3 coordinates of the camera centre (6 x 6) for EPnP with no suggested value, and
+     * those followed by the 5 intrinsic parameters (11 x 11) otherwise. It is null when it cannot be computed. Without
+     * refinement the camera is not the one that best fits the samples, and the covariance can understate its error.
      *
      * @param configuration       configuration of the re-constructor.
      * @param points3D            reconstructed 3D points.
      * @param points2D            points of the view matching the 3D points, in the same order.
+     * @param sampleCovariances   covariance of each point of the view, in the same order. Elements can be null. They
+     *                            are only used when all the samples that agree with the camera have one.
      * @param qualityScores       quality score of each correspondence, only required by PROSAC and PROMedS.
      * @param intrinsicParameters intrinsic parameters of the camera, only used and required by EPnP.
      * @return result or null if the camera cannot be estimated.
      */
     static Result estimate(final BaseSparseReconstructorConfiguration<?> configuration, final List<Point3D> points3D,
-                           final List<Point2D> points2D, final double[] qualityScores,
+                           final List<Point2D> points2D, final List<Matrix> sampleCovariances,
+                           final double[] qualityScores,
                            final PinholeCameraIntrinsicParameters intrinsicParameters) {
         try {
             final PinholeCameraRobustEstimator cameraEstimator;
@@ -125,18 +127,14 @@ final class AdditionalCameraEstimation {
                 return null;
             }
 
-            if (!isRefinementRequired(configuration)) {
-                return new Result(camera, cameraEstimator.getCovariance());
-            }
+            final var suggested = SuggestedIntrinsics.of(configuration);
+            final var poseOnly = configuration.getUseEPnPForAdditionalCamerasEstimation() && suggested.isEmpty();
+            final var result = configuration.areAdditionalCamerasRefined()
+                    ? refine(configuration, camera, points3D, points2D, poseOnly, suggested) : camera;
 
-            final var refined = refine(configuration, camera, points3D, points2D);
-
-            // the covariance of the estimator only describes its own camera
-            if (refined == camera) {
-                return new Result(camera, cameraEstimator.getCovariance());
-            }
-            return new Result(refined, configuration.isAdditionalCamerasCovarianceKept()
-                    ? poseCovariance(configuration, refined, points3D, points2D) : null);
+            return new Result(result, configuration.isAdditionalCamerasCovarianceKept()
+                    ? covariance(configuration, result, points3D, points2D, sampleCovariances, poseOnly, suggested)
+                    : null);
 
         } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
             // camera estimation failed
@@ -202,35 +200,21 @@ final class AdditionalCameraEstimation {
     }
 
     /**
-     * Indicates whether the camera of the robust estimator must be refined here. This is only the case for EPnP when
-     * no value is suggested, because then the estimator returns its initial camera without refining it.
-     *
-     * @param configuration configuration of the re-constructor.
-     * @return true if the camera must be refined, false otherwise.
-     */
-    private static boolean isRefinementRequired(final BaseSparseReconstructorConfiguration<?> configuration) {
-        return configuration.getUseEPnPForAdditionalCamerasEstimation()
-                && configuration.areAdditionalCamerasRefined()
-                && !configuration.isAdditionalCamerasSuggestSkewnessValueEnabled()
-                && !configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled()
-                && !configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled()
-                && !configuration.isAdditionalCamerasSuggestAspectRatioEnabled()
-                && !configuration.isAdditionalCamerasSuggestPrincipalPointEnabled();
-    }
-
-    /**
-     * Refines the pose of a camera so that it fits the samples that agree with it. Samples are selected again with
-     * each adjusted camera, until the selection does not change.
+     * Refines a camera so that it fits the samples that agree with it. Samples are selected again with each adjusted
+     * camera, until the selection does not change.
      *
      * @param configuration configuration of the re-constructor.
      * @param camera        camera of the robust estimator.
      * @param points3D      reconstructed 3D points.
      * @param points2D      points of the view matching the 3D points, in the same order.
+     * @param poseOnly      true to keep the intrinsic parameters, false to fit them along with the pose.
+     * @param suggested     values suggested for the intrinsic parameters, only used when they are fitted.
      * @return the last camera that improved the previous one, which is the given camera if none did.
      */
     private static PinholeCamera refine(
             final BaseSparseReconstructorConfiguration<?> configuration, final PinholeCamera camera,
-            final List<Point3D> points3D, final List<Point2D> points2D) {
+            final List<Point3D> points3D, final List<Point2D> points2D, final boolean poseOnly,
+            final SuggestedIntrinsics suggested) {
         var result = camera;
         var previousSelection = new BitSet();
         for (var round = 0; round < MAX_REFINEMENT_ROUNDS; round++) {
@@ -240,15 +224,75 @@ final class AdditionalCameraEstimation {
             }
             previousSelection = selection;
 
-            final var adjustment = adjust(result, selection, points3D, points2D, false);
-            final var adjusted = adjustment != null ? adjustment.getCameras().getFirst().getCamera() : null;
-            // a NaN error is not an improvement
-            if (adjusted == null || !(adjustment.getFinalError() < adjustment.getInitialError())
-                    || !isFinite(adjusted)) {
+            final var adjusted = poseOnly
+                    ? adjustPose(result, selection, points3D, points2D)
+                    : adjustPoseAndIntrinsics(result, selection, points3D, points2D, suggested);
+            if (adjusted == null) {
                 break;
             }
             result = adjusted;
         }
+        return result;
+    }
+
+    /**
+     * Adjusts the pose and the intrinsic parameters of a camera to the selected samples.
+     *
+     * @param camera    camera to be adjusted, which is not modified.
+     * @param selection positions of the samples to be used.
+     * @param points3D  reconstructed 3D points.
+     * @param points2D  points of the view matching the 3D points, in the same order.
+     * @param suggested values suggested for the intrinsic parameters.
+     * @return the adjusted camera, or null if it does not lower the cost of the given one.
+     */
+    private static PinholeCamera adjustPoseAndIntrinsics(
+            final PinholeCamera camera, final BitSet selection, final List<Point3D> points3D,
+            final List<Point2D> points2D, final SuggestedIntrinsics suggested) {
+        final var points = select(points3D, selection);
+        final var samples = select(points2D, selection);
+        final var adjusted = CameraRefinement.fit(camera, points, samples, suggested);
+        // a NaN cost is not an improvement
+        return adjusted != null && CameraRefinement.cost(adjusted, points, samples, suggested)
+                < CameraRefinement.cost(camera, points, samples, suggested) ? adjusted : null;
+    }
+
+    /**
+     * Computes the covariance of a camera from the samples that agree with it.
+     *
+     * @param configuration     configuration of the re-constructor.
+     * @param camera            camera whose covariance is computed.
+     * @param points3D          reconstructed 3D points.
+     * @param points2D          points of the view matching the 3D points, in the same order.
+     * @param sampleCovariances covariances of the points of the view, in the same order.
+     * @param poseOnly          true if intrinsic parameters are not estimated, false if all of them are.
+     * @param suggested         values suggested for the intrinsic parameters.
+     * @return covariance of the camera, or null if it cannot be computed.
+     */
+    private static Matrix covariance(
+            final BaseSparseReconstructorConfiguration<?> configuration, final PinholeCamera camera,
+            final List<Point3D> points3D, final List<Point2D> points2D, final List<Matrix> sampleCovariances,
+            final boolean poseOnly, final SuggestedIntrinsics suggested) {
+        final var selection = selectSamples(configuration, camera, points3D, points2D);
+        final var intrinsics = poseOnly
+                ? CameraCovarianceEstimation.Intrinsics.FIXED : CameraCovarianceEstimation.Intrinsics.ALL;
+        final var model = new CameraCovarianceEstimation.Model(
+                CameraCovarianceEstimation.Pose.FREE, null, intrinsics, suggested);
+
+        return CameraCovarianceEstimation.estimate(createCamera(REFINED_VIEW_ID, camera), model,
+                select(points3D, selection), select(points2D, selection), select(sampleCovariances, selection));
+    }
+
+    /**
+     * Gets the selected elements of a list.
+     *
+     * @param values    list, whose elements can be null.
+     * @param selection positions of the selected elements.
+     * @param <T>       type of the elements.
+     * @return selected elements, in the same order.
+     */
+    private static <T> List<T> select(final List<T> values, final BitSet selection) {
+        final var result = new ArrayList<T>(selection.cardinality());
+        selection.stream().forEach(i -> result.add(values.get(i)));
         return result;
     }
 
@@ -279,53 +323,17 @@ final class AdditionalCameraEstimation {
     }
 
     /**
-     * Computes the covariance of the pose of a refined camera, by adjusting it once more to the samples that agree with
-     * it.
-     * <p>
-     * The adjuster multiplies the inverse of the normal matrix by the residual variance, which it computes with the
-     * residuals of both views. Those of the held copy equal those of the camera, but add no information about its
-     * pose, so the variance is corrected to count each residual once.
-     *
-     * @param configuration configuration of the re-constructor.
-     * @param camera        refined camera.
-     * @param points3D      reconstructed 3D points.
-     * @param points2D      points of the view matching the 3D points, in the same order.
-     * @return 6 x 6 covariance of the rotation increments and the camera centre, or null if it cannot be computed.
-     */
-    private static Matrix poseCovariance(
-            final BaseSparseReconstructorConfiguration<?> configuration, final PinholeCamera camera,
-            final List<Point3D> points3D, final List<Point2D> points2D) {
-        final var selection = selectSamples(configuration, camera, points3D, points2D);
-        final var residuals = Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH * selection.cardinality();
-        if (residuals <= POSE_PARAMETERS) {
-            return null;
-        }
-
-        final var adjustment = adjust(camera, selection, points3D, points2D, true);
-        final var covariance = adjustment != null ? adjustment.getCameras().getFirst().getCovariance() : null;
-        if (covariance == null || !Arrays.stream(covariance.getBuffer()).allMatch(Double::isFinite)) {
-            return null;
-        }
-
-        // degrees of freedom of both views, over those of the residuals counted once and twice
-        final var result = new Matrix(covariance);
-        result.multiplyByScalar((2.0 * residuals - POSE_PARAMETERS) / (2.0 * (residuals - POSE_PARAMETERS)));
-        return result;
-    }
-
-    /**
      * Adjusts the pose of a camera to the selected samples, keeping its intrinsic parameters and the 3D points.
      *
      * @param camera    camera to be adjusted, which is not modified.
      * @param selection positions of the samples to be used.
      * @param points3D  reconstructed 3D points.
      * @param points2D  points of the view matching the 3D points, in the same order.
-     * @param covarianceKept true to compute the covariance of the adjusted camera.
-     * @return the result of the adjustment, whose first camera is the adjusted one, or null if the adjustment fails.
+     * @return the adjusted camera, or null if the adjustment fails or does not lower the error of the given one.
      */
-    private static BundleAdjusterResult adjust(
+    private static PinholeCamera adjustPose(
             final PinholeCamera camera, final BitSet selection, final List<Point3D> points3D,
-            final List<Point2D> points2D, final boolean covarianceKept) {
+            final List<Point2D> points2D) {
         // The adjuster needs at least 2 views, so a copy of the camera with the same samples is added. Both that
         // view and all the points are held, so the residuals of the copy are constant and do not affect the result.
         final var points = new ArrayList<ReconstructedPoint3D>();
@@ -344,14 +352,16 @@ final class AdditionalCameraEstimation {
         final var adjusterConfiguration = BundleAdjusterConfiguration.make()
                 .setHeldViewIds(Set.of(HELD_VIEW_ID))
                 .setHeldPoints(Set.copyOf(heldPoints))
-                .setCovariancesKept(covarianceKept);
+                .setCovariancesKept(false);
 
         try {
-            return new InMemoryBundleAdjuster(adjusterConfiguration)
+            final var adjustment = new InMemoryBundleAdjuster(adjusterConfiguration)
                     .adjust(new InMemoryBundleAdjusterInput(cameras, points, samples));
+            final var adjusted = adjustment.getCameras().getFirst().getCamera();
+            // a NaN error is not an improvement
+            return adjustment.getFinalError() < adjustment.getInitialError() && isFinite(adjusted) ? adjusted : null;
 
-        } catch (final LockedException | ReconstructionException
-                | RuntimeException e) {
+        } catch (final LockedException | ReconstructionException | RuntimeException e) {
             return null;
         }
     }
@@ -562,7 +572,9 @@ final class AdditionalCameraEstimation {
             final BaseSparseReconstructorConfiguration<?> configuration,
             final PinholeCameraRobustEstimator cameraEstimator) throws LockedException {
         cameraEstimator.setResultRefined(configuration.areAdditionalCamerasRefined());
-        cameraEstimator.setCovarianceKept(configuration.isAdditionalCamerasCovarianceKept());
+        // the covariance is computed here for the returned camera. Keeping it in the estimator would also make it
+        // refine the camera when refinement is disabled
+        cameraEstimator.setCovarianceKept(false);
         cameraEstimator.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());
         cameraEstimator.setConfidence(configuration.getAdditionalCamerasConfidence());
         cameraEstimator.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());

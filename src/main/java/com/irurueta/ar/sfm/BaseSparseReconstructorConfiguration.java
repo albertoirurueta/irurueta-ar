@@ -126,10 +126,19 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
     public static final boolean DEFAULT_REFINE_ADDITIONAL_CAMERAS = PinholeCameraRobustEstimator.DEFAULT_REFINE_RESULT;
 
     /**
-     * Default value indicating that covariance is kept after refining results of
-     * additional cameras estimation.
+     * Default value indicating that the covariance of every additional camera is kept.
      */
     public static final boolean DEFAULT_KEEP_COVARIANCE_ADDITIONAL_CAMERAS = true;
+
+    /**
+     * Default value indicating that the covariance of reconstructed points is kept.
+     */
+    public static final boolean DEFAULT_KEEP_COVARIANCE_POINTS = true;
+
+    /**
+     * Default value indicating that the covariance of the initial cameras is kept.
+     */
+    public static final boolean DEFAULT_KEEP_COVARIANCE_INITIAL_CAMERAS = true;
 
     /**
      * Default value indicating that fast refinement is used for additional cameras'
@@ -367,10 +376,19 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
     private boolean refineAdditionalCameras = DEFAULT_REFINE_ADDITIONAL_CAMERAS;
 
     /**
-     * Indicates whether covariance is kept after refining result of additional
-     * cameras' estimation.
+     * Indicates whether the covariance of every additional camera is kept.
      */
     private boolean keepCovarianceAdditionalCameras = DEFAULT_KEEP_COVARIANCE_ADDITIONAL_CAMERAS;
+
+    /**
+     * Indicates whether the covariance of reconstructed points is kept.
+     */
+    private boolean keepCovariancePoints = DEFAULT_KEEP_COVARIANCE_POINTS;
+
+    /**
+     * Indicates whether the covariance of the initial cameras is kept.
+     */
+    private boolean keepCovarianceInitialCameras = DEFAULT_KEEP_COVARIANCE_INITIAL_CAMERAS;
 
     /**
      * Value indicating whether fast refinement is used for additional cameras' estimation.
@@ -910,8 +928,8 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
     }
 
     /**
-     * Indicates whether covariance is kept after refining result of additional
-     * estimation of cameras.
+     * Indicates whether the covariance of every additional camera is kept. It applies to every additional camera,
+     * whether it is refined or not, and also after a bundle adjustment. By default, it is kept.
      *
      * @return true if covariance is kept, false otherwise.
      */
@@ -920,14 +938,60 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
     }
 
     /**
-     * Specifies whether covariance is kept after refining result of additional estimation
-     * of cameras.
+     * Specifies whether the covariance of every additional camera is kept. It applies to every additional camera,
+     * whether it is refined or not, and also after a bundle adjustment. By default, it is kept.
      *
      * @param newKeepCovarianceAdditionalCameras true if covariance is kept, false otherwise.
      * @return this instance so that method can be easily chained.
      */
     public T setAdditionalCamerasCovarianceKept(final boolean newKeepCovarianceAdditionalCameras) {
         this.keepCovarianceAdditionalCameras = newKeepCovarianceAdditionalCameras;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Indicates whether the covariance of reconstructed points is kept. It also applies after a bundle adjustment.
+     * By default, it is kept.
+     *
+     * @return true if covariance is kept, false otherwise.
+     */
+    public boolean isPointsCovarianceKept() {
+        return keepCovariancePoints;
+    }
+
+    /**
+     * Specifies whether the covariance of reconstructed points is kept. It also applies after a bundle adjustment.
+     * By default, it is kept.
+     *
+     * @param newKeepCovariancePoints true if covariance is kept, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setPointsCovarianceKept(final boolean newKeepCovariancePoints) {
+        this.keepCovariancePoints = newKeepCovariancePoints;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Indicates whether the covariance of the initial cameras is kept. It also applies after a bundle adjustment.
+     * By default, it is kept.
+     *
+     * @return true if covariance is kept, false otherwise.
+     */
+    public boolean isInitialCamerasCovarianceKept() {
+        return keepCovarianceInitialCameras;
+    }
+
+    /**
+     * Specifies whether the covariance of the initial cameras is kept. It also applies after a bundle adjustment.
+     * By default, it is kept.
+     *
+     * @param newKeepCovarianceInitialCameras true if covariance is kept, false otherwise.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setInitialCamerasCovarianceKept(final boolean newKeepCovarianceInitialCameras) {
+        this.keepCovarianceInitialCameras = newKeepCovarianceInitialCameras;
         //noinspection unchecked
         return (T) this;
     }

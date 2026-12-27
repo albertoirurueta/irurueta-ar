@@ -66,14 +66,12 @@ final class TriangulationEquations {
     /**
      * Adds the 2 equations of a view to a homogeneous system of equations.
      * Both point and camera must have been normalized beforehand.
-     * Notice that, as it has always been, the row of the 2nd equation is the one returned, so it is also the row
-     * where the 1st equation of the next view is stored.
      *
      * @param a      matrix of the system of equations.
      * @param row    row where the 1st equation is stored.
      * @param point  2D point on the view.
      * @param camera camera of the view.
-     * @return row where the 2nd equation has been stored.
+     * @return row following the 2nd equation, where the equations of the next view start.
      */
     static int addHomogeneousEquations(final Matrix a, final int row, final Point2D point,
                                        final PinholeCamera camera) {
@@ -95,21 +93,19 @@ final class TriangulationEquations {
         // normalize row (equation) to increase accuracy
         normalizeRow(a, secondRow, HOMOGENEOUS_COLUMNS);
 
-        return secondRow;
+        return secondRow + 1;
     }
 
     /**
      * Adds the 2 equations of a view to an inhomogeneous system of equations.
      * Both point and camera must have been normalized beforehand.
-     * Notice that, as it has always been, the row of the 2nd equation is the one returned, so it is also the row
-     * where the 1st equation of the next view is stored.
      *
      * @param a      matrix of the system of equations.
      * @param b      array of independent terms of the system of equations.
      * @param row    row where the 1st equation is stored.
      * @param point  2D point on the view.
      * @param camera camera of the view.
-     * @return row where the 2nd equation has been stored.
+     * @return row following the 2nd equation, where the equations of the next view start.
      */
     static int addInhomogeneousEquations(final Matrix a, final double[] b, final int row, final Point2D point,
                                          final PinholeCamera camera) {
@@ -136,7 +132,7 @@ final class TriangulationEquations {
         // normalize equation to increase accuracy
         b[secondRow] /= normalizeRow(a, secondRow, INHOMOGENEOUS_COLUMNS);
 
-        return secondRow;
+        return secondRow + 1;
     }
 
     /**

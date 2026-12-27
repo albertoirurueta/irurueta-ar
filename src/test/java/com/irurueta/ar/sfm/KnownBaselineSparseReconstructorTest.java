@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -70,6 +71,36 @@ class KnownBaselineSparseReconstructorTest {
     private static final long NOISY_SEQUENCE_SEED = 6L;
     /** Error allowed on the baseline and on scaled coordinates. */
     private static final double SEQUENCE_ERROR = 1e-6;
+
+    /** Baseline used to check the relative error of the scale, negative so that its absolute value matters. */
+    private static final double NEGATIVE_BASELINE = -2.0;
+    /** Standard deviation of the baseline used to check the relative error of the scale. */
+    private static final double BASELINE_STANDARD_DEVIATION = 0.02;
+    /** Relative error of the scale expected for the previous baseline and standard deviation. */
+    private static final double EXPECTED_RELATIVE_SCALE_ERROR = 0.01;
+
+    /** Baseline of the run used as reference to check how covariances are scaled. */
+    private static final double UNIT_BASELINE = 1.0;
+    /** Baseline twice the previous one. */
+    private static final double DOUBLED_BASELINE = 2.0;
+    /** Factor expected on the rotation block of a camera covariance when the baseline is doubled. */
+    private static final double ROTATION_FACTOR = 1.0;
+    /** Factor expected on the centre-rotation blocks of a camera covariance when the baseline is doubled. */
+    private static final double CENTRE_ROTATION_FACTOR = 2.0;
+    /** Factor expected on the centre block of a camera and on a point covariance when the baseline is doubled. */
+    private static final double CENTRE_FACTOR = 4.0;
+    /** Relative error allowed on each block of the scaled covariances. */
+    private static final double COVARIANCE_RELATIVE_ERROR = 1e-6;
+    /** Minimum fraction of the inlier points that must have a covariance. */
+    private static final double MINIMUM_COVARIANCE_FRACTION = 0.95;
+    /** First row or column of the rotation within a camera covariance. */
+    private static final int ROTATION_START = 0;
+    /** First row or column of the centre within a camera covariance. */
+    private static final int CENTRE_START = 3;
+    /** Number of rows or columns of the rotation, and of the centre, within a camera covariance. */
+    private static final int BLOCK_SIZE = 3;
+    /** Size of the covariance of a camera whose intrinsic parameters are known. */
+    private static final int POSE_COVARIANCE_SIZE = 6;
 
     /** Minimum number of views expected to be required by the reconstructor. */
     private static final int EXPECTED_MIN_NUMBER_OF_VIEWS = 2;
@@ -326,6 +357,128 @@ class KnownBaselineSparseReconstructorTest {
         assertSame(listener, reconstructor.getListener());
         assertSame(storage, reconstructor.getStorage());
         assertSame(adjuster, reconstructor.getBundleAdjuster());
+    }
+
+    /**
+     * Checks that the relative error of the scale is zero when the baseline is taken as exact.
+     */
+    @Test
+    void getRelativeScaleError_whenDefaultConfiguration_returnsZero() {
+        final var reconstructor = new KnownBaselineSparseReconstructor(listener);
+
+        assertEquals(0.0, reconstructor.getRelativeScaleError(), 0.0);
+    }
+
+    /**
+     * Checks that the relative error of the scale is the standard deviation of the baseline divided by the absolute
+     * value of the baseline.
+     */
+    @Test
+    void getRelativeScaleError_whenBaselineStandardDeviation_returnsRatioToAbsoluteBaseline() {
+        final var configuration = new KnownBaselineSparseReconstructorConfiguration()
+                .setBaseline(NEGATIVE_BASELINE)
+                .setBaselineStandardDeviation(BASELINE_STANDARD_DEVIATION);
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
+
+        assertEquals(EXPECTED_RELATIVE_SCALE_ERROR, reconstructor.getRelativeScaleError(), ABSOLUTE_ERROR);
+    }
+
+    /**
+     * Checks that doubling the baseline of the same seeded sequence multiplies by 4 the covariances of the points and
+     * the centre blocks of the cameras, keeps the rotation blocks, and multiplies by 2 the blocks that relate the
+     * centre with the rotation.
+     *
+     * @param finalAdjustment whether the final adjustment is enabled.
+     * @throws AlgebraException if a block of a covariance cannot be extracted.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void start_whenScaled_scalesCovariances(final boolean finalAdjustment) throws AlgebraException {
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).seed(NOISY_SEQUENCE_SEED)
+                .noise(SEQUENCE_NOISE).build();
+
+        final var reference = reconstruct(scene, UNIT_BASELINE, 0.0, finalAdjustment);
+        final var scaled = reconstruct(scene, DOUBLED_BASELINE, 0.0, finalAdjustment);
+
+        final var cameras = reference.getEuclideanCameras();
+        final var scaledCameras = scaled.getEuclideanCameras();
+        assertEquals(ADJUSTED_VIEWS, cameras.size());
+        assertEquals(ADJUSTED_VIEWS, scaledCameras.size());
+        // the first camera defines the reference frame and has no uncertainty
+        assertNull(cameras.getFirst().getCovariance());
+        assertNull(scaledCameras.getFirst().getCovariance());
+        for (var i = 1; i < ADJUSTED_VIEWS; i++) {
+            final var covariance = cameras.get(i).getCovariance();
+            final var scaledCovariance = scaledCameras.get(i).getCovariance();
+            assertNotNull(covariance);
+            assertNotNull(scaledCovariance);
+            assertEquals(POSE_COVARIANCE_SIZE, covariance.getRows());
+            assertEquals(POSE_COVARIANCE_SIZE, scaledCovariance.getRows());
+            assertScaledBlock(covariance, scaledCovariance, ROTATION_START, ROTATION_START, ROTATION_FACTOR);
+            assertScaledBlock(covariance, scaledCovariance, CENTRE_START, CENTRE_START, CENTRE_FACTOR);
+            assertScaledBlock(covariance, scaledCovariance, CENTRE_START, ROTATION_START,
+                    CENTRE_ROTATION_FACTOR);
+            assertScaledBlock(covariance, scaledCovariance, ROTATION_START, CENTRE_START,
+                    CENTRE_ROTATION_FACTOR);
+        }
+
+        final var points = reference.getEuclideanPoints();
+        final var scaledPoints = scaled.getEuclideanPoints();
+        assertEquals(points.size(), scaledPoints.size());
+        var inliers = 0;
+        var covariances = 0;
+        for (var i = 0; i < points.size(); i++) {
+            final var point = points.get(i);
+            final var scaledPoint = scaledPoints.get(i);
+            assertEquals(point.isInlier(), scaledPoint.isInlier());
+            if (point.isInlier()) {
+                inliers++;
+            }
+            if (point.getCovariance() == null) {
+                assertNull(scaledPoint.getCovariance());
+                continue;
+            }
+            covariances++;
+            assertNotNull(scaledPoint.getCovariance());
+            assertScaledBlock(point.getCovariance(), scaledPoint.getCovariance(), 0, 0, CENTRE_FACTOR);
+        }
+        assertTrue(inliers > 0);
+        assertTrue(covariances >= MINIMUM_COVARIANCE_FRACTION * inliers);
+    }
+
+    /**
+     * Checks that the standard deviation of the baseline leaves the covariances of cameras and points identical, and is
+     * reported as the relative error of the scale.
+     */
+    @Test
+    void start_whenBaselineStandardDeviation_reportsRelativeScaleError() {
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).seed(NOISY_SEQUENCE_SEED)
+                .noise(SEQUENCE_NOISE).build();
+
+        final var exact = reconstruct(scene, DOUBLED_BASELINE, 0.0, false);
+        final var uncertain = reconstruct(scene, DOUBLED_BASELINE, BASELINE_STANDARD_DEVIATION, false);
+
+        assertEquals(0.0, exact.getRelativeScaleError(), 0.0);
+        assertEquals(EXPECTED_RELATIVE_SCALE_ERROR, uncertain.getRelativeScaleError(), 0.0);
+
+        final var cameras = exact.getEuclideanCameras();
+        final var uncertainCameras = uncertain.getEuclideanCameras();
+        assertEquals(ADJUSTED_VIEWS, cameras.size());
+        assertEquals(ADJUSTED_VIEWS, uncertainCameras.size());
+        assertNull(cameras.getFirst().getCovariance());
+        assertNull(uncertainCameras.getFirst().getCovariance());
+        for (var i = 1; i < ADJUSTED_VIEWS; i++) {
+            assertNotNull(cameras.get(i).getCovariance());
+            assertEquals(cameras.get(i).getCovariance(), uncertainCameras.get(i).getCovariance());
+        }
+
+        final var points = exact.getEuclideanPoints();
+        final var uncertainPoints = uncertain.getEuclideanPoints();
+        assertEquals(points.size(), uncertainPoints.size());
+        assertTrue(points.stream().anyMatch(point -> point.getCovariance() != null));
+        for (var i = 0; i < points.size(); i++) {
+            assertEquals(points.get(i).getCovariance(), uncertainPoints.get(i).getCovariance());
+        }
     }
 
     /**
@@ -9336,6 +9489,63 @@ class KnownBaselineSparseReconstructorTest {
         }
 
         assertTrue(numValid > 0);
+    }
+
+    /**
+     * Reconstructs a sequence, whose initial pair is estimated with the eight points algorithm.
+     *
+     * @param scene             scene to be reconstructed.
+     * @param baseline          baseline between the first two cameras.
+     * @param standardDeviation standard deviation of the baseline.
+     * @param finalAdjustment   whether the final adjustment is enabled.
+     * @return the re-constructor, once it has finished.
+     */
+    private static KnownBaselineSparseReconstructor reconstruct(
+            final SequenceScene scene, final double baseline, final double standardDeviation,
+            final boolean finalAdjustment) {
+        final var configuration = SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                .setBaseline(baseline)
+                .setBaselineStandardDeviation(standardDeviation)
+                .setFinalAdjustmentEnabled(finalAdjustment)
+                .setNonRobustFundamentalMatrixEstimatorMethod(
+                        com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.isFinished());
+        return reconstructor;
+    }
+
+    /**
+     * Checks that a block of 3 x 3 elements of a covariance is the same block of a reference one multiplied by a factor.
+     * The error is the largest difference between elements, relative to the largest expected element.
+     *
+     * @param reference   reference covariance.
+     * @param actual      covariance being checked.
+     * @param startRow    first row of the block.
+     * @param startColumn first column of the block.
+     * @param factor      expected factor.
+     * @throws AlgebraException if the block cannot be extracted.
+     */
+    private static void assertScaledBlock(
+            final Matrix reference, final Matrix actual, final int startRow, final int startColumn,
+            final double factor) throws AlgebraException {
+        final var expected = reference.getSubmatrix(startRow, startColumn, startRow + BLOCK_SIZE - 1,
+                startColumn + BLOCK_SIZE - 1).multiplyByScalarAndReturnNew(factor).getBuffer();
+        final var block = actual.getSubmatrix(startRow, startColumn, startRow + BLOCK_SIZE - 1,
+                startColumn + BLOCK_SIZE - 1).getBuffer();
+        var magnitude = 0.0;
+        var difference = 0.0;
+        for (var i = 0; i < expected.length; i++) {
+            magnitude = Math.max(magnitude, Math.abs(expected[i]));
+            difference = Math.max(difference, Math.abs(block[i] - expected[i]));
+        }
+        assertTrue(magnitude > 0.0);
+        assertTrue(difference <= COVARIANCE_RELATIVE_ERROR * magnitude,
+                "relative error " + difference / magnitude);
     }
 
     /** Clears the lifecycle flags collected by the listeners. */

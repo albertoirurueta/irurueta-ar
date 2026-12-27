@@ -17,6 +17,7 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.MetricTransformation3D;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
@@ -207,7 +208,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         super(configuration, listener);
         this.storage = Objects.requireNonNull(storage);
         bundleAdjuster = Objects.requireNonNull(adjuster);
-        reconstruction = new SparseReconstruction(storage, new PointEstimation(configuration));
+        reconstruction = new SparseReconstruction(storage, new PointEstimation(configuration), configuration);
         adjustment = new ReconstructionAdjustment(adjuster, reconstruction, this::isCancelled);
     }
 
@@ -757,8 +758,9 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
         final var points = reconstruction.addInitialPoints(
                 estimation, firstViewSamples, List.copyOf(viewSamples.values()), matches);
-        previousMetricEstimatedCamera = estimation.previousCamera();
-        currentMetricEstimatedCamera = estimation.currentCamera();
+        // the stored cameras are read, since they have their covariances
+        previousMetricEstimatedCamera = reconstruction.getStorage().getCamera(previousViewId);
+        currentMetricEstimatedCamera = reconstruction.getStorage().getCamera(viewId);
 
         final var activePoints = readPoints(points.stream().map(ReconstructedPoint3D::getId).toList());
         final var pointsById = byId(activePoints);
@@ -846,6 +848,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             final List<ValidMatch> validMatches, final int viewId) {
         final var points3D = new ArrayList<Point3D>();
         final var points2D = new ArrayList<Point2D>();
+        final var sampleCovariances = new ArrayList<Matrix>();
         final var scores = new ArrayList<Double>();
         for (final var validMatch : validMatches) {
             // one point for each match
@@ -856,6 +859,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             if (point.isPresent()) {
                 points3D.add(point.get().getPoint());
                 points2D.add(validMatch.resolution().newSample().getPoint());
+                sampleCovariances.add(validMatch.resolution().newSample().getCovariance());
                 scores.add(validMatch.match().getQualityScore());
             }
         }
@@ -895,8 +899,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         final var method = configuration.getAdditionalCamerasRobustEstimationMethod();
         final var qualityScores = method == RobustEstimatorMethod.PROSAC || method == RobustEstimatorMethod.PROMEDS
                 ? scores.stream().mapToDouble(Double::doubleValue).toArray() : null;
-        final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D, qualityScores,
-                intrinsicParameters);
+        final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D, sampleCovariances,
+                qualityScores, intrinsicParameters);
         if (result == null) {
             currentEstimatedFundamentalMatrix = previousFundamentalMatrix;
         } else if (fundamentalMatrixEstimated) {
@@ -976,7 +980,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
         // a later match can have joined a point into another one
         pointIds.replaceAll(id -> id != null ? reconstruction.resolvePointId(id) : null);
-        activeMetricReconstructedPoints = readPoints(pointIds.stream().filter(Objects::nonNull).distinct().toList());
+        final var viewPointIds = pointIds.stream().filter(Objects::nonNull).distinct().toList();
+        // covariances are computed as one step, before points are read for listeners
+        reconstruction.updatePointCovariances(viewPointIds);
+        activeMetricReconstructedPoints = readPoints(viewPointIds);
         final var pointsById = byId(activeMetricReconstructedPoints);
 
         final var result = new ArrayList<MatchedSamples>(validMatches.size());
@@ -1107,7 +1114,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         try {
             return EuclideanReconstruction.createCamera(camera,
                     new MetricTransformation3D(currentScale).transformAndReturnNew(camera.getCamera()),
-                    currentScale * currentScale);
+                    currentScale);
         } catch (final AlgebraException e) {
             throw new IllegalStateException(e);
         }
@@ -1127,11 +1134,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
         try {
             final var transformation = new MetricTransformation3D(currentScale);
-            final var sqrScale = currentScale * currentScale;
             final var result = new ArrayList<ReconstructedPoint3D>(points.size());
             for (final var point : points) {
                 result.add(point != null
-                        ? EuclideanReconstruction.createPoints(List.of(point), transformation, sqrScale).getFirst()
+                        ? EuclideanReconstruction.createPoints(List.of(point), transformation, currentScale).getFirst()
                         : null);
             }
             return result;

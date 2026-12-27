@@ -172,6 +172,15 @@ class KnownBaselineSparseReconstructorConfigurationTest {
     /** Value of the baseline of the serialized configuration. */
     private static final double SERIALIZED_BASELINE = 0.5;
 
+    /** Value of the baseline standard deviation of the serialized configuration. */
+    private static final double SERIALIZED_BASELINE_STANDARD_DEVIATION = 0.01;
+
+    /** Value assigned to the baseline standard deviation by its setter test. */
+    private static final double NEW_BASELINE_STANDARD_DEVIATION = 0.02;
+
+    /** Negative baseline standard deviation, which is rejected. */
+    private static final double NEGATIVE_BASELINE_STANDARD_DEVIATION = -1.0;
+
     /** Verifies the values set by the constructor without arguments. */
     @Test
     void constructor_whenNoArguments_setsDefaultValues() {
@@ -1463,6 +1472,44 @@ class KnownBaselineSparseReconstructorConfigurationTest {
         assertFalse(cfg.areAdditionalCamerasRefined());
     }
 
+    /** Verifies the default value returned by {@code isPointsCovarianceKept}. */
+    @Test
+    void isPointsCovarianceKept_whenDefault_returnsDefaultValue() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertEquals(KnownBaselineSparseReconstructorConfiguration.DEFAULT_KEEP_COVARIANCE_POINTS,
+                cfg.isPointsCovarianceKept());
+    }
+
+    /** Verifies that {@code setPointsCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setPointsCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertSame(cfg, cfg.setPointsCovarianceKept(false));
+
+        assertFalse(cfg.isPointsCovarianceKept());
+    }
+
+    /** Verifies the default value returned by {@code isInitialCamerasCovarianceKept}. */
+    @Test
+    void isInitialCamerasCovarianceKept_whenDefault_returnsDefaultValue() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertEquals(KnownBaselineSparseReconstructorConfiguration.DEFAULT_KEEP_COVARIANCE_INITIAL_CAMERAS,
+                cfg.isInitialCamerasCovarianceKept());
+    }
+
+    /** Verifies that {@code setInitialCamerasCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setInitialCamerasCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertSame(cfg, cfg.setInitialCamerasCovarianceKept(false));
+
+        assertFalse(cfg.isInitialCamerasCovarianceKept());
+    }
+
     /** Verifies the default value returned by {@code isAdditionalCamerasCovarianceKept}. */
     @Test
     void isAdditionalCamerasCovarianceKept_whenDefault_returnsDefaultValue() {
@@ -2016,6 +2063,70 @@ class KnownBaselineSparseReconstructorConfigurationTest {
         assertEquals(2.0, cfg.getBaseline(), 0.0);
     }
 
+    /** Verifies the default value returned by {@code getBaselineStandardDeviation}. */
+    @Test
+    void getBaselineStandardDeviation_whenDefault_returnsDefaultValue() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertEquals(KnownBaselineSparseReconstructorConfiguration.DEFAULT_BASELINE_STANDARD_DEVIATION,
+                cfg.getBaselineStandardDeviation(), 0.0);
+    }
+
+    /** Verifies that {@code setBaselineStandardDeviation} returns the same instance and updates the value. */
+    @Test
+    void setBaselineStandardDeviation_whenValid_updatesValue() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertSame(cfg, cfg.setBaselineStandardDeviation(NEW_BASELINE_STANDARD_DEVIATION));
+
+        assertEquals(NEW_BASELINE_STANDARD_DEVIATION, cfg.getBaselineStandardDeviation(), 0.0);
+    }
+
+    /** Verifies that {@code setBaselineStandardDeviation} rejects a negative value. */
+    @Test
+    void setBaselineStandardDeviation_whenNegative_throwsIllegalArgumentException() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> cfg.setBaselineStandardDeviation(NEGATIVE_BASELINE_STANDARD_DEVIATION));
+
+        assertEquals(KnownBaselineSparseReconstructorConfiguration.DEFAULT_BASELINE_STANDARD_DEVIATION,
+                cfg.getBaselineStandardDeviation(), 0.0);
+    }
+
+    /** Verifies that {@code setBaselineStandardDeviation} rejects NaN. */
+    @Test
+    void setBaselineStandardDeviation_whenNaN_throwsIllegalArgumentException() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertThrows(IllegalArgumentException.class, () -> cfg.setBaselineStandardDeviation(Double.NaN));
+
+        assertEquals(KnownBaselineSparseReconstructorConfiguration.DEFAULT_BASELINE_STANDARD_DEVIATION,
+                cfg.getBaselineStandardDeviation(), 0.0);
+    }
+
+    /** Verifies that {@code setBaselineStandardDeviation} rejects positive infinity. */
+    @Test
+    void setBaselineStandardDeviation_whenPositiveInfinity_throwsIllegalArgumentException() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertThrows(IllegalArgumentException.class, () -> cfg.setBaselineStandardDeviation(Double.POSITIVE_INFINITY));
+
+        assertEquals(KnownBaselineSparseReconstructorConfiguration.DEFAULT_BASELINE_STANDARD_DEVIATION,
+                cfg.getBaselineStandardDeviation(), 0.0);
+    }
+
+    /** Verifies that {@code setBaselineStandardDeviation} rejects negative infinity. */
+    @Test
+    void setBaselineStandardDeviation_whenNegativeInfinity_throwsIllegalArgumentException() {
+        final var cfg = new KnownBaselineSparseReconstructorConfiguration();
+
+        assertThrows(IllegalArgumentException.class, () -> cfg.setBaselineStandardDeviation(Double.NEGATIVE_INFINITY));
+
+        assertEquals(KnownBaselineSparseReconstructorConfiguration.DEFAULT_BASELINE_STANDARD_DEVIATION,
+                cfg.getBaselineStandardDeviation(), 0.0);
+    }
+
     /** Verifies that local adjustments are disabled by default. */
     @Test
     void isLocalAdjustmentEnabled_whenDefault_returnsFalse() {
@@ -2148,6 +2259,8 @@ class KnownBaselineSparseReconstructorConfigurationTest {
         cfg1.setAdditionalCamerasPlanarThreshold(SERIALIZED_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD);
         cfg1.setAdditionalCamerasRefined(false);
         cfg1.setAdditionalCamerasCovarianceKept(false);
+        cfg1.setPointsCovarianceKept(false);
+        cfg1.setInitialCamerasCovarianceKept(false);
         cfg1.setAdditionalCamerasUseFastRefinement(false);
         cfg1.setAdditionalCamerasConfidence(SERIALIZED_ADDITIONAL_CAMERAS_CONFIDENCE);
         cfg1.setAdditionalCamerasMaxIterations(SERIALIZED_ADDITIONAL_CAMERAS_MAX_ITERATIONS);
@@ -2171,6 +2284,7 @@ class KnownBaselineSparseReconstructorConfigurationTest {
         cfg1.setPointTriangulatorMaxIterations(SERIALIZED_POINT_TRIANGULATOR_MAX_ITERATIONS);
         cfg1.setPointTriangulatorThreshold(SERIALIZED_POINT_TRIANGULATOR_THRESHOLD);
         cfg1.setBaseline(SERIALIZED_BASELINE);
+        cfg1.setBaselineStandardDeviation(SERIALIZED_BASELINE_STANDARD_DEVIATION);
         cfg1.setLocalAdjustmentEnabled(true);
         cfg1.setLocalAdjustmentViews(SERIALIZED_LOCAL_ADJUSTMENT_VIEWS);
         cfg1.setFinalAdjustmentEnabled(true);
@@ -2223,6 +2337,8 @@ class KnownBaselineSparseReconstructorConfigurationTest {
         assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD, cfg1.getAdditionalCamerasPlanarThreshold(), 0.0);
         assertFalse(cfg1.areAdditionalCamerasRefined());
         assertFalse(cfg1.isAdditionalCamerasCovarianceKept());
+        assertFalse(cfg1.isPointsCovarianceKept());
+        assertFalse(cfg1.isInitialCamerasCovarianceKept());
         assertFalse(cfg1.getAdditionalCamerasUseFastRefinement());
         assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_CONFIDENCE, cfg1.getAdditionalCamerasConfidence(), 0.0);
         assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_MAX_ITERATIONS, cfg1.getAdditionalCamerasMaxIterations());
@@ -2247,6 +2363,7 @@ class KnownBaselineSparseReconstructorConfigurationTest {
         assertEquals(SERIALIZED_POINT_TRIANGULATOR_MAX_ITERATIONS, cfg1.getPointTriangulatorMaxIterations());
         assertEquals(SERIALIZED_POINT_TRIANGULATOR_THRESHOLD, cfg1.getPointTriangulatorThreshold(), 0.0);
         assertEquals(SERIALIZED_BASELINE, cfg1.getBaseline(), 0.0);
+        assertEquals(SERIALIZED_BASELINE_STANDARD_DEVIATION, cfg1.getBaselineStandardDeviation(), 0.0);
 
         // serialize and deserialize
         final var bytes = SerializationHelper.serialize(cfg1);
@@ -2310,6 +2427,8 @@ class KnownBaselineSparseReconstructorConfigurationTest {
         assertEquals(cfg1.getAdditionalCamerasPlanarThreshold(), cfg2.getAdditionalCamerasPlanarThreshold(), 0.0);
         assertEquals(cfg1.areAdditionalCamerasRefined(), cfg2.areAdditionalCamerasRefined());
         assertEquals(cfg1.isAdditionalCamerasCovarianceKept(), cfg2.isAdditionalCamerasCovarianceKept());
+        assertEquals(cfg1.isPointsCovarianceKept(), cfg2.isPointsCovarianceKept());
+        assertEquals(cfg1.isInitialCamerasCovarianceKept(), cfg2.isInitialCamerasCovarianceKept());
         assertEquals(cfg1.getAdditionalCamerasUseFastRefinement(), cfg2.getAdditionalCamerasUseFastRefinement());
         assertEquals(cfg1.getAdditionalCamerasConfidence(), cfg2.getAdditionalCamerasConfidence(), 0.0);
         assertEquals(cfg1.getAdditionalCamerasMaxIterations(), cfg2.getAdditionalCamerasMaxIterations());
@@ -2344,6 +2463,7 @@ class KnownBaselineSparseReconstructorConfigurationTest {
         assertEquals(cfg1.getPointTriangulatorMaxIterations(), cfg2.getPointTriangulatorMaxIterations());
         assertEquals(cfg1.getPointTriangulatorThreshold(), cfg2.getPointTriangulatorThreshold(), 0.0);
         assertEquals(cfg1.getBaseline(), cfg2.getBaseline(), 0.0);
+        assertEquals(cfg1.getBaselineStandardDeviation(), cfg2.getBaselineStandardDeviation(), 0.0);
         assertTrue(cfg2.isLocalAdjustmentEnabled());
         assertEquals(SERIALIZED_LOCAL_ADJUSTMENT_VIEWS, cfg2.getLocalAdjustmentViews());
         assertTrue(cfg2.isFinalAdjustmentEnabled());

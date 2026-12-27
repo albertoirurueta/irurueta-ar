@@ -6,6 +6,25 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ `SparseReconstructor` and `KnownBaselineSparseReconstructor` give every inlier point and every camera a
+  xref:sfm/uncertainty.adoc[covariance], with or without bundle adjustment, with new settings
+  `pointsCovarianceKept` and `initialCamerasCovarianceKept`, and accept the standard deviation of the baseline
+  (`setBaselineStandardDeviation`, reported by `getRelativeScaleError()`)
+  (https://github.com/albertoirurueta/irurueta-ar/issues/88[#88]).
+* 💥 *Breaking:* additional cameras have the covariance layout of bundle adjustment (6 x 6 or 11 x 11) instead of the
+  one of their robust estimator; with `covariancesKept`, adjustments with fixed intrinsic parameters give 6 x 6
+  matrices that replace the 11 x 11 ones of UPnP cameras and of the second camera of the first pair
+  (https://github.com/albertoirurueta/irurueta-ar/issues/88[#88]).
+* 💥 *Breaking:* with refinement enabled, UPnP, DLT and suggested-value cameras are now fitted to their inlier samples,
+  so they differ from earlier versions. With refinement disabled, the robust estimator is no longer asked for its
+  covariance, which also refined the camera, so unrefined cameras can differ too
+  (https://github.com/albertoirurueta/irurueta-ar/issues/88[#88]).
+* 💥 *Breaking:* when a scale is applied, camera covariances are no longer multiplied by the squared scale as a whole:
+  only the centre block is, the blocks that relate it to the rest are multiplied by the scale, and rotation and intrinsic
+  blocks do not change (https://github.com/albertoirurueta/irurueta-ar/issues/88[#88]).
+* 🐛 The single point triangulators only used the vertical coordinate of the sample of the last view. They now use both
+  coordinates of every view, and the sequence re-constructors use all inlier samples, so reconstructed points differ from
+  those of earlier versions (https://github.com/albertoirurueta/irurueta-ar/issues/88[#88]).
 * 🐛 The first pair of cameras of the re-constructors is now as accurate as its fundamental matrix: the relative pose
   obtained from the essential matrix is refined, as are the cameras estimated with EPnP and the triangulated points of
   the sequence re-constructors. The samples of the first pair are now marked as outliers by their reprojection errors,

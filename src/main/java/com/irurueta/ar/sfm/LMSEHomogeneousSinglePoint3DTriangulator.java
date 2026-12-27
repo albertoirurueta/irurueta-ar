@@ -141,7 +141,7 @@ public class LMSEHomogeneousSinglePoint3DTriangulator extends LMSESinglePoint3DT
 
                 row = TriangulationEquations.addHomogeneousEquations(a, row, point, camera);
 
-                if (!isLMSESolutionAllowed() && i == MIN_REQUIRED_VIEWS) {
+                if (!isLMSESolutionAllowed() && i + 1 == MIN_REQUIRED_VIEWS) {
                     break;
                 }
             }

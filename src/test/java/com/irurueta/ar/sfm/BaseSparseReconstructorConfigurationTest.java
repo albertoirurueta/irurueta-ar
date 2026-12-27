@@ -97,6 +97,10 @@ class BaseSparseReconstructorConfigurationTest {
                 configuration.areAdditionalCamerasRefined());
         assertEquals(BaseSparseReconstructorConfiguration.DEFAULT_KEEP_COVARIANCE_ADDITIONAL_CAMERAS,
                 configuration.isAdditionalCamerasCovarianceKept());
+        assertEquals(BaseSparseReconstructorConfiguration.DEFAULT_KEEP_COVARIANCE_POINTS,
+                configuration.isPointsCovarianceKept());
+        assertEquals(BaseSparseReconstructorConfiguration.DEFAULT_KEEP_COVARIANCE_INITIAL_CAMERAS,
+                configuration.isInitialCamerasCovarianceKept());
         assertEquals(BaseSparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_USE_FAST_REFINEMENT,
                 configuration.getAdditionalCamerasUseFastRefinement());
         assertEquals(BaseSparseReconstructorConfiguration.DEFAULT_ADDITIONAL_CAMERAS_CONFIDENCE,
@@ -176,6 +180,8 @@ class BaseSparseReconstructorConfigurationTest {
         assertSame(configuration, configuration.setAdditionalCamerasPlanarThreshold(NEW_VALUE));
         assertSame(configuration, configuration.setAdditionalCamerasRefined(true));
         assertSame(configuration, configuration.setAdditionalCamerasCovarianceKept(true));
+        assertSame(configuration, configuration.setPointsCovarianceKept(true));
+        assertSame(configuration, configuration.setInitialCamerasCovarianceKept(true));
         assertSame(configuration, configuration.setAdditionalCamerasUseFastRefinement(true));
         assertSame(configuration, configuration.setAdditionalCamerasConfidence(NEW_VALUE));
         assertSame(configuration, configuration.setAdditionalCamerasMaxIterations(NEW_ITERATIONS));
@@ -261,6 +267,30 @@ class BaseSparseReconstructorConfigurationTest {
         configuration.setFinalAdjustmentEnabled(true);
 
         assertTrue(configuration.isFinalAdjustmentEnabled());
+    }
+
+    /**
+     * Checks that the points covariance can be discarded.
+     */
+    @Test
+    void setPointsCovarianceKept_whenFalse_updatesValue() {
+        final var configuration = createConfiguration();
+
+        configuration.setPointsCovarianceKept(false);
+
+        assertFalse(configuration.isPointsCovarianceKept());
+    }
+
+    /**
+     * Checks that the initial cameras covariance can be discarded.
+     */
+    @Test
+    void setInitialCamerasCovarianceKept_whenFalse_updatesValue() {
+        final var configuration = createConfiguration();
+
+        configuration.setInitialCamerasCovarianceKept(false);
+
+        assertFalse(configuration.isInitialCamerasCovarianceKept());
     }
 
     /**

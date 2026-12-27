@@ -20,6 +20,7 @@ import com.irurueta.geometry.estimators.LockedException;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -35,6 +36,11 @@ import java.util.stream.Stream;
  * <p>
  * Adjustments only use the inlier samples of inlier points. After an adjustment, points and samples are marked again, so
  * that a sample can be recovered.
+ * <p>
+ * The covariances given by the adjuster replace those of the cameras and points taking part, also of those whose values
+ * do not change. A camera or point that changes and gets none from the adjuster, and a point whose marks change without
+ * getting one, has its covariance computed again by the reconstruction, so that no older one is kept for it. The settings
+ * of the re-constructor say which covariances are stored.
  * <p>
  * The configuration of the adjuster is used to build the one of each adjustment, and it is restored afterwards. The held
  * views and points of the adjuster configuration are replaced, since other references could change the scale of the
@@ -199,11 +205,25 @@ final class ReconstructionAdjustment {
             return Changes.NONE;
         }
 
-        final var changedViewIds = storeCameras(result.getCameras(), viewIds, configuration.getHeldViewIds());
-        final var changedPointIds = new LinkedHashSet<>(storePoints(result.getPoints(), pointIds));
-        changedPointIds.addAll(reconstruction.reclassify(viewIds.stream()
+        final var viewIdsToCompute = new ArrayList<Integer>();
+        final var changedViewIds = storeCameras(
+                result.getCameras(), viewIds, configuration.getHeldViewIds(), viewIdsToCompute);
+        final var givenPointIds = new HashSet<String>();
+        final var pointIdsToCompute = new LinkedHashSet<String>();
+        final var changedPointIds = new LinkedHashSet<>(
+                storePoints(result.getPoints(), pointIds, givenPointIds, pointIdsToCompute));
+        // the covariance of a point depends on how its coordinates were obtained
+        reconstruction.markAdjusted(changedPointIds);
+
+        final var reclassified = reconstruction.reclassify(viewIds.stream()
                 .filter(viewId -> !configuration.getHeldViewIds().contains(viewId))
-                .toList()));
+                .toList());
+        changedPointIds.addAll(reclassified);
+
+        // covariances are computed once cameras, points and marks are stored
+        reclassified.stream().filter(pointId -> !givenPointIds.contains(pointId)).forEach(pointIdsToCompute::add);
+        reconstruction.updatePointCovariances(pointIdsToCompute);
+        reconstruction.updateCameraCovariances(viewIdsToCompute, configuration);
         return new Changes(changedViewIds, List.copyOf(changedPointIds), false);
     }
 
@@ -234,16 +254,20 @@ final class ReconstructionAdjustment {
     }
 
     /**
-     * Stores the cameras that have changed.
+     * Stores the cameras that have changed, and the covariances of all the ones that are not held. A changed camera
+     * without a covariance in the result gets a null one, and an unchanged one keeps its previous one. It is always null
+     * when the settings of the re-constructor do not keep it.
      *
-     * @param cameras adjusted cameras, in the order of the view ids.
-     * @param viewIds ids of the views taking part.
-     * @param held    ids of the held views, whose cameras are never stored.
+     * @param cameras   adjusted cameras, in the order of the view ids.
+     * @param viewIds   ids of the views taking part.
+     * @param held      ids of the held views, whose cameras are never stored.
+     * @param toCompute receives the ids of the views whose covariance has to be computed again.
      * @return ids of the views whose camera has changed.
      * @throws ReconstructionStorageException if the storage fails.
      */
     private List<Integer> storeCameras(
-            final List<EstimatedCamera> cameras, final List<Integer> viewIds, final Set<Integer> held) {
+            final List<EstimatedCamera> cameras, final List<Integer> viewIds, final Set<Integer> held,
+            final List<Integer> toCompute) {
         final var storage = reconstruction.getStorage();
         final var changed = new ArrayList<Integer>();
         for (var i = 0; i < viewIds.size(); i++) {
@@ -254,15 +278,28 @@ final class ReconstructionAdjustment {
 
             final var previous = storage.getCamera(viewId);
             final var adjusted = cameras.get(i);
-            if (!adjusted.getCamera().getInternalMatrix().equals(previous.getCamera().getInternalMatrix())) {
+            final var moved =
+                    !adjusted.getCamera().getInternalMatrix().equals(previous.getCamera().getInternalMatrix());
+            final var kept = reconstruction.isCameraCovarianceKept(viewId);
+            var covariance = kept ? adjusted.getCovariance() : null;
+            if (kept && covariance == null) {
+                if (moved) {
+                    toCompute.add(viewId);
+                } else {
+                    covariance = previous.getCovariance();
+                }
+            }
+
+            if (moved || !Objects.equals(covariance, previous.getCovariance())) {
                 final var camera = new EstimatedCamera();
                 camera.setId(previous.getId());
                 camera.setViewId(viewId);
-                camera.setCamera(adjusted.getCamera());
+                camera.setCamera(moved ? adjusted.getCamera() : previous.getCamera());
                 camera.setQualityScore(previous.getQualityScore());
-                camera.setCovariance(adjusted.getCovariance() != null
-                        ? adjusted.getCovariance() : previous.getCovariance());
+                camera.setCovariance(covariance);
                 storage.putCamera(camera);
+            }
+            if (moved) {
                 changed.add(viewId);
             }
         }
@@ -270,15 +307,22 @@ final class ReconstructionAdjustment {
     }
 
     /**
-     * Stores the points that have changed.
+     * Stores the points that have changed, and the covariances of all the ones taking part. A changed point without a
+     * covariance in the result gets a null one, and an unchanged one keeps its previous one. It is always null when the
+     * settings of the re-constructor do not keep it.
      *
-     * @param points   adjusted points, in the order of the point ids.
-     * @param pointIds ids of the points taking part.
-     * @return ids of the points that have changed.
+     * @param points    adjusted points, in the order of the point ids.
+     * @param pointIds  ids of the points taking part.
+     * @param given     receives the ids of the points that get the covariance of the result.
+     * @param toCompute receives the ids of the points whose covariance has to be computed again.
+     * @return ids of the points whose coordinates have changed.
      * @throws ReconstructionStorageException if the storage fails.
      */
-    private List<String> storePoints(final List<ReconstructedPoint3D> points, final List<String> pointIds) {
+    private List<String> storePoints(
+            final List<ReconstructedPoint3D> points, final List<String> pointIds, final Set<String> given,
+            final Set<String> toCompute) {
         final var storage = reconstruction.getStorage();
+        final var kept = reconstruction.isPointsCovarianceKept();
         final var changed = new ArrayList<String>();
         var start = 0;
         for (final var block : blocks(pointIds).toList()) {
@@ -287,14 +331,27 @@ final class ReconstructionAdjustment {
             for (var i = 0; i < previousPoints.size(); i++) {
                 final var previous = previousPoints.get(i);
                 final var adjusted = points.get(start + i);
-                if (!Arrays.equals(coordinates(previous.getPoint()), coordinates(adjusted.getPoint()))) {
-                    final var point = SparseReconstruction.copy(previous);
-                    point.setPoint(adjusted.getPoint());
-                    if (adjusted.getCovariance() != null) {
-                        point.setCovariance(adjusted.getCovariance());
+                final var moved =
+                        !Arrays.equals(coordinates(previous.getPoint()), coordinates(adjusted.getPoint()));
+                var covariance = kept ? adjusted.getCovariance() : null;
+                if (covariance != null) {
+                    given.add(previous.getId());
+                } else if (kept) {
+                    if (moved) {
+                        toCompute.add(previous.getId());
+                    } else {
+                        covariance = previous.getCovariance();
                     }
+                }
+
+                if (moved || !Objects.equals(covariance, previous.getCovariance())) {
+                    final var point = SparseReconstruction.copy(previous);
+                    if (moved) {
+                        point.setPoint(adjusted.getPoint());
+                        changed.add(point.getId());
+                    }
+                    point.setCovariance(covariance);
                     updated.add(point);
-                    changed.add(point.getId());
                 }
             }
             if (!updated.isEmpty()) {
