@@ -86,15 +86,13 @@ final class AdditionalCameraEstimation {
      * Estimates a camera with a robust estimator of the method set in the configuration: EPnP when enabled, otherwise
      * UPnP when enabled, and otherwise DLT.
      * The camera estimated with EPnP is also refined, keeping its intrinsic parameters, when the refinement of
-     * additional cameras is enabled in the configuration and no value is suggested. In that case, when most of the
-     * points are behind the camera estimated with EPnP, which makes it wrong, the refinement starts instead at the
-     * pose estimated with DLT, if that one has most of the points in front of it.
+     * additional cameras is enabled in the configuration and no value is suggested.
      * <p>
      * The covariance always describes the returned camera. When the camera of the robust estimator is returned as it
-     * is, the covariance is the one of that estimator. When the camera has been refined or comes from the DLT pose, and
-     * the configuration keeps the covariance of additional cameras, it is the 6 x 6 covariance of the pose that the
-     * adjustment gives, with the order described in {@link BundleAdjusterResult}: 3 rotation increments followed by the
-     * 3 coordinates of the camera centre. It is null when that covariance cannot be computed.
+     * is, the covariance is the one of that estimator. When the camera has been refined, and the configuration keeps
+     * the covariance of additional cameras, it is the 6 x 6 covariance of the pose that the adjustment gives, with the
+     * order described in {@link BundleAdjusterResult}: 3 rotation increments followed by the 3 coordinates of the
+     * camera centre. It is null when that covariance cannot be computed.
      *
      * @param configuration       configuration of the re-constructor.
      * @param points3D            reconstructed 3D points.
@@ -131,13 +129,7 @@ final class AdditionalCameraEstimation {
                 return new Result(camera, cameraEstimator.getCovariance());
             }
 
-            // refinement cannot move a camera that has the points behind it to the right pose, so another start is
-            // needed. This works around https://github.com/albertoirurueta/irurueta-geometry/issues/166, and can be
-            // removed once the robust EPnP estimator no longer returns such cameras.
-            final var alternative = isMostlyInFront(camera, points3D) ? null
-                    : estimateWithDLT(configuration, points3D, points2D, qualityScores, intrinsicParameters);
-            final var refined = refine(configuration, alternative != null ? alternative : camera, points3D,
-                    points2D);
+            final var refined = refine(configuration, camera, points3D, points2D);
 
             // the covariance of the estimator only describes its own camera
             if (refined == camera) {
@@ -224,57 +216,6 @@ final class AdditionalCameraEstimation {
                 && !configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled()
                 && !configuration.isAdditionalCamerasSuggestAspectRatioEnabled()
                 && !configuration.isAdditionalCamerasSuggestPrincipalPointEnabled();
-    }
-
-    /**
-     * Indicates whether more than half of the points are in front of a camera.
-     *
-     * @param camera   camera.
-     * @param points3D points.
-     * @return true if most points are in front of the camera, false otherwise or if it cannot be determined.
-     */
-    private static boolean isMostlyInFront(final PinholeCamera camera, final List<Point3D> points3D) {
-        var inFront = 0;
-        try {
-            for (final var point : points3D) {
-                if (camera.isPointInFrontOfCamera(point)) {
-                    inFront++;
-                }
-            }
-        } catch (final CameraException e) {
-            return false;
-        }
-        return 2 * inFront > points3D.size();
-    }
-
-    /**
-     * Estimates the pose of a camera with a robust DLT estimator and combines it with the known intrinsic parameters.
-     *
-     * @param configuration       configuration of the re-constructor.
-     * @param points3D            reconstructed 3D points.
-     * @param points2D            points of the view matching the 3D points, in the same order.
-     * @param qualityScores       quality score of each correspondence, only required by PROSAC and PROMedS.
-     * @param intrinsicParameters intrinsic parameters of the camera.
-     * @return the camera, or null if it cannot be estimated or most points are not in front of it.
-     */
-    private static PinholeCamera estimateWithDLT(
-            final BaseSparseReconstructorConfiguration<?> configuration, final List<Point3D> points3D,
-            final List<Point2D> points2D, final double[] qualityScores,
-            final PinholeCameraIntrinsicParameters intrinsicParameters) {
-        try {
-            final var estimator = createDLTEstimator(configuration, points3D, points2D, qualityScores);
-            configureCameraEstimatorSuggestions(configuration, estimator);
-
-            final var camera = estimator.estimate();
-            camera.decompose();
-            final var result = new PinholeCamera(intrinsicParameters, camera.getCameraRotation(),
-                    camera.getCameraCenter());
-            return isFinite(result) && isMostlyInFront(result, points3D) ? result : null;
-
-        } catch (final LockedException | NotReadyException | RobustEstimatorException | CameraException
-                       | NotAvailableException | RuntimeException e) {
-            return null;
-        }
     }
 
     /**

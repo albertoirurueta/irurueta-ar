@@ -95,7 +95,7 @@ mvn checkstyle:checkstyle@checkstyle-test
 
 Changes should not make these worse:
 
-- Tests: 4304 run, 0 failures, 3 skipped (the opt-in benchmark).
+- Tests: 4302 run, 0 failures, 3 skipped (the opt-in benchmark).
 - Coverage: line 95.829% (12842/13401), branch 90.897% (4134/4548), the lowest of three runs of the same code (the
   highest gave 95.985% and 91.073%). Randomised tests make it vary by a few tenths of a point between runs.
 - Checkstyle (main and test), PMD, CPD and SpotBugs: 0 findings.

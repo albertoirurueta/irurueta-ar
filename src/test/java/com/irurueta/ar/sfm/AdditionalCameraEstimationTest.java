@@ -21,7 +21,6 @@ import com.irurueta.ar.epipolar.EpipolarException;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.InhomogeneousPoint2D;
-import com.irurueta.geometry.MatrixRotation3D;
 import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
@@ -46,14 +45,7 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.when;
 
 /**
  * Tests for {@link AdditionalCameraEstimation}.
@@ -109,11 +101,6 @@ class AdditionalCameraEstimationTest {
      * Maximum difference of an intrinsic parameter that has not changed.
      */
     private static final double INTRINSICS_ERROR = 1e-6;
-
-    /**
-     * Number of correspondences that are enough to estimate a camera with EPnP but not with DLT.
-     */
-    private static final int TOO_FEW_DLT_CORRESPONDENCES = 5;
 
     /**
      * Number of parameters of the pose of a camera, which is the size of its covariance.
@@ -379,46 +366,6 @@ class AdditionalCameraEstimationTest {
     }
 
     /**
-     * When the EPnP camera has the points behind it, the refinement starts at the DLT pose, keeping the intrinsic
-     * parameters.
-     *
-     * @throws Exception if the camera cannot be created or decomposed.
-     */
-    @Test
-    void estimate_whenPointsAreBehindEPnPCamera_startsFromDLTPose() throws Exception {
-        final var points3D = points3D();
-        final var points2D = noisyPoints2D();
-
-        final var result = estimateWithMockedEPnP(cameraFacingAway(), points3D, points2D);
-
-        assertPoseCovariance(result.covariance());
-        final var camera = result.camera();
-        final var exact = points2D();
-        for (var i = 0; i < points3D.size(); i++) {
-            assertTrue(camera.isPointInFrontOfCamera(points3D.get(i)));
-            assertEquals(0.0, camera.project(points3D.get(i)).distanceTo(exact.get(i)), MAXIMUM_REFINED_ERROR);
-        }
-        camera.decompose();
-        assertEquals(SCENE.getIntrinsics().getHorizontalFocalLength(),
-                camera.getIntrinsicParameters().getHorizontalFocalLength(), INTRINSICS_ERROR);
-    }
-
-    /**
-     * When the EPnP camera has the points behind it and DLT cannot estimate a camera, the EPnP one is kept.
-     *
-     * @throws Exception if the camera cannot be created.
-     */
-    @Test
-    void estimate_whenPointsAreBehindEPnPCameraAndDLTFails_keepsEPnPCamera() throws Exception {
-        final var away = cameraFacingAway();
-
-        final var result = estimateWithMockedEPnP(away, points3D().subList(0, TOO_FEW_DLT_CORRESPONDENCES),
-                noisyPoints2D().subList(0, TOO_FEW_DLT_CORRESPONDENCES));
-
-        assertSame(away, result.camera());
-    }
-
-    /**
      * The intrinsic parameters estimated with the Dual Image of Absolute Conic have the configured principal point
      * and aspect ratio.
      *
@@ -586,53 +533,6 @@ class AdditionalCameraEstimationTest {
         estimator.setSeed(configuration.getSeed());
         estimator.setSuggestedSkewnessValue(configuration.getAdditionalCamerasSuggestedSkewnessValue());
         return estimator;
-    }
-
-    /**
-     * Creates the camera of the view turned half a turn around its vertical axis, so that the points are behind it.
-     *
-     * @return the camera.
-     * @throws Exception if the camera of the scene cannot be decomposed.
-     */
-    private static PinholeCamera cameraFacingAway() throws Exception {
-        final var camera = new PinholeCamera(SCENE.getTrueCameras().get(VIEW).getInternalMatrix());
-        camera.decompose();
-        final var halfTurn = Matrix.diagonal(new double[]{-1.0, 1.0, -1.0});
-        final var rotation = halfTurn.multiplyAndReturnNew(camera.getCameraRotation().asInhomogeneousMatrix());
-
-        return new PinholeCamera(SCENE.getIntrinsics(), new MatrixRotation3D(rotation), camera.getCameraCenter());
-    }
-
-    /**
-     * Estimates the camera of the view with an EPnP estimator that gives a fixed camera.
-     *
-     * @param camera   camera given by the EPnP estimator.
-     * @param points3D 3D points.
-     * @param points2D observed projections.
-     * @return result of the estimation.
-     * @throws LockedException          if the estimator is locked.
-     * @throws NotReadyException        if the estimator is not ready.
-     * @throws RobustEstimatorException if the camera cannot be estimated.
-     */
-    private static AdditionalCameraEstimation.Result estimateWithMockedEPnP(
-            final PinholeCamera camera, final List<Point3D> points3D, final List<Point2D> points2D)
-            throws LockedException, NotReadyException, RobustEstimatorException {
-        final var estimator = mock(RANSACEPnPPointCorrespondencePinholeCameraRobustEstimator.class);
-        when(estimator.estimate()).thenReturn(camera);
-
-        try (final var factory = mockStatic(EPnPPointCorrespondencePinholeCameraRobustEstimator.class)) {
-            factory.when(() -> EPnPPointCorrespondencePinholeCameraRobustEstimator.create(
-                    any(PinholeCameraIntrinsicParameters.class), eq(points3D), eq(points2D), (double[]) isNull(),
-                    eq(RobustEstimatorMethod.RANSAC)))
-                    .thenReturn(estimator);
-
-            final var result = AdditionalCameraEstimation.estimate(
-                    configuration(RobustEstimatorMethod.RANSAC, true, false), points3D, points2D, null,
-                    SCENE.getIntrinsics());
-
-            assertNotNull(result);
-            return result;
-        }
     }
 
     /**
