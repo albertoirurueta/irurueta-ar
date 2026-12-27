@@ -41,6 +41,16 @@ final class PointEstimation {
     private static final int MIN_INLIER_SAMPLES = 2;
 
     /**
+     * Minimum number of inlier samples needed to fit a point again to them.
+     */
+    private static final int MIN_REFIT_SAMPLES = 3;
+
+    /**
+     * Maximum number of times that a point is fitted again to its inlier samples.
+     */
+    private static final int MAX_REFITS = 3;
+
+    /**
      * Configuration of the re-constructor.
      */
     private final BaseSparseReconstructorConfiguration<?> configuration;
@@ -63,6 +73,12 @@ final class PointEstimation {
      * inliers when there are 2 or more of them. A robust method uses all samples, so that a sample marked as outlier
      * can be recovered.
      *
+     * <p>
+     * A robust method returns the solution of a minimal subset of samples, so the point is then fitted again with the
+     * non-robust triangulator to the samples within the point triangulator threshold, up to 3 times while the number of
+     * these inlier samples does not decrease. The robust solution is kept when it has fewer than 3 inlier samples, or
+     * when the point cannot be fitted to them.
+     *
      * @param samples samples of the point.
      * @param cameras camera of each sample.
      * @return the triangulated point, or null if there are fewer than 2 samples, the triangulation fails or its
@@ -78,7 +94,7 @@ final class PointEstimation {
             if (method != null) {
                 final var points = samples.stream().map(Sample2D::getPoint).toList();
                 final var point = triangulateRobust(method, samples, points, cameras);
-                return isFinite(point) ? point : null;
+                return isFinite(point) ? refit(point, samples, cameras) : null;
             }
 
             final var inliers = IntStream.range(0, samples.size())
@@ -110,11 +126,10 @@ final class PointEstimation {
      * outlier samples included.
      */
     boolean classify(final Point3D point, final List<Sample2D> samples, final List<PinholeCamera> cameras) {
-        final var threshold = configuration.getPointTriangulatorThreshold();
         var inliers = 0;
         for (var i = 0; i < samples.size(); i++) {
             final var sample = samples.get(i);
-            final var inlier = cameras.get(i).project(point).distanceTo(sample.getPoint()) <= threshold;
+            final var inlier = isInlier(point, sample, cameras.get(i));
             sample.setInlier(inlier);
             if (inlier) {
                 inliers++;
@@ -162,6 +177,73 @@ final class PointEstimation {
         }
 
         return triangulator.triangulate();
+    }
+
+    /**
+     * Fits a point again to its inlier samples with the non-robust triangulator.
+     *
+     * @param point   point found by a robust method.
+     * @param samples samples of the point.
+     * @param cameras camera of each sample.
+     * @return the point fitted to its inlier samples, or the given one if it cannot be improved.
+     */
+    private Point3D refit(final Point3D point, final List<Sample2D> samples, final List<PinholeCamera> cameras) {
+        var best = point;
+        try {
+            var inliers = inlierIndices(best, samples, cameras);
+            for (var i = 0; i < MAX_REFITS && inliers.size() >= MIN_REFIT_SAMPLES; i++) {
+                final var candidate = triangulateNonRobust(
+                        inliers.stream().map(j -> samples.get(j).getPoint()).toList(),
+                        inliers.stream().map(cameras::get).toList());
+                if (!isFinite(candidate)) {
+                    break;
+                }
+
+                final var candidateInliers = inlierIndices(candidate, samples, cameras);
+                if (candidateInliers.size() < inliers.size()) {
+                    break;
+                }
+
+                best = candidate;
+                inliers = candidateInliers;
+            }
+        } catch (final LockedException | NotReadyException | Point3DTriangulationException | RuntimeException e) {
+            // the best point found so far is kept
+            return best;
+        }
+
+        return best;
+    }
+
+    /**
+     * Gets the positions of the samples that are inliers of a point.
+     *
+     * @param point   point.
+     * @param samples samples of the point.
+     * @param cameras camera of each sample.
+     * @return positions of the samples whose distance to the projection of the point is at most the point triangulator
+     * threshold.
+     */
+    private List<Integer> inlierIndices(
+            final Point3D point, final List<Sample2D> samples, final List<PinholeCamera> cameras) {
+        return IntStream.range(0, samples.size())
+                .filter(i -> isInlier(point, samples.get(i), cameras.get(i)))
+                .boxed()
+                .toList();
+    }
+
+    /**
+     * Indicates whether a sample is an inlier of a point.
+     *
+     * @param point  point.
+     * @param sample sample of the point.
+     * @param camera camera of the sample.
+     * @return true if the distance between the sample and the projection of the point is at most the point
+     * triangulator threshold.
+     */
+    private boolean isInlier(final Point3D point, final Sample2D sample, final PinholeCamera camera) {
+        return camera.project(point).distanceTo(sample.getPoint())
+                <= configuration.getPointTriangulatorThreshold();
     }
 
     /**

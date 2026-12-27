@@ -22,6 +22,9 @@ import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -83,9 +86,34 @@ class PointEstimationTest {
     private static final double BEHIND_FACTOR = 2.0;
 
     /**
+     * Standard deviation of the noise of the noisy samples, in pixels.
+     */
+    private static final double NOISE = 0.5;
+
+    /**
+     * Threshold of the triangulation of noisy samples, in pixels.
+     */
+    private static final double NOISY_THRESHOLD = 3.0;
+
+    /**
+     * Number of samples that is too small to fit a point again.
+     */
+    private static final int TWO_SAMPLES = 2;
+
+    /**
+     * Maximum distance between two computations of the same point.
+     */
+    private static final double SAME_POINT_ERROR = 1e-9;
+
+    /**
      * Scene used by the tests.
      */
     private static final SequenceScene SCENE = SequenceScene.builder().views(VIEWS).build();
+
+    /**
+     * Same scene as {@link #SCENE} with noisy samples.
+     */
+    private static final SequenceScene NOISY_SCENE = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
 
     /**
      * Every robust method triangulates the point.
@@ -153,6 +181,85 @@ class PointEstimationTest {
         final var result = estimation(null).triangulate(samples, SCENE.getTrueCameras());
 
         assertPoint(result);
+    }
+
+    /**
+     * A point triangulated by a robust method from noisy samples is fitted to all of them, so that over all points both
+     * the reprojection error and the distance to the true points are lower than those of the robust method alone.
+     *
+     * @throws LockedException          if the triangulator is locked.
+     * @throws NotReadyException        if the triangulator is not ready.
+     * @throws RobustEstimatorException if robust estimation fails.
+     */
+    @Test
+    void triangulate_whenNoisySamples_returnsLowerErrorThanRobustPointAlone()
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        final var estimation = new PointEstimation(noisyConfiguration());
+        final var cameras = NOISY_SCENE.getTrueCameras();
+        var error = 0.0;
+        var robustError = 0.0;
+        var distance = 0.0;
+        var robustDistance = 0.0;
+        for (var point = 0; point < NOISY_SCENE.getNumberOfPoints(); point++) {
+            final var samples = samples(NOISY_SCENE, point);
+            final var truth = NOISY_SCENE.getTruePoints().get(point);
+
+            final var result = estimation.triangulate(samples, cameras);
+            final var robust = triangulateRobust(samples, cameras);
+
+            assertNotNull(result);
+            error += squaredError(result, samples, cameras);
+            robustError += squaredError(robust, samples, cameras);
+            distance += result.distanceTo(truth);
+            robustDistance += robust.distanceTo(truth);
+        }
+
+        assertTrue(error < robustError);
+        assertTrue(distance < robustDistance);
+    }
+
+    /**
+     * A displaced sample is left out when the point is fitted again, so that the result is the one of the non-robust
+     * triangulator for the other samples.
+     */
+    @Test
+    void triangulate_whenNoisySamplesAndDisplacedSample_fitsPointToOtherSamples() {
+        final var samples = samples(NOISY_SCENE, POINT);
+        displace(samples.get(DISPLACED));
+        final var cameras = NOISY_SCENE.getTrueCameras();
+        final var otherSamples = new ArrayList<>(samples);
+        otherSamples.remove(DISPLACED);
+        final var otherCameras = new ArrayList<>(cameras);
+        otherCameras.remove(DISPLACED);
+        final var expected = new PointEstimation(noisyConfiguration().setRobustPointTriangulatorMethod(null))
+                .triangulate(otherSamples, otherCameras);
+
+        final var result = new PointEstimation(noisyConfiguration()).triangulate(samples, cameras);
+
+        assertNotNull(expected);
+        assertNotNull(result);
+        assertEquals(0.0, result.distanceTo(expected), SAME_POINT_ERROR);
+    }
+
+    /**
+     * With 2 samples, the point of the robust method is kept. The non-robust triangulator uses inhomogeneous
+     * coordinates, so that fitting the point again with it would give a different point.
+     *
+     * @throws LockedException          if the triangulator is locked.
+     * @throws NotReadyException        if the triangulator is not ready.
+     * @throws RobustEstimatorException if robust estimation fails.
+     */
+    @Test
+    void triangulate_whenTwoSamples_keepsRobustPoint()
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        final var samples = samples(NOISY_SCENE, POINT).subList(0, TWO_SAMPLES);
+        final var cameras = NOISY_SCENE.getTrueCameras().subList(0, TWO_SAMPLES);
+        final var configuration = noisyConfiguration().setHomogeneousPointTriangulatorUsed(false);
+
+        final var result = new PointEstimation(configuration).triangulate(samples, cameras);
+
+        assertNotNull(result);
+        assertEquals(0.0, result.distanceTo(triangulateRobust(samples, cameras)), SAME_POINT_ERROR);
     }
 
     /**
@@ -274,6 +381,55 @@ class PointEstimationTest {
     }
 
     /**
+     * Creates a configuration for noisy samples.
+     *
+     * @return the configuration.
+     */
+    private static SparseReconstructorConfiguration noisyConfiguration() {
+        return configuration(RobustEstimatorMethod.RANSAC).setPointTriangulatorThreshold(NOISY_THRESHOLD);
+    }
+
+    /**
+     * Triangulates a point with the robust method alone, with the settings of the noisy configuration.
+     *
+     * @param samples samples of the point.
+     * @param cameras camera of each sample.
+     * @return the point.
+     * @throws LockedException          if the triangulator is locked.
+     * @throws NotReadyException        if the triangulator is not ready.
+     * @throws RobustEstimatorException if robust estimation fails.
+     */
+    private static Point3D triangulateRobust(final List<Sample2D> samples, final List<PinholeCamera> cameras)
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        final var configuration = noisyConfiguration();
+        final var triangulator = new RANSACRobustSinglePoint3DTriangulator();
+        triangulator.setPointsAndCameras(samples.stream().map(Sample2D::getPoint).toList(), cameras);
+        triangulator.setConfidence(configuration.getPointTriangulatorConfidence());
+        triangulator.setMaxIterations(configuration.getPointTriangulatorMaxIterations());
+        triangulator.setSeed(configuration.getSeed());
+        triangulator.setThreshold(configuration.getPointTriangulatorThreshold());
+        return triangulator.triangulate();
+    }
+
+    /**
+     * Computes the sum of squared reprojection errors of a point.
+     *
+     * @param point   point.
+     * @param samples samples of the point.
+     * @param cameras camera of each sample.
+     * @return the sum of squared distances, in pixels.
+     */
+    private static double squaredError(
+            final Point3D point, final List<Sample2D> samples, final List<PinholeCamera> cameras) {
+        var result = 0.0;
+        for (var i = 0; i < samples.size(); i++) {
+            final var distance = cameras.get(i).project(point).distanceTo(samples.get(i).getPoint());
+            result += distance * distance;
+        }
+        return result;
+    }
+
+    /**
      * Creates the instance being tested.
      *
      * @param method robust method for points.
@@ -298,9 +454,20 @@ class PointEstimationTest {
      * @return the samples.
      */
     private static List<Sample2D> samples() {
+        return samples(SCENE, POINT);
+    }
+
+    /**
+     * Creates the samples of a point of a scene, one per view.
+     *
+     * @param scene scene where all views see all points.
+     * @param point point index.
+     * @return the samples.
+     */
+    private static List<Sample2D> samples(final SequenceScene scene, final int point) {
         final var result = new ArrayList<Sample2D>();
         for (var view = 0; view < VIEWS; view++) {
-            result.add(SCENE.createViewSamples(view).get(SCENE.getPointIndices(view).indexOf(POINT)));
+            result.add(scene.createViewSamples(view).get(scene.getPointIndices(view).indexOf(point)));
         }
         return result;
     }

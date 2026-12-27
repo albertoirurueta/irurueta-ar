@@ -6,6 +6,12 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* 🐛 The first pair of cameras of the re-constructors is now as accurate as its fundamental matrix: the relative pose
+  obtained from the essential matrix is refined, as are the cameras estimated with EPnP and the triangulated points of
+  the sequence re-constructors. The samples of the first pair are now marked as outliers by their reprojection errors,
+  and `FundamentalMatrixRefiner`, which left matrices unchanged, refines them. Results differ from those of earlier
+  versions. See xref:sfm/structure-from-motion.adoc#_accuracy_of_cameras_and_points[Accuracy of cameras and points]
+  (https://github.com/albertoirurueta/irurueta-ar/issues/83[#83]).
 * ✨ A reconstruction can keep cameras, points and samples, each on its own choice, in temporary files with
   `TemporaryFileReconstructionStorage`, and is then adjusted in blocks with `TemporaryFileBundleAdjuster`.
   `ReconstructionStorage` is split into `CameraStorage`, `PointStorage` and `SampleStorage`, so that only one of them

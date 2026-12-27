@@ -176,6 +176,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The relative pose of the first pair of cameras obtained from an essential matrix is now fitted to the matched points,
+  so that its reprojection error is close to that of the fundamental matrix instead of several pixels (#83). This affects
+  `EssentialMatrixInitialCamerasEstimator` and the initial methods and re-constructors that use it, whose results differ
+  from those of earlier versions.
+- In `SparseReconstructor` and `KnownBaselineSparseReconstructor`, cameras estimated with EPnP are refined when the
+  refinement of additional cameras is enabled (their covariance is then the 6 x 6 one of the refined pose), points
+  triangulated with a robust method are fitted again to their inlier
+  samples, and the samples of the first pair are marked as outliers by their reprojection errors (#83).
+- `FundamentalMatrixRefiner` now refines the matrix, keeping its rank 2. Its fit had no effect (#83).
 - Fixed visibility across threads of the state of the sparse reconstructors (`finished` flag and view counter), which
   can be read from a thread other than the one running the reconstruction (#35).
 - Fixed the sample assigned to each point in `ErrorOptimizationCameraCalibrator`. All points were assigned to the first

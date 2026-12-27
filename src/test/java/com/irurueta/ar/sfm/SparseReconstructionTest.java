@@ -34,6 +34,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -579,11 +580,11 @@ class SparseReconstructionTest {
     }
 
     /**
-     * The marks of the estimator of the initial pair are kept whatever the reprojection errors are, so that inaccurate
-     * initial cameras do not leave the next view without points.
+     * The samples of the first pair are marked with their reprojection errors, so a displaced sample is an outlier, and
+     * its point is one too, since it is left with a single inlier sample. Other samples and points stay inliers.
      */
     @Test
-    void addInitialPoints_whenDisplacedSample_keepsEstimatorMarks() {
+    void addInitialPoints_whenDisplacedSample_marksItAsOutlier() {
         final var previousSamples = SCENE.createViewSamples(VIEW_0);
         final var original = previousSamples.getFirst().getPoint();
         previousSamples.getFirst().setPoint(
@@ -592,8 +593,30 @@ class SparseReconstructionTest {
         final var result = reconstruction.addInitialPoints(estimation(estimatedPoints()), previousSamples,
                 SCENE.createViewSamples(VIEW_1), SCENE.createMatches(VIEW_1));
 
-        assertTrue(result.getFirst().isInlier());
-        assertTrue(storage.getSample(VIEW_0, SAMPLE_0).isInlier());
+        assertAll(
+                () -> assertFalse(result.getFirst().isInlier()),
+                () -> assertFalse(storage.getSample(VIEW_0, SAMPLE_0).isInlier()),
+                () -> assertTrue(storage.getSample(VIEW_1, SAMPLE_0).isInlier()),
+                () -> assertTrue(result.get(1).isInlier()),
+                () -> assertTrue(storage.getSample(VIEW_0, SAMPLE_1).isInlier()));
+    }
+
+    /**
+     * A point estimated as not valid stays an outlier, even if its samples are within the threshold.
+     */
+    @Test
+    void addInitialPoints_whenPointNotValid_staysOutlier() {
+        final var estimatedPoints = estimatedPoints();
+        estimatedPoints.getFirst().setInlier(false);
+
+        final var result = reconstruction.addInitialPoints(estimation(estimatedPoints),
+                SCENE.createViewSamples(VIEW_0), SCENE.createViewSamples(VIEW_1), SCENE.createMatches(VIEW_1));
+
+        assertAll(
+                () -> assertFalse(result.getFirst().isInlier()),
+                () -> assertFalse(storage.getPoints(List.of(FIRST_ID)).getFirst().isInlier()),
+                () -> assertTrue(storage.getSample(VIEW_0, SAMPLE_0).isInlier()),
+                () -> assertTrue(storage.getSample(VIEW_1, SAMPLE_0).isInlier()));
     }
 
     /**

@@ -15,10 +15,13 @@
  */
 package com.irurueta.ar.epipolar.refiners;
 
+import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.algebra.Utils;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.ar.epipolar.estimators.RANSACFundamentalMatrixRobustEstimator;
 import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.Line2D;
 import com.irurueta.geometry.MatrixRotation3D;
 import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
@@ -38,6 +41,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -149,6 +154,66 @@ class FundamentalMatrixRefinerTest {
      * Maximum number of attempts to obtain a valid result.
      */
     private static final int TIMES = 100;
+
+    /**
+     * Seeds of the noisy sequences used to check that refinement lowers the error.
+     */
+    private static final int NOISE_SEEDS = 10;
+
+    /**
+     * Number of matched points of a noisy sequence.
+     */
+    private static final int NOISY_POINTS = 100;
+
+    /**
+     * Standard deviation, in pixels, of the noise added to the matched points.
+     */
+    private static final double NOISE_STD = 0.5;
+
+    /**
+     * Standard deviation of the fitting of noisy samples, in pixels.
+     */
+    private static final double REFINEMENT_STD = 1.0;
+
+    /**
+     * Perturbation of the elements of the fundamental matrix, relative to each element, of the initial estimation.
+     */
+    private static final double PERTURBATION = 0.01;
+
+    /**
+     * Focal length of the cameras of noisy sequences, in pixels.
+     */
+    private static final double NOISY_FOCAL_LENGTH = 1000.0;
+
+    /**
+     * Principal point coordinate of the cameras of noisy sequences, in pixels.
+     */
+    private static final double NOISY_PRINCIPAL_POINT = 500.0;
+
+    /**
+     * Rotation of the second camera of noisy sequences, in radians.
+     */
+    private static final double NOISY_ANGLE = 0.1;
+
+    /**
+     * Baseline of the cameras of noisy sequences.
+     */
+    private static final double NOISY_BASELINE = 1.0;
+
+    /**
+     * Half the size of the cube containing the points of noisy sequences.
+     */
+    private static final double NOISY_HALF_SIZE = 2.0;
+
+    /**
+     * Depth of the center of the points of noisy sequences.
+     */
+    private static final double NOISY_DEPTH = 10.0;
+
+    /**
+     * Tolerance used to compare covariances, relative to their largest element.
+     */
+    private static final double COVARIANCE_TOLERANCE = 1e-9;
 
     /**
      * Listener notified by the refiner under test.
@@ -563,6 +628,48 @@ class FundamentalMatrixRefinerTest {
     }
 
     /**
+     * Refines a perturbed matrix on noisy samples, expecting a lower error and a matrix of rank 2.
+     */
+    @Test
+    void refine_whenNoise_reducesError() throws Exception {
+        for (var seed = 0; seed < NOISE_SEEDS; seed++) {
+            final var refiner = createNoisyRefiner(seed);
+            final var initialError = totalError(refiner.getInitialEstimation(), refiner);
+
+            final var result = new FundamentalMatrix();
+            final var errorDecreased = refiner.refine(result);
+
+            assertTrue(errorDecreased);
+            assertTrue(totalError(result, refiner) < initialError);
+            assertEquals(FundamentalMatrix.FUNDAMENTAL_MATRIX_RANK, Utils.rank(result.getInternalMatrix()));
+        }
+    }
+
+    /**
+     * Refines keeping the covariance, expecting a symmetric 9x9 covariance with non negative variances.
+     */
+    @Test
+    void refine_whenCovarianceKept_returnsNineByNineCovariance() throws Exception {
+        final var refiner = createNoisyRefiner(0);
+        refiner.setCovarianceKept(true);
+
+        final var result = refiner.refine();
+
+        assertNotNull(result);
+        final var covariance = refiner.getCovariance();
+        final var size = FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS * FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS;
+        assertEquals(size, covariance.getRows());
+        assertEquals(size, covariance.getColumns());
+        final var tolerance = COVARIANCE_TOLERANCE * Utils.normInf(covariance);
+        for (var i = 0; i < size; i++) {
+            assertTrue(covariance.getElementAt(i, i) >= 0.0);
+            for (var j = 0; j < size; j++) {
+                assertEquals(covariance.getElementAt(i, j), covariance.getElementAt(j, i), tolerance);
+            }
+        }
+    }
+
+    /**
      * Creates a RANSAC estimator for two random cameras, with outliers added to the matched points.
      *
      * @return a ready to use estimator.
@@ -664,6 +771,86 @@ class FundamentalMatrixRefinerTest {
         estimator.setCovarianceKept(false);
 
         return estimator;
+    }
+
+    /**
+     * Creates a refiner for two cameras observing points with noise, starting from a perturbed fundamental matrix.
+     *
+     * @param seed seed of the random values.
+     * @return a ready to use refiner.
+     * @throws Exception if the sequence cannot be created.
+     */
+    private static FundamentalMatrixRefiner createNoisyRefiner(final int seed) throws Exception {
+        final var random = new Random(seed);
+        final var uniform = new UniformRandomizer(random);
+        final var noise = new GaussianRandomizer(random, 0.0, NOISE_STD);
+
+        final var intrinsic = new PinholeCameraIntrinsicParameters(NOISY_FOCAL_LENGTH, NOISY_FOCAL_LENGTH,
+                NOISY_PRINCIPAL_POINT, NOISY_PRINCIPAL_POINT, 0.0);
+        final var camera1 = new PinholeCamera(intrinsic, new MatrixRotation3D(),
+                new InhomogeneousPoint3D(0.0, 0.0, 0.0));
+        final var camera2 = new PinholeCamera(intrinsic, new MatrixRotation3D(0.0, NOISY_ANGLE, 0.0),
+                new InhomogeneousPoint3D(NOISY_BASELINE, 0.0, 0.0));
+
+        final var samples1 = new ArrayList<Point2D>();
+        final var samples2 = new ArrayList<Point2D>();
+        final var inliers = new BitSet(NOISY_POINTS);
+        for (var i = 0; i < NOISY_POINTS; i++) {
+            final var point = new InhomogeneousPoint3D(uniform.nextDouble(-NOISY_HALF_SIZE, NOISY_HALF_SIZE),
+                    uniform.nextDouble(-NOISY_HALF_SIZE, NOISY_HALF_SIZE),
+                    NOISY_DEPTH + uniform.nextDouble(-NOISY_HALF_SIZE, NOISY_HALF_SIZE));
+            samples1.add(addNoise(camera1.project(point), noise));
+            samples2.add(addNoise(camera2.project(point), noise));
+            inliers.set(i);
+        }
+
+        final var exact = new FundamentalMatrix(camera1, camera2);
+        exact.normalize();
+        final var matrix = exact.getInternalMatrix();
+        for (var i = 0; i < FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS; i++) {
+            for (var j = 0; j < FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS; j++) {
+                matrix.setElementAt(i, j,
+                        matrix.getElementAt(i, j) * (1.0 + uniform.nextDouble(-PERTURBATION, PERTURBATION)));
+            }
+        }
+        // perturbation breaks rank 2, which is restored by removing the smallest singular value
+        final var decomposer = new SingularValueDecomposer(matrix);
+        decomposer.decompose();
+        final var singularValues = decomposer.getW();
+        final var last = FundamentalMatrix.FUNDAMENTAL_MATRIX_RANK;
+        singularValues.setElementAt(last, last, 0.0);
+        final var initial = new FundamentalMatrix(decomposer.getU().multiplyAndReturnNew(singularValues)
+                .multiplyAndReturnNew(decomposer.getV().transposeAndReturnNew()));
+
+        return new FundamentalMatrixRefiner(initial, false, inliers, new double[NOISY_POINTS], NOISY_POINTS,
+                samples1, samples2, REFINEMENT_STD);
+    }
+
+    /**
+     * Adds noise to a point.
+     *
+     * @param point point to add noise to.
+     * @param noise generator of the noise of each coordinate.
+     * @return a noisy point.
+     */
+    private static Point2D addNoise(final Point2D point, final GaussianRandomizer noise) {
+        return new HomogeneousPoint2D(point.getInhomX() + noise.nextDouble(),
+                point.getInhomY() + noise.nextDouble(), 1.0);
+    }
+
+    /**
+     * Computes the sum of the mean distances of all the samples of a refiner to their epipolar lines.
+     *
+     * @param fundamentalMatrix matrix defining the epipolar lines.
+     * @param refiner           refiner holding the samples.
+     * @return total error.
+     * @throws NotReadyException if the matrix is not defined.
+     */
+    private static double totalError(
+            final FundamentalMatrix fundamentalMatrix, final FundamentalMatrixRefiner refiner)
+            throws NotReadyException {
+        return RefinementSupport.totalResidual(fundamentalMatrix, refiner.getInliers(), refiner.getSamples1(),
+                refiner.getSamples2(), new Line2D());
     }
 
     /**
