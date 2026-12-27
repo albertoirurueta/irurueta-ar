@@ -17,6 +17,7 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.MetricTransformation3D;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.Point3D;
@@ -33,6 +34,17 @@ import java.util.List;
 final class EuclideanReconstruction {
 
     /**
+     * Position of the first coordinate of the camera centre within a camera covariance matrix, which follows the
+     * three rotation increments.
+     */
+    private static final int CENTRE_START = 3;
+
+    /**
+     * Position following the last coordinate of the camera centre within a camera covariance matrix.
+     */
+    private static final int CENTRE_END = 6;
+
+    /**
      * Constructor.
      */
     private EuclideanReconstruction() {
@@ -40,21 +52,24 @@ final class EuclideanReconstruction {
 
     /**
      * Creates an estimated Euclidean camera from a metric estimated one.
+     * The camera covariance is expressed respect to 3 rotation increments, the 3 coordinates of the camera centre and,
+     * optionally, the intrinsic parameters. Only the centre changes with the scale, so its rows and columns are
+     * multiplied by the scale, while the remaining elements are preserved.
      *
      * @param metricCamera    metric estimated camera.
      * @param euclideanCamera camera in the Euclidean stratum.
-     * @param sqrScale        squared scale used to scale the covariance.
+     * @param scale           scale used to scale the covariance.
      * @return estimated Euclidean camera.
      */
     static EstimatedCamera createCamera(final EstimatedCamera metricCamera, final PinholeCamera euclideanCamera,
-                                        final double sqrScale) {
+                                        final double scale) {
         final var result = new EstimatedCamera();
         result.setId(metricCamera.getId());
         result.setCamera(euclideanCamera);
         result.setViewId(metricCamera.getViewId());
         result.setQualityScore(metricCamera.getQualityScore());
         if (metricCamera.getCovariance() != null) {
-            result.setCovariance(metricCamera.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
+            result.setCovariance(scaleCameraCovariance(metricCamera.getCovariance(), scale));
         }
         return result;
     }
@@ -64,18 +79,18 @@ final class EuclideanReconstruction {
      *
      * @param metricPoint    metric reconstructed point.
      * @param euclideanPoint point in the Euclidean stratum.
-     * @param sqrScale       squared scale used to scale the covariance.
+     * @param scale          scale used to scale the covariance, which is multiplied by its square.
      * @return reconstructed Euclidean point.
      */
     static ReconstructedPoint3D createPoint(final ReconstructedPoint3D metricPoint, final Point3D euclideanPoint,
-                                            final double sqrScale) {
+                                            final double scale) {
         final var result = new ReconstructedPoint3D();
         result.setId(metricPoint.getId());
         result.setPoint(euclideanPoint);
         result.setInlier(metricPoint.isInlier());
         result.setQualityScore(metricPoint.getQualityScore());
         if (metricPoint.getCovariance() != null) {
-            result.setCovariance(metricPoint.getCovariance().multiplyByScalarAndReturnNew(sqrScale));
+            result.setCovariance(metricPoint.getCovariance().multiplyByScalarAndReturnNew(scale * scale));
         }
         result.setColorData(metricPoint.getColorData());
         return result;
@@ -86,13 +101,13 @@ final class EuclideanReconstruction {
      *
      * @param metricPoints   metric reconstructed points.
      * @param transformation transformation applied to all points.
-     * @param sqrScale       squared scale used to scale the covariance.
+     * @param scale          scale used to scale the covariances.
      * @return reconstructed Euclidean points.
      * @throws AlgebraException if points cannot be transformed.
      */
     static List<ReconstructedPoint3D> createPoints(
             final List<ReconstructedPoint3D> metricPoints, final MetricTransformation3D transformation,
-            final double sqrScale) throws AlgebraException {
+            final double scale) throws AlgebraException {
         final var numPoints = metricPoints.size();
         final var metricReconstructedPoints3D = new ArrayList<Point3D>();
         for (final var reconstructedPoint : metricPoints) {
@@ -105,7 +120,7 @@ final class EuclideanReconstruction {
         // set scaled points into result
         final var result = new ArrayList<ReconstructedPoint3D>();
         for (var i = 0; i < numPoints; i++) {
-            result.add(createPoint(metricPoints.get(i), euclideanReconstructedPoints3D.get(i), sqrScale));
+            result.add(createPoint(metricPoints.get(i), euclideanReconstructedPoints3D.get(i), scale));
         }
         return result;
     }
@@ -145,5 +160,26 @@ final class EuclideanReconstruction {
         for (var i = 0; i < numPoints; i++) {
             points.get(i).setPoint(reconstructedPoints3D.get(i));
         }
+    }
+
+    /**
+     * Scales the camera centre within a camera covariance matrix. Elements relating two coordinates of the centre are
+     * multiplied by the squared scale, and elements relating a coordinate of the centre with any other parameter are
+     * multiplied by the scale.
+     *
+     * @param covariance camera covariance, which is not modified.
+     * @param scale      scale applied to the camera centre.
+     * @return a new scaled covariance matrix.
+     */
+    private static Matrix scaleCameraCovariance(final Matrix covariance, final double scale) {
+        final var result = covariance.multiplyByScalarAndReturnNew(1.0);
+        final var size = result.getRows();
+        for (var i = CENTRE_START; i < CENTRE_END; i++) {
+            for (var j = 0; j < size; j++) {
+                result.setElementAt(i, j, result.getElementAt(i, j) * scale);
+                result.setElementAt(j, i, result.getElementAt(j, i) * scale);
+            }
+        }
+        return result;
     }
 }

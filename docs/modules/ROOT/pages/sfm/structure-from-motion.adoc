@@ -262,14 +262,16 @@ Some estimates of the pipeline come from a minimal subset of the data, or are no
 * *First pair.* The essential matrix of a noisy fundamental matrix does not give a pose that fits the points. The relative
 rotation and translation are xref:epipolar/essential-matrix.adoc#_refining_the_relative_pose[fitted to the matched
 points] by all the re-constructors that obtain the cameras from the essential matrix.
-* *Later cameras.* In `SparseReconstructor` and `KnownBaselineSparseReconstructor`, a camera estimated with EPnP is
-adjusted to all the samples that agree with it, keeping the intrinsic parameters and the points. This needs
-`setAdditionalCamerasRefined(true)`, which is the default, and no suggested values. The covariance of a refined camera
-is that of its refined pose: a 6 x 6 matrix of 3 rotation increments and the 3 coordinates of the centre, as in
-xref:sfm/bundle-adjustment.adoc[bundle adjustment], when `additionalCamerasCovarianceKept` is enabled. A camera that
-is not refined keeps the covariance of its robust estimator.
+* *Later cameras.* In `SparseReconstructor` and `KnownBaselineSparseReconstructor`, with
+`setAdditionalCamerasRefined(true)`, which is the default, every additional camera is fitted to all the samples that
+agree with it, keeping the points. With EPnP and no suggested values only the pose is fitted; with UPnP, DLT, or EPnP
+with suggested values, the pose and the 5 intrinsic parameters are.
 * *Points.* In the same re-constructors, a point triangulated with a robust method, which solves a minimal subset of its
 samples, is triangulated again with all the samples within `pointTriangulatorThreshold`, when there are 3 or more.
+The non-robust triangulators use both coordinates of the samples of all the views.
+* *Covariances.* Every inlier point and every camera has a xref:sfm/uncertainty.adoc[covariance], also without a bundle
+adjustment. The settings `pointsCovarianceKept`, `initialCamerasCovarianceKept` and `additionalCamerasCovarianceKept`,
+all enabled by default, turn them off by kind.
 
 [#_local_and_final_adjustment]
 === Local and final adjustment

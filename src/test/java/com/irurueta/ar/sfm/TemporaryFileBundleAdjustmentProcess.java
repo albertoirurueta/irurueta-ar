@@ -152,8 +152,9 @@ final class TemporaryFileBundleAdjustmentProcess {
      * @throws InterruptedException if the thread is interrupted while waiting for the sampling of the heap to end.
      */
     private static void adjust(final ReconstructionStorage storage) throws InterruptedException {
-        final var reconstruction = new SparseReconstruction(storage,
-                new PointEstimation(new SparseReconstructorConfiguration()));
+        final var configuration = new SparseReconstructorConfiguration();
+        final var reconstruction = new SparseReconstruction(storage, new PointEstimation(configuration),
+                configuration);
         final var adjuster = new MeasuredAdjuster();
         final var adjustment = new ReconstructionAdjustment(adjuster, reconstruction, () -> false);
 

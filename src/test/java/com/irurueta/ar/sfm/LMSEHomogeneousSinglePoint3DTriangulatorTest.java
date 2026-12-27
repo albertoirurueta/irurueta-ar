@@ -343,6 +343,57 @@ class LMSEHomogeneousSinglePoint3DTriangulatorTest {
     }
 
     /**
+     * Displacing the vertical coordinate of the sample of any view moves the triangulated point, so no view loses
+     * its second equation.
+     *
+     * @throws LockedException               if the triangulator is locked.
+     * @throws NotReadyException             if the triangulator is not ready.
+     * @throws Point3DTriangulationException if the point cannot be triangulated.
+     */
+    @Test
+    void triangulate_whenVerticalCoordinateOfAnyViewIsDisplaced_movesPoint()
+            throws LockedException, NotReadyException, Point3DTriangulationException {
+        final var exactTriangulator = new LMSEHomogeneousSinglePoint3DTriangulator(
+                TriangulationScene.exactSamples(), TriangulationScene.cameras());
+        exactTriangulator.setLMSESolutionAllowed(true);
+        final var exact = exactTriangulator.triangulate();
+        assertEquals(0.0, exact.distanceTo(TriangulationScene.truePoint()), TriangulationScene.EXACT_ERROR);
+
+        for (var view = 0; view < TriangulationScene.VIEWS; view++) {
+            final var samples = TriangulationScene.exactSamples();
+            TriangulationScene.displace(samples, view, TriangulationScene.DISPLACEMENT);
+            final var triangulator = new LMSEHomogeneousSinglePoint3DTriangulator(
+                    samples, TriangulationScene.cameras());
+            triangulator.setLMSESolutionAllowed(true);
+
+            final var point = triangulator.triangulate();
+
+            assertTrue(point.distanceTo(exact) > TriangulationScene.MINIMUM_CHANGE, "view " + view);
+        }
+    }
+
+    /**
+     * When an LMSE solution is not allowed, only the first two views are used.
+     *
+     * @throws LockedException               if the triangulator is locked.
+     * @throws NotReadyException             if the triangulator is not ready.
+     * @throws Point3DTriangulationException if the point cannot be triangulated.
+     */
+    @Test
+    void triangulate_whenLMSESolutionNotAllowed_usesFirstTwoViews()
+            throws LockedException, NotReadyException, Point3DTriangulationException {
+        final var samples = TriangulationScene.exactSamples();
+        TriangulationScene.displace(samples, TriangulationScene.VIEWS - 1, TriangulationScene.LARGE_DISPLACEMENT);
+        final var triangulator = new LMSEHomogeneousSinglePoint3DTriangulator(
+                samples, TriangulationScene.cameras());
+        triangulator.setLMSESolutionAllowed(false);
+
+        final var point = triangulator.triangulate();
+
+        assertEquals(0.0, point.distanceTo(TriangulationScene.truePoint()), TriangulationScene.EXACT_ERROR);
+    }
+
+    /**
      * Creates a list of two points.
      *
      * @return list of points.

@@ -17,6 +17,7 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.epipolar.EpipolarException;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.geometry.CameraException;
@@ -26,20 +27,27 @@ import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.DLTPointCorrespondencePinholeCameraRobustEstimator;
 import com.irurueta.geometry.estimators.EPnPPointCorrespondencePinholeCameraRobustEstimator;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.estimators.PinholeCameraRobustEstimator;
+import com.irurueta.geometry.estimators.RANSACDLTPointCorrespondencePinholeCameraRobustEstimator;
 import com.irurueta.geometry.estimators.RANSACEPnPPointCorrespondencePinholeCameraRobustEstimator;
+import com.irurueta.geometry.estimators.RANSACUPnPPointCorrespondencePinholeCameraRobustEstimator;
+import com.irurueta.geometry.estimators.UPnPPointCorrespondencePinholeCameraRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
+import com.irurueta.statistics.GaussianRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -108,6 +116,77 @@ class AdditionalCameraEstimationTest {
     private static final int POSE_PARAMETERS = 6;
 
     /**
+     * Number of parameters of the pose and the intrinsic parameters of a camera.
+     */
+    private static final int FULL_PARAMETERS = 11;
+
+    /**
+     * Number of coordinates of a camera centre.
+     */
+    private static final int COORDINATES = 3;
+
+    /**
+     * Number of coordinates of a sample.
+     */
+    private static final int SAMPLE_COORDINATES = 2;
+
+    /**
+     * Number of repetitions of the estimation with noisy samples.
+     */
+    private static final int REPETITIONS = 300;
+
+    /**
+     * Number of points of the camera whose covariance is compared with the observed spread.
+     */
+    private static final int COVARIANCE_POINTS = 100;
+
+    /**
+     * Number of views of the scene of the camera whose covariance is compared with the observed spread.
+     */
+    private static final int COVARIANCE_VIEWS = 3;
+
+    /**
+     * Minimum ratio between the predicted and the observed standard deviations.
+     */
+    private static final double MINIMUM_RATIO = 0.8;
+
+    /**
+     * Maximum ratio between the predicted and the observed standard deviations.
+     */
+    private static final double MAXIMUM_RATIO = 1.25;
+
+    /**
+     * Ratio between two variances of samples.
+     */
+    private static final double VARIANCE_FACTOR = 4.0;
+
+    /**
+     * Maximum relative error of a variance.
+     */
+    private static final double VARIANCE_ERROR = 1e-3;
+
+    /**
+     * Maximum difference, in pixels, between a fitted intrinsic parameter and its suggested value.
+     */
+    private static final double SUGGESTED_PIXEL_ERROR = 5.0;
+
+    /**
+     * Maximum difference between a fitted skewness and its suggested value.
+     */
+    private static final double SKEWNESS_ERROR = 1.0;
+
+    /**
+     * Maximum difference between a fitted aspect ratio and its suggested value.
+     */
+    private static final double ASPECT_RATIO_ERROR = 1e-2;
+
+    /**
+     * Scene of the camera whose covariance is compared with the observed spread, whose view sees all points.
+     */
+    private static final SequenceScene COVARIANCE_SCENE =
+            SequenceScene.builder().views(COVARIANCE_VIEWS).points(COVARIANCE_POINTS).build();
+
+    /**
      * Scene used by the tests.
      */
     private static final SequenceScene SCENE = SequenceScene.builder().build();
@@ -156,7 +235,8 @@ class AdditionalCameraEstimationTest {
     @Test
     void estimate_whenEPnPWithoutIntrinsics_returnsNull() {
         assertNull(AdditionalCameraEstimation.estimate(
-                configuration(RobustEstimatorMethod.RANSAC, true, false), points3D(), points2D(), null, null));
+                configuration(RobustEstimatorMethod.RANSAC, true, false), points3D(), points2D(), unknownCovariances(),
+                null, null));
     }
 
     /**
@@ -193,7 +273,7 @@ class AdditionalCameraEstimationTest {
                 .toList();
 
         assertNull(AdditionalCameraEstimation.estimate(configuration(RobustEstimatorMethod.RANSAC, false, false),
-                points3D(), points2D, null, null));
+                points3D(), points2D, unknownCovariances(), null, null));
     }
 
     /**
@@ -237,8 +317,8 @@ class AdditionalCameraEstimationTest {
     @Test
     void estimate_whenRefinedAndCovarianceKept_returnsCovarianceOfRefinedPose() {
         final var result = AdditionalCameraEstimation.estimate(
-                configuration(RobustEstimatorMethod.RANSAC, true, false), points3D(), noisyPoints2D(), null,
-                SCENE.getIntrinsics());
+                configuration(RobustEstimatorMethod.RANSAC, true, false), points3D(), noisyPoints2D(),
+                unknownCovariances(), null, SCENE.getIntrinsics());
 
         assertNotNull(result);
         assertPoseCovariance(result.covariance());
@@ -251,33 +331,10 @@ class AdditionalCameraEstimationTest {
     void estimate_whenRefinedAndCovarianceNotKept_returnsNoCovariance() {
         final var result = AdditionalCameraEstimation.estimate(
                 configuration(RobustEstimatorMethod.RANSAC, true, false).setAdditionalCamerasCovarianceKept(false),
-                points3D(), noisyPoints2D(), null, SCENE.getIntrinsics());
+                points3D(), noisyPoints2D(), unknownCovariances(), null, SCENE.getIntrinsics());
 
         assertNotNull(result);
         assertNull(result.covariance());
-    }
-
-    /**
-     * A camera that is not refined keeps the covariance of the robust estimator.
-     *
-     * @throws LockedException          if the estimator is locked.
-     * @throws NotReadyException        if the estimator is not ready.
-     * @throws RobustEstimatorException if the camera cannot be estimated.
-     */
-    @Test
-    void estimate_whenRefinementDisabled_returnsCovarianceOfEstimator()
-            throws LockedException, NotReadyException, RobustEstimatorException {
-        final var points2D = noisyPoints2D();
-        final var estimator = estimator(false, points2D);
-        estimator.setCovarianceKept(true);
-        estimator.estimate();
-
-        final var result = AdditionalCameraEstimation.estimate(
-                configuration(RobustEstimatorMethod.RANSAC, true, false).setAdditionalCamerasRefined(false),
-                points3D(), points2D, null, SCENE.getIntrinsics());
-
-        assertNotNull(result);
-        assertEquals(estimator.getCovariance(), result.covariance());
     }
 
     /**
@@ -320,49 +377,199 @@ class AdditionalCameraEstimationTest {
     }
 
     /**
-     * When a value is suggested, the robust estimator refines the camera and it is not refined again.
+     * The predicted standard deviation of each coordinate of the centre of a refined camera agrees with the one
+     * observed when the noise of the samples changes.
      *
+     * @param estimation method used to estimate the camera.
+     * @throws CameraException       if a camera cannot be decomposed.
+     * @throws NotAvailableException if a camera centre is not available.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Estimation.class, names = {"EPNP", "UPNP", "DLT"})
+    void estimate_whenNoisySamples_returnsCovarianceMatchingSpread(final Estimation estimation)
+            throws CameraException, NotAvailableException {
+        final var configuration = estimation.configuration();
+        final var points3D = points3D(COVARIANCE_SCENE);
+        final var exact = points2D(COVARIANCE_SCENE);
+        assertEquals(COVARIANCE_POINTS, points3D.size());
+
+        final var centres = new double[REPETITIONS][COORDINATES];
+        final var sumOfPredicted = new double[COORDINATES];
+        for (var seed = 0; seed < REPETITIONS; seed++) {
+            final var randomizer = new GaussianRandomizer(new Random(seed));
+            final var points2D = exact.stream()
+                    .<Point2D>map(point -> new InhomogeneousPoint2D(
+                            point.getInhomX() + NOISE * randomizer.nextDouble(),
+                            point.getInhomY() + NOISE * randomizer.nextDouble()))
+                    .toList();
+
+            final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D,
+                    Collections.nCopies(points3D.size(), null), null, COVARIANCE_SCENE.getIntrinsics());
+
+            assertNotNull(result);
+            assertCovarianceSize(estimation.covarianceSize(), result.covariance());
+            final var centre = result.camera().computeCameraCenterFiniteCamera();
+            for (var i = 0; i < COORDINATES; i++) {
+                centres[seed][i] = centre.getInhomogeneousCoordinate(i);
+                // the centre follows the 3 rotation increments
+                sumOfPredicted[i] += Math.sqrt(result.covariance()
+                        .getElementAt(COORDINATES + i, COORDINATES + i));
+            }
+        }
+
+        for (var i = 0; i < COORDINATES; i++) {
+            final var coordinate = i;
+            final var mean = Arrays.stream(centres).mapToDouble(centre -> centre[coordinate]).average()
+                    .orElseThrow();
+            final var deviation = Math.sqrt(Arrays.stream(centres)
+                    .mapToDouble(centre -> (centre[coordinate] - mean) * (centre[coordinate] - mean))
+                    .sum() / (REPETITIONS - 1));
+            final var ratio = sumOfPredicted[i] / REPETITIONS / deviation;
+
+            assertTrue(ratio >= MINIMUM_RATIO && ratio <= MAXIMUM_RATIO,
+                    () -> "ratio of coordinate " + coordinate + ": " + ratio);
+        }
+    }
+
+    /**
+     * A camera that is not refined is the one of the robust estimator, and has a covariance of the same size as a
+     * refined one.
+     *
+     * @param estimation method used to estimate the camera.
      * @throws LockedException          if the estimator is locked.
      * @throws NotReadyException        if the estimator is not ready.
      * @throws RobustEstimatorException if the camera cannot be estimated.
      */
-    @Test
-    void estimate_whenValueSuggested_returnsCameraOfEstimator()
+    @ParameterizedTest
+    @EnumSource(Estimation.class)
+    void estimate_whenRefinementDisabled_returnsCovarianceInCommonLayout(final Estimation estimation)
             throws LockedException, NotReadyException, RobustEstimatorException {
         final var points2D = noisyPoints2D();
-        final var configuration = configuration(RobustEstimatorMethod.RANSAC, true, false)
-                .setAdditionalCamerasSuggestSkewnessValueEnabled(true);
 
-        final var result = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D, null,
-                SCENE.getIntrinsics());
+        final var result = AdditionalCameraEstimation.estimate(
+                estimation.configuration().setAdditionalCamerasRefined(false), points3D(), points2D,
+                unknownCovariances(), null, SCENE.getIntrinsics());
 
         assertNotNull(result);
-        assertEquals(robustEstimate(true, true, points2D).getInternalMatrix(), result.camera().getInternalMatrix());
+        assertEquals(estimation.estimator(points2D).estimate().getInternalMatrix(),
+                result.camera().getInternalMatrix());
+        assertCovarianceSize(estimation.covarianceSize(), result.covariance());
     }
 
     /**
-     * When any intrinsic value is suggested, the robust estimator refines the camera and it is not refined again.
+     * Without refinement, the camera is the same whether its covariance is kept or not.
+     *
+     * @param estimation method used to estimate the camera.
+     */
+    @ParameterizedTest
+    @EnumSource(Estimation.class)
+    void estimate_whenRefinementDisabledAndCovarianceNotKept_returnsSameCamera(final Estimation estimation) {
+        final var points2D = noisyPoints2D();
+        final var kept = AdditionalCameraEstimation.estimate(
+                estimation.configuration().setAdditionalCamerasRefined(false), points3D(), points2D,
+                unknownCovariances(), null, SCENE.getIntrinsics());
+
+        final var result = AdditionalCameraEstimation.estimate(
+                estimation.configuration().setAdditionalCamerasRefined(false)
+                        .setAdditionalCamerasCovarianceKept(false),
+                points3D(), points2D, unknownCovariances(), null, SCENE.getIntrinsics());
+
+        assertNotNull(kept);
+        assertNotNull(result);
+        assertNull(result.covariance());
+        assertEquals(kept.camera().getInternalMatrix(), result.camera().getInternalMatrix());
+    }
+
+    /**
+     * The covariances of the samples are propagated to the camera when all of them are known.
+     */
+    @Test
+    void estimate_whenSampleCovariances_usesThem() {
+        final var configuration = configuration(RobustEstimatorMethod.RANSAC, true, false);
+        final var points2D = noisyPoints2D();
+        final var one = sampleCovariance(1.0);
+        final var four = sampleCovariance(VARIANCE_FACTOR);
+
+        final var first = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D,
+                Collections.nCopies(points2D.size(), one), null, SCENE.getIntrinsics());
+        final var second = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D,
+                Collections.nCopies(points2D.size(), four), null, SCENE.getIntrinsics());
+
+        assertNotNull(first);
+        assertNotNull(second);
+        for (var i = 0; i < POSE_PARAMETERS; i++) {
+            assertEquals(VARIANCE_FACTOR * first.covariance().getElementAt(i, i),
+                    second.covariance().getElementAt(i, i), VARIANCE_ERROR * second.covariance().getElementAt(i, i));
+        }
+    }
+
+    /**
+     * A camera estimated with a suggested skewness is fitted to its inliers with the suggestion applied.
+     *
+     * @throws CameraException       if a camera cannot be decomposed.
+     * @throws NotAvailableException if the intrinsic parameters are not available.
+     * @throws LockedException       if the estimator is locked.
+     * @throws NotReadyException     if the estimator is not ready.
+     * @throws RobustEstimatorException if the camera cannot be estimated.
+     */
+    @Test
+    void estimate_whenValueSuggested_fitsCameraToInliers() throws CameraException, NotAvailableException,
+            LockedException, NotReadyException, RobustEstimatorException {
+        final var points2D = noisyPoints2D();
+        final var configuration = Estimation.EPNP_WITH_SKEWNESS.configuration();
+
+        final var result = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D,
+                unknownCovariances(), null, SCENE.getIntrinsics());
+
+        assertNotNull(result);
+        assertTrue(meanSquaredError(result.camera(), points3D(), points2D)
+                < meanSquaredError(robustEstimate(true, true, points2D), points3D(), points2D));
+        result.camera().decompose();
+        assertEquals(0.0, result.camera().getIntrinsicParameters().getSkewness(), SKEWNESS_ERROR);
+        assertCovarianceSize(FULL_PARAMETERS, result.covariance());
+    }
+
+    /**
+     * A camera estimated with any suggested intrinsic value is fitted to its inliers with the suggestion applied.
      *
      * @param suggestion suggested value.
+     * @throws CameraException          if a camera cannot be decomposed.
+     * @throws NotAvailableException    if the intrinsic parameters are not available.
      * @throws LockedException          if the estimator is locked.
      * @throws NotReadyException        if the estimator is not ready.
      * @throws RobustEstimatorException if the camera cannot be estimated.
      */
     @ParameterizedTest
     @EnumSource(Suggestion.class)
-    void estimate_whenIntrinsicValueSuggested_returnsCameraOfEstimator(final Suggestion suggestion)
-            throws LockedException, NotReadyException, RobustEstimatorException {
+    void estimate_whenIntrinsicValueSuggested_fitsCameraToInliers(final Suggestion suggestion)
+            throws CameraException, NotAvailableException, LockedException, NotReadyException,
+            RobustEstimatorException {
         final var points2D = noisyPoints2D();
         final var configuration = configuration(RobustEstimatorMethod.RANSAC, true, false);
         suggestion.enable(configuration, SCENE.getIntrinsics());
 
-        final var result = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D, null,
-                SCENE.getIntrinsics());
+        final var result = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D,
+                unknownCovariances(), null, SCENE.getIntrinsics());
 
         final var estimator = estimator(true, points2D);
         suggestion.enable(estimator, SCENE.getIntrinsics());
         assertNotNull(result);
-        assertEquals(estimator.estimate().getInternalMatrix(), result.camera().getInternalMatrix());
+        assertTrue(meanSquaredError(result.camera(), points3D(), points2D)
+                < meanSquaredError(estimator.estimate(), points3D(), points2D));
+        result.camera().decompose();
+        final var expected = SCENE.getIntrinsics();
+        final var actual = result.camera().getIntrinsicParameters();
+        switch (suggestion) {
+            case HORIZONTAL_FOCAL_LENGTH -> assertEquals(expected.getHorizontalFocalLength(),
+                    actual.getHorizontalFocalLength(), SUGGESTED_PIXEL_ERROR);
+            case VERTICAL_FOCAL_LENGTH -> assertEquals(expected.getVerticalFocalLength(),
+                    actual.getVerticalFocalLength(), SUGGESTED_PIXEL_ERROR);
+            case ASPECT_RATIO -> assertEquals(Suggestion.aspectRatio(expected), Suggestion.aspectRatio(actual),
+                    ASPECT_RATIO_ERROR);
+            case PRINCIPAL_POINT -> assertEquals(0.0, Suggestion.principalPoint(expected)
+                    .distanceTo(Suggestion.principalPoint(actual)), SUGGESTED_PIXEL_ERROR);
+        }
+        assertCovarianceSize(FULL_PARAMETERS, result.covariance());
     }
 
     /**
@@ -436,8 +643,18 @@ class AdditionalCameraEstimationTest {
      * @return 3D points.
      */
     private static List<Point3D> points3D() {
-        final var points = SCENE.getTruePoints();
-        return SCENE.getPointIndices(VIEW).stream().map(points::get).toList();
+        return points3D(SCENE);
+    }
+
+    /**
+     * Gets the exact points of a scene seen by the view.
+     *
+     * @param scene scene.
+     * @return 3D points.
+     */
+    private static List<Point3D> points3D(final SequenceScene scene) {
+        final var points = scene.getTruePoints();
+        return scene.getPointIndices(VIEW).stream().map(points::get).toList();
     }
 
     /**
@@ -446,7 +663,54 @@ class AdditionalCameraEstimationTest {
      * @return 2D points.
      */
     private static List<Point2D> points2D() {
-        return SCENE.createViewSamples(VIEW).stream().map(Sample2D::getPoint).toList();
+        return points2D(SCENE);
+    }
+
+    /**
+     * Gets the projections of a scene on the view.
+     *
+     * @param scene scene.
+     * @return 2D points.
+     */
+    private static List<Point2D> points2D(final SequenceScene scene) {
+        return scene.createViewSamples(VIEW).stream().map(Sample2D::getPoint).toList();
+    }
+
+    /**
+     * Gets the covariances of the samples of the view when they are unknown.
+     *
+     * @return a list of null elements.
+     */
+    private static List<Matrix> unknownCovariances() {
+        return Collections.nCopies(SCENE.getPointIndices(VIEW).size(), null);
+    }
+
+    /**
+     * Creates the covariance of a sample whose coordinates have the same variance.
+     *
+     * @param variance variance.
+     * @return 2 x 2 covariance.
+     */
+    private static Matrix sampleCovariance(final double variance) {
+        try {
+            final var result = Matrix.identity(SAMPLE_COORDINATES, SAMPLE_COORDINATES);
+            result.multiplyByScalar(variance);
+            return result;
+        } catch (final WrongSizeException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Asserts that a matrix is a covariance of a given size.
+     *
+     * @param size       expected number of rows and columns.
+     * @param covariance covariance to check.
+     */
+    private static void assertCovarianceSize(final int size, final Matrix covariance) {
+        assertNotNull(covariance);
+        assertEquals(size, covariance.getRows());
+        assertEquals(size, covariance.getColumns());
     }
 
     /**
@@ -482,7 +746,7 @@ class AdditionalCameraEstimationTest {
     private static PinholeCamera estimateWithEPnP(final boolean refined, final List<Point2D> points2D) {
         final var result = AdditionalCameraEstimation.estimate(
                 configuration(RobustEstimatorMethod.RANSAC, true, false).setAdditionalCamerasRefined(refined),
-                points3D(), points2D, null, SCENE.getIntrinsics());
+                points3D(), points2D, unknownCovariances(), null, SCENE.getIntrinsics());
 
         assertNotNull(result);
         return result.camera();
@@ -578,8 +842,8 @@ class AdditionalCameraEstimationTest {
         final var qualityScores = new double[points3D.size()];
         Arrays.fill(qualityScores, 1.0);
 
-        final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D, qualityScores,
-                intrinsics);
+        final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D,
+                Collections.nCopies(points3D.size(), null), qualityScores, intrinsics);
 
         assertNotNull(result);
         assertProjections(result.camera(), points3D, points2D);
@@ -612,8 +876,97 @@ class AdditionalCameraEstimationTest {
         final var points2D = new ArrayList<>(points2D().subList(0, TOO_FEW_CORRESPONDENCES));
 
         assertNull(AdditionalCameraEstimation.estimate(
-                configuration(RobustEstimatorMethod.RANSAC, useEPnP, useUPnP), points3D, points2D, null,
-                intrinsics));
+                configuration(RobustEstimatorMethod.RANSAC, useEPnP, useUPnP), points3D, points2D,
+                Collections.nCopies(TOO_FEW_CORRESPONDENCES, null), null, intrinsics));
+    }
+
+    /**
+     * Ways to estimate a camera.
+     */
+    private enum Estimation {
+        /**
+         * EPnP, which only fits the pose.
+         */
+        EPNP,
+
+        /**
+         * UPnP.
+         */
+        UPNP,
+
+        /**
+         * DLT.
+         */
+        DLT,
+
+        /**
+         * EPnP with a suggested skewness of zero.
+         */
+        EPNP_WITH_SKEWNESS;
+
+        /**
+         * Creates the configuration of the estimation.
+         *
+         * @return the configuration.
+         */
+        SparseReconstructorConfiguration configuration() {
+            final var useEPnP = this == EPNP || this == EPNP_WITH_SKEWNESS;
+            return AdditionalCameraEstimationTest.configuration(RobustEstimatorMethod.RANSAC, useEPnP, this == UPNP)
+                    .setAdditionalCamerasSuggestSkewnessValueEnabled(this == EPNP_WITH_SKEWNESS);
+        }
+
+        /**
+         * Gets the size of the covariance of the estimated camera.
+         *
+         * @return number of rows.
+         */
+        int covarianceSize() {
+            return this == EPNP ? POSE_PARAMETERS : FULL_PARAMETERS;
+        }
+
+        /**
+         * Creates the robust estimator of the camera of the view, without refinement and set up as the
+         * configuration does.
+         *
+         * @param points2D projections on the view.
+         * @return the estimator.
+         * @throws LockedException if the estimator is locked.
+         */
+        PinholeCameraRobustEstimator estimator(final List<Point2D> points2D) throws LockedException {
+            final var configuration = configuration();
+            final PinholeCameraRobustEstimator result = switch (this) {
+                case UPNP -> {
+                    final var upnp = UPnPPointCorrespondencePinholeCameraRobustEstimator.create(points3D(),
+                            points2D, RobustEstimatorMethod.RANSAC);
+                    upnp.setPlanarConfigurationAllowed(configuration.getAdditionalCamerasAllowPlanarConfiguration());
+                    upnp.setNullspaceDimension2Allowed(
+                            configuration.getAdditionalCamerasAllowNullspaceDimension2());
+                    upnp.setPlanarThreshold(configuration.getAdditionalCamerasPlanarThreshold());
+                    upnp.setSkewness(configuration.getAdditionalCamerasSkewness());
+                    upnp.setHorizontalPrincipalPoint(configuration.getAdditionalCamerasHorizontalPrincipalPoint());
+                    upnp.setVerticalPrincipalPoint(configuration.getAdditionalCamerasVerticalPrincipalPoint());
+                    ((RANSACUPnPPointCorrespondencePinholeCameraRobustEstimator) upnp)
+                            .setThreshold(configuration.getAdditionalCamerasThreshold());
+                    yield upnp;
+                }
+                case DLT -> {
+                    final var dlt = DLTPointCorrespondencePinholeCameraRobustEstimator.create(points3D(), points2D,
+                            RobustEstimatorMethod.RANSAC);
+                    ((RANSACDLTPointCorrespondencePinholeCameraRobustEstimator) dlt)
+                            .setThreshold(configuration.getAdditionalCamerasThreshold());
+                    yield dlt;
+                }
+                default -> AdditionalCameraEstimationTest.estimator(false, points2D);
+            };
+            result.setResultRefined(false);
+            result.setFastRefinementUsed(configuration.getAdditionalCamerasUseFastRefinement());
+            result.setConfidence(configuration.getAdditionalCamerasConfidence());
+            result.setMaxIterations(configuration.getAdditionalCamerasMaxIterations());
+            result.setSeed(configuration.getSeed());
+            result.setSuggestSkewnessValueEnabled(this == EPNP_WITH_SKEWNESS);
+            result.setSuggestedSkewnessValue(configuration.getAdditionalCamerasSuggestedSkewnessValue());
+            return result;
+        }
     }
 
     /**

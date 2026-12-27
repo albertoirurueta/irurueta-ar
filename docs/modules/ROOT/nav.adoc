@@ -14,4 +14,5 @@
 * Structure from Motion
 ** xref:sfm/structure-from-motion.adoc[]
 ** xref:sfm/bundle-adjustment.adoc[]
+** xref:sfm/uncertainty.adoc[]
 * xref:reference.adoc[]

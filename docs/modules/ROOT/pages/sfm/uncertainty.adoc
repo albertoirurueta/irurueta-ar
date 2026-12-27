@@ -1,0 +1,339 @@
+= Uncertainty of points and cameras
+:stem: latexmath
+:description: How irurueta-ar gives every reconstructed point and camera a covariance, with or without bundle adjustment, from the noise of the 2D samples.
+:keywords: covariance, uncertainty, error ellipsoid, noise propagation, structure from motion, SparseReconstructor, KnownBaselineSparseReconstructor, baseline standard deviation
+
+NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+`SparseReconstructor` and `KnownBaselineSparseReconstructor` give every inlier point and every camera a covariance,
+which says how much the noise of the 2D samples moves it. No xref:sfm/bundle-adjustment.adoc[bundle adjustment] is
+needed. `ReconstructedPoint3D.getCovariance()` and `EstimatedCamera.getCovariance()` return it, or `null` when there is
+none. The other re-constructors do not compute these covariances.
+
+== What each covariance describes
+
+The covariance of a point is the stem:[3 \times 3] matrix of its inhomogeneous coordinates.
+
+The covariance of a camera has the layout of `BundleAdjusterResult`: 3 rotation increments, the 3 coordinates of the
+camera centre and, only when they are estimated with the camera, the 5 intrinsic parameters
+stem:[(f_x, f_y, p_x, p_y, s)].
+
+[cols="2,3",options="header"]
+|===
+|Camera |Covariance without adjustment
+
+|First camera, with `ESSENTIAL_MATRIX`
+|`null`: it is the reference of the reconstruction and its intrinsic parameters are given.
+
+|Second camera, with `ESSENTIAL_MATRIX`
+|stem:[6 \times 6], with no uncertainty of the centre along the baseline.
+
+|First and second cameras, with `DUAL_ABSOLUTE_QUADRIC_AND_ESSENTIAL_MATRIX` (default), `DUAL_ABSOLUTE_QUADRIC` or
+`DUAL_IMAGE_OF_ABSOLUTE_CONIC`
+|stem:[11 \times 11]. The pose of the first one has zeros, the principal point and the skewness of both have zeros, and
+both focal lengths share one degree of freedom.
+
+|Additional camera estimated with EPnP and no suggested values
+|stem:[6 \times 6].
+
+|Additional camera estimated with UPnP (default), DLT, or EPnP with suggested values
+|stem:[11 \times 11].
+|===
+
+image::sfm/camera-centre-error-ellipsoid.svg[Error ellipsoids of the centres of the second camera and of an additional camera,700,role=text-center]
+
+== Noise of the samples
+
+The noise of a sample is its own stem:[2 \times 2] covariance stem:[\mathbf{S}_i] (`Sample2D.setCovariance`), when all
+the inlier samples involved (those of one point, or those of one camera) have a finite one. Otherwise both coordinates of
+every sample are taken as independent, with a single variance stem:[\hat\sigma^2] estimated from the reprojection
+residuals stem:[\mathbf{r}_i].
+
+For a point, the sample stem:[\mathbf{S}_i = \hat\sigma^2 \mathbf{I}] uses a variance pooled over the inlier samples of
+all the points computed in the same step (the first pair, the points of a view, or the points computed after an
+adjustment). For a camera, it uses the residuals of its own samples.
+
+Only inlier samples are used.
+
+== Covariance of a point
+
+The cameras of a point are taken as exact. How the noise reaches the point depends on how its coordinates were obtained.
+
+=== Triangulated points
+
+The linear triangulators solve their equations in the least squares sense, but they do not minimize the reprojection
+errors. So the noise is propagated through the derivative of the estimator that gave the point. With stem:[\mathbf{S}]
+the block diagonal matrix of the stem:[\mathbf{S}_i] and stem:[\mathbf{D} = \partial \mathbf{X} / \partial \mathbf{m}]
+the stem:[3 \times 2n] derivative of the triangulator with respect to the stem:[n] inlier samples (obtained by forward
+differences),
+
+[stem]
+++++
+\boldsymbol{\Sigma}_X = \mathbf{D}\,\mathbf{S}\,\mathbf{D}^{T}
+++++
+
+The residuals of such a point do not have stem:[2n - 3] degrees of freedom either. With stem:[\mathbf{J}] the
+stem:[2n \times 3] derivative of the projections with respect to the point, its degrees of freedom and the pooled
+variance are
+
+[stem]
+++++
+\nu_j = \lVert \mathbf{I} - \mathbf{J}_j \mathbf{D}_j \rVert_F^2,
+\qquad
+\hat\sigma^2 = \frac{\sum_j \sum_i \lVert \mathbf{r}_{ij} \rVert^2}{\sum_j \nu_j}
+++++
+
+The differentiated estimator is the non-robust triangulator of the configuration applied to the inlier samples (for a
+point from a robust method with only 2 inlier samples, the homogeneous one). A robust point with more inlier samples
+that could not be fitted to them again is only described approximately.
+
+=== Points moved by a bundle adjustment
+
+An adjusted point minimizes the reprojection errors, so with stem:[\mathbf{N} = \sum_i \mathbf{J}_i^{T}\mathbf{J}_i]
+
+[stem]
+++++
+\boldsymbol{\Sigma}_X = \mathbf{N}^{-1}\Big(\sum_i \mathbf{J}_i^{T}\,\mathbf{S}_i\,\mathbf{J}_i\Big)\mathbf{N}^{-1},
+\qquad \nu_j = 2n - 3
+++++
+
+image::sfm/point-error-ellipsoid.svg[Error ellipsoid of a point seen with a short and with a long baseline,700,role=text-center]
+
+== Covariance of a camera
+
+The points are taken as exact. With stem:[\mathbf{J}_i] the stem:[2 \times p] derivative of the projection of sample
+stem:[i] with respect to the stem:[p] estimated parameters, and stem:[\mathbf{g}_k] the gradient of each suggested
+intrinsic value (weight stem:[w = 2], the largest one reached by the robust estimators),
+
+[stem]
+++++
+\mathbf{N} = \sum_i \mathbf{J}_i^{T}\mathbf{J}_i + w \sum_k \mathbf{g}_k\,\mathbf{g}_k^{T},
+\qquad
+\boldsymbol{\Sigma}_C = \mathbf{N}^{-1}\Big(\sum_i \mathbf{J}_i^{T}\,\mathbf{S}_i\,\mathbf{J}_i\Big)\mathbf{N}^{-1}
+++++
+
+Without sample covariances,
+
+[stem]
+++++
+\hat\sigma^2 = \frac{\sum_i \lVert \mathbf{r}_i \rVert^2}{2 m - p},
+\qquad
+\mathbf{S}_i = \hat\sigma^2\,\mathbf{I}
+++++
+
+with stem:[m] samples. The centre of the second camera only moves on a sphere around the first one, so it has
+stem:[5] pose parameters and no uncertainty along the baseline. When the focal lengths are tied by the aspect ratio
+stem:[a = f_y / f_x], they are one parameter, and
+
+[stem]
+++++
+\operatorname{var}(f_y) = a^2 \operatorname{var}(f_x),\qquad \operatorname{cov}(f_x, f_y) = a \operatorname{var}(f_x)
+++++
+
+== Fit of additional cameras
+
+With `setAdditionalCamerasRefined(true)`, the default, every additional camera is fitted to all the samples that agree
+with it before its covariance is computed. EPnP with no suggested value fits only the pose. UPnP, DLT and EPnP with
+suggested values fit the pose and the 5 intrinsic parameters, the suggested values acting as in the robust estimators.
+
+With the refinement disabled, the camera is kept as the robust estimator gave it and gets a covariance of the same
+layout, computed at it. It is not the camera that best fits the samples, so *the covariance can understate its error*.
+
+== With a bundle adjustment
+
+* When the adjustment gives covariances (`covariancesKept` enabled and converged), they replace the previous ones. They
+include the joint uncertainty of cameras and points (see xref:sfm/bundle-adjustment.adoc#_covariance[Covariance]). With
+`FIXED` intrinsic parameters the camera covariances are stem:[6 \times 6], so they replace the stem:[11 \times 11] ones
+of UPnP cameras and of the second camera of the first pair. The first camera gets none from the adjuster and keeps its
+previous one.
+* When it changes cameras or points without giving covariances, those of every changed camera and point are computed
+again as described above (points with the expression of adjusted points). After an adjustment that refines intrinsic
+parameters, the recomputed camera covariances are stem:[11 \times 11].
+
+== Scale
+
+`KnownBaselineSparseReconstructor` turns the metric reconstruction into a Euclidean one with a scale stem:[s]. With
+stem:[\mathbf{T} = \operatorname{diag}(\mathbf{I}_3,\, s\,\mathbf{I}_3,\, \mathbf{I}_5)] (stem:[\mathbf{I}_5] only for
+stem:[11 \times 11] matrices),
+
+[stem]
+++++
+\boldsymbol{\Sigma}_X' = s^2\,\boldsymbol{\Sigma}_X,
+\qquad
+\boldsymbol{\Sigma}_C' = \mathbf{T}\,\boldsymbol{\Sigma}_C\,\mathbf{T}^{T}
+++++
+
+so the centre block is multiplied by stem:[s^2], the blocks that relate the centre to the rest by stem:[s], and the
+rotation and intrinsic blocks do not change.
+
+The measured baseline stem:[b] has its own uncertainty. Its standard deviation stem:[\sigma_b]
+(`setBaselineStandardDeviation`) is *not* added to any covariance. `getRelativeScaleError()` returns the relative error
+of the scale, to be added where an absolute magnitude is computed:
+
+[stem]
+++++
+\varepsilon_s = \frac{\sigma_b}{\lvert b \rvert}
+++++
+
+== When there is no covariance
+
+The covariance is `null`, and the reconstruction goes on, for:
+
+* outlier points (one that becomes an inlier later gets one);
+* a point with fewer than 2 inlier samples, or whose cameras all have the same centre;
+* a camera with too few samples for its parameters, or one that they do not determine;
+* a point or camera without sample covariances whose variance cannot be estimated;
+* the first camera when its intrinsic parameters are known;
+* a kind whose setting is disabled.
+
+`DUAL_ABSOLUTE_QUADRIC` can place all the points of the first pair behind its cameras, even with exact samples. They are
+then outliers, no further view is accepted, and the two cameras have no covariance. It depends on the samples: with 0.5 px of
+noise it happens in the default test sequence, and not with one of 500 points seen by all of its 10 views. This comes from the initial estimator, not from the
+covariances; try another initial method.
+
+== Limits
+
+* The covariance of a point does not include the uncertainty of its cameras, and that of a camera does not include the
+uncertainty of its points. Only a xref:sfm/bundle-adjustment.adoc[bundle adjustment] gives the joint uncertainty.
+* The points of the first pair come from the same samples as its cameras, so without an adjustment *the error of the
+first pair is understated*.
+* A camera that is not refined can have a larger error than its covariance says.
+* The stem:[6 \times 6] covariance of an additional camera estimated with EPnP and no suggested values takes its
+intrinsic parameters as exact. When they are estimated for that view from the fundamental matrix
+(`useDAQForAdditionalCamerasIntrinsics` or `useDIACForAdditionalCamerasIntrinsics`), their uncertainty is not included.
+* Covariances are relative to the references of the reconstruction: the pose of the first camera is exact, and so is the
+baseline up to the relative error above.
+
+== Configuration
+
+[cols="2,1,1,3",options="header"]
+|===
+|Option |Configuration |Default |Meaning
+
+|`pointsCovarianceKept`
+|`BaseSparseReconstructorConfiguration`
+|`true`
+|Covariances of points, also after an adjustment.
+
+|`initialCamerasCovarianceKept`
+|`BaseSparseReconstructorConfiguration`
+|`true`
+|Covariances of the first two cameras, also after an adjustment.
+
+|`additionalCamerasCovarianceKept`
+|`BaseSparseReconstructorConfiguration`
+|`true`
+|Covariances of the other cameras, refined or not, also after an adjustment.
+
+|`baselineStandardDeviation`
+|`KnownBaselineSparseReconstructorConfiguration`
+|`0.0`
+|Standard deviation of the baseline, in its unit. 0 takes it as exact. Negative, NaN and infinite values throw
+`IllegalArgumentException`.
+|===
+
+Disabling a setting removes only those covariances: cameras and points are identical. These settings are independent of
+the `covariancesKept` option of the adjuster.
+
+== Time and disk cost
+
+Each triangulated point needs its triangulator to be run about stem:[4n] times more (two passes of forward differences
+over stem:[2n] sample coordinates), and points are read from the storage in two passes. Disable the settings that you do
+not use.
+
+As a reference, measured on one machine (Apple M5, OpenJDK 21.0.10) with a sequence of 20 views and 2000 points seen by
+6 views each, 0.5 px of noise, `ESSENTIAL_MATRIX`, EPnP and no adjustment, after warming up the virtual machine. Times
+are medians of 9 runs and include supplying the samples. `SparseReconstructionUncertaintyBenchmarkTest` measures them:
+`mvn test -Dtest=SparseReconstructionUncertaintyBenchmarkTest -Dbenchmark=true` writes them to
+`target/benchmark/sparse-reconstruction-uncertainty.md`.
+
+[cols="2,1,1",options="header"]
+|===
+| |All three settings enabled |All three disabled
+
+|Time, data in memory
+|0.57 s
+|0.27 s
+
+|Time, cameras, points and samples in temporary files
+|0.74 s
+|0.39 s
+
+|Size of the temporary files
+|2.1 MB
+|1.3 MB
+|===
+
+== Example
+
+A sequence with a measured baseline of 0.25 m, known to 2 mm:
+
+[source,java]
+----
+import com.irurueta.ar.sfm.KnownBaselineSparseReconstructor;
+import com.irurueta.ar.sfm.KnownBaselineSparseReconstructorConfiguration;
+import com.irurueta.ar.sfm.KnownBaselineSparseReconstructorListener;
+
+public final class ReconstructionUncertainty {
+
+    public static void reconstruct(final KnownBaselineSparseReconstructorListener listener) {
+        final var configuration = new KnownBaselineSparseReconstructorConfiguration()
+                .setBaseline(0.25)
+                .setBaselineStandardDeviation(0.002)
+                // all three are enabled by default
+                .setPointsCovarianceKept(true)
+                .setInitialCamerasCovarianceKept(true)
+                .setAdditionalCamerasCovarianceKept(true);
+
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
+        reconstructor.start();
+
+        for (final var point : reconstructor.getEuclideanPoints()) {
+            final var covariance = point.getCovariance(); // 3 x 3, or null
+            if (covariance != null) {
+                final var standardDeviationX = Math.sqrt(covariance.getElementAt(0, 0));
+            }
+        }
+
+        for (final var camera : reconstructor.getEuclideanCameras()) {
+            final var covariance = camera.getCovariance(); // 6 x 6, 11 x 11, or null
+            if (covariance != null) {
+                // rows 0-2 rotation increments, 3-5 centre, 6-10 intrinsic parameters
+                final var centreStandardDeviationX = Math.sqrt(covariance.getElementAt(3, 3));
+            }
+        }
+
+        // 0.008: add it to absolute lengths when needed, covariances do not include it
+        final var relativeScaleError = reconstructor.getRelativeScaleError();
+    }
+}
+----
+
+== Key classes
+
+[cols="2,1,1",options="header"]
+|===
+|Class |Repository |Javadoc
+
+|`ReconstructedPoint3D`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructedPoint3D.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructedPoint3D.html[Javadoc]
+
+|`EstimatedCamera`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/EstimatedCamera.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/EstimatedCamera.html[Javadoc]
+
+|`BaseSparseReconstructorConfiguration`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BaseSparseReconstructorConfiguration.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BaseSparseReconstructorConfiguration.html[Javadoc]
+
+|`KnownBaselineSparseReconstructor`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/KnownBaselineSparseReconstructor.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/KnownBaselineSparseReconstructor.html[Javadoc]
+|===
+
+== References
+
+xref:reference.adoc#ref-hartley-zisserman-2003[Hartley & Zisserman, 2003] chapter 5 ("Algorithm Evaluation and Error
+Analysis") +
+xref:reference.adoc#ref-triggs-2000[Triggs et al., 2000]

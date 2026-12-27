@@ -15,9 +15,15 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -28,6 +34,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -40,8 +47,25 @@ import java.util.stream.Collectors;
  * <p>
  * Points are identified by consecutive numbers as text, which are not reused until the reconstruction is cleared. A
  * sample belongs to at most one point, and a point has at most one sample on each view.
+ * <p>
+ * It also computes the covariances of points and cameras, according to the settings of the configuration. Outlier
+ * points have no covariance, and a match removes that of its point until it is computed again. Marking points again
+ * does not compute covariances.
+ * <p>
+ * The covariance of a point depends on how its coordinates were obtained, so the points moved by an adjustment are
+ * remembered until they are triangulated again.
  */
 final class SparseReconstruction {
+
+    /**
+     * Id of the view whose camera is the reference of the reconstruction.
+     */
+    private static final int FIRST_VIEW_ID = 0;
+
+    /**
+     * Id of the view whose camera is at a fixed distance of the first one.
+     */
+    private static final int SECOND_VIEW_ID = 1;
 
     /**
      * Storage of the reconstruction.
@@ -54,9 +78,20 @@ final class SparseReconstruction {
     private final PointEstimation pointEstimation;
 
     /**
+     * Configuration of the re-constructor.
+     */
+    private final BaseSparseReconstructorConfiguration<?> configuration;
+
+    /**
      * For the id of each point that has been joined into another one, the id of that other point.
      */
     private final Map<String, String> aliases = new HashMap<>();
+
+    /**
+     * Bits set at the numbers of the ids of the points whose coordinates were last given by an adjustment. The
+     * coordinates of the remaining points were given by a triangulation.
+     */
+    private final BitSet adjustedPoints = new BitSet();
 
     /**
      * Number used as id of the next point.
@@ -68,10 +103,14 @@ final class SparseReconstruction {
      *
      * @param storage         storage of the reconstruction.
      * @param pointEstimation triangulates points and decides which samples and points are inliers.
+     * @param configuration   configuration of the re-constructor, whose settings are read when covariances are
+     *                        computed.
      */
-    SparseReconstruction(final ReconstructionStorage storage, final PointEstimation pointEstimation) {
+    SparseReconstruction(final ReconstructionStorage storage, final PointEstimation pointEstimation,
+                         final BaseSparseReconstructorConfiguration<?> configuration) {
         this.storage = new GuardedReconstructionStorage(storage);
         this.pointEstimation = pointEstimation;
+        this.configuration = configuration;
     }
 
     /**
@@ -111,6 +150,22 @@ final class SparseReconstruction {
     }
 
     /**
+     * Copies a camera, so that stored instances are not modified.
+     *
+     * @param camera camera to be copied.
+     * @return a shallow copy of the camera.
+     */
+    private static EstimatedCamera copy(final EstimatedCamera camera) {
+        final var result = new EstimatedCamera();
+        result.setId(camera.getId());
+        result.setViewId(camera.getViewId());
+        result.setCamera(camera.getCamera());
+        result.setQualityScore(camera.getQualityScore());
+        result.setCovariance(camera.getCovariance());
+        return result;
+    }
+
+    /**
      * Gets the storage of the reconstruction.
      *
      * @return the storage, which remembers its first failure.
@@ -126,8 +181,29 @@ final class SparseReconstruction {
      */
     void clear() {
         aliases.clear();
+        adjustedPoints.clear();
         nextPointId = 0;
         storage.clear();
+    }
+
+    /**
+     * Indicates whether the settings of the configuration keep the covariances of points.
+     *
+     * @return true if they are kept.
+     */
+    boolean isPointsCovarianceKept() {
+        return configuration.isPointsCovarianceKept();
+    }
+
+    /**
+     * Indicates whether the settings of the configuration keep the covariance of the camera of a view.
+     *
+     * @param viewId id of the view.
+     * @return true if it is kept, according to whether the view is one of the first two or an additional one.
+     */
+    boolean isCameraCovarianceKept(final int viewId) {
+        return viewId <= SECOND_VIEW_ID ? configuration.isInitialCamerasCovarianceKept()
+                : configuration.isAdditionalCamerasCovarianceKept();
     }
 
     /**
@@ -200,7 +276,9 @@ final class SparseReconstruction {
      * then triangulated from all its samples, its samples are marked and everything is stored.
      * <p>
      * A new point is only created when it can be triangulated. An existing point that cannot be triangulated keeps its
-     * coordinates. Color data and quality score of an existing point are kept.
+     * coordinates. Color data and quality score of an existing point are kept. The stored point has no covariance, since
+     * its samples have changed: it must be computed with {@link #updatePointCovariances(Collection)} once all the
+     * matches of the view have been applied.
      *
      * @param match       a match, which is not modified.
      * @param viewId      id of the view, which must have been accepted.
@@ -233,7 +311,9 @@ final class SparseReconstruction {
         }
         if (coordinates != null) {
             point.setPoint(coordinates);
+            adjustedPoints.clear(number(point.getId()));
         }
+        point.setCovariance(null);
         point.setInlier(pointEstimation.classify(point.getPoint(), samples, cameras));
         store(point, samples);
 
@@ -257,6 +337,11 @@ final class SparseReconstruction {
      * <p>
      * Whatever method estimated the cameras, the samples are marked as inliers or outliers with their reprojection
      * errors, as those of any other point, and so is the point. A point estimated as not valid stays an outlier.
+     * <p>
+     * The covariances of the created points, pooling the residuals of all of them, and those of both cameras are then
+     * computed and stored, as done by {@link #updatePointCovariances(Collection)} and
+     * {@link #updateCameraCovariances(Collection, BundleAdjusterConfiguration)}. Since stored instances are never
+     * modified, the given cameras and the returned points do not have them: they must be read from the storage.
      * <p>
      * The id of the estimated points that are stored is set on the given instances.
      *
@@ -303,12 +388,120 @@ final class SparseReconstruction {
             });
             result.add(point);
         }
+
+        updatePointCovariances(result.stream().map(ReconstructedPoint3D::getId).toList());
+        updateCameraCovariances(List.of(previousCamera.getViewId(), currentCamera.getViewId()), null);
         return result;
     }
 
     /**
+     * Records that the coordinates of some points have been given by an adjustment, which determines how their
+     * covariance is computed, until they are triangulated again. It must only be given the points that the adjustment
+     * has moved.
+     *
+     * @param pointIds ids of the points.
+     */
+    void markAdjusted(final Collection<String> pointIds) {
+        pointIds.forEach(pointId -> adjustedPoints.set(number(resolvePointId(pointId))));
+    }
+
+    /**
+     * Computes and stores the covariances of some points, as one step: when some sample has no covariance, the variance
+     * of the samples is estimated from the residuals of all the inlier points among them. Cameras are taken as exact.
+     * <p>
+     * Outlier points, points whose covariance cannot be computed and all of them when the covariance of points is not
+     * kept, get a null one. Points are read by blocks, once to pool the residuals and once to store the covariances, and
+     * only those whose covariance changes are stored.
+     *
+     * @param pointIds ids of the points. The id of a point that was joined into another one refers to that other point,
+     *                 and unknown ids are ignored.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void updatePointCovariances(final Collection<String> pointIds) {
+        final var ids = pointIds.stream().map(this::resolvePointId).distinct().toList();
+        final var kept = isPointsCovarianceKept();
+        final var cameraCache = new HashMap<Integer, PinholeCamera>();
+        final var pooled = new PointEstimation.PooledVariance();
+
+        if (kept) {
+            forEachBlock(ids, (points, pointSamples) -> {
+                for (var i = 0; i < points.size(); i++) {
+                    final var point = points.get(i);
+                    if (point != null && point.isInlier()) {
+                        final var samples = pointSamples.get(i);
+                        pointEstimation.addResiduals(point.getPoint(), samples, cameras(samples, cameraCache),
+                                origin(point), pooled);
+                    }
+                }
+            });
+        }
+
+        forEachBlock(ids, (points, pointSamples) -> {
+            final var changed = new ArrayList<ReconstructedPoint3D>();
+            for (var i = 0; i < points.size(); i++) {
+                final var point = points.get(i);
+                if (point == null) {
+                    continue;
+                }
+
+                Matrix covariance = null;
+                if (kept && point.isInlier()) {
+                    final var samples = pointSamples.get(i);
+                    covariance = pointEstimation.covariance(point.getPoint(), samples, cameras(samples, cameraCache),
+                            origin(point), pooled);
+                }
+                if (!Objects.equals(covariance, point.getCovariance())) {
+                    final var result = copy(point);
+                    result.setCovariance(covariance);
+                    changed.add(result);
+                }
+            }
+            if (!changed.isEmpty()) {
+                storage.putPoints(changed);
+            }
+        });
+    }
+
+    /**
+     * Computes and stores the covariances of the cameras of some views from their inlier samples of inlier points, which
+     * are taken as exact.
+     * <p>
+     * The camera of the first view is held, the one of the second view moves on a sphere around the first one, and the
+     * remaining ones are free. Without an adjustment that refines them, the focal lengths of the first two views are
+     * tied unless they are obtained with the essential matrix, in which case their intrinsic parameters are fixed; and
+     * all intrinsic parameters of additional views are estimated, unless EPnP without suggested values is used. After an
+     * adjustment that refines intrinsic parameters, all of them or all but the skewness are estimated for every view, as
+     * done by the adjustment.
+     * <p>
+     * Cameras whose covariance cannot be computed or is not kept, according to whether they belong to the first two
+     * views or to additional ones, get a null one. Only cameras whose covariance changes are stored.
+     *
+     * @param viewIds    ids of the views. Views without camera are ignored.
+     * @param adjustment configuration of the adjustment that gave the cameras, or null if they were not adjusted.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void updateCameraCovariances(
+            final Collection<Integer> viewIds, final BundleAdjusterConfiguration adjustment) {
+        for (final var viewId : viewIds) {
+            final var camera = storage.getCamera(viewId);
+            if (camera == null) {
+                continue;
+            }
+
+            final var covariance = isCameraCovarianceKept(viewId) ? cameraCovariance(camera, adjustment) : null;
+            if (!Objects.equals(covariance, camera.getCovariance())) {
+                final var result = copy(camera);
+                result.setCovariance(covariance);
+                storage.putCamera(result);
+            }
+        }
+    }
+
+    /**
      * Marks again the points seen by some views, and their samples, using the stored cameras and coordinates. Points
-     * are read by blocks, and only those whose marks change are stored.
+     * are read by blocks, and only those whose marks change are stored. A point marked as outlier loses its covariance.
+     * The covariance of a point that becomes an inlier is not computed: its id is returned, so that the caller can
+     * compute it.
      *
      * @param viewIds ids of the views.
      * @return ids of the points whose mark, or the mark of any of their samples, has changed.
@@ -360,8 +553,146 @@ final class SparseReconstruction {
 
         final var result = copy(point);
         result.setInlier(inlier);
+        if (!inlier) {
+            result.setCovariance(null);
+        }
         store(result, samples);
         return true;
+    }
+
+    /**
+     * Reads points and their samples by blocks.
+     *
+     * @param pointIds ids of the points.
+     * @param action   receives the points of each block, where unknown ones are null, and the samples of each one of
+     *                 them, which must not be modified.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private void forEachBlock(
+            final List<String> pointIds,
+            final BiConsumer<List<ReconstructedPoint3D>, List<List<Sample2D>>> action) {
+        final var blockSize = storage.getPointsPerBlock(storage.getViewIds().size());
+        for (var start = 0; start < pointIds.size(); start += blockSize) {
+            final var block = pointIds.subList(start, Math.min(start + blockSize, pointIds.size()));
+            action.accept(storage.getPoints(block), storage.getPointSamples(block));
+        }
+    }
+
+    /**
+     * Gets how the coordinates of a point were obtained.
+     *
+     * @param point stored point.
+     * @return the origin of its coordinates.
+     */
+    private PointEstimation.Origin origin(final ReconstructedPoint3D point) {
+        return adjustedPoints.get(number(point.getId()))
+                ? PointEstimation.Origin.ADJUSTED : PointEstimation.Origin.TRIANGULATED;
+    }
+
+    /**
+     * Computes the covariance of the camera of a view.
+     *
+     * @param camera     stored camera.
+     * @param adjustment configuration of the adjustment that gave the camera, or null if it was not adjusted.
+     * @return the covariance, or null if it cannot be computed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Matrix cameraCovariance(final EstimatedCamera camera, final BundleAdjusterConfiguration adjustment) {
+        final var model = cameraModel(camera.getViewId(), adjustment);
+        if (model == null) {
+            return null;
+        }
+
+        final var samples = storage.getViewSamples(camera.getViewId()).stream()
+                .filter(sample -> sample.isInlier() && sample.getPointId() != null)
+                .toList();
+        final var ids = samples.stream().map(Sample2D::getPointId).distinct().toList();
+        final var coordinates = new HashMap<String, Point3D>();
+        final var blockSize = storage.getPointsPerBlock(storage.getViewIds().size());
+        for (var start = 0; start < ids.size(); start += blockSize) {
+            storage.getPoints(ids.subList(start, Math.min(start + blockSize, ids.size()))).stream()
+                    .filter(point -> point != null && point.isInlier())
+                    .forEach(point -> coordinates.put(point.getId(), point.getPoint()));
+        }
+
+        final var points = new ArrayList<Point3D>();
+        final var points2D = new ArrayList<Point2D>();
+        final var sampleCovariances = new ArrayList<Matrix>();
+        for (final var sample : samples) {
+            final var point = coordinates.get(sample.getPointId());
+            if (point != null) {
+                points.add(point);
+                points2D.add(sample.getPoint());
+                sampleCovariances.add(sample.getCovariance());
+            }
+        }
+
+        return CameraCovarianceEstimation.estimate(camera, model, points, points2D, sampleCovariances);
+    }
+
+    /**
+     * Gets how the camera of a view was estimated.
+     *
+     * @param viewId     id of the view.
+     * @param adjustment configuration of the adjustment that gave the camera, or null if it was not adjusted.
+     * @return the model of the camera, or null if the camera of the second view has no reference centre.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private CameraCovarianceEstimation.Model cameraModel(
+            final int viewId, final BundleAdjusterConfiguration adjustment) {
+        final CameraCovarianceEstimation.Pose pose;
+        Point3D referenceCentre = null;
+        if (viewId == FIRST_VIEW_ID) {
+            pose = CameraCovarianceEstimation.Pose.HELD;
+        } else if (viewId == SECOND_VIEW_ID) {
+            pose = CameraCovarianceEstimation.Pose.ON_SPHERE;
+            referenceCentre = firstCameraCentre();
+            if (referenceCentre == null) {
+                return null;
+            }
+        } else {
+            pose = CameraCovarianceEstimation.Pose.FREE;
+        }
+
+        var suggested = new SuggestedIntrinsics(null, null, null, null, null, null);
+        final CameraCovarianceEstimation.Intrinsics intrinsics;
+        if (adjustment != null && adjustment.getIntrinsicsMode() != BundleAdjusterIntrinsicsMode.FIXED) {
+            intrinsics = adjustment.isSkewnessRefined()
+                    ? CameraCovarianceEstimation.Intrinsics.ALL
+                    : CameraCovarianceEstimation.Intrinsics.WITHOUT_SKEWNESS;
+        } else if (viewId <= SECOND_VIEW_ID) {
+            intrinsics = configuration.getInitialCamerasEstimatorMethod()
+                    == InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX
+                    ? CameraCovarianceEstimation.Intrinsics.FIXED
+                    : CameraCovarianceEstimation.Intrinsics.TIED_FOCAL_LENGTHS;
+        } else {
+            suggested = SuggestedIntrinsics.of(configuration);
+            intrinsics = configuration.getUseEPnPForAdditionalCamerasEstimation() && suggested.isEmpty()
+                    ? CameraCovarianceEstimation.Intrinsics.FIXED : CameraCovarianceEstimation.Intrinsics.ALL;
+        }
+
+        return new CameraCovarianceEstimation.Model(pose, referenceCentre, intrinsics, suggested);
+    }
+
+    /**
+     * Gets the centre of the camera of the first view.
+     *
+     * @return the centre, or null if there is no camera or it cannot be decomposed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Point3D firstCameraCentre() {
+        final var first = storage.getCamera(FIRST_VIEW_ID);
+        if (first == null) {
+            return null;
+        }
+
+        try {
+            final var camera = first.getCamera().copy();
+            camera.decompose(false, true);
+            return camera.getCameraCenter();
+        } catch (final CameraException | NotAvailableException e) {
+            return null;
+        }
     }
 
     /**
@@ -512,6 +843,16 @@ final class SparseReconstruction {
      */
     private String nextPointId() {
         return String.valueOf(nextPointId++);
+    }
+
+    /**
+     * Gets the number of the id of a point.
+     *
+     * @param pointId id of a point, which is a number as text.
+     * @return the number.
+     */
+    private static int number(final String pointId) {
+        return Integer.parseInt(pointId);
     }
 
     /**

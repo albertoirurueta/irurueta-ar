@@ -940,14 +940,51 @@ class TemporaryFileReconstructionStorageTest extends BaseReconstructionStorageTe
      * @param expected expected result.
      * @param actual   actual result.
      * @param adjusted if false, results must be identical. If true, each element of the camera matrices and of the point
-     *                 coordinates must be within a relative tolerance. Qualities, inlier marks and covariances must be identical in
-     *                 both cases.
+     *                 coordinates must be within a relative tolerance, and each element of the covariances computed from
+     *                 them must be within that tolerance of the largest absolute element of its expected matrix.
+     *                 Qualities and inlier marks must be identical in both cases.
      */
     private static void assertSameResult(
             final Reconstruction expected, final Reconstruction actual, final boolean adjusted) {
         assertSameValues(expected.cameras(), actual.cameras(), adjusted);
         assertSameValues(expected.points(), actual.points(), adjusted);
-        assertEquals(expected.others(), actual.others());
+        if (!adjusted) {
+            assertEquals(expected.others(), actual.others());
+            return;
+        }
+
+        assertEquals(expected.others().size(), actual.others().size());
+        for (var i = 0; i < expected.others().size(); i++) {
+            final var values = (List<?>) expected.others().get(i);
+            final var others = (List<?>) actual.others().get(i);
+            assertEquals(values.subList(0, values.size() - 1), others.subList(0, others.size() - 1));
+            assertSameCovariance((Matrix) values.getLast(), (Matrix) others.getLast());
+        }
+    }
+
+    /**
+     * Checks that two covariances computed from values that are within a relative tolerance are the same. Both must be
+     * null or have the same size, and each element must differ by at most the relative tolerance of the largest absolute
+     * element of the expected matrix, because elements close to zero do not have a meaningful relative error.
+     *
+     * @param expected expected covariance, or null.
+     * @param actual   actual covariance, or null.
+     */
+    private static void assertSameCovariance(final Matrix expected, final Matrix actual) {
+        if (expected == null) {
+            assertNull(actual);
+            return;
+        }
+
+        assertEquals(expected.getRows(), actual.getRows());
+        assertEquals(expected.getColumns(), actual.getColumns());
+
+        final var values = expected.getBuffer();
+        final var others = actual.getBuffer();
+        final var largest = Arrays.stream(values).map(Math::abs).max().orElse(0.0);
+        for (var i = 0; i < values.length; i++) {
+            assertEquals(values[i], others[i], RELATIVE_TOLERANCE * largest);
+        }
     }
 
     /**

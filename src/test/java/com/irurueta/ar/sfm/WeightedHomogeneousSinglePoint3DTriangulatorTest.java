@@ -30,6 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.stubbing.Answer;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -511,6 +512,34 @@ class WeightedHomogeneousSinglePoint3DTriangulatorTest {
     }
 
     /**
+     * Displacing the vertical coordinate of the sample of any view moves the triangulated point, so no view loses
+     * its second equation.
+     *
+     * @throws LockedException               if the triangulator is locked.
+     * @throws NotReadyException             if the triangulator is not ready.
+     * @throws Point3DTriangulationException if the point cannot be triangulated.
+     */
+    @Test
+    void triangulate_whenVerticalCoordinateOfAnyViewIsDisplaced_movesPoint()
+            throws LockedException, NotReadyException, Point3DTriangulationException {
+        final var exactTriangulator = new WeightedHomogeneousSinglePoint3DTriangulator(
+                TriangulationScene.exactSamples(), TriangulationScene.cameras(), unitWeights());
+        final var exact = exactTriangulator.triangulate();
+        assertEquals(0.0, exact.distanceTo(TriangulationScene.truePoint()), TriangulationScene.EXACT_ERROR);
+
+        for (var view = 0; view < TriangulationScene.VIEWS; view++) {
+            final var samples = TriangulationScene.exactSamples();
+            TriangulationScene.displace(samples, view, TriangulationScene.DISPLACEMENT);
+            final var triangulator = new WeightedHomogeneousSinglePoint3DTriangulator(
+                    samples, TriangulationScene.cameras(), unitWeights());
+
+            final var point = triangulator.triangulate();
+
+            assertTrue(point.distanceTo(exact) > TriangulationScene.MINIMUM_CHANGE, "view " + view);
+        }
+    }
+
+    /**
      * Creates a list of two points.
      *
      * @return list of points.
@@ -558,5 +587,16 @@ class WeightedHomogeneousSinglePoint3DTriangulatorTest {
         assertThrows(LockedException.class, () -> triangulator.setSortWeightsEnabled(true));
         assertThrows(LockedException.class, triangulator::triangulate);
         assertTrue(triangulator.isLocked());
+    }
+
+    /**
+     * Gets the same weight for every view of the triangulation scene.
+     *
+     * @return new array of weights.
+     */
+    private static double[] unitWeights() {
+        final var weights = new double[TriangulationScene.VIEWS];
+        Arrays.fill(weights, 1.0);
+        return weights;
     }
 }

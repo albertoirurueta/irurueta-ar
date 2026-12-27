@@ -33,11 +33,22 @@ public class KnownBaselineSparseReconstructorConfiguration extends
     public static final double DEFAULT_BASELINE = 1.0;
 
     /**
+     * Default standard deviation of the camera baseline (expressed in the same unit as the baseline). Zero means that
+     * the baseline is taken as exact.
+     */
+    public static final double DEFAULT_BASELINE_STANDARD_DEVIATION = 0.0;
+
+    /**
      * Camera baseline (expressed in a unit of distance such as meters).
      * Contains the real separation between camera centers so that the real scale of
      * cameras and reconstructed points can be retrieved.
      */
     private double baseline = DEFAULT_BASELINE;
+
+    /**
+     * Standard deviation of the camera baseline, expressed in the same unit as the baseline.
+     */
+    private double baselineStandardDeviation = DEFAULT_BASELINE_STANDARD_DEVIATION;
 
     /**
      * Creates an instance of a multiple view sparse re-constructor configuration with
@@ -70,6 +81,33 @@ public class KnownBaselineSparseReconstructorConfiguration extends
      */
     public KnownBaselineSparseReconstructorConfiguration setBaseline(final double baseline) {
         this.baseline = baseline;
+        return this;
+    }
+
+    /**
+     * Gets the standard deviation of the camera baseline, expressed in the same unit as the baseline.
+     * It describes the uncertainty of the scale of the reconstruction and is not added to any covariance.
+     *
+     * @return standard deviation of the camera baseline.
+     */
+    public double getBaselineStandardDeviation() {
+        return baselineStandardDeviation;
+    }
+
+    /**
+     * Sets the standard deviation of the camera baseline, expressed in the same unit as the baseline.
+     * It describes the uncertainty of the scale of the reconstruction and is not added to any covariance.
+     *
+     * @param baselineStandardDeviation standard deviation of the camera baseline, zero or greater.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if the value is negative, NaN or infinite.
+     */
+    public KnownBaselineSparseReconstructorConfiguration setBaselineStandardDeviation(
+            final double baselineStandardDeviation) {
+        if (!Double.isFinite(baselineStandardDeviation) || baselineStandardDeviation < 0.0) {
+            throw new IllegalArgumentException("baselineStandardDeviation must be finite and zero or greater");
+        }
+        this.baselineStandardDeviation = baselineStandardDeviation;
         return this;
     }
 }

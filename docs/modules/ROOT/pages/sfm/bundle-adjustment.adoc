@@ -368,6 +368,19 @@ Covariances are relative to the references above: the reference camera has no un
 
 If the covariances cannot be computed, the solution is kept and `isCovarianceAvailable()` returns false.
 
+=== In a reconstruction
+
+`SparseReconstructor` and `KnownBaselineSparseReconstructor` give cameras and points a
+xref:sfm/uncertainty.adoc[covariance] also without an adjustment. After an adjustment:
+
+* With `covariancesKept` enabled and a converged adjustment, the covariances described above replace the previous ones,
+also for elements whose values did not change. Elements for which the adjuster gives none keep theirs if unchanged.
+* With `covariancesKept` disabled (the default), or without covariances in the result, those of every changed camera and
+point, and of points that become inliers, are computed again from their own samples, taking the other elements as exact.
+Unchanged ones keep theirs.
+
+The covariance settings of the re-constructor still apply: a disabled kind stays `null`.
+
 == Configuration
 
 All options are set on `BundleAdjusterConfiguration`, whose setters can be chained.

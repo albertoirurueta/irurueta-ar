@@ -67,7 +67,6 @@ public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconst
 
         currentScale = listener.onBaselineRequested(this, previousViewId, currentViewId,
                 previousMetricEstimatedCamera, currentMetricEstimatedCamera);
-        final var sqrScale = currentScale * currentScale;
 
         final var scaleTransformation = new MetricTransformation3D(currentScale);
 
@@ -87,7 +86,7 @@ public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconst
             referenceEuclideanTransformation.setTranslation(lastEuclideanCameraCenter);
         }
 
-        if (!upgradeToEuclidean(sqrScale)) {
+        if (!upgradeToEuclidean(currentScale)) {
             return false;
         }
 

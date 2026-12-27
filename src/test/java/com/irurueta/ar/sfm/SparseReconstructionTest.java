@@ -16,6 +16,7 @@
 
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.InhomogeneousPoint2D;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.Point3D;
@@ -26,6 +27,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -45,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -170,6 +173,52 @@ class SparseReconstructionTest {
     private static final int UNUSABLE_MATCHES = 6;
 
     /**
+     * Standard deviation of the noise of the samples of the noisy scene, in pixels.
+     */
+    private static final double NOISE = 0.1;
+
+    /**
+     * Number of points in memory of a storage that reads the points of the noisy scene in several blocks.
+     */
+    private static final int SMALL_BLOCK = 3;
+
+    /**
+     * Size of the covariance of a point.
+     */
+    private static final int POINT_SIZE = 3;
+
+    /**
+     * Size of the covariance of a camera without intrinsic parameters.
+     */
+    private static final int POSE_SIZE = 6;
+
+    /**
+     * Size of the covariance of a camera with intrinsic parameters.
+     */
+    private static final int FULL_SIZE = 11;
+
+    /**
+     * Position of the variance of the horizontal focal length in the covariance of a camera.
+     */
+    private static final int FOCAL_LENGTH_POSITION = 6;
+
+    /**
+     * Position of the variance of the horizontal principal point in the covariance of a camera.
+     */
+    private static final int PRINCIPAL_POINT_POSITION = 8;
+
+    /**
+     * Position of the variance of the skewness in the covariance of a camera.
+     */
+    private static final int SKEWNESS_POSITION = 10;
+
+    /**
+     * Scene with noisy samples, used by the tests of covariances.
+     */
+    private static final SequenceScene NOISY_SCENE =
+            SequenceScene.builder().views(VIEWS).points(POINTS).viewsPerPoint(VIEWS).noise(NOISE).build();
+
+    /**
      * Scene used by the tests.
      */
     private static final SequenceScene SCENE =
@@ -179,6 +228,11 @@ class SparseReconstructionTest {
      * Storage that copies all data.
      */
     private ReconstructionStorage storage;
+
+    /**
+     * Configuration of the re-constructor.
+     */
+    private SparseReconstructorConfiguration configuration;
 
     /**
      * Point estimation, which can be stubbed to fail.
@@ -196,8 +250,9 @@ class SparseReconstructionTest {
     @BeforeEach
     void setUp() {
         storage = CopyingStorage.create();
-        pointEstimation = spy(new PointEstimation(new SparseReconstructorConfiguration()));
-        reconstruction = new SparseReconstruction(storage, pointEstimation);
+        configuration = new SparseReconstructorConfiguration();
+        pointEstimation = spy(new PointEstimation(configuration));
+        reconstruction = new SparseReconstruction(storage, pointEstimation, configuration);
     }
 
     /**
@@ -697,6 +752,478 @@ class SparseReconstructionTest {
         verify(storage, times(LIMITED_BLOCKS)).getPoints(anyList());
         verify(storage, never()).getPoints(argThat(ids -> ids.size() > LIMITED_BLOCK));
         verify(storage, never()).getPointSamples(argThat(ids -> ids.size() > LIMITED_BLOCK));
+    }
+
+    /**
+     * Inlier points get a 3 x 3 covariance.
+     */
+    @Test
+    void updatePointCovariances_whenInlierPoints_storesCovariances() {
+        final var ids = createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+
+        reconstruction.updatePointCovariances(ids);
+
+        storage.getPoints(ids).forEach(point -> assertSize(POINT_SIZE, point.getCovariance()));
+    }
+
+    /**
+     * When the covariance of points is not kept, previous covariances are removed.
+     */
+    @Test
+    void updatePointCovariances_whenSettingDisabled_removesCovariances() {
+        final var ids = createNoisyPoints(VIEW_0, VIEW_1);
+        reconstruction.updatePointCovariances(ids);
+        configuration.setPointsCovarianceKept(false);
+
+        reconstruction.updatePointCovariances(ids);
+
+        storage.getPoints(ids).forEach(point -> assertNull(point.getCovariance()));
+    }
+
+    /**
+     * An outlier point gets no covariance.
+     */
+    @Test
+    void updatePointCovariances_whenOutlier_removesCovariance() {
+        final var ids = createNoisyPoints(VIEW_0, VIEW_1);
+        reconstruction.updatePointCovariances(ids);
+        final var point = storage.getPoints(List.of(FIRST_ID)).getFirst();
+        point.setInlier(false);
+        storage.putPoints(List.of(point));
+
+        reconstruction.updatePointCovariances(ids);
+
+        assertNull(storage.getPoints(List.of(FIRST_ID)).getFirst().getCovariance());
+        assertNotNull(storage.getPoints(List.of(SECOND_ID)).getFirst().getCovariance());
+    }
+
+    /**
+     * A point whose covariance cannot be computed does not prevent computing those of the others.
+     */
+    @Test
+    void updatePointCovariances_whenPointWithoutCovariance_computesTheOthers() {
+        final var ids = createNoisyPoints(VIEW_0, VIEW_1);
+        final var sample = storage.getSample(VIEW_1, SAMPLE_0);
+        sample.setInlier(false);
+        storage.putSamples(List.of(sample));
+
+        reconstruction.updatePointCovariances(ids);
+
+        assertNull(storage.getPoints(List.of(FIRST_ID)).getFirst().getCovariance());
+        assertNotNull(storage.getPoints(List.of(SECOND_ID)).getFirst().getCovariance());
+    }
+
+    /**
+     * Unknown ids and repeated ids are accepted.
+     */
+    @Test
+    void updatePointCovariances_whenUnknownOrRepeatedIds_ignoresThem() {
+        createNoisyPoints(VIEW_0, VIEW_1);
+
+        reconstruction.updatePointCovariances(List.of(FIRST_ID, FIRST_ID, String.valueOf(MANY_POINTS)));
+
+        assertNotNull(storage.getPoints(List.of(FIRST_ID)).getFirst().getCovariance());
+        assertNull(storage.getPoints(List.of(SECOND_ID)).getFirst().getCovariance());
+    }
+
+    /**
+     * Points whose covariance does not change are not stored.
+     */
+    @Test
+    void updatePointCovariances_whenUnchanged_storesNothing() {
+        final var ids = createNoisyPoints(VIEW_0, VIEW_1);
+        reconstruction.updatePointCovariances(ids);
+        clearInvocations(storage);
+
+        reconstruction.updatePointCovariances(ids);
+
+        verify(storage, never()).putPoints(anyList());
+    }
+
+    /**
+     * The variance is pooled over all the points, even when they are read in several blocks.
+     */
+    @Test
+    void updatePointCovariances_whenSeveralBlocks_givesSameResult() {
+        final var ids = createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        reconstruction.updatePointCovariances(ids);
+        final var expected = storage.getPoints(ids).stream().map(ReconstructedPoint3D::getCovariance).toList();
+        removeCovariances(ids);
+        doReturn(SMALL_BLOCK).when(storage).getMaxPointsInMemory();
+        clearInvocations(storage);
+
+        reconstruction.updatePointCovariances(ids);
+
+        verify(storage, never()).getPoints(argThat(block -> block.size() > SMALL_BLOCK));
+        assertEquals(expected, storage.getPoints(ids).stream().map(ReconstructedPoint3D::getCovariance).toList());
+    }
+
+    /**
+     * A point is taken as triangulated until it is marked as moved by an adjustment, and again after it is
+     * triangulated.
+     */
+    @Test
+    void markAdjusted_whenCalled_changesOriginUntilTriangulated() {
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+        reconstruction.updatePointCovariances(List.of(FIRST_ID));
+        verify(pointEstimation).covariance(any(), any(), any(), eq(PointEstimation.Origin.TRIANGULATED), any());
+        clearInvocations(pointEstimation);
+
+        reconstruction.markAdjusted(List.of(FIRST_ID));
+        reconstruction.updatePointCovariances(List.of(FIRST_ID));
+
+        verify(pointEstimation).addResiduals(any(), any(), any(), eq(PointEstimation.Origin.ADJUSTED), any());
+        verify(pointEstimation).covariance(any(), any(), any(), eq(PointEstimation.Origin.ADJUSTED), any());
+        clearInvocations(pointEstimation);
+
+        accept(VIEW_2);
+        apply(VIEW_2, ref(VIEW_1, SAMPLE_0), ref(VIEW_2, SAMPLE_0));
+        reconstruction.updatePointCovariances(List.of(FIRST_ID));
+
+        verify(pointEstimation).covariance(any(), any(), any(), eq(PointEstimation.Origin.TRIANGULATED), any());
+    }
+
+    /**
+     * A match removes the covariance of the point that it extends.
+     */
+    @Test
+    void applyMatch_whenExtendedPoint_removesCovariance() {
+        final var ids = createNoisyPoints(VIEW_0, VIEW_1);
+        reconstruction.updatePointCovariances(ids);
+        acceptNoisy(VIEW_2);
+
+        reconstruction.applyMatch(match(ref(VIEW_1, SAMPLE_0), ref(VIEW_2, SAMPLE_0)), VIEW_2,
+                noisyViewSamples(VIEW_2));
+
+        assertNull(storage.getPoints(List.of(FIRST_ID)).getFirst().getCovariance());
+        assertNotNull(storage.getPoints(List.of(SECOND_ID)).getFirst().getCovariance());
+    }
+
+    /**
+     * A joined point gets a single covariance from all its samples, also when it is named by the id of the other point.
+     */
+    @Test
+    void updatePointCovariances_whenJoinedPoints_computesCovarianceFromAllSamples() {
+        acceptNoisy(VIEW_0, VIEW_1, VIEW_2, VIEW_3);
+        reconstruction.applyMatch(match(ref(VIEW_0, SAMPLE_0), ref(VIEW_1, SAMPLE_0)), VIEW_1,
+                noisyViewSamples(VIEW_1));
+        reconstruction.applyMatch(match(ref(VIEW_2, SAMPLE_0), ref(VIEW_3, SAMPLE_0)), VIEW_3,
+                noisyViewSamples(VIEW_3));
+        reconstruction.markAdjusted(List.of(FIRST_ID));
+        acceptNoisy(VIEW_4);
+        reconstruction.applyMatch(match(ref(VIEW_1, SAMPLE_0), ref(VIEW_3, SAMPLE_0), ref(VIEW_4, SAMPLE_0)),
+                VIEW_4, noisyViewSamples(VIEW_4));
+
+        reconstruction.updatePointCovariances(List.of(SECOND_ID, FIRST_ID));
+
+        assertSize(POINT_SIZE, storage.getPoints(List.of(FIRST_ID)).getFirst().getCovariance());
+        verify(pointEstimation).covariance(any(), argThat(samples -> samples.size() == VIEW_4 + 1), any(),
+                eq(PointEstimation.Origin.TRIANGULATED), any());
+    }
+
+    /**
+     * A point that becomes an outlier loses its covariance, and its id is returned once it is an inlier again, so that
+     * it can be computed.
+     */
+    @Test
+    void reclassify_whenPointBecomesOutlier_removesCovariance() {
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+        reconstruction.updatePointCovariances(List.of(FIRST_ID));
+        final var sample = storage.getSample(VIEW_1, SAMPLE_0);
+        final var original = sample.getPoint();
+        sample.setPoint(new InhomogeneousPoint2D(original.getInhomX() + DISPLACEMENT, original.getInhomY()));
+        storage.putSamples(List.of(sample));
+
+        reconstruction.reclassify(List.of(VIEW_1));
+
+        assertNull(storage.getPoints(List.of(FIRST_ID)).getFirst().getCovariance());
+
+        sample.setPoint(original);
+        storage.putSamples(List.of(sample));
+        final var changed = reconstruction.reclassify(List.of(VIEW_1));
+        reconstruction.updatePointCovariances(changed);
+
+        assertEquals(List.of(FIRST_ID), changed);
+        assertNotNull(storage.getPoints(List.of(FIRST_ID)).getFirst().getCovariance());
+    }
+
+    /**
+     * The first pair gives covariances to its points and cameras. The first camera only has the covariance of its tied
+     * focal lengths.
+     */
+    @Test
+    void addInitialPoints_whenCalled_storesCovariances() {
+        addNoisyInitialPoints();
+
+        storage.getPoints(storage.getPointIds()).forEach(point -> assertSize(POINT_SIZE, point.getCovariance()));
+        final var first = storage.getCamera(VIEW_0).getCovariance();
+        final var second = storage.getCamera(VIEW_1).getCovariance();
+        assertSize(FULL_SIZE, first);
+        assertSize(FULL_SIZE, second);
+        assertZeroBlock(first, 0, POSE_SIZE);
+        assertTrue(first.getElementAt(FOCAL_LENGTH_POSITION, FOCAL_LENGTH_POSITION) > 0.0);
+        assertEquals(0.0, first.getElementAt(PRINCIPAL_POINT_POSITION, PRINCIPAL_POINT_POSITION), 0.0);
+        assertTrue(second.getElementAt(0, 0) > 0.0);
+        assertTrue(second.getElementAt(FOCAL_LENGTH_POSITION, FOCAL_LENGTH_POSITION) > 0.0);
+    }
+
+    /**
+     * With the essential matrix intrinsic parameters are fixed, so the first camera is exact.
+     */
+    @Test
+    void addInitialPoints_whenEssentialMatrix_storesPoseCovarianceOfSecondCamera() {
+        configuration.setInitialCamerasEstimatorMethod(InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX);
+
+        addNoisyInitialPoints();
+
+        assertNull(storage.getCamera(VIEW_0).getCovariance());
+        assertSize(POSE_SIZE, storage.getCamera(VIEW_1).getCovariance());
+    }
+
+    /**
+     * Cameras of the first pair have no covariance when it is not kept, but points do.
+     */
+    @Test
+    void addInitialPoints_whenInitialCamerasCovarianceNotKept_storesOnlyPointCovariances() {
+        configuration.setInitialCamerasCovarianceKept(false);
+
+        addNoisyInitialPoints();
+
+        assertNull(storage.getCamera(VIEW_0).getCovariance());
+        assertNull(storage.getCamera(VIEW_1).getCovariance());
+        assertNotNull(storage.getPoints(List.of(FIRST_ID)).getFirst().getCovariance());
+    }
+
+    /**
+     * Points have no covariance when it is not kept, but cameras do.
+     */
+    @Test
+    void addInitialPoints_whenPointsCovarianceNotKept_storesOnlyCameraCovariances() {
+        configuration.setPointsCovarianceKept(false);
+
+        addNoisyInitialPoints();
+
+        storage.getPoints(storage.getPointIds()).forEach(point -> assertNull(point.getCovariance()));
+        assertNotNull(storage.getCamera(VIEW_0).getCovariance());
+        assertNotNull(storage.getCamera(VIEW_1).getCovariance());
+    }
+
+    /**
+     * An additional camera estimated with EPnP and without suggested values only has the covariance of its pose.
+     */
+    @Test
+    void updateCameraCovariances_whenAdditionalView_storesPoseCovariance() {
+        createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        configuration.setUseEPnPForAdditionalCamerasEstimation(true);
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_2), null);
+
+        assertSize(POSE_SIZE, storage.getCamera(VIEW_2).getCovariance());
+    }
+
+    /**
+     * An additional camera whose intrinsic parameters are estimated has their covariance.
+     */
+    @Test
+    void updateCameraCovariances_whenIntrinsicsEstimated_storesFullCovariance() {
+        createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        configuration.setUseEPnPForAdditionalCamerasEstimation(false);
+        configuration.setUseUPnPForAdditionalCamerasEstimation(false);
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_2), null);
+
+        final var covariance = storage.getCamera(VIEW_2).getCovariance();
+        assertSize(FULL_SIZE, covariance);
+        assertTrue(covariance.getElementAt(SKEWNESS_POSITION, SKEWNESS_POSITION) > 0.0);
+    }
+
+    /**
+     * A suggested value makes EPnP cameras have the covariance of their intrinsic parameters.
+     */
+    @Test
+    void updateCameraCovariances_whenValueSuggested_storesFullCovariance() {
+        createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        configuration.setUseEPnPForAdditionalCamerasEstimation(true);
+        configuration.setAdditionalCamerasSuggestSkewnessValueEnabled(true);
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_2), null);
+
+        assertSize(FULL_SIZE, storage.getCamera(VIEW_2).getCovariance());
+    }
+
+    /**
+     * After an adjustment that refines intrinsic parameters, every camera has their covariance, including the one of the
+     * first view, whose pose is held.
+     */
+    @Test
+    void updateCameraCovariances_whenIntrinsicsAdjusted_storesFullCovariances() {
+        createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        final var adjustment = BundleAdjusterConfiguration.make()
+                .setIntrinsicsMode(BundleAdjusterIntrinsicsMode.SHARED);
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_0, VIEW_1, VIEW_2),
+                adjustment.setSkewnessRefined(false));
+
+        for (final var viewId : List.of(VIEW_0, VIEW_1, VIEW_2)) {
+            final var covariance = storage.getCamera(viewId).getCovariance();
+            assertSize(FULL_SIZE, covariance);
+            assertEquals(0.0, covariance.getElementAt(SKEWNESS_POSITION, SKEWNESS_POSITION), 0.0);
+            assertTrue(covariance.getElementAt(PRINCIPAL_POINT_POSITION, PRINCIPAL_POINT_POSITION) > 0.0);
+        }
+        assertZeroBlock(storage.getCamera(VIEW_0).getCovariance(), 0, POSE_SIZE);
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_2), adjustment.setSkewnessRefined(true));
+
+        assertTrue(storage.getCamera(VIEW_2).getCovariance()
+                .getElementAt(SKEWNESS_POSITION, SKEWNESS_POSITION) > 0.0);
+    }
+
+    /**
+     * An adjustment with fixed intrinsic parameters does not change the model of the cameras.
+     */
+    @Test
+    void updateCameraCovariances_whenIntrinsicsFixedInAdjustment_storesPoseCovariance() {
+        createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        configuration.setUseEPnPForAdditionalCamerasEstimation(true);
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_2),
+                BundleAdjusterConfiguration.make().setIntrinsicsMode(BundleAdjusterIntrinsicsMode.FIXED));
+
+        assertSize(POSE_SIZE, storage.getCamera(VIEW_2).getCovariance());
+    }
+
+    /**
+     * Additional cameras have no covariance when it is not kept, but those of the first pair do.
+     */
+    @Test
+    void updateCameraCovariances_whenAdditionalCamerasCovarianceNotKept_removesOnlyTheirs() {
+        createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        reconstruction.updateCameraCovariances(List.of(VIEW_0, VIEW_1, VIEW_2), null);
+        configuration.setAdditionalCamerasCovarianceKept(false);
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_0, VIEW_1, VIEW_2), null);
+
+        assertNotNull(storage.getCamera(VIEW_0).getCovariance());
+        assertNotNull(storage.getCamera(VIEW_1).getCovariance());
+        assertNull(storage.getCamera(VIEW_2).getCovariance());
+    }
+
+    /**
+     * Only the samples of inlier points are used.
+     */
+    @Test
+    void updateCameraCovariances_whenPointBecomesOutlier_doesNotUseIt() {
+        createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        reconstruction.updateCameraCovariances(List.of(VIEW_2), null);
+        final var previous = storage.getCamera(VIEW_2).getCovariance();
+        final var point = storage.getPoints(List.of(FIRST_ID)).getFirst();
+        point.setInlier(false);
+        storage.putPoints(List.of(point));
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_2), null);
+
+        assertFalse(previous.equals(storage.getCamera(VIEW_2).getCovariance()));
+    }
+
+    /**
+     * Views without camera are ignored, and cameras whose covariance does not change are not stored.
+     */
+    @Test
+    void updateCameraCovariances_whenUnchangedOrWithoutCamera_storesNothing() {
+        createNoisyPoints(VIEW_0, VIEW_1, VIEW_2);
+        reconstruction.updateCameraCovariances(List.of(VIEW_2), null);
+        clearInvocations(storage);
+
+        reconstruction.updateCameraCovariances(List.of(VIEW_2, VIEW_6), null);
+
+        verify(storage, never()).putCamera(any());
+    }
+
+    /**
+     * Accepts views of the noisy scene with their true cameras.
+     *
+     * @param views views to be accepted.
+     */
+    private void acceptNoisy(final int... views) {
+        for (final var view : views) {
+            reconstruction.acceptView(camera(view), NOISY_SCENE.createViewSamples(view));
+        }
+    }
+
+    /**
+     * Creates the points of the noisy scene seen by some views.
+     *
+     * @param views at least 2 views.
+     * @return ids of the points.
+     */
+    private List<String> createNoisyPoints(final int... views) {
+        acceptNoisy(views);
+        final var last = views[views.length - 1];
+        final var samples = noisyViewSamples(last);
+        final var ids = new HashMap<Integer, String>();
+        for (var i = 0; i < POINTS; i++) {
+            final var sampleId = String.valueOf(i);
+            final var refs = Arrays.stream(views).mapToObj(view -> ref(view, sampleId)).toArray(Ref[]::new);
+            ids.put(i, reconstruction.applyMatch(match(refs), last, samples).getId());
+        }
+        return IntStream.range(0, POINTS).mapToObj(ids::get).toList();
+    }
+
+    /**
+     * Creates the first pair of the noisy scene with its true cameras and points.
+     */
+    private void addNoisyInitialPoints() {
+        reconstruction.addInitialPoints(estimation(estimatedPoints()), NOISY_SCENE.createViewSamples(VIEW_0),
+                NOISY_SCENE.createViewSamples(VIEW_1), NOISY_SCENE.createMatches(VIEW_1));
+    }
+
+    /**
+     * Removes the covariances of stored points.
+     *
+     * @param ids ids of the points.
+     */
+    private void removeCovariances(final List<String> ids) {
+        final var points = storage.getPoints(ids);
+        points.forEach(point -> point.setCovariance(null));
+        storage.putPoints(points);
+    }
+
+    /**
+     * Creates the samples of a view of the noisy scene by id.
+     *
+     * @param view view.
+     * @return samples by id.
+     */
+    private static Map<String, Sample2D> noisyViewSamples(final int view) {
+        return NOISY_SCENE.createViewSamples(view).stream()
+                .collect(Collectors.toMap(Sample2D::getId, Function.identity()));
+    }
+
+    /**
+     * Verifies that a covariance is a square matrix of the given size.
+     *
+     * @param size       expected number of rows and columns.
+     * @param covariance covariance.
+     */
+    private static void assertSize(final int size, final Matrix covariance) {
+        assertNotNull(covariance);
+        assertEquals(size, covariance.getRows());
+        assertEquals(size, covariance.getColumns());
+    }
+
+    /**
+     * Verifies that a diagonal block of a matrix is zero.
+     *
+     * @param matrix matrix.
+     * @param start  first row and column of the block.
+     * @param size   number of rows and columns of the block.
+     */
+    private static void assertZeroBlock(final Matrix matrix, final int start, final int size) {
+        for (var row = start; row < start + size; row++) {
+            for (var column = start; column < start + size; column++) {
+                assertEquals(0.0, matrix.getElementAt(row, column), 0.0);
+            }
+        }
     }
 
     /**

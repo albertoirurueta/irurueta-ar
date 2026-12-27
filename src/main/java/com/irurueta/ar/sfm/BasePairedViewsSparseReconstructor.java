@@ -441,10 +441,10 @@ public abstract class BasePairedViewsSparseReconstructor<
      * Upgrades the metric cameras and reconstructed points of current pair of views to the Euclidean stratum,
      * using the reference Euclidean transformation.
      *
-     * @param sqrScale squared scale used to scale covariances.
+     * @param scale scale used to scale covariances.
      * @return true if cameras and points were successfully upgraded, false otherwise.
      */
-    boolean upgradeToEuclidean(final double sqrScale) {
+    boolean upgradeToEuclidean(final double scale) {
         try {
             // transform cameras
             final var previousEuclideanCamera = referenceEuclideanTransformation.transformAndReturnNew(
@@ -453,9 +453,9 @@ public abstract class BasePairedViewsSparseReconstructor<
                     currentMetricEstimatedCamera.getCamera());
 
             previousEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(previousMetricEstimatedCamera,
-                    previousEuclideanCamera, sqrScale);
+                    previousEuclideanCamera, scale);
             currentEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(currentMetricEstimatedCamera,
-                    currentEuclideanCamera, sqrScale);
+                    currentEuclideanCamera, scale);
 
             // transform points
             euclideanReconstructedPoints = new ArrayList<>();
@@ -463,7 +463,7 @@ public abstract class BasePairedViewsSparseReconstructor<
                 final var metricPoint = metricReconstructedPoint.getPoint();
                 final var euclideanPoint = referenceEuclideanTransformation.transformAndReturnNew(metricPoint);
                 euclideanReconstructedPoints.add(EuclideanReconstruction.createPoint(metricReconstructedPoint,
-                        euclideanPoint, sqrScale));
+                        euclideanPoint, scale));
             }
 
             return true;

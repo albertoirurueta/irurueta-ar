@@ -26,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.stubbing.Answer;
 
 import java.util.ArrayList;
@@ -43,6 +44,8 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,6 +71,11 @@ class ReconstructionAdjustmentTest {
      * Number of views of the scene.
      */
     private static final int VIEWS = 10;
+
+    /**
+     * First view which is not one of the initial pair.
+     */
+    private static final int FIRST_ADDITIONAL_VIEW = 2;
 
     /**
      * Number of points of the scene.
@@ -146,6 +154,21 @@ class ReconstructionAdjustmentTest {
     private static final int POINT_COVARIANCE_SIZE = 3;
 
     /**
+     * Size of the covariance of a camera whose intrinsic parameters are estimated.
+     */
+    private static final int FULL_COVARIANCE_SIZE = 11;
+
+    /**
+     * Value of the diagonal of the covariances that the elements have before an adjustment.
+     */
+    private static final double PREVIOUS_VARIANCE = 7.0;
+
+    /**
+     * Value of the diagonal of the covariances given by the adjuster.
+     */
+    private static final double ADJUSTED_VARIANCE = 3.0;
+
+    /**
      * Scene used by the tests.
      */
     private static final SequenceScene SCENE = SequenceScene.builder().views(VIEWS).points(POINTS)
@@ -160,6 +183,11 @@ class ReconstructionAdjustmentTest {
      * Reconstruction being adjusted.
      */
     private SparseReconstruction reconstruction;
+
+    /**
+     * Configuration of the re-constructor, whose covariance settings are read by the reconstruction.
+     */
+    private SparseReconstructorConfiguration reconstructorConfiguration;
 
     /**
      * Configuration of the caller.
@@ -187,8 +215,9 @@ class ReconstructionAdjustmentTest {
     @BeforeEach
     void setUp() {
         storage = CopyingStorage.create();
-        reconstruction = new SparseReconstruction(storage,
-                new PointEstimation(new SparseReconstructorConfiguration()));
+        reconstructorConfiguration = new SparseReconstructorConfiguration();
+        reconstruction = new SparseReconstruction(storage, new PointEstimation(reconstructorConfiguration),
+                reconstructorConfiguration);
         configuration = BundleAdjusterConfiguration.make();
         adjuster = spy(new InMemoryBundleAdjuster(configuration));
         cancelled = new AtomicBoolean();
@@ -363,13 +392,14 @@ class ReconstructionAdjustmentTest {
     }
 
     /**
-     * Covariances of the result are stored with changed cameras and points.
+     * Covariances of the result replace the previous ones of changed cameras and points.
      *
      * @throws Exception if the adjustment fails.
      */
     @Test
-    void adjustAll_whenResultHasCovariances_storesThem() throws Exception {
+    void adjustAll_whenResultHasCovariances_replacesPreviousOnes() throws Exception {
         load(VIEWS_WITH_ONE_OLDER);
+        setPreviousCovariances();
         final var cameraCovariance = Matrix.identity(CAMERA_COVARIANCE_SIZE, CAMERA_COVARIANCE_SIZE);
         final var pointCovariance = Matrix.identity(POINT_COVARIANCE_SIZE, POINT_COVARIANCE_SIZE);
         captureInput(input -> echo(input, camera -> {
@@ -386,6 +416,248 @@ class ReconstructionAdjustmentTest {
 
         assertEquals(cameraCovariance, storage.getCamera(0).getCovariance());
         assertEquals(pointCovariance, point(storage.getPointIds().getFirst()).getCovariance());
+    }
+
+    /**
+     * Covariances of the result are stored for unchanged cameras and points, which are not reported as changed.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenUnchangedElementsHaveCovariances_storesThemWithoutReportingChanges() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        setPreviousCovariances();
+        final var before = matrices();
+        captureInput(input -> echo(input, ReconstructionAdjustmentTest::withCovariance,
+                ReconstructionAdjustmentTest::withCovariance));
+
+        final var changes = adjustment.adjustAll();
+
+        assertTrue(changes.isEmpty());
+        assertEquals(before, matrices());
+        storage.getViewIds().forEach(viewId -> assertEquals(
+                diagonal(CAMERA_COVARIANCE_SIZE, ADJUSTED_VARIANCE), storage.getCamera(viewId).getCovariance()));
+        inlierPointIds().forEach(id -> assertEquals(
+                diagonal(POINT_COVARIANCE_SIZE, ADJUSTED_VARIANCE), point(id).getCovariance()));
+    }
+
+    /**
+     * Unchanged cameras and points keep their covariances when the result has none.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenUnchangedElementsHaveNoCovariances_keepsPreviousOnes() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        setPreviousCovariances();
+        captureInput(input -> echo(input, ReconstructionAdjustmentTest::withoutCovariance,
+                ReconstructionAdjustmentTest::withoutCovariance));
+        clearInvocations(storage);
+
+        adjustment.adjustAll();
+
+        verifyNothingStored();
+    }
+
+    /**
+     * Changed cameras and points without a covariance in the result get a new one.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenChangedElementsHaveNoCovariances_computesThemAgain() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        setPreviousCovariances();
+        captureInput(input -> echo(input, camera -> withoutCovariance(shift(camera)),
+                point -> shift(point)));
+
+        final var changes = adjustment.adjustAll();
+
+        // the focal lengths of the first camera are estimated, but its pose is the reference
+        final var first = storage.getCamera(0).getCovariance();
+        assertEquals(FULL_COVARIANCE_SIZE, first.getRows());
+        assertEquals(0.0, first.getElementAt(0, 0), 0.0);
+        // additional cameras are estimated with UPnP, along with their intrinsic parameters
+        changes.viewIds().stream().filter(viewId -> viewId > 1).forEach(
+                viewId -> assertEquals(FULL_COVARIANCE_SIZE, storage.getCamera(viewId).getCovariance().getRows()));
+        inlierPointIds().forEach(id -> {
+            final var covariance = point(id).getCovariance();
+            assertEquals(POINT_COVARIANCE_SIZE, covariance.getRows());
+            assertNotEquals(diagonal(POINT_COVARIANCE_SIZE, PREVIOUS_VARIANCE), covariance);
+        });
+    }
+
+    /**
+     * Only the points that the adjustment moves are recorded as adjusted.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenOnePointMoves_marksOnlyThatPointAsAdjusted() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var firstId = inlierPointIds().getFirst();
+        final var spied = spy(reconstruction);
+        captureInput(input -> echo(input, UnaryOperator.identity(),
+                adjusted -> adjusted.getId().equals(firstId) ? shift(adjusted) : adjusted));
+
+        new ReconstructionAdjustment(adjuster, spied, cancelled::get).adjustAll();
+
+        verify(spied).markAdjusted(Set.of(firstId));
+    }
+
+    /**
+     * A point whose sample marks change without its coordinates changing gets a new covariance.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenSampleRecovered_computesPointCovarianceAgain() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        setPreviousCovariances();
+        final var pointId = storage.getPointIds().stream()
+                .filter(id -> point(id).isInlier() && samples(id).stream().allMatch(Sample2D::isInlier))
+                .findFirst()
+                .orElseThrow();
+        final var sample = samples(pointId).getFirst();
+        sample.setInlier(false);
+        storage.putSamples(List.of(sample));
+        captureInput(input -> echo(input, ReconstructionAdjustmentTest::withoutCovariance,
+                ReconstructionAdjustmentTest::withoutCovariance));
+
+        adjustment.adjustAll();
+
+        assertNotNull(point(pointId).getCovariance());
+        assertNotEquals(diagonal(POINT_COVARIANCE_SIZE, PREVIOUS_VARIANCE), point(pointId).getCovariance());
+    }
+
+    /**
+     * An outlier point that becomes an inlier gets a covariance.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenPointBecomesInlier_computesItsCovariance() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var pointId = inlierPointIds().getFirst();
+        final var outlier = point(pointId);
+        outlier.setInlier(false);
+        outlier.setCovariance(null);
+        storage.putPoints(List.of(outlier));
+        captureInput(input -> echo(input, UnaryOperator.identity(), UnaryOperator.identity()));
+
+        final var changes = adjustment.adjustAll();
+
+        assertEquals(List.of(pointId), changes.pointIds());
+        assertNotNull(point(pointId).getCovariance());
+    }
+
+    /**
+     * Held cameras keep their covariances, even when the result has other ones.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustLocal_whenViewsHeld_keepsTheirCovariances() throws Exception {
+        load(VIEWS_WITH_HELD);
+        setPreviousCovariances();
+        captureInput(input -> echo(input, camera -> withCovariance(shift(camera)), UnaryOperator.identity()));
+
+        adjustment.adjustLocal(WINDOW);
+
+        assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, PREVIOUS_VARIANCE), storage.getCamera(0).getCovariance());
+        assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, PREVIOUS_VARIANCE), storage.getCamera(1).getCovariance());
+        assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, ADJUSTED_VARIANCE),
+                storage.getCamera(FIRST_ADDITIONAL_VIEW).getCovariance());
+    }
+
+    /**
+     * Disabling the covariances of points stores null ones, whether the result has covariances or not.
+     *
+     * @param given true if the result has covariances.
+     * @throws Exception if the adjustment fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void adjustAll_whenPointsCovarianceDisabled_storesNullPointCovariances(final boolean given) throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        setPreviousCovariances();
+        reconstructorConfiguration.setPointsCovarianceKept(false);
+        captureMovedInput(given);
+
+        adjustment.adjustAll();
+
+        inlierPointIds().forEach(id -> assertNull(point(id).getCovariance()));
+        storage.getViewIds().stream().filter(viewId -> viewId > 0)
+                .forEach(viewId -> assertNotNull(storage.getCamera(viewId).getCovariance()));
+    }
+
+    /**
+     * Disabling the covariances of the first pair stores null ones, whether the result has covariances or not.
+     *
+     * @param given true if the result has covariances.
+     * @throws Exception if the adjustment fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void adjustAll_whenInitialCamerasCovarianceDisabled_storesNullCovariances(final boolean given)
+            throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        setPreviousCovariances();
+        reconstructorConfiguration.setInitialCamerasCovarianceKept(false);
+        captureMovedInput(given);
+
+        adjustment.adjustAll();
+
+        assertNull(storage.getCamera(0).getCovariance());
+        assertNull(storage.getCamera(1).getCovariance());
+        assertNotNull(storage.getCamera(FIRST_ADDITIONAL_VIEW).getCovariance());
+        inlierPointIds().forEach(id -> assertNotNull(point(id).getCovariance()));
+    }
+
+    /**
+     * Disabling the covariances of additional cameras stores null ones, whether the result has covariances or not.
+     *
+     * @param given true if the result has covariances.
+     * @throws Exception if the adjustment fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void adjustAll_whenAdditionalCamerasCovarianceDisabled_storesNullCovariances(final boolean given)
+            throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        setPreviousCovariances();
+        reconstructorConfiguration.setAdditionalCamerasCovarianceKept(false);
+        captureMovedInput(given);
+
+        adjustment.adjustAll();
+
+        storage.getViewIds().stream().filter(viewId -> viewId > 1)
+                .forEach(viewId -> assertNull(storage.getCamera(viewId).getCovariance()));
+        assertNotNull(storage.getCamera(1).getCovariance());
+        inlierPointIds().forEach(id -> assertNotNull(point(id).getCovariance()));
+    }
+
+    /**
+     * Cameras whose intrinsic parameters are refined without covariances get an 11 x 11 one.
+     *
+     * @param skewnessRefined true if the skewness is refined.
+     * @throws Exception if the adjustment fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void adjustAll_whenIntrinsicsRefinedWithoutCovariances_computesFullCovariances(final boolean skewnessRefined)
+            throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        configuration.setIntrinsicsMode(BundleAdjusterIntrinsicsMode.SHARED).setSkewnessRefined(skewnessRefined);
+        captureMovedInput(false);
+
+        adjustment.adjustAll();
+
+        storage.getViewIds().forEach(viewId -> {
+            final var covariance = storage.getCamera(viewId).getCovariance();
+            assertEquals(FULL_COVARIANCE_SIZE, covariance.getRows());
+            assertEquals(FULL_COVARIANCE_SIZE, covariance.getColumns());
+        });
     }
 
     /**
@@ -728,6 +1000,43 @@ class ReconstructionAdjustmentTest {
     }
 
     /**
+     * Gives all stored cameras and points a known covariance.
+     */
+    private void setPreviousCovariances() {
+        storage.getViewIds().forEach(viewId -> {
+            final var camera = storage.getCamera(viewId);
+            camera.setCovariance(diagonal(CAMERA_COVARIANCE_SIZE, PREVIOUS_VARIANCE));
+            storage.putCamera(camera);
+        });
+        storage.putPoints(storage.getPointIds().stream().map(id -> {
+            final var point = point(id);
+            point.setCovariance(diagonal(POINT_COVARIANCE_SIZE, PREVIOUS_VARIANCE));
+            return point;
+        }).toList());
+    }
+
+    /**
+     * Replaces the adjustment of the adjuster by one that moves all cameras and points.
+     *
+     * @param given true to give covariances in the result.
+     * @throws Exception never thrown.
+     */
+    private void captureMovedInput(final boolean given) throws Exception {
+        captureInput(input -> echo(input,
+                camera -> given ? withCovariance(shift(camera)) : withoutCovariance(shift(camera)),
+                point -> given ? withCovariance(shift(point)) : shift(point)));
+    }
+
+    /**
+     * Gets the ids of the inlier points.
+     *
+     * @return the ids.
+     */
+    private List<String> inlierPointIds() {
+        return storage.getPointIds().stream().filter(id -> point(id).isInlier()).toList();
+    }
+
+    /**
      * Gets a stored point.
      *
      * @param pointId id of the point.
@@ -885,6 +1194,74 @@ class ReconstructionAdjustmentTest {
                 coordinates.getInhomX() + SHIFT, coordinates.getInhomY(), coordinates.getInhomZ());
         result.setPoint(shifted);
         return result;
+    }
+
+    /**
+     * Creates a copy of a camera having the covariance given by the adjuster.
+     *
+     * @param camera a camera.
+     * @return the new camera.
+     */
+    private static EstimatedCamera withCovariance(final EstimatedCamera camera) {
+        final var result = new EstimatedCamera();
+        result.setViewId(camera.getViewId());
+        result.setCamera(camera.getCamera());
+        result.setCovariance(diagonal(CAMERA_COVARIANCE_SIZE, ADJUSTED_VARIANCE));
+        return result;
+    }
+
+    /**
+     * Creates a copy of a point having the covariance given by the adjuster.
+     *
+     * @param point a point.
+     * @return the new point.
+     */
+    private static ReconstructedPoint3D withCovariance(final ReconstructedPoint3D point) {
+        final var result = SparseReconstruction.copy(point);
+        result.setCovariance(diagonal(POINT_COVARIANCE_SIZE, ADJUSTED_VARIANCE));
+        return result;
+    }
+
+    /**
+     * Creates a copy of a camera without covariance, as returned by an adjuster that does not give covariances.
+     *
+     * @param camera a camera.
+     * @return the new camera.
+     */
+    private static EstimatedCamera withoutCovariance(final EstimatedCamera camera) {
+        final var result = new EstimatedCamera();
+        result.setViewId(camera.getViewId());
+        result.setCamera(camera.getCamera());
+        return result;
+    }
+
+    /**
+     * Creates a copy of a point without covariance, as returned by an adjuster that does not give covariances.
+     *
+     * @param point a point.
+     * @return the new point.
+     */
+    private static ReconstructedPoint3D withoutCovariance(final ReconstructedPoint3D point) {
+        final var result = SparseReconstruction.copy(point);
+        result.setCovariance(null);
+        return result;
+    }
+
+    /**
+     * Creates a diagonal matrix.
+     *
+     * @param size  number of rows and columns.
+     * @param value value of the diagonal.
+     * @return the matrix.
+     */
+    private static Matrix diagonal(final int size, final double value) {
+        try {
+            final var result = Matrix.identity(size, size);
+            result.multiplyByScalar(value);
+            return result;
+        } catch (final AlgebraException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**

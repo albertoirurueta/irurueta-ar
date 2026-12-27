@@ -16,16 +16,21 @@
 
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.CholeskyDecomposer;
 import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
 import com.irurueta.geometry.CameraException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.ArrayList;
@@ -47,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -56,6 +62,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -194,6 +201,12 @@ class SparseReconstructorManyViewsTest {
     private static final double DIAC_PRINCIPAL_POINT = 10.0;
 
     /**
+     * Number of points of the sequence used to estimate the initial cameras with the Dual Absolute Quadric. All of them
+     * are seen by every view, so that the initial pair shares them all.
+     */
+    private static final int DAQ_POINTS = 500;
+
+    /**
      * Maximum root mean square error of the camera centres of sequences without noise.
      */
     private static final double EXACT_ERROR = 1e-3;
@@ -309,6 +322,46 @@ class SparseReconstructorManyViewsTest {
     private static final int POINT_MATCHES_ARGUMENT = 1;
 
     /**
+     * Seed of the sequences whose covariances are checked.
+     */
+    private static final long COVARIANCE_SEED = 0L;
+
+    /**
+     * Size of the covariance of a point.
+     */
+    private static final int POINT_COVARIANCE_SIZE = 3;
+
+    /**
+     * Size of the covariance of a camera whose intrinsic parameters are known.
+     */
+    private static final int POSE_COVARIANCE_SIZE = 6;
+
+    /**
+     * Size of the covariance of a camera whose intrinsic parameters are estimated.
+     */
+    private static final int FULL_COVARIANCE_SIZE = 11;
+
+    /**
+     * Position of the first coordinate of the centre in the covariance of a camera.
+     */
+    private static final int CENTRE_POSITION = 3;
+
+    /**
+     * Minimum fraction of the inlier points that must have a covariance.
+     */
+    private static final double MINIMUM_POINTS_WITH_COVARIANCE = 0.95;
+
+    /**
+     * An eigenvalue is negative when it is below minus this times the largest one.
+     */
+    private static final double NEGATIVE_EIGENVALUE_TOLERANCE = 1e-12;
+
+    /**
+     * Maximum variance along the baseline, relative to the largest eigenvalue of the centre block of the second camera.
+     */
+    private static final double BASELINE_VARIANCE_TOLERANCE = 1e-9;
+
+    /**
      * After ten views all cameras and points are kept in both stratums, with consecutive view ids.
      *
      * @param method method used to estimate the initial pair of cameras.
@@ -349,6 +402,22 @@ class SparseReconstructorManyViewsTest {
                 () -> assertEquals(pointIds, ids(reconstructor.getEuclideanPoints())));
         assertEquals(0.0, scene.centreError(reconstructor.getMetricCameras()), EXACT_ERROR);
         verify(listener).onFinish(reconstructor);
+    }
+
+    /**
+     * The points notified for the first pair and for each additional view have their covariances.
+     */
+    @Test
+    void start_whenViewsAccepted_notifiesPointsWithCovariance() {
+        final var scene = SequenceScene.builder().views(VIEWS).build();
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+
+        reconstructor.start();
+
+        verify(listener, times(VIEWS - 1)).onMetricReconstructedPointsEstimated(eq(reconstructor), anyList(),
+                argThat(points -> !points.isEmpty() && points.stream()
+                        .allMatch(point -> !point.isInlier() || point.getCovariance() != null)));
     }
 
     /**
@@ -829,6 +898,338 @@ class SparseReconstructorManyViewsTest {
     }
 
     /**
+     * Without adjustments and with known intrinsic parameters, inlier points and all cameras but the reference one have
+     * a symmetric covariance without negative eigenvalues, and the second camera has no uncertainty along the baseline.
+     *
+     * @throws AlgebraException      if a matrix cannot be decomposed.
+     * @throws CameraException       if a camera cannot be decomposed.
+     * @throws NotAvailableException if a camera centre is not available.
+     */
+    @Test
+    void start_whenNoAdjustment_camerasAndPointsHaveCovariance()
+            throws AlgebraException, CameraException, NotAvailableException {
+        final var scene = covarianceScene();
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+
+        reconstructor.start();
+
+        final var cameras = reconstructor.getMetricCameras();
+        assertEquals(VIEWS, cameras.size());
+        assertNull(cameras.getFirst().getCovariance());
+        for (final var camera : cameras.subList(SECOND_VIEW, VIEWS)) {
+            assertCovariance(camera.getCovariance(), POSE_COVARIANCE_SIZE);
+        }
+
+        final var inliers = reconstructor.getMetricPoints().stream().filter(ReconstructedPoint3D::isInlier).toList();
+        final var covariances = inliers.stream()
+                .map(ReconstructedPoint3D::getCovariance)
+                .filter(Objects::nonNull)
+                .toList();
+        assertTrue(covariances.size() >= MINIMUM_POINTS_WITH_COVARIANCE * inliers.size(),
+                covariances.size() + " of " + inliers.size());
+        for (final var covariance : covariances) {
+            assertCovariance(covariance, POINT_COVARIANCE_SIZE);
+        }
+
+        final var centreBlock = cameras.get(SECOND_VIEW).getCovariance().getSubmatrix(
+                CENTRE_POSITION, CENTRE_POSITION,
+                CENTRE_POSITION + POINT_COVARIANCE_SIZE - 1, CENTRE_POSITION + POINT_COVARIANCE_SIZE - 1);
+        final var first = centre(cameras.getFirst());
+        final var second = centre(cameras.get(SECOND_VIEW));
+        final var baseline = Matrix.newFromArray(new double[]{
+                second.getInhomX() - first.getInhomX(),
+                second.getInhomY() - first.getInhomY(),
+                second.getInhomZ() - first.getInhomZ()});
+        final var direction = baseline.multiplyByScalarAndReturnNew(1.0 / Utils.normF(baseline));
+        final var variance = direction.transposeAndReturnNew()
+                .multiplyAndReturnNew(centreBlock)
+                .multiplyAndReturnNew(direction)
+                .getElementAtIndex(0);
+        assertEquals(0.0, variance, BASELINE_VARIANCE_TOLERANCE * Utils.norm2(centreBlock));
+    }
+
+    /**
+     * With the methods that estimate intrinsic parameters, both cameras of the first pair have a covariance that
+     * includes them, and the pose of the reference one has no uncertainty.
+     *
+     * <p>The Dual Absolute Quadric uses its own sequence, where the 500 points are seen by all views. From only two
+     * views it does not always give cameras that have the points in front of them, even with exact samples, and with
+     * noise it can largely underestimate the focal length. With the sequence of the other methods every point of the
+     * initial pair is behind its cameras, so no camera has a covariance. With this one the focal lengths are within
+     * 11 % of the true value.
+     *
+     * <p>The Dual Image of Absolute Conic uses its own intrinsic parameters, with a focal length of 100 pixels and the
+     * principal point at (10, 10), because its estimator is not numerically reliable with the focal length of the other
+     * sequences. With every method all the views of the sequence are reconstructed.
+     *
+     * @param method method used to estimate the initial pair of cameras.
+     * @throws AlgebraException if a matrix cannot be decomposed.
+     */
+    @ParameterizedTest
+    @EnumSource(value = InitialCamerasEstimatorMethod.class,
+            names = {"DUAL_ABSOLUTE_QUADRIC_AND_ESSENTIAL_MATRIX", "DUAL_ABSOLUTE_QUADRIC",
+                    "DUAL_IMAGE_OF_ABSOLUTE_CONIC"})
+    void start_whenIntrinsicsEstimated_firstPairHasIntrinsicsCovariance(final InitialCamerasEstimatorMethod method)
+            throws AlgebraException {
+        final var diac = method == InitialCamerasEstimatorMethod.DUAL_IMAGE_OF_ABSOLUTE_CONIC;
+        final var builder = SequenceScene.builder().views(VIEWS).noise(NOISE).seed(COVARIANCE_SEED);
+        if (diac) {
+            builder.intrinsics(new PinholeCameraIntrinsicParameters(DIAC_FOCAL_LENGTH, DIAC_FOCAL_LENGTH,
+                    DIAC_PRINCIPAL_POINT, DIAC_PRINCIPAL_POINT, 0.0));
+        }
+        if (method == InitialCamerasEstimatorMethod.DUAL_ABSOLUTE_QUADRIC) {
+            builder.points(DAQ_POINTS).viewsPerPoint(VIEWS);
+        }
+        final var scene = builder.build();
+        final var configuration = configuration(scene).setInitialCamerasEstimatorMethod(method);
+        if (diac) {
+            configuration.setPrincipalPointX(DIAC_PRINCIPAL_POINT);
+            configuration.setPrincipalPointY(DIAC_PRINCIPAL_POINT);
+        }
+        final var reconstructor = new SparseReconstructor(configuration, listener(scene));
+
+        reconstructor.start();
+
+        final var cameras = reconstructor.getMetricCameras();
+        assertEquals(VIEWS, cameras.size());
+        final var reference = cameras.getFirst().getCovariance();
+        assertCovariance(reference, FULL_COVARIANCE_SIZE);
+        assertCovariance(cameras.get(SECOND_VIEW).getCovariance(), FULL_COVARIANCE_SIZE);
+        for (var i = 0; i < POSE_COVARIANCE_SIZE; i++) {
+            for (var j = 0; j < POSE_COVARIANCE_SIZE; j++) {
+                assertEquals(0.0, reference.getElementAt(i, j), 0.0);
+            }
+        }
+    }
+
+    /**
+     * With the final adjustment keeping covariances, the cameras and points that are adjusted have the covariances given
+     * by the adjuster.
+     *
+     * @throws LockedException         if the adjuster is locked.
+     * @throws ReconstructionException if the adjuster fails.
+     */
+    @Test
+    void start_whenAdjusted_keepsCovariancesOfAdjuster() throws LockedException, ReconstructionException {
+        final var scene = covarianceScene();
+        final var listener = listener(scene);
+        final var adjuster = spy(new InMemoryBundleAdjuster(
+                BundleAdjusterConfiguration.make().setCovariancesKept(true)));
+        final var results = new ArrayList<BundleAdjusterResult>();
+        doAnswer(invocation -> {
+            final var result = (BundleAdjusterResult) invocation.callRealMethod();
+            results.add(result);
+            return result;
+        }).when(adjuster).adjust(any());
+        final var reconstructor = new SparseReconstructor(configuration(scene).setFinalAdjustmentEnabled(true),
+                listener, new InMemoryReconstructionStorage(), adjuster);
+
+        reconstructor.start();
+
+        verify(listener).onReconstructionAdjusted(eq(reconstructor), eq(true), anyList(), anyList());
+        assertEquals(1, results.size());
+        final var cameras = reconstructor.getMetricCameras();
+        final var adjustedCameras = results.getFirst().getCameras();
+        assertEquals(VIEWS, cameras.size());
+        assertEquals(VIEWS, adjustedCameras.size());
+        for (var i = 0; i < VIEWS; i++) {
+            assertEquals(adjustedCameras.get(i).getCovariance(), cameras.get(i).getCovariance(), "view " + i);
+        }
+        assertTrue(cameras.stream().skip(SECOND_VIEW).allMatch(camera -> camera.getCovariance() != null));
+
+        final var points = new LinkedHashMap<String, ReconstructedPoint3D>();
+        reconstructor.getMetricPoints().forEach(point -> points.put(point.getId(), point));
+        var compared = 0;
+        for (final var adjusted : results.getFirst().getPoints()) {
+            final var point = points.get(adjusted.getId());
+            // points marked as outliers after the adjustment lose their covariance
+            if (point.isInlier()) {
+                assertNotNull(adjusted.getCovariance(), "point " + adjusted.getId());
+                assertEquals(adjusted.getCovariance(), point.getCovariance(), "point " + adjusted.getId());
+                compared++;
+            }
+        }
+        assertTrue(compared >= MINIMUM_POINTS_WITH_COVARIANCE * scene.getNumberOfPoints(), "compared " + compared);
+    }
+
+    /**
+     * With the final adjustment not keeping covariances, every camera and point that it changes gets a new covariance.
+     *
+     * @throws LockedException         if the adjuster is locked.
+     * @throws ReconstructionException if the adjuster fails.
+     */
+    @Test
+    void start_whenAdjustedWithoutCovariances_recomputesThem() throws LockedException, ReconstructionException {
+        final var scene = covarianceScene();
+        final var listener = listener(scene);
+        final var adjuster = spy(new InMemoryBundleAdjuster(
+                BundleAdjusterConfiguration.make().setCovariancesKept(false)));
+        final var reconstructor = new SparseReconstructor(configuration(scene).setFinalAdjustmentEnabled(true),
+                listener, new InMemoryReconstructionStorage(), adjuster);
+        final var previousCameras = new ArrayList<EstimatedCamera>();
+        final var previousPoints = new ArrayList<ReconstructedPoint3D>();
+        doAnswer(invocation -> {
+            previousCameras.addAll(reconstructor.getMetricCameras());
+            previousPoints.addAll(reconstructor.getMetricPoints());
+            return invocation.callRealMethod();
+        }).when(adjuster).adjust(any());
+
+        reconstructor.start();
+
+        verify(listener).onReconstructionAdjusted(eq(reconstructor), eq(true), anyList(), anyList());
+        final var cameras = reconstructor.getMetricCameras();
+        assertEquals(VIEWS, previousCameras.size());
+        var changedCameras = 0;
+        for (var i = 0; i < VIEWS; i++) {
+            final var previous = previousCameras.get(i);
+            final var camera = cameras.get(i);
+            if (!previous.getCamera().getInternalMatrix().equals(camera.getCamera().getInternalMatrix())) {
+                assertNotNull(camera.getCovariance(), "view " + i);
+                assertNotEquals(previous.getCovariance(), camera.getCovariance(), "view " + i);
+                changedCameras++;
+            }
+        }
+        assertTrue(changedCameras > 0);
+
+        final var points = reconstructor.getMetricPoints();
+        assertEquals(previousPoints.size(), points.size());
+        var changedPoints = 0;
+        for (var i = 0; i < points.size(); i++) {
+            final var previous = previousPoints.get(i);
+            final var point = points.get(i);
+            assertEquals(previous.getId(), point.getId());
+            // points marked as outliers have no covariance
+            if (point.isInlier() && !previous.getPoint().equals(point.getPoint())) {
+                assertNotNull(point.getCovariance(), "point " + point.getId());
+                assertNotEquals(previous.getCovariance(), point.getCovariance(), "point " + point.getId());
+                changedPoints++;
+            }
+        }
+        assertTrue(changedPoints > 0);
+    }
+
+    /**
+     * Disabling a covariance setting leaves cameras and points identical, removes the covariances of that kind and keeps
+     * the remaining ones.
+     *
+     * @param setting    disabled setting.
+     * @param adjustment final adjustment of the reconstruction.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "POINTS, NONE", "POINTS, WITH_COVARIANCES", "POINTS, WITHOUT_COVARIANCES",
+            "INITIAL_CAMERAS, NONE", "INITIAL_CAMERAS, WITH_COVARIANCES", "INITIAL_CAMERAS, WITHOUT_COVARIANCES",
+            "ADDITIONAL_CAMERAS, NONE", "ADDITIONAL_CAMERAS, WITH_COVARIANCES",
+            "ADDITIONAL_CAMERAS, WITHOUT_COVARIANCES"})
+    void start_whenCovarianceSettingDisabled_hasNoCovariancesOfThatKind(
+            final CovarianceSetting setting, final FinalAdjustment adjustment) {
+        final var scene = covarianceScene();
+        final var expected = reconstruct(scene, configuration(scene), adjustment);
+        final var configuration = configuration(scene);
+        setting.disable(configuration);
+
+        final var actual = reconstruct(scene, configuration, adjustment);
+
+        final var expectedCameras = expected.getMetricCameras();
+        final var cameras = actual.getMetricCameras();
+        assertEquals(VIEWS, expectedCameras.size());
+        assertEquals(VIEWS, cameras.size());
+        assertEquals(cameraMatrices(expected), cameraMatrices(actual));
+        for (var i = 0; i < VIEWS; i++) {
+            final var kind = i <= SECOND_VIEW
+                    ? CovarianceSetting.INITIAL_CAMERAS : CovarianceSetting.ADDITIONAL_CAMERAS;
+            final var kept = expectedCameras.get(i).getCovariance();
+            assertEquals(setting == kind ? null : kept, cameras.get(i).getCovariance(), "view " + i);
+        }
+        // the reference camera can have no covariance, but the remaining ones must have it to be compared
+        assertTrue(expectedCameras.stream().skip(SECOND_VIEW).allMatch(camera -> camera.getCovariance() != null));
+
+        final var expectedPoints = expected.getMetricPoints();
+        final var points = actual.getMetricPoints();
+        assertEquals(expectedPoints.size(), points.size());
+        assertEquals(pointCoordinates(expected), pointCoordinates(actual));
+        for (var i = 0; i < points.size(); i++) {
+            final var expectedPoint = expectedPoints.get(i);
+            final var point = points.get(i);
+            assertEquals(expectedPoint.getId(), point.getId());
+            assertEquals(expectedPoint.isInlier(), point.isInlier());
+            assertEquals(setting == CovarianceSetting.POINTS ? null : expectedPoint.getCovariance(),
+                    point.getCovariance(), "point " + point.getId());
+        }
+        assertTrue(expectedPoints.stream().anyMatch(point -> point.getCovariance() != null));
+    }
+
+    /**
+     * Creates the sequence whose covariances are checked.
+     *
+     * @return a sequence of views with noise.
+     */
+    private static SequenceScene covarianceScene() {
+        return SequenceScene.builder().views(VIEWS).noise(NOISE).seed(COVARIANCE_SEED).build();
+    }
+
+    /**
+     * Reconstructs a scene with a final adjustment, if any.
+     *
+     * @param scene         scene to be reconstructed.
+     * @param configuration configuration of the re-constructor, which is modified.
+     * @param adjustment    final adjustment of the reconstruction.
+     * @return the re-constructor after finishing.
+     */
+    private static SparseReconstructor reconstruct(
+            final SequenceScene scene, final SparseReconstructorConfiguration configuration,
+            final FinalAdjustment adjustment) {
+        final var listener = listener(scene);
+        final var adjuster = new InMemoryBundleAdjuster(BundleAdjusterConfiguration.make()
+                .setCovariancesKept(adjustment == FinalAdjustment.WITH_COVARIANCES));
+        final var reconstructor = new SparseReconstructor(
+                configuration.setFinalAdjustmentEnabled(adjustment != FinalAdjustment.NONE), listener,
+                new InMemoryReconstructionStorage(), adjuster);
+
+        reconstructor.start();
+
+        verify(listener, times(adjustment == FinalAdjustment.NONE ? 0 : 1))
+                .onReconstructionAdjusted(eq(reconstructor), eq(true), anyList(), anyList());
+        return reconstructor;
+    }
+
+    /**
+     * Checks that a matrix is a covariance: it has the expected size, it is symmetric and it has no negative eigenvalue.
+     *
+     * @param covariance matrix to be checked.
+     * @param size       expected number of rows and columns.
+     * @throws AlgebraException if the matrix cannot be decomposed.
+     */
+    private static void assertCovariance(final Matrix covariance, final int size) throws AlgebraException {
+        assertNotNull(covariance);
+        assertEquals(size, covariance.getRows());
+        assertEquals(size, covariance.getColumns());
+        assertEquals(covariance, covariance.transposeAndReturnNew());
+
+        // the matrix shifted by the tolerance is positive definite only when no eigenvalue is below minus the tolerance
+        final var shift = Matrix.identity(size, size);
+        shift.multiplyByScalar(NEGATIVE_EIGENVALUE_TOLERANCE * Utils.norm2(covariance));
+        final var decomposer = new CholeskyDecomposer(covariance.addAndReturnNew(shift));
+        decomposer.decompose();
+        assertTrue(decomposer.isSPD(), "negative eigenvalue: " + covariance);
+    }
+
+    /**
+     * Gets the centre of a camera.
+     *
+     * @param camera a camera.
+     * @return its centre.
+     * @throws CameraException       if the camera cannot be decomposed.
+     * @throws NotAvailableException if the centre is not available.
+     */
+    private static Point3D centre(final EstimatedCamera camera) throws CameraException, NotAvailableException {
+        final var copy = camera.getCamera().copy();
+        copy.decompose(false, true);
+        return copy.getCameraCenter();
+    }
+
+    /**
      * Reconstructs a sequence with noise and displaced samples, and checks its outlier marks.
      *
      * @param seed            seed of the sequence.
@@ -1203,6 +1604,61 @@ class SparseReconstructorManyViewsTest {
                 () -> assertEquals(expected.getVerticalPrincipalPoint(), actual.getVerticalPrincipalPoint(),
                         INTRINSICS_TOLERANCE),
                 () -> assertEquals(expected.getSkewness(), actual.getSkewness(), INTRINSICS_TOLERANCE));
+    }
+
+    /**
+     * Setting of the configuration that keeps the covariances of some elements.
+     */
+    private enum CovarianceSetting {
+
+        /**
+         * Covariances of points.
+         */
+        POINTS,
+
+        /**
+         * Covariances of the cameras of the first pair of views.
+         */
+        INITIAL_CAMERAS,
+
+        /**
+         * Covariances of the cameras of additional views.
+         */
+        ADDITIONAL_CAMERAS;
+
+        /**
+         * Disables this setting.
+         *
+         * @param configuration configuration to be modified.
+         */
+        private void disable(final SparseReconstructorConfiguration configuration) {
+            switch (this) {
+                case POINTS -> configuration.setPointsCovarianceKept(false);
+                case INITIAL_CAMERAS -> configuration.setInitialCamerasCovarianceKept(false);
+                case ADDITIONAL_CAMERAS -> configuration.setAdditionalCamerasCovarianceKept(false);
+            }
+        }
+    }
+
+    /**
+     * Final adjustment of a reconstruction.
+     */
+    private enum FinalAdjustment {
+
+        /**
+         * No adjustment.
+         */
+        NONE,
+
+        /**
+         * Adjustment giving covariances.
+         */
+        WITH_COVARIANCES,
+
+        /**
+         * Adjustment not giving covariances.
+         */
+        WITHOUT_COVARIANCES
     }
 
     /**

@@ -1428,6 +1428,43 @@ class SparseReconstructorConfigurationTest {
         assertFalse(cfg.areAdditionalCamerasRefined());
     }
 
+    /** Verifies the default value returned by {@code isPointsCovarianceKept}. */
+    @Test
+    void isPointsCovarianceKept_whenDefault_returnsDefaultValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_KEEP_COVARIANCE_POINTS, cfg.isPointsCovarianceKept());
+    }
+
+    /** Verifies that {@code setPointsCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setPointsCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        assertSame(cfg, cfg.setPointsCovarianceKept(false));
+
+        assertFalse(cfg.isPointsCovarianceKept());
+    }
+
+    /** Verifies the default value returned by {@code isInitialCamerasCovarianceKept}. */
+    @Test
+    void isInitialCamerasCovarianceKept_whenDefault_returnsDefaultValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        assertEquals(SparseReconstructorConfiguration.DEFAULT_KEEP_COVARIANCE_INITIAL_CAMERAS,
+                cfg.isInitialCamerasCovarianceKept());
+    }
+
+    /** Verifies that {@code setInitialCamerasCovarianceKept} returns the same instance and updates the value. */
+    @Test
+    void setInitialCamerasCovarianceKept_whenValid_updatesValue() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        assertSame(cfg, cfg.setInitialCamerasCovarianceKept(false));
+
+        assertFalse(cfg.isInitialCamerasCovarianceKept());
+    }
+
     /** Verifies the default value returned by {@code isAdditionalCamerasCovarianceKept}. */
     @Test
     void isAdditionalCamerasCovarianceKept_whenDefault_returnsDefaultValue() {
@@ -2082,6 +2119,8 @@ class SparseReconstructorConfigurationTest {
         cfg1.setAdditionalCamerasPlanarThreshold(SERIALIZED_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD);
         cfg1.setAdditionalCamerasRefined(false);
         cfg1.setAdditionalCamerasCovarianceKept(false);
+        cfg1.setPointsCovarianceKept(false);
+        cfg1.setInitialCamerasCovarianceKept(false);
         cfg1.setAdditionalCamerasUseFastRefinement(false);
         cfg1.setAdditionalCamerasConfidence(SERIALIZED_ADDITIONAL_CAMERAS_CONFIDENCE);
         cfg1.setAdditionalCamerasMaxIterations(SERIALIZED_ADDITIONAL_CAMERAS_MAX_ITERATIONS);
@@ -2156,6 +2195,8 @@ class SparseReconstructorConfigurationTest {
         assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_PLANAR_THRESHOLD, cfg1.getAdditionalCamerasPlanarThreshold(), 0.0);
         assertFalse(cfg1.areAdditionalCamerasRefined());
         assertFalse(cfg1.isAdditionalCamerasCovarianceKept());
+        assertFalse(cfg1.isPointsCovarianceKept());
+        assertFalse(cfg1.isInitialCamerasCovarianceKept());
         assertFalse(cfg1.getAdditionalCamerasUseFastRefinement());
         assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_CONFIDENCE, cfg1.getAdditionalCamerasConfidence(), 0.0);
         assertEquals(SERIALIZED_ADDITIONAL_CAMERAS_MAX_ITERATIONS, cfg1.getAdditionalCamerasMaxIterations());
@@ -2242,6 +2283,8 @@ class SparseReconstructorConfigurationTest {
         assertEquals(cfg1.getAdditionalCamerasPlanarThreshold(), cfg2.getAdditionalCamerasPlanarThreshold(), 0.0);
         assertEquals(cfg1.areAdditionalCamerasRefined(), cfg2.areAdditionalCamerasRefined());
         assertEquals(cfg1.isAdditionalCamerasCovarianceKept(), cfg2.isAdditionalCamerasCovarianceKept());
+        assertEquals(cfg1.isPointsCovarianceKept(), cfg2.isPointsCovarianceKept());
+        assertEquals(cfg1.isInitialCamerasCovarianceKept(), cfg2.isInitialCamerasCovarianceKept());
         assertEquals(cfg1.getAdditionalCamerasUseFastRefinement(), cfg2.getAdditionalCamerasUseFastRefinement());
         assertEquals(cfg1.getAdditionalCamerasConfidence(), cfg2.getAdditionalCamerasConfidence(), 0.0);
         assertEquals(cfg1.getAdditionalCamerasMaxIterations(), cfg2.getAdditionalCamerasMaxIterations());

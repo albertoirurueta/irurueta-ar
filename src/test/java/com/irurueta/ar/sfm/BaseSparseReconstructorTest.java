@@ -744,7 +744,8 @@ class BaseSparseReconstructorTest {
         final var matrix = reconstructor.getCurrentEstimatedFundamentalMatrix();
 
         try (final var estimation = mockStatic(AdditionalCameraEstimation.class, CALLS_REAL_METHODS)) {
-            estimation.when(() -> AdditionalCameraEstimation.estimate(any(), anyList(), anyList(), any(), any()))
+            estimation.when(() -> AdditionalCameraEstimation.estimate(any(), anyList(), anyList(), anyList(), any(),
+                    any()))
                     .thenReturn(null);
 
             reconstructor.processOneView();
@@ -790,7 +791,7 @@ class BaseSparseReconstructorTest {
             reconstructor.processOneView();
 
             estimation.verify(() -> AdditionalCameraEstimation.estimate(
-                    any(), anyList(), usedSamples.capture(), any(), any()));
+                    any(), anyList(), usedSamples.capture(), anyList(), any(), any()));
         }
 
         final var outlierSample = cameras.get(NEXT_VIEW).project(behind);
@@ -814,6 +815,8 @@ class BaseSparseReconstructorTest {
         SequenceViews.configure(configuration, scene)
                 .setAdditionalCamerasRobustEstimationMethod(RobustEstimatorMethod.RANSAC)
                 .setRobustPointTriangulatorMethod(method);
+        // covariances differentiate the triangulator, which creates more triangulators
+        configuration.setPointsCovarianceKept(false);
         final var reconstructor = createAccepting(configuration);
         SequenceViews.supply(listener, scene);
         processViews(reconstructor, ADDITIONAL_VIEW);
