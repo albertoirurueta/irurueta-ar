@@ -40,6 +40,18 @@ import java.util.List;
  * Each suggested value adds {@code weight * (value - suggested)^2} to that sum, as in the refiner of pinhole cameras
  * of {@code irurueta-geometry}. The weight grows in the steps of the robust estimators of cameras, from their minimum
  * to their maximum weight, and each fit starts from the solution of the previous one.
+ * <p>
+ * {@code DecomposedPointCorrespondencePinholeCameraRefiner} of {@code irurueta-geometry} also fits a camera to
+ * correspondences with suggested values, but it is not used here:
+ * <ul>
+ * <li>Its {@code refine} method does not change the camera when no value is suggested, and additional cameras are also
+ * fitted then.</li>
+ * <li>It minimizes the cost with Powell's method, which uses no derivatives, while this class uses the analytical
+ * derivatives of the projections.</li>
+ * <li>It fits 12 parameters (skewness, focal lengths, principal point, rotation quaternion and centre) and its
+ * covariance is expressed in them, not in the layout described in {@link BundleAdjusterResult}.</li>
+ * <li>It requires the set of inliers and their residuals, such as those of a robust estimator.</li>
+ * </ul>
  */
 final class CameraRefinement {
 

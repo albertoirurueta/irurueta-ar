@@ -73,6 +73,11 @@ class ReconstructionAdjustmentTest {
     private static final int VIEWS = 10;
 
     /**
+     * First view which is not one of the initial pair.
+     */
+    private static final int FIRST_ADDITIONAL_VIEW = 2;
+
+    /**
      * Number of points of the scene.
      */
     private static final int POINTS = 200;
@@ -561,7 +566,8 @@ class ReconstructionAdjustmentTest {
 
         assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, PREVIOUS_VARIANCE), storage.getCamera(0).getCovariance());
         assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, PREVIOUS_VARIANCE), storage.getCamera(1).getCovariance());
-        assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, ADJUSTED_VARIANCE), storage.getCamera(2).getCovariance());
+        assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, ADJUSTED_VARIANCE),
+                storage.getCamera(FIRST_ADDITIONAL_VIEW).getCovariance());
     }
 
     /**
@@ -604,7 +610,7 @@ class ReconstructionAdjustmentTest {
 
         assertNull(storage.getCamera(0).getCovariance());
         assertNull(storage.getCamera(1).getCovariance());
-        assertNotNull(storage.getCamera(2).getCovariance());
+        assertNotNull(storage.getCamera(FIRST_ADDITIONAL_VIEW).getCovariance());
         inlierPointIds().forEach(id -> assertNotNull(point(id).getCovariance()));
     }
 

@@ -69,6 +69,8 @@ class KnownBaselineSparseReconstructorTest {
     private static final double SEQUENCE_NOISE = 0.5;
     /** Seed of a noisy sequence whose initial pair is accurately estimated with the eight points algorithm. */
     private static final long NOISY_SEQUENCE_SEED = 6L;
+    /** Seed of the noisy sequence whose covariances are checked, the same as in the many views tests. */
+    private static final long COVARIANCE_SEED = 0L;
     /** Error allowed on the baseline and on scaled coordinates. */
     private static final double SEQUENCE_ERROR = 1e-6;
 
@@ -89,7 +91,7 @@ class KnownBaselineSparseReconstructorTest {
     private static final double CENTRE_ROTATION_FACTOR = 2.0;
     /** Factor expected on the centre block of a camera and on a point covariance when the baseline is doubled. */
     private static final double CENTRE_FACTOR = 4.0;
-    /** Relative error allowed on each block of the scaled covariances. */
+    /** Relative error allowed on each element of the scaled covariances. */
     private static final double COVARIANCE_RELATIVE_ERROR = 1e-6;
     /** Minimum fraction of the inlier points that must have a covariance. */
     private static final double MINIMUM_COVARIANCE_FRACTION = 0.95;
@@ -394,7 +396,7 @@ class KnownBaselineSparseReconstructorTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void start_whenScaled_scalesCovariances(final boolean finalAdjustment) throws AlgebraException {
-        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).seed(NOISY_SEQUENCE_SEED)
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).seed(COVARIANCE_SEED)
                 .noise(SEQUENCE_NOISE).build();
 
         final var reference = reconstruct(scene, UNIT_BASELINE, 0.0, finalAdjustment);
@@ -452,7 +454,7 @@ class KnownBaselineSparseReconstructorTest {
      */
     @Test
     void start_whenBaselineStandardDeviation_reportsRelativeScaleError() {
-        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).seed(NOISY_SEQUENCE_SEED)
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).seed(COVARIANCE_SEED)
                 .noise(SEQUENCE_NOISE).build();
 
         final var exact = reconstruct(scene, DOUBLED_BASELINE, 0.0, false);
@@ -9492,7 +9494,7 @@ class KnownBaselineSparseReconstructorTest {
     }
 
     /**
-     * Reconstructs a sequence, whose initial pair is estimated with the eight points algorithm.
+     * Reconstructs a sequence.
      *
      * @param scene             scene to be reconstructed.
      * @param baseline          baseline between the first two cameras.
@@ -9506,9 +9508,7 @@ class KnownBaselineSparseReconstructorTest {
         final var configuration = SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
                 .setBaseline(baseline)
                 .setBaselineStandardDeviation(standardDeviation)
-                .setFinalAdjustmentEnabled(finalAdjustment)
-                .setNonRobustFundamentalMatrixEstimatorMethod(
-                        com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod.EIGHT_POINTS_ALGORITHM);
+                .setFinalAdjustmentEnabled(finalAdjustment);
         final var listener = mock(KnownBaselineSparseReconstructorListener.class);
         SequenceViews.supply(listener, scene);
         final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
@@ -9521,7 +9521,7 @@ class KnownBaselineSparseReconstructorTest {
 
     /**
      * Checks that a block of 3 x 3 elements of a covariance is the same block of a reference one multiplied by a factor.
-     * The error is the largest difference between elements, relative to the largest expected element.
+     * The error of each element is relative to the absolute value of its expected one.
      *
      * @param reference   reference covariance.
      * @param actual      covariance being checked.
@@ -9537,15 +9537,9 @@ class KnownBaselineSparseReconstructorTest {
                 startColumn + BLOCK_SIZE - 1).multiplyByScalarAndReturnNew(factor).getBuffer();
         final var block = actual.getSubmatrix(startRow, startColumn, startRow + BLOCK_SIZE - 1,
                 startColumn + BLOCK_SIZE - 1).getBuffer();
-        var magnitude = 0.0;
-        var difference = 0.0;
         for (var i = 0; i < expected.length; i++) {
-            magnitude = Math.max(magnitude, Math.abs(expected[i]));
-            difference = Math.max(difference, Math.abs(block[i] - expected[i]));
+            assertEquals(expected[i], block[i], COVARIANCE_RELATIVE_ERROR * Math.abs(expected[i]));
         }
-        assertTrue(magnitude > 0.0);
-        assertTrue(difference <= COVARIANCE_RELATIVE_ERROR * magnitude,
-                "relative error " + difference / magnitude);
     }
 
     /** Clears the lifecycle flags collected by the listeners. */

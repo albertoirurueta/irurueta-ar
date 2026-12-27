@@ -126,6 +126,11 @@ class AdditionalCameraEstimationTest {
     private static final int COORDINATES = 3;
 
     /**
+     * Number of coordinates of a sample.
+     */
+    private static final int SAMPLE_COORDINATES = 2;
+
+    /**
      * Number of repetitions of the estimation with noisy samples.
      */
     private static final int REPETITIONS = 300;
@@ -391,8 +396,7 @@ class AdditionalCameraEstimationTest {
         final var centres = new double[REPETITIONS][COORDINATES];
         final var sumOfPredicted = new double[COORDINATES];
         for (var seed = 0; seed < REPETITIONS; seed++) {
-            // the first values of generators with consecutive seeds are correlated, so they are not used directly
-            final var randomizer = new GaussianRandomizer(new Random(new Random(seed).nextLong()));
+            final var randomizer = new GaussianRandomizer(new Random(seed));
             final var points2D = exact.stream()
                     .<Point2D>map(point -> new InhomogeneousPoint2D(
                             point.getInhomX() + NOISE * randomizer.nextDouble(),
@@ -689,7 +693,7 @@ class AdditionalCameraEstimationTest {
      */
     private static Matrix sampleCovariance(final double variance) {
         try {
-            final var result = Matrix.identity(2, 2);
+            final var result = Matrix.identity(SAMPLE_COORDINATES, SAMPLE_COORDINATES);
             result.multiplyByScalar(variance);
             return result;
         } catch (final WrongSizeException e) {

@@ -92,6 +92,10 @@ final class AdditionalCameraEstimation {
      * 3 rotation increments and the 3 coordinates of the camera centre (6 x 6) for EPnP with no suggested value, and
      * those followed by the 5 intrinsic parameters (11 x 11) otherwise. It is null when it cannot be computed. Without
      * refinement the camera is not the one that best fits the samples, and the covariance can understate its error.
+     * <p>
+     * The 6 x 6 covariance of EPnP with no suggested value takes the given intrinsic parameters as exact. When they
+     * have been estimated for this view from the fundamental matrix (with the DAQ or DIAC method), their uncertainty is
+     * not included.
      *
      * @param configuration       configuration of the re-constructor.
      * @param points3D            reconstructed 3D points.

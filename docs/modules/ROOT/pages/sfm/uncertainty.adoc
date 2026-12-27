@@ -64,7 +64,7 @@ The cameras of a point are taken as exact. How the noise reaches the point depen
 The linear triangulators solve their equations in the least squares sense, but they do not minimize the reprojection
 errors. So the noise is propagated through the derivative of the estimator that gave the point. With stem:[\mathbf{S}]
 the block diagonal matrix of the stem:[\mathbf{S}_i] and stem:[\mathbf{D} = \partial \mathbf{X} / \partial \mathbf{m}]
-the stem:[3 \times 2n] derivative of the triangulator with respect to the stem:[n] inlier samples (obtained by central
+the stem:[3 \times 2n] derivative of the triangulator with respect to the stem:[n] inlier samples (obtained by forward
 differences),
 
 [stem]
@@ -187,8 +187,8 @@ The covariance is `null`, and the reconstruction goes on, for:
 * a kind whose setting is disabled.
 
 `DUAL_ABSOLUTE_QUADRIC` can place all the points of the first pair behind its cameras, even with exact samples. They are
-then outliers, no further view is accepted, and the two cameras have no covariance. It depends on the samples: in a test
-sequence without noise it happens with 200 points and not with 400. This comes from the initial estimator, not from the
+then outliers, no further view is accepted, and the two cameras have no covariance. It depends on the samples: with 0.5 px of
+noise it happens in the default test sequence, and not with one of 500 points seen by all of its 10 views. This comes from the initial estimator, not from the
 covariances; try another initial method.
 
 == Limits
@@ -198,6 +198,9 @@ uncertainty of its points. Only a xref:sfm/bundle-adjustment.adoc[bundle adjustm
 * The points of the first pair come from the same samples as its cameras, so without an adjustment *the error of the
 first pair is understated*.
 * A camera that is not refined can have a larger error than its covariance says.
+* The stem:[6 \times 6] covariance of an additional camera estimated with EPnP and no suggested values takes its
+intrinsic parameters as exact. When they are estimated for that view from the fundamental matrix
+(`useDAQForAdditionalCamerasIntrinsics` or `useDIACForAdditionalCamerasIntrinsics`), their uncertainty is not included.
 * Covariances are relative to the references of the reconstruction: the pose of the first camera is exact, and so is the
 baseline up to the relative error above.
 
@@ -234,24 +237,27 @@ the `covariancesKept` option of the adjuster.
 
 == Time and disk cost
 
-Each triangulated point needs its triangulator to be run about stem:[8n] times more (two passes of central differences
+Each triangulated point needs its triangulator to be run about stem:[4n] times more (two passes of forward differences
 over stem:[2n] sample coordinates), and points are read from the storage in two passes. Disable the settings that you do
 not use.
 
 As a reference, measured on one machine (Apple M5, OpenJDK 21.0.10) with a sequence of 20 views and 2000 points seen by
-6 views each, 0.5 px of noise, `ESSENTIAL_MATRIX`, EPnP and no adjustment, after warming up the virtual machine:
+6 views each, 0.5 px of noise, `ESSENTIAL_MATRIX`, EPnP and no adjustment, after warming up the virtual machine. Times
+are medians of 9 runs and include supplying the samples. `SparseReconstructionUncertaintyBenchmarkTest` measures them:
+`mvn test -Dtest=SparseReconstructionUncertaintyBenchmarkTest -Dbenchmark=true` writes them to
+`target/benchmark/sparse-reconstruction-uncertainty.md`.
 
 [cols="2,1,1",options="header"]
 |===
 | |All three settings enabled |All three disabled
 
 |Time, data in memory
-|0.52 s
-|0.20 s
+|0.57 s
+|0.27 s
 
 |Time, cameras, points and samples in temporary files
-|0.65 s
-|0.29 s
+|0.74 s
+|0.39 s
 
 |Size of the temporary files
 |2.1 MB

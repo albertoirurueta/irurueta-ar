@@ -940,6 +940,11 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
     /**
      * Specifies whether the covariance of every additional camera is kept. It applies to every additional camera,
      * whether it is refined or not, and also after a bundle adjustment. By default, it is kept.
+     * <p>
+     * A camera estimated with EPnP and no suggested value has a 6 x 6 covariance of its pose, which takes its intrinsic
+     * parameters as exact, also when they have been estimated for that view from the fundamental matrix
+     * ({@code useDAQForAdditionalCamerasIntrinsics} or {@code useDIACForAdditionalCamerasIntrinsics}). Their
+     * uncertainty is not included.
      *
      * @param newKeepCovarianceAdditionalCameras true if covariance is kept, false otherwise.
      * @return this instance so that method can be easily chained.
@@ -968,7 +973,7 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * @return this instance so that method can be easily chained.
      */
     public T setPointsCovarianceKept(final boolean newKeepCovariancePoints) {
-        this.keepCovariancePoints = newKeepCovariancePoints;
+        keepCovariancePoints = newKeepCovariancePoints;
         //noinspection unchecked
         return (T) this;
     }
@@ -991,7 +996,7 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * @return this instance so that method can be easily chained.
      */
     public T setInitialCamerasCovarianceKept(final boolean newKeepCovarianceInitialCameras) {
-        this.keepCovarianceInitialCameras = newKeepCovarianceInitialCameras;
+        keepCovarianceInitialCameras = newKeepCovarianceInitialCameras;
         //noinspection unchecked
         return (T) this;
     }

@@ -472,75 +472,6 @@ class PointEstimationTest {
     }
 
     /**
-     * Repeats the noise of the samples of the points of a scene, and checks that the predicted standard deviations of
-     * their coordinates match the observed ones.
-     *
-     * @param views             number of cameras.
-     * @param sampleCovariances whether samples have covariances.
-     * @param homogeneous       whether the triangulator uses homogeneous coordinates.
-     * @param origin            whether points are those of the triangulator, or are moved to the position that
-     *                          minimizes their reprojection errors.
-     * @throws AlgebraException if a matrix operation fails.
-     */
-    private static void assertCovarianceMatchesSpread(
-            final int views, final boolean sampleCovariances, final boolean homogeneous,
-            final PointEstimation.Origin origin) throws AlgebraException {
-        final var scene = SequenceScene.builder().views(views).points(COVARIANCE_POINTS).build();
-        final var cameras = scene.getTrueCameras();
-        final var truePoints = scene.getTruePoints();
-        final var estimation = new PointEstimation(
-                noisyConfiguration().setHomogeneousPointTriangulatorUsed(homogeneous));
-        final var covariance = sampleCovariances ? sampleCovariance() : null;
-        final var sum = new double[COVARIANCE_POINTS][COORDINATES];
-        final var sumOfSquares = new double[COVARIANCE_POINTS][COORDINATES];
-        final var sumOfPredicted = new double[COVARIANCE_POINTS][COORDINATES];
-
-        for (var seed = 0; seed < REPETITIONS; seed++) {
-            // the first values of generators with consecutive seeds are correlated, so they are not used directly
-            final var randomizer = new GaussianRandomizer(new Random(new Random(seed).nextLong()));
-            final var samples = new ArrayList<List<Sample2D>>();
-            final var points = new ArrayList<Point3D>();
-            final var pooled = new PointEstimation.PooledVariance();
-            for (var i = 0; i < COVARIANCE_POINTS; i++) {
-                final var pointSamples = noisySamples(cameras, truePoints.get(i), randomizer);
-                pointSamples.forEach(sample -> sample.setCovariance(covariance));
-                final var triangulated = estimation.triangulate(pointSamples, cameras);
-                assertNotNull(triangulated);
-                final var point = origin == PointEstimation.Origin.ADJUSTED
-                        ? adjust(triangulated, pointSamples, cameras) : triangulated;
-                estimation.addResiduals(point, pointSamples, cameras, origin, pooled);
-                samples.add(pointSamples);
-                points.add(point);
-            }
-
-            for (var i = 0; i < COVARIANCE_POINTS; i++) {
-                final var result = estimation.covariance(points.get(i), samples.get(i), cameras, origin, pooled);
-                assertNotNull(result);
-                final var errors = difference(points.get(i), truePoints.get(i));
-                for (var j = 0; j < COORDINATES; j++) {
-                    sum[i][j] += errors[j];
-                    sumOfSquares[i][j] += errors[j] * errors[j];
-                    sumOfPredicted[i][j] += Math.sqrt(result.getElementAt(j, j));
-                }
-            }
-        }
-
-        var minimum = Double.MAX_VALUE;
-        var maximum = 0.0;
-        for (var i = 0; i < COVARIANCE_POINTS; i++) {
-            for (var j = 0; j < COORDINATES; j++) {
-                final var observed = Math.sqrt(
-                        (sumOfSquares[i][j] - sum[i][j] * sum[i][j] / REPETITIONS) / (REPETITIONS - 1));
-                final var ratio = sumOfPredicted[i][j] / REPETITIONS / observed;
-                minimum = Math.min(minimum, ratio);
-                maximum = Math.max(maximum, ratio);
-            }
-        }
-        final var message = "ratios from " + minimum + " to " + maximum;
-        assertTrue(minimum >= MINIMUM_RATIO && maximum <= MAXIMUM_RATIO, message);
-    }
-
-    /**
      * A point with a single inlier sample, or seen by cameras with the same centre, has no covariance, with and
      * without covariances of the samples.
      *
@@ -615,9 +546,8 @@ class PointEstimationTest {
     /**
      * The pooled variance is used when an inlier sample has no covariance.
      *
-     * @throws WrongSizeException never.
-     *
      * @param origin how the point was obtained.
+     * @throws WrongSizeException never.
      */
     @ParameterizedTest
     @EnumSource(PointEstimation.Origin.class)
@@ -646,9 +576,8 @@ class PointEstimationTest {
     /**
      * Without pooled residuals there is no variance, so only samples with covariances give a covariance.
      *
-     * @throws WrongSizeException never.
-     *
      * @param origin how the point was obtained.
+     * @throws WrongSizeException never.
      */
     @ParameterizedTest
     @EnumSource(PointEstimation.Origin.class)
@@ -778,6 +707,75 @@ class PointEstimationTest {
                 assertEquals(result.getElementAt(row, column), result.getElementAt(column, row));
             }
         }
+    }
+
+    /**
+     * Repeats the noise of the samples of the points of a scene, and checks that the predicted standard deviations of
+     * their coordinates match the observed ones.
+     *
+     * @param views             number of cameras.
+     * @param sampleCovariances whether samples have covariances.
+     * @param homogeneous       whether the triangulator uses homogeneous coordinates.
+     * @param origin            whether points are those of the triangulator, or are moved to the position that
+     *                          minimizes their reprojection errors.
+     * @throws AlgebraException if a matrix operation fails.
+     */
+    private static void assertCovarianceMatchesSpread(
+            final int views, final boolean sampleCovariances, final boolean homogeneous,
+            final PointEstimation.Origin origin) throws AlgebraException {
+        final var scene = SequenceScene.builder().views(views).points(COVARIANCE_POINTS).build();
+        final var cameras = scene.getTrueCameras();
+        final var truePoints = scene.getTruePoints();
+        final var estimation = new PointEstimation(
+                noisyConfiguration().setHomogeneousPointTriangulatorUsed(homogeneous));
+        final var covariance = sampleCovariances ? sampleCovariance() : null;
+        final var sum = new double[COVARIANCE_POINTS][COORDINATES];
+        final var sumOfSquares = new double[COVARIANCE_POINTS][COORDINATES];
+        final var sumOfPredicted = new double[COVARIANCE_POINTS][COORDINATES];
+
+        for (var seed = 0; seed < REPETITIONS; seed++) {
+            // the first values of generators with consecutive seeds are correlated, so they are not used directly
+            final var randomizer = new GaussianRandomizer(new Random(new Random(seed).nextLong()));
+            final var samples = new ArrayList<List<Sample2D>>();
+            final var points = new ArrayList<Point3D>();
+            final var pooled = new PointEstimation.PooledVariance();
+            for (var i = 0; i < COVARIANCE_POINTS; i++) {
+                final var pointSamples = noisySamples(cameras, truePoints.get(i), randomizer);
+                pointSamples.forEach(sample -> sample.setCovariance(covariance));
+                final var triangulated = estimation.triangulate(pointSamples, cameras);
+                assertNotNull(triangulated);
+                final var point = origin == PointEstimation.Origin.ADJUSTED
+                        ? adjust(triangulated, pointSamples, cameras) : triangulated;
+                estimation.addResiduals(point, pointSamples, cameras, origin, pooled);
+                samples.add(pointSamples);
+                points.add(point);
+            }
+
+            for (var i = 0; i < COVARIANCE_POINTS; i++) {
+                final var result = estimation.covariance(points.get(i), samples.get(i), cameras, origin, pooled);
+                assertNotNull(result);
+                final var errors = difference(points.get(i), truePoints.get(i));
+                for (var j = 0; j < COORDINATES; j++) {
+                    sum[i][j] += errors[j];
+                    sumOfSquares[i][j] += errors[j] * errors[j];
+                    sumOfPredicted[i][j] += Math.sqrt(result.getElementAt(j, j));
+                }
+            }
+        }
+
+        var minimum = Double.MAX_VALUE;
+        var maximum = 0.0;
+        for (var i = 0; i < COVARIANCE_POINTS; i++) {
+            for (var j = 0; j < COORDINATES; j++) {
+                final var observed = Math.sqrt(
+                        (sumOfSquares[i][j] - sum[i][j] * sum[i][j] / REPETITIONS) / (REPETITIONS - 1));
+                final var ratio = sumOfPredicted[i][j] / REPETITIONS / observed;
+                minimum = Math.min(minimum, ratio);
+                maximum = Math.max(maximum, ratio);
+            }
+        }
+        final var message = "ratios from " + minimum + " to " + maximum;
+        assertTrue(minimum >= MINIMUM_RATIO && maximum <= MAXIMUM_RATIO, message);
     }
 
     /**

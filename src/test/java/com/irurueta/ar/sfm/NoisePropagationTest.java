@@ -81,6 +81,26 @@ class NoisePropagationTest {
     private static final double ABSOLUTE_ERROR = 1e-12;
 
     /**
+     * Element (0, 0) of the inverse of the normal matrix of the linear problem.
+     */
+    private static final double INVERSE_FIRST = 14.0 / 40.0;
+
+    /**
+     * Elements outside the diagonal of the inverse of the normal matrix of the linear problem.
+     */
+    private static final double INVERSE_OFF_DIAGONAL = -6.0 / 40.0;
+
+    /**
+     * Element (1, 1) of the inverse of the normal matrix of the linear problem.
+     */
+    private static final double INVERSE_SECOND = 4.0 / 40.0;
+
+    /**
+     * Fraction of the isotropic noise when only one of the two coordinates of each sample has noise.
+     */
+    private static final double ONE_COORDINATE_FRACTION = 0.5;
+
+    /**
      * A line {@code y = a + b t} sampled at known times in both coordinates has the covariance of a linear least
      * squares fit divided by the two coordinates.
      *
@@ -91,8 +111,8 @@ class NoisePropagationTest {
         final var propagation = createLinearProblem(1.0, createIsotropicCovariance(VARIANCE));
 
         // N = 2 [[4, 6], [6, 14]], whose inverse is [[14, -6], [-6, 4]] / 40
-        assertCovariance(propagation.covariance(VARIANCE), VARIANCE * 14.0 / 40.0, -VARIANCE * 6.0 / 40.0,
-                VARIANCE * 4.0 / 40.0, ABSOLUTE_ERROR);
+        assertCovariance(propagation.covariance(VARIANCE), VARIANCE * INVERSE_FIRST, VARIANCE * INVERSE_OFF_DIAGONAL,
+                VARIANCE * INVERSE_SECOND, ABSOLUTE_ERROR);
     }
 
     /**
@@ -108,8 +128,9 @@ class NoisePropagationTest {
         final var propagation = createLinearProblem(1.0, sampleCovariance);
 
         // half of the noise sum J' S J of the isotropic case
-        assertCovariance(propagation.covarianceFromSamples(), VARIANCE * 7.0 / 40.0, -VARIANCE * 3.0 / 40.0,
-                VARIANCE * 2.0 / 40.0, ABSOLUTE_ERROR);
+        final var variance = ONE_COORDINATE_FRACTION * VARIANCE;
+        assertCovariance(propagation.covarianceFromSamples(), variance * INVERSE_FIRST,
+                variance * INVERSE_OFF_DIAGONAL, variance * INVERSE_SECOND, ABSOLUTE_ERROR);
     }
 
     /**
@@ -146,9 +167,9 @@ class NoisePropagationTest {
         final var result = propagation.covariance(VARIANCE);
 
         assertNotNull(result);
-        assertEquals(VARIANCE * 14.0 / 40.0, result.getElementAt(0, 0), ABSOLUTE_ERROR);
-        assertEquals(-VARIANCE * 6.0 / 40.0, result.getElementAt(0, 1) * UNITS, ABSOLUTE_ERROR);
-        assertEquals(VARIANCE * 4.0 / 40.0, result.getElementAt(1, 1) * UNITS * UNITS, ABSOLUTE_ERROR);
+        assertEquals(VARIANCE * INVERSE_FIRST, result.getElementAt(0, 0), ABSOLUTE_ERROR);
+        assertEquals(VARIANCE * INVERSE_OFF_DIAGONAL, result.getElementAt(0, 1) * UNITS, ABSOLUTE_ERROR);
+        assertEquals(VARIANCE * INVERSE_SECOND, result.getElementAt(1, 1) * UNITS * UNITS, ABSOLUTE_ERROR);
         assertEquals(result.getElementAt(0, 1), result.getElementAt(1, 0), 0.0);
     }
 

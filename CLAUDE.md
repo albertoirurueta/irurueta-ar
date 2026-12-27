@@ -95,7 +95,8 @@ mvn checkstyle:checkstyle@checkstyle-test
 
 Changes should not make these worse:
 
-- Tests: 4492 run, 0 failures, 3 skipped (the opt-in benchmark).
+- Tests: 4494 run, 0 failures, 4 skipped (the opt-in benchmarks: 3 of `ErrorOptimizationCameraCalibratorBenchmarkTest`
+  and 1 of `SparseReconstructionUncertaintyBenchmarkTest`).
 - Coverage: line 95.906% (13469/14044), branch 91.369% (4478/4901), the lowest of three runs of the same code (the
   highest gave 95.970% and 91.471%). Randomised tests make it vary by a few tenths of a point between runs.
 - Checkstyle (main and test), PMD, CPD and SpotBugs: 0 findings.

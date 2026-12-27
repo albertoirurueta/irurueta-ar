@@ -959,6 +959,10 @@ class SparseReconstructorManyViewsTest {
      * initial pair is behind its cameras, so no camera has a covariance. With this one the focal lengths are within
      * 11 % of the true value.
      *
+     * <p>The Dual Image of Absolute Conic uses its own intrinsic parameters, with a focal length of 100 pixels and the
+     * principal point at (10, 10), because its estimator is not numerically reliable with the focal length of the other
+     * sequences. With every method all the views of the sequence are reconstructed.
+     *
      * @param method method used to estimate the initial pair of cameras.
      * @throws AlgebraException if a matrix cannot be decomposed.
      */
@@ -988,7 +992,7 @@ class SparseReconstructorManyViewsTest {
         reconstructor.start();
 
         final var cameras = reconstructor.getMetricCameras();
-        assertTrue(cameras.size() > SECOND_VIEW);
+        assertEquals(VIEWS, cameras.size());
         final var reference = cameras.getFirst().getCovariance();
         assertCovariance(reference, FULL_COVARIANCE_SIZE);
         assertCovariance(cameras.get(SECOND_VIEW).getCovariance(), FULL_COVARIANCE_SIZE);

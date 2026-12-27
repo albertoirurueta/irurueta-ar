@@ -37,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -48,6 +49,26 @@ class CameraCovarianceEstimationTest {
      * View whose camera is used.
      */
     private static final int VIEW = 2;
+
+    /**
+     * Number of coordinates of a sample.
+     */
+    private static final int COORDINATES = 2;
+
+    /**
+     * Factor by which the covariances of the samples are multiplied.
+     */
+    private static final double COVARIANCE_FACTOR = 2.0;
+
+    /**
+     * Number of views of an adjustment: the adjusted one and its held copy.
+     */
+    private static final int ADJUSTMENT_VIEWS = 2;
+
+    /**
+     * View of an adjustment which is held.
+     */
+    private static final int HELD_VIEW = 1;
 
     /**
      * Standard deviation, in pixels, of the noise of the samples.
@@ -258,9 +279,10 @@ class CameraCovarianceEstimationTest {
         final var adjusted = adjust(camera().getCamera(), points, samples, false).getCameras().getFirst()
                 .getCamera();
         final var result = adjust(adjusted, points, samples, true).getCameras().getFirst();
-        final var residuals = 2 * points.size();
+        final var residuals = COORDINATES * points.size();
         final var expected = new Matrix(result.getCovariance());
-        expected.multiplyByScalar((2.0 * residuals - POSE_SIZE) / (2.0 * (residuals - POSE_SIZE)));
+        expected.multiplyByScalar((double) (ADJUSTMENT_VIEWS * residuals - POSE_SIZE)
+                / (ADJUSTMENT_VIEWS * (residuals - POSE_SIZE)));
 
         final var covariance = estimate(result, model(CameraCovarianceEstimation.Pose.FREE,
                 CameraCovarianceEstimation.Intrinsics.FIXED), points, samples, noCovariances(points.size()));
@@ -279,10 +301,10 @@ class CameraCovarianceEstimationTest {
     void estimate_whenSampleCovariances_usesThem() throws AlgebraException {
         final var points = points();
         final var model = model(CameraCovarianceEstimation.Pose.FREE, CameraCovarianceEstimation.Intrinsics.FIXED);
-        final var single = Matrix.identity(2, 2);
+        final var single = Matrix.identity(COORDINATES, COORDINATES);
         single.multiplyByScalar(SAMPLE_VARIANCE);
         final var doubled = new Matrix(single);
-        doubled.multiplyByScalar(2.0);
+        doubled.multiplyByScalar(COVARIANCE_FACTOR);
 
         final var first = estimate(camera(), model, points, samples(), Collections.nCopies(points.size(), single));
         final var second = estimate(camera(), model, points, samples(), Collections.nCopies(points.size(), doubled));
@@ -290,7 +312,7 @@ class CameraCovarianceEstimationTest {
         assertNotNull(first);
         assertNotNull(second);
         final var expected = new Matrix(first);
-        expected.multiplyByScalar(2.0);
+        expected.multiplyByScalar(COVARIANCE_FACTOR);
         assertArrayEquals(expected.getBuffer(), second.getBuffer(),
                 ROUNDING_ERROR * Arrays.stream(expected.getBuffer()).map(Math::abs).max().orElseThrow());
     }
@@ -305,7 +327,7 @@ class CameraCovarianceEstimationTest {
         final var points = points();
         final var model = model(CameraCovarianceEstimation.Pose.FREE, CameraCovarianceEstimation.Intrinsics.FIXED);
         final var covariances = Arrays.asList(new Matrix[points.size()]);
-        Collections.fill(covariances.subList(1, covariances.size()), Matrix.identity(2, 2));
+        Collections.fill(covariances.subList(1, covariances.size()), Matrix.identity(COORDINATES, COORDINATES));
 
         final var result = estimate(camera(), model, points, samples(), covariances);
         final var expected = estimate(camera(), model, points, samples(), noCovariances(points.size()));
@@ -401,6 +423,18 @@ class CameraCovarianceEstimationTest {
                 new AdjustedView(camera).getCenter(), CameraCovarianceEstimation.Intrinsics.FIXED, noSuggestions());
 
         assertNull(estimate(camera, model, points, samples(), noCovariances(points.size())));
+    }
+
+    /**
+     * A pose on a sphere cannot be described without the centre of the sphere.
+     */
+    @Test
+    void constructor_whenOnSphereWithoutReferenceCentre_throwsIllegalArgumentException() {
+        final var suggested = noSuggestions();
+
+        assertThrows(IllegalArgumentException.class, () -> new CameraCovarianceEstimation.Model(
+                CameraCovarianceEstimation.Pose.ON_SPHERE, null, CameraCovarianceEstimation.Intrinsics.FIXED,
+                suggested));
     }
 
     /**
@@ -540,17 +574,17 @@ class CameraCovarianceEstimationTest {
             return result;
         }).toList();
         final var allSamples = IntStream.range(0, points.size()).boxed()
-                .flatMap(i -> IntStream.range(0, 2)
+                .flatMap(i -> IntStream.range(0, ADJUSTMENT_VIEWS)
                         .mapToObj(view -> sample(view, samples.get(i), reconstructed.get(i))))
                 .toList();
-        final var cameras = IntStream.range(0, 2).mapToObj(view -> {
+        final var cameras = IntStream.range(0, ADJUSTMENT_VIEWS).mapToObj(view -> {
             final var result = new EstimatedCamera();
             result.setViewId(view);
             result.setCamera(camera.copy());
             return result;
         }).toList();
         final var configuration = BundleAdjusterConfiguration.make()
-                .setHeldViewIds(Set.of(1))
+                .setHeldViewIds(Set.of(HELD_VIEW))
                 .setHeldPoints(Set.copyOf(IntStream.range(0, points.size()).boxed().toList()))
                 .setCovariancesKept(covarianceKept);
 

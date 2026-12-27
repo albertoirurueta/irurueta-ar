@@ -141,7 +141,7 @@ final class CameraCovarianceEstimation {
         final var viewJacobian = new double[COORDINATES * viewParameters];
         final var pointJacobian = new double[COORDINATES * DIMENSIONS];
         final var jacobian = new double[COORDINATES * mapping.parameters()];
-        final Point2D sample = new InhomogeneousPoint2D();
+        final var sample = new InhomogeneousPoint2D();
         for (var i = 0; i < points.size(); i++) {
             final var point3D = points.get(i);
             point[0] = point3D.getInhomX();
@@ -197,6 +197,17 @@ final class CameraCovarianceEstimation {
      * @param suggested       values suggested for the intrinsic parameters.
      */
     record Model(Pose pose, Point3D referenceCentre, Intrinsics intrinsics, SuggestedIntrinsics suggested) {
+
+        /**
+         * Constructor, which checks the centre of the sphere.
+         *
+         * @throws IllegalArgumentException if the pose is on a sphere and the reference centre is null.
+         */
+        Model {
+            if (pose == Pose.ON_SPHERE && referenceCentre == null) {
+                throw new IllegalArgumentException("a pose on a sphere needs the centre of the sphere");
+            }
+        }
     }
 
     /**

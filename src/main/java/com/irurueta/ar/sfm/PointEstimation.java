@@ -26,10 +26,12 @@ import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.EvaluationException;
+import com.irurueta.numerical.JacobianEstimator;
+import com.irurueta.numerical.MultiVariateFunctionEvaluatorListener;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -83,8 +85,8 @@ final class PointEstimation {
     private static final double MIN_CENTRES_SINGULAR_VALUE_RATIO = 1e-12;
 
     /**
-     * Displacement of the coordinates of a sample, in pixels, used to differentiate the triangulator by central
-     * differences.
+     * Minimum displacement of the coordinates of a sample, in pixels, used to differentiate the triangulator by
+     * finite differences.
      */
     private static final double DERIVATIVE_STEP = 1e-4;
 
@@ -505,8 +507,8 @@ final class PointEstimation {
     }
 
     /**
-     * Differentiates the linear estimator that gave a point respect to the coordinates of its samples, by central
-     * differences.
+     * Differentiates the linear estimator that gave a point respect to the coordinates of its samples, by the forward
+     * differences of {@link JacobianEstimator}.
      *
      * @param point   triangulated point.
      * @param samples samples of the point.
@@ -518,30 +520,54 @@ final class PointEstimation {
             final Point3D point, final List<Sample2D> samples, final List<PinholeCamera> cameras) {
         try {
             final var homogeneous = isHomogeneousSolution(point, samples, cameras);
-            final var points = new ArrayList<>(samples.stream().map(Sample2D::getPoint).toList());
-            final var result = new Matrix(POINT_COORDINATES, SAMPLE_COORDINATES * samples.size());
-            for (var column = 0; column < result.getColumns(); column++) {
-                final var index = column / SAMPLE_COORDINATES;
-                final var horizontal = column % SAMPLE_COORDINATES == 0;
-                final var original = points.get(index);
-
-                points.set(index, displace(original, horizontal, DERIVATIVE_STEP));
-                final var forward = coordinates(triangulateLinear(homogeneous, points, cameras));
-                points.set(index, displace(original, horizontal, -DERIVATIVE_STEP));
-                final var backward = coordinates(triangulateLinear(homogeneous, points, cameras));
-                points.set(index, original);
-
-                for (var row = 0; row < POINT_COORDINATES; row++) {
-                    result.setElementAt(row, column, (forward[row] - backward[row]) / (2.0 * DERIVATIVE_STEP));
-                }
+            final var coordinates = new double[SAMPLE_COORDINATES * samples.size()];
+            for (var i = 0; i < samples.size(); i++) {
+                final var sample = samples.get(i).getPoint();
+                coordinates[SAMPLE_COORDINATES * i] = sample.getInhomX();
+                coordinates[SAMPLE_COORDINATES * i + 1] = sample.getInhomY();
             }
+            final var estimator = new JacobianEstimator(
+                    triangulationFunction(homogeneous, cameras), JacobianEstimator.EPS, DERIVATIVE_STEP);
+            final var result = estimator.jacobian(coordinates);
 
             return Arrays.stream(result.getBuffer()).allMatch(Double::isFinite) ? result : null;
-        } catch (final AlgebraException | LockedException | NotReadyException | Point3DTriangulationException
+        } catch (final LockedException | NotReadyException | Point3DTriangulationException | EvaluationException
                        | RuntimeException e) {
             // the point cannot be triangulated
             return null;
         }
+    }
+
+    /**
+     * Creates the function that triangulates a point from the coordinates of its samples.
+     *
+     * @param homogeneous true to use homogeneous coordinates, false to use inhomogeneous ones.
+     * @param cameras     camera of each sample.
+     * @return a function of the horizontal and vertical coordinates of every sample, in the order of the cameras, that
+     * gives the 3 inhomogeneous coordinates of the point.
+     */
+    private static MultiVariateFunctionEvaluatorListener triangulationFunction(
+            final boolean homogeneous, final List<PinholeCamera> cameras) {
+        return new MultiVariateFunctionEvaluatorListener() {
+            @Override
+            public void evaluate(final double[] point, final double[] result) throws EvaluationException {
+                final var points = IntStream.range(0, cameras.size())
+                        .<Point2D>mapToObj(i -> new InhomogeneousPoint2D(
+                                point[SAMPLE_COORDINATES * i], point[SAMPLE_COORDINATES * i + 1]))
+                        .toList();
+                try {
+                    final var triangulated = coordinates(triangulateLinear(homogeneous, points, cameras));
+                    System.arraycopy(triangulated, 0, result, 0, POINT_COORDINATES);
+                } catch (final LockedException | NotReadyException | Point3DTriangulationException e) {
+                    throw new EvaluationException(e);
+                }
+            }
+
+            @Override
+            public int getNumberOfVariables() {
+                return POINT_COORDINATES;
+            }
+        };
     }
 
     /**
@@ -681,19 +707,6 @@ final class PointEstimation {
      */
     private static double[] coordinates(final Point3D point) {
         return new double[]{point.getInhomX(), point.getInhomY(), point.getInhomZ()};
-    }
-
-    /**
-     * Displaces one coordinate of a point.
-     *
-     * @param point      point, which is not modified.
-     * @param horizontal true to displace the horizontal coordinate, false to displace the vertical one.
-     * @param step       displacement.
-     * @return a new displaced point.
-     */
-    private static Point2D displace(final Point2D point, final boolean horizontal, final double step) {
-        return new InhomogeneousPoint2D(point.getInhomX() + (horizontal ? step : 0.0),
-                point.getInhomY() + (horizontal ? 0.0 : step));
     }
 
     /**

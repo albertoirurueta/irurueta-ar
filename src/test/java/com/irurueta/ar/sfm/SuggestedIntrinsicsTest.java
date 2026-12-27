@@ -93,6 +93,11 @@ class SuggestedIntrinsicsTest {
     private static final double EXPECTED_WEIGHT = 2.0;
 
     /**
+     * Number of residuals of a suggested principal point, one for each coordinate.
+     */
+    private static final int PRINCIPAL_POINT_RESIDUALS = 2;
+
+    /**
      * Tolerance of the comparisons.
      */
     private static final double ERROR = 1e-12;
@@ -182,7 +187,7 @@ class SuggestedIntrinsicsTest {
         final var residuals = residuals(suggested);
 
         assertFalse(suggested.isEmpty());
-        assertEquals(2, residuals.size());
+        assertEquals(PRINCIPAL_POINT_RESIDUALS, residuals.size());
         assertEquals(PRINCIPAL_POINT_X - SUGGESTED_PRINCIPAL_POINT_X, residuals.getFirst().value(), ERROR);
         assertArrayEquals(new double[]{0.0, 0.0, 1.0, 0.0, 0.0}, residuals.getFirst().gradient(), ERROR);
         assertEquals(PRINCIPAL_POINT_Y - SUGGESTED_PRINCIPAL_POINT_Y, residuals.getLast().value(), ERROR);
