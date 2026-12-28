@@ -162,8 +162,21 @@ class RANSACImageOfAbsoluteConicRobustEstimatorTest {
     /**
      * Threshold small enough so that only homographies solved exactly by a subset are its inliers. Hence, every subset
      * has the same number of inliers and the first one wins whatever the noise is.
+     * <p>
+     * Without refinement the covariance only describes the winning subset, so the spread test of the unrefined
+     * estimator only holds when the same subset wins in every repetition. With the default threshold (1e-6) another
+     * subset can win, and the ratio between the predicted and the observed deviations was measured at 1.30 to 1.40
+     * with one estimator seed and up to 8.0 with another, outside the accepted limits. The refined estimator is
+     * checked with the default threshold by
+     * {@link #estimate_whenResultRefined_returnsCovarianceMatchingSpread()}.
      */
     private static final double SUBSET_THRESHOLD = 1e-12;
+
+    /** Factor applied to the homographies to check that the covariance does not depend on their scale. */
+    private static final double HOMOGRAPHY_SCALE = 250.0;
+
+    /** Error allowed between covariances obtained in two scales, relative to the variance of the focal length. */
+    private static final double SCALE_RELATIVE_ERROR = 1e-4;
 
     /** Minimum ratio between the predicted and the observed deviations. */
     private static final double MIN_DEVIATION_RATIO = 0.7;
@@ -1348,6 +1361,27 @@ class RANSACImageOfAbsoluteConicRobustEstimatorTest {
         assertCovarianceMatchesSpread(REFINEMENT_VIEWS, true);
     }
 
+    /**
+     * Checks that the covariance does not change when the homographies and their covariances are given in another
+     * scale, whether the result is refined or not.
+     */
+    @Test
+    void estimate_whenHomographiesInAnotherScale_returnsSameCovariance() throws Exception {
+        for (final var refined : new boolean[]{false, true}) {
+            final var expected = covarianceInScale(1.0, refined);
+            final var actual = covarianceInScale(HOMOGRAPHY_SCALE, refined);
+
+            assertNotNull(expected);
+            assertNotNull(actual);
+            for (var i = 0; i < expected.getRows(); i++) {
+                for (var j = 0; j < expected.getColumns(); j++) {
+                    assertEquals(expected.getElementAt(i, j), actual.getElementAt(i, j),
+                            SCALE_RELATIVE_ERROR * Math.abs(expected.getElementAt(0, 0)));
+                }
+            }
+        }
+    }
+
     /** Checks that a homography far from the others is not used by the refinement. */
     @Test
     void estimate_whenResultRefinedAndFarHomography_excludesItFromInliers() throws Exception {
@@ -1487,6 +1521,37 @@ class RANSACImageOfAbsoluteConicRobustEstimatorTest {
             Logger.getLogger(RANSACImageOfAbsoluteConicRobustEstimatorTest.class.getName()).log(Level.INFO, msg);
             assertTrue(ratio > MIN_DEVIATION_RATIO && ratio < MAX_DEVIATION_RATIO, msg);
         }
+    }
+
+    /**
+     * Estimates the covariance of the intrinsic parameters with the homographies of the scene multiplied by a
+     * factor, and their covariances by its square, which describes the same uncertainty.
+     *
+     * @param scale   factor of the homographies.
+     * @param refined true to refine the result.
+     * @return covariance of the intrinsic parameters.
+     * @throws Exception if estimation fails.
+     */
+    private static Matrix covarianceInScale(final double scale, final boolean refined) throws Exception {
+        final var homographies = new ArrayList<Transformation2D>();
+        for (final var homography : HomographyCovarianceScene.addNoise(
+                HomographyCovarianceScene.createHomographies(REFINEMENT_VIEWS), 0)) {
+            final var matrix = homography.asMatrix();
+            matrix.multiplyByScalar(scale);
+            // the matrix is set afterwards because the constructor taking a matrix normalizes it
+            final var scaled = new ProjectiveTransformation2D();
+            scaled.setT(matrix);
+            homographies.add(scaled);
+        }
+        final var covariances = HomographyCovarianceScene.createCovariances(homographies.size());
+        for (final var covariance : covariances) {
+            covariance.multiplyByScalar(scale * scale);
+        }
+
+        final var estimator = createCovarianceEstimator(homographies, refined);
+        estimator.setCovariances(covariances);
+        estimator.estimate();
+        return estimator.getIntrinsicParametersCovariance();
     }
 
     /**

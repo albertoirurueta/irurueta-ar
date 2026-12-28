@@ -870,7 +870,11 @@ public abstract class ImageOfAbsoluteConicRobustEstimator
         final var selectedHomographies = new ArrayList<Transformation2D>(indices.length);
         final var selectedCovariances = new ArrayList<Matrix>(indices.length);
         for (final var index : indices) {
-            selectedHomographies.add(new ProjectiveTransformation2D(new Matrix(matrices.get(index))));
+            // the matrix is set afterwards because the constructor taking a matrix normalizes it, and covariances
+            // refer to the scale that homographies had when the estimation started
+            final var homography = new ProjectiveTransformation2D();
+            homography.setT(new Matrix(matrices.get(index)));
+            selectedHomographies.add(homography);
             if (withCovariances) {
                 selectedCovariances.add(covariances.get(index));
             }

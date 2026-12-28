@@ -90,8 +90,8 @@ final class DualAbsoluteQuadricEquations {
 
     /**
      * Estimates the DAQ using an estimator's settings and notifying its listener. Nothing is estimated unless the
-     * principal point is at the origin. When there is a covariance for every camera, the covariance of the intrinsic
-     * parameters is also computed.
+     * principal point is at the origin. When there is a covariance for every camera and the rank-3 constraint is not
+     * enforced, the covariance of the intrinsic parameters is also computed.
      *
      * @param estimator  estimator whose settings are used.
      * @param result     instance where estimated DAQ will be stored.
@@ -120,9 +120,11 @@ final class DualAbsoluteQuadricEquations {
             if (estimator.principalPointAtOrigin) {
                 final var kind = Kind.of(estimator);
 
-                // cameras are copied before the estimation, which normalizes them
-                final var inputs = IntrinsicCovariancePropagation.areUsable(estimator.covariances,
-                        estimator.cameras.size()) ? elementsOf(estimator.cameras) : null;
+                // cameras are copied before the estimation, which normalizes them. When the rank-3 constraint is
+                // enforced, the root chosen to enforce it can change between nearby inputs, so that the estimation
+                // cannot be differentiated reliably and no covariance is computed
+                final var inputs = !estimator.singularityEnforced && IntrinsicCovariancePropagation.areUsable(
+                        estimator.covariances, estimator.cameras.size()) ? elementsOf(estimator.cameras) : null;
 
                 estimation.estimate(estimator.cameras, result, kind);
 

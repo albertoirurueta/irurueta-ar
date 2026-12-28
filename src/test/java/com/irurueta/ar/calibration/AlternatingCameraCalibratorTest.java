@@ -33,6 +33,7 @@ import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.stubbing.Answer;
@@ -40,6 +41,7 @@ import org.mockito.stubbing.Answer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.IntStream;
@@ -188,6 +190,21 @@ class AlternatingCameraCalibratorTest {
 
     /** Maximum root mean square reprojection error of a polished calibration, in pixels. */
     private static final double POLISHED_REPROJECTION_ERROR = 0.8;
+
+    /** Seed of the scene and of the calibrator of the test where polishing is skipped. */
+    private static final long SKIPPED_POLISHING_SEED = 3L;
+
+    /** Number of views of the test where polishing is skipped. */
+    private static final int SKIPPED_POLISHING_VIEWS = 6;
+
+    /** Minimum tilt of the views of the test where polishing is skipped, in degrees. */
+    private static final double SKIPPED_POLISHING_MIN_TILT = 20.0;
+
+    /** Distance from the camera to the pattern of the test where polishing is skipped. */
+    private static final double SKIPPED_POLISHING_DISTANCE = 0.5;
+
+    /** One half. */
+    private static final double HALF = 0.5;
 
     /** Listener notified by the calibrators under test. */
     @Mock
@@ -2067,6 +2084,45 @@ class AlternatingCameraCalibratorTest {
                 + " max distortion K2 error: " + maxK2Error
                 + " time: " + avgTimeSeconds + " seconds";
         Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, msg);
+    }
+
+    /**
+     * Checks that the progress goes beyond the part taken by the robust iterations when the polishing is skipped,
+     * which always happens with the 4 markers of a QR pattern.
+     */
+    @Test
+    void calibrate_whenPolishingSkipped_notifiesProgressBeyondRobustIterations() throws Exception {
+        final var pattern = Pattern2D.create(Pattern2DType.QR);
+        final var random = new Random(SKIPPED_POLISHING_SEED);
+        final var intrinsic = new PinholeCameraIntrinsicParameters(CalibrationSimulation.FOCAL_LENGTH,
+                CalibrationSimulation.FOCAL_LENGTH, CalibrationSimulation.PRINCIPAL_POINT_X,
+                CalibrationSimulation.PRINCIPAL_POINT_Y, 0.0);
+        final var samples = new ArrayList<CameraCalibratorSample>();
+        for (var v = 0; v < SKIPPED_POLISHING_VIEWS; v++) {
+            final var axis = new double[]{random.nextDouble() - HALF, random.nextDouble() - HALF, 0.0};
+            final var norm = Math.hypot(axis[0], axis[1]);
+            axis[0] /= norm;
+            axis[1] /= norm;
+            final var rotation = new MatrixRotation3D(axis,
+                    Math.toRadians(SKIPPED_POLISHING_MIN_TILT + SKIPPED_POLISHING_MIN_TILT * random.nextDouble()));
+            final var camera = new PinholeCamera(intrinsic, rotation,
+                    new InhomogeneousPoint3D(0.0, 0.0, -SKIPPED_POLISHING_DISTANCE));
+            final var markers = new ArrayList<Point2D>();
+            for (final var point : pattern.getIdealPoints()) {
+                markers.add(camera.project(new InhomogeneousPoint3D(point.getInhomX(), point.getInhomY(), 0.0)));
+            }
+            samples.add(new CameraCalibratorSample(markers));
+        }
+        final var calibrator = new AlternatingCameraCalibrator(pattern, samples);
+        calibrator.setSeed(SKIPPED_POLISHING_SEED);
+        calibrator.setListener(listener);
+
+        calibrator.calibrate();
+
+        assertFalse(calibrator.isPolishingConverged());
+        final var progress = ArgumentCaptor.forClass(Float.class);
+        verify(listener, atLeastOnce()).onCalibrateProgressChange(eq(calibrator), progress.capture());
+        assertTrue(progress.getAllValues().getLast() > HALF);
     }
 
     /**

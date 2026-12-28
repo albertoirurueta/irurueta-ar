@@ -3093,6 +3093,24 @@ class LMSEDualAbsoluteQuadricEstimatorTest {
     }
 
     /**
+     * Checks {@code estimate} when the rank-3 constraint is enforced: the estimation cannot be differentiated
+     * reliably, so no covariance is returned.
+     */
+    @Test
+    void estimate_whenSingularityEnforced_returnsNullCovariance() throws Exception {
+        final var estimator = covarianceEstimator(QuadricCovarianceSimulation.noisyCameras(
+                QuadricCovarianceSimulation.scene(1.0), 0));
+        // with a known aspect ratio, an LMSE solution cannot enforce the rank-3 constraint
+        estimator.setLMSESolutionAllowed(false);
+        estimator.setSingularityEnforced(true);
+        estimator.setCovariances(QuadricCovarianceSimulation.covariances());
+
+        estimator.estimate();
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
      * Checks {@code estimate} when known aspect ratio: focal lengths are tied and principal point and skewness fixed.
      */
     @Test

@@ -401,7 +401,9 @@ public abstract class DualAbsoluteQuadricRobustEstimator
      * covariance.
      *
      * @return covariance of the intrinsic parameters, or null if nothing has been estimated, if the covariance of
-     * some camera was missing, or if it could not be computed.
+     * some camera was missing, or if it could not be computed. It is always null when the rank-3 constraint is enforced (see
+     * {@link #isSingularityEnforced()}), which is the default, because the estimation cannot then be differentiated
+     * reliably.
      */
     public Matrix getIntrinsicParametersCovariance() {
         return intrinsicParametersCovariance;

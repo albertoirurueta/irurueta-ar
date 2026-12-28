@@ -170,7 +170,8 @@ horizontal one and their covariance stem:[a] times it.
 * When the noise cannot be estimated, for example with patterns of 4 markers (QR patterns).
 * When a robust homography is degenerate, or the covariance cannot be computed.
 * With distortion: in `ErrorOptimizationCameraCalibrator` when the fit gives none or its parameters are discarded, and
-  in `AlternatingCameraCalibrator` when the polishing does not converge.
+  in `AlternatingCameraCalibrator` when the polishing does not converge, or when it converges but the covariance
+  cannot be computed there (the polished parameters are still the result, and `isPolishingConverged()` is true).
 
 === Accuracy
 
@@ -339,7 +340,8 @@ before the fit.
 
 WARNING: The distant, noiseless views got worse with https://github.com/albertoirurueta/irurueta-ar/issues/89[#89]:
 convergence dropped from 36 to 11 of 100, and the median focal length error rose from 3.4% to 10.4%. The likely cause is
-that the initial estimate now comes from the fit to all inliers, but this has been inferred and not isolated.
+that the initial estimate now comes from the fit to all inliers, but this has been inferred and not isolated
+(https://github.com/albertoirurueta/irurueta-ar/issues/94[#94]).
 
 When `isFitConverged()` returns `false`, the initial parameters or the best-so-far fitted parameters, whichever has the
 lower sum of squared distances, are kept. If the result matters, repeat `calibrate()` with another seed, or with the

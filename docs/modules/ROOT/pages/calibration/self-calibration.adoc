@@ -241,11 +241,11 @@ of the fitted conic. If a fit fails, the robust result is returned without refin
 === Dual absolute quadric with the rank-3 constraint enforced
 
 WARNING: With the xref:#_enforcing_the_rank_3_constraint[rank-3 constraint] enforced, which is the default, the
-covariance of the quadric estimators is *not reliable*. With the LMSE and weighted estimators the choice of root can make
-the estimate itself jump between repetitions, so the predicted deviation can be wrong by orders of magnitude even though
-a covariance is returned. With RANSAC the predicted deviation divided by the observed one was mostly 0.94 to 1.11 but
-reached 1.78, and with some seeds many estimations gave no covariance. Call `setSingularityEnforced(false)` when the
-covariance matters: with it disabled the ratios stayed between 0.7 and 1.4.
+quadric estimators return *no covariance*: `getIntrinsicParametersCovariance()` is null. The root chosen to enforce the
+constraint can change between nearby inputs, so the estimation cannot be differentiated reliably; when it was, the
+predicted deviation of the LMSE and weighted estimators was wrong by orders of magnitude. Call
+`setSingularityEnforced(false)` when the covariance matters: with it disabled the predicted deviation divided by the
+observed one stayed between 0.7 and 1.4.
 
 === Example
 

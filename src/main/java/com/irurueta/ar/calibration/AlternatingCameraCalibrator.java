@@ -55,7 +55,8 @@ import java.util.List;
  * The covariance returned by {@link #getCovariance()} when radial distortion is estimated is the one of the polished
  * parameters, obtained by propagating the noise of the markers, estimated from their residuals, through the point where
  * the polishing converged. It has the 5 rows and columns of the intrinsic parameters followed by the ones of the
- * distortion parameters, and it is null if the polishing does not converge.
+ * distortion parameters, and it is null if the polishing does not converge or the covariance cannot be computed at
+ * the point where it converged, in which case the polished parameters are still the result.
  * <p>
  * This class is based on technique described at:
  * Zhengyou Zhang. A Flexible New Technique for Camera Calibration. Technical
@@ -570,9 +571,11 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
         final var polishing = new Polishing(views, distortion.getKParams().length);
         // without redundancy any distortion fits the markers, hence there is nothing to polish
         if (views.size() < iacEstimator.getMinNumberOfRequiredHomographies() || polishing.degreesOfFreedom() <= 0) {
+            finishPolishingProgress();
             return;
         }
 
+        PolishingState converged = null;
         try {
             var state = polishing.initialState();
             for (var iteration = 0; iteration < maxPolishingIterations && !polishingConverged; iteration++) {
@@ -584,21 +587,44 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
                 notifyProgress();
             }
 
-            if (!polishingConverged) {
-                return;
+            if (polishingConverged) {
+                converged = state;
             }
-
-            apply(polishing, state, idealFallbackPatternMarkers);
-
-            if (isCovarianceKept()) {
-                covariance = polishing.covariance(state);
-            }
-        } catch (final GeometryException | NumericalException | AlgebraException
-                | ImageOfAbsoluteConicEstimatorException e) {
+        } catch (final GeometryException | NumericalException | ImageOfAbsoluteConicEstimatorException e) {
             // the result of the robust iterations is kept
             polishingConverged = false;
         }
 
+        if (converged != null) {
+            // the covariance is computed before replacing any result, and its failure only leaves it unavailable
+            final var polishedCovariance = isCovarianceKept() ? covarianceOrNull(polishing, converged) : null;
+            apply(polishing, converged, idealFallbackPatternMarkers);
+            covariance = polishedCovariance;
+        }
+
+        finishPolishingProgress();
+    }
+
+    /**
+     * Computes the covariance of the polished parameters.
+     *
+     * @param polishing polishing that has converged.
+     * @param state     state where it converged.
+     * @return the covariance, or null if it cannot be computed.
+     */
+    private static Matrix covarianceOrNull(final Polishing polishing, final PolishingState state) {
+        try {
+            return polishing.covariance(state);
+        } catch (final GeometryException | NumericalException | AlgebraException
+                | ImageOfAbsoluteConicEstimatorException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Marks the polishing as finished, whether it was done or not, and notifies the progress.
+     */
+    private void finishPolishingProgress() {
         polishingProgress = 1.0f;
         notifyProgress();
     }

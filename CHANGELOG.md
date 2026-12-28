@@ -16,7 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added `setCovariances(List<Matrix>)`, `getCovariances()` and `getIntrinsicParametersCovariance()` to the image of the
   absolute conic, dual absolute quadric and Kruppa estimators, and `setResultRefined(boolean)` (disabled by default),
   `isResultRefined()` and `getInliers()` to the robust image of the absolute conic estimators. With the rank-3
-  constraint enforced (the default) the covariance of the quadric estimators is not reliable (#89).
+  constraint enforced (the default) the quadric estimators return no covariance, because the estimation cannot then be
+  differentiated reliably; call `setSingularityEnforced(false)` to get it (#89).
 - Added a covariance for every inlier point and every camera of `SparseReconstructor` and
   `KnownBaselineSparseReconstructor`, with or without bundle adjustment, propagated from the noise of the 2D samples;
   `setPointsCovarianceKept(boolean)` and `setInitialCamerasCovarianceKept(boolean)` (both enabled by default) in their
@@ -90,7 +91,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   is fitted to all inlier homographies instead of being that of a minimal subset, and `AlternatingCameraCalibrator`
   polishes its result when distortion is estimated. On distant noiseless circle views
   `ErrorOptimizationCameraCalibrator` converges less often (11 instead of 36 of 100 simulations, median focal length
-  error from 3.4% to 10.4%); the likely cause is the fit to all inliers, inferred and not isolated (#89).
+  error from 3.4% to 10.4%); the likely cause is the fit to all inliers, inferred and not isolated,
+  which is tracked in #94 (#89).
 - Breaking: additional cameras of `SparseReconstructor` and `KnownBaselineSparseReconstructor` have the covariance
   layout of `BundleAdjusterResult`, 6 x 6 with EPnP and no suggested values and 11 x 11 otherwise, instead of the one of
   their robust estimator. `additionalCamerasCovarianceKept` now applies to every additional camera, refined or not, and
