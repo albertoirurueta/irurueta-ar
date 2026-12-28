@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.calibration;
 
+import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.calibration.estimators.ImageOfAbsoluteConicRobustEstimator;
 import com.irurueta.ar.calibration.estimators.ImageOfAbsoluteConicRobustEstimatorListener;
 import com.irurueta.ar.calibration.estimators.LMedSImageOfAbsoluteConicRobustEstimator;
@@ -26,6 +27,7 @@ import com.irurueta.geometry.GeometryException;
 import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.ProjectiveTransformation2D;
 import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.geometry.estimators.*;
@@ -34,6 +36,8 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -78,6 +82,11 @@ public abstract class CameraCalibrator {
     public static final float MAX_PROGRESS_DELTA = 1.0f;
 
     /**
+     * Indicates whether the covariance of the estimated parameters is kept by default.
+     */
+    public static final boolean DEFAULT_KEEP_COVARIANCE = true;
+
+    /**
      * Default method used for camera calibration.
      * The default method uses an alternating technique where first intrinsic
      * parameters and camera pose are estimated without accounting for
@@ -92,6 +101,26 @@ public abstract class CameraCalibrator {
      * intrinsic estimation progress.
      */
     private static final float HALF_PROGRESS_WEIGHT = 0.5f;
+
+    /**
+     * Number of iterations of the least squares fit of each homography, which starts at the robust estimate.
+     */
+    private static final int HOMOGRAPHY_FIT_ITERATIONS = 10;
+
+    /**
+     * Number of times the markers of a view are selected again with its fitted homography, fitting it again.
+     */
+    private static final int HOMOGRAPHY_SELECTIONS = 2;
+
+    /**
+     * Number of standard deviations of the distance of a marker above which it is not used to fit a homography.
+     */
+    private static final double OUTLIER_FACTOR = 3.0;
+
+    /**
+     * Factor to convert the median of absolute values into a standard deviation.
+     */
+    private static final double MEDIAN_TO_STD = 1.4826;
 
     /**
      * Pattern used for camera calibration. Each pattern contains a unique
@@ -156,6 +185,11 @@ public abstract class CameraCalibrator {
      * different phones as long as they are the same phone model.
      */
     protected PinholeCameraIntrinsicParameters intrinsic;
+
+    /**
+     * Covariance of the estimated parameters, or null if it is not available.
+     */
+    protected Matrix covariance;
 
     /**
      * Estimated radial distortion. Radial distortion is inherent to the camera
@@ -252,6 +286,23 @@ public abstract class CameraCalibrator {
      * Indicates progress of estimation of intrinsic parameters.
      */
     protected float intrinsicProgress;
+
+    /**
+     * Indicates whether the covariance of the estimated parameters must be kept.
+     */
+    private volatile boolean covarianceKept = DEFAULT_KEEP_COVARIANCE;
+
+    /**
+     * Least squares fit of the homography of each sample made by the last estimation of the intrinsic parameters. It
+     * has one element per sample, which is null when the sample has no homography or the fit is not determined.
+     */
+    private List<HomographyFit> homographyFits;
+
+    /**
+     * Markers of each sample used by its homography fit. It has one element per sample, which is null when all of
+     * them are used.
+     */
+    private List<BitSet> homographyInliers;
 
     /**
      * Constructor.
@@ -469,6 +520,45 @@ public abstract class CameraCalibrator {
      */
     public RadialDistortion getDistortion() {
         return distortion;
+    }
+
+    /**
+     * Returns the covariance of the estimated parameters, obtained from the residuals of the markers. Its rows and
+     * columns correspond to the horizontal focal length, vertical focal length, horizontal principal point, vertical
+     * principal point and skewness, followed by one row and column per distortion parameter when the calibrator
+     * estimates the covariance of radial distortion. Hence it is a 5 x 5 matrix without distortion, and a
+     * (5 + d) x (5 + d) matrix with d distortion parameters.
+     * <p>
+     * It is null before calibrating, when it is not kept, and when it cannot be computed, e.g. when patterns only
+     * have 4 markers, so that the noise of the markers cannot be estimated.
+     *
+     * @return covariance of the estimated parameters, or null.
+     */
+    public Matrix getCovariance() {
+        return covariance;
+    }
+
+    /**
+     * Indicates whether the covariance of the estimated parameters is computed and kept.
+     *
+     * @return true if the covariance is kept, false otherwise.
+     */
+    public boolean isCovarianceKept() {
+        return covarianceKept;
+    }
+
+    /**
+     * Specifies whether the covariance of the estimated parameters must be computed and kept.
+     *
+     * @param covarianceKept true to keep the covariance, false otherwise.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setCovarianceKept(final boolean covarianceKept) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+
+        this.covarianceKept = covarianceKept;
     }
 
     /**
@@ -1251,11 +1341,17 @@ public abstract class CameraCalibrator {
         iac = null;
         intrinsic = null;
         distortion = null;
+        covariance = null;
+        homographyFits = null;
+        homographyInliers = null;
     }
 
     /**
      * Estimates pinhole camera intrinsic parameters without accounting for
      * lens radial distortion.
+     * The homography of each sample having more than 4 markers is fitted by least squares to the inlier markers, and
+     * the image of absolute conic is fitted to all inlier homographies. Also computes the covariance of the
+     * intrinsic parameters, if it is kept.
      *
      * @param idealFallbackPatternMarkers ideal pattern markers coordinates used
      *                                    as fallback if pattern is not provided for a given sample.
@@ -1274,7 +1370,12 @@ public abstract class CameraCalibrator {
         // markers and the sampled ones
         List<Point2D> sampledPatternMarkers;
         final var sampleSize = samples.size();
+        covariance = null;
         homographies = new ArrayList<>(sampleSize);
+        homographyFits = new ArrayList<>(Collections.nCopies(sampleSize, null));
+        homographyInliers = new ArrayList<>(Collections.nCopies(sampleSize, null));
+        // fit of each element of homographies
+        final var fits = new ArrayList<HomographyFit>(sampleSize);
         final var tmpHomographyQualityScores = new double[sampleSize];
         var index = 0;
         var counter = 0;
@@ -1292,9 +1393,25 @@ public abstract class CameraCalibrator {
                     // use fallback pattern common to all samples
                     idealPatternMarkers = idealFallbackPatternMarkers;
                 }
-                final var homography = sample.estimateHomography(homographyEstimator, idealPatternMarkers);
+                var homography = sample.estimateHomography(homographyEstimator, idealPatternMarkers);
                 sampledPatternMarkers = sample.getUndistortedMarkers() != null
                         ? sample.getUndistortedMarkers() : sample.getSampledMarkers();
+                var inliers = robustHomographyInliers(sampledPatternMarkers);
+                var fit = HomographyFit.fit(homography, idealPatternMarkers, sampledPatternMarkers, inliers,
+                        HOMOGRAPHY_FIT_ITERATIONS);
+                for (var i = 0; i < HOMOGRAPHY_SELECTIONS && fit != null; i++) {
+                    inliers = selectMarkers(fit.getHomography(), idealPatternMarkers, sampledPatternMarkers);
+                    fit = HomographyFit.fit(fit.getHomography(), idealPatternMarkers, sampledPatternMarkers, inliers,
+                            HOMOGRAPHY_FIT_ITERATIONS);
+                }
+                // a homography obtained from the minimum number of markers is exact and already the least squares one.
+                // It is kept, since the fit of the distortion is sensitive to the rounding errors of the fit
+                if (fit != null && sampledPatternMarkers.size() > CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {
+                    homography = fit.getHomography();
+                }
+                homographyFits.set(index, fit);
+                homographyInliers.set(index, inliers);
+                fits.add(fit);
                 sample.setHomography(homography);
                 homographies.add(homography);
 
@@ -1337,9 +1454,11 @@ public abstract class CameraCalibrator {
         try {
             iacEstimator.setHomographies(homographies);
             iacEstimator.setQualityScores(homographyQualityScores);
+            iacEstimator.setCovariances(covarianceKept ? homographyCovariances(homographies, fits) : null);
             iac = iacEstimator.estimate();
 
             intrinsic = iac.getIntrinsicParameters();
+            covariance = covarianceKept ? iacEstimator.getIntrinsicParametersCovariance() : null;
         } catch (final GeometryException | NumericalException e) {
             throw new CalibrationException(e);
         }
@@ -1474,6 +1593,119 @@ public abstract class CameraCalibrator {
     }
 
     /**
+     * Gets the least squares fit of the homography of each sample made by the last estimation of the intrinsic
+     * parameters.
+     *
+     * @return a list having one element per sample, which is null when the sample has no homography or the fit is not
+     * determined, or null if nothing has been estimated.
+     */
+    List<HomographyFit> getHomographyFits() {
+        return homographyFits;
+    }
+
+    /**
+     * Gets the markers of each sample used by its homography fit.
+     *
+     * @return a list having one element per sample, which is null when all markers are used, or null if nothing has
+     * been estimated.
+     */
+    List<BitSet> getHomographyInliers() {
+        return homographyInliers;
+    }
+
+    /**
+     * Gets the inliers of the homography that has just been estimated.
+     *
+     * @param markers markers used to estimate the homography.
+     * @return the inliers, or null if all markers must be used because the robust estimator was not run or it keeps
+     * no inlier data.
+     */
+    private BitSet robustHomographyInliers(final List<Point2D> markers) {
+        // with the minimum number of markers the homography is exact and the robust estimator is not run
+        if (markers.size() == CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {
+            return null;
+        }
+
+        final var inliersData = homographyEstimator.getInliersData();
+        return inliersData != null ? inliersData.getInliers() : null;
+    }
+
+    /**
+     * Selects the markers close to a fitted homography: those whose distance to their transformed ideal point is at
+     * most the largest of the threshold of the homography estimator and three times the standard deviation of the
+     * distances, estimated from their median. The inliers of the robust estimator are not enough, because they are
+     * measured against the solution of a minimal subset of markers, which discards many correct ones.
+     *
+     * @param homography          fitted homography. It is not modified.
+     * @param idealPatternMarkers ideal pattern markers.
+     * @param markers             markers of the view.
+     * @return selected markers.
+     */
+    private BitSet selectMarkers(final ProjectiveTransformation2D homography,
+                                 final List<Point2D> idealPatternMarkers, final List<Point2D> markers) {
+        // transforming points normalizes the homography, hence a copy is used
+        final var copy = new ProjectiveTransformation2D();
+        copy.setT(homography.asMatrix());
+
+        final var transformed = new HomogeneousPoint2D();
+        final var distances = new double[markers.size()];
+        for (var i = 0; i < distances.length; i++) {
+            copy.transform(idealPatternMarkers.get(i), transformed);
+            distances[i] = transformed.distanceTo(markers.get(i));
+        }
+
+        final var sorted = distances.clone();
+        Arrays.sort(sorted);
+        final var limit = Math.max(getHomographyEstimatorThreshold(),
+                OUTLIER_FACTOR * MEDIAN_TO_STD * sorted[sorted.length / 2]);
+
+        final var result = new BitSet(distances.length);
+        for (var i = 0; i < distances.length; i++) {
+            result.set(i, distances[i] <= limit);
+        }
+        return result;
+    }
+
+    /**
+     * Gets the covariance of each homography, using the noise variance of the markers pooled over all the fits.
+     * Homographies are normalised in place when they transform points, hence each covariance is expressed in the
+     * scale its homography currently has, while fits have the last element of their matrices equal to 1.
+     *
+     * @param homographies homographies, fitted or not.
+     * @param fits         fit of each homography, or null for homographies that could not be fitted.
+     * @return a list parallel to the fits, having a null element where there is no fit, or null if the noise cannot
+     * be estimated because the fits have no degrees of freedom.
+     */
+    private static List<Matrix> homographyCovariances(
+            final List<Transformation2D> homographies, final List<HomographyFit> fits) {
+        var sumOfSquares = 0.0;
+        var degreesOfFreedom = 0;
+        for (final var fit : fits) {
+            if (fit != null) {
+                sumOfSquares += fit.getSumOfSquares();
+                degreesOfFreedom += fit.getDegreesOfFreedom();
+            }
+        }
+        if (degreesOfFreedom <= 0) {
+            return null;
+        }
+
+        final var variance = sumOfSquares / degreesOfFreedom;
+        final var result = new ArrayList<Matrix>(fits.size());
+        for (var i = 0; i < fits.size(); i++) {
+            final var fit = fits.get(i);
+            if (fit == null) {
+                result.add(null);
+                continue;
+            }
+
+            final var last = homographies.get(i).asMatrix().getElementAt(2, 2);
+            result.add(fit.getUnscaledCovariance().multiplyByScalarAndReturnNew(variance * last * last));
+        }
+        return result;
+    }
+
+    /**
      * Internal method to set list of newSamples obtained from different pictures
      * using the same camera device (or same camera model). Several newSamples can
      * be used to calibrate the camera (a pinhole camera can be estimated for
@@ -1594,6 +1826,13 @@ public abstract class CameraCalibrator {
 
             // configure new estimator
             refreshIACEstimatorListener();
+            try {
+                // the conic is fitted to all inlier homographies instead of keeping the one of a minimal subset
+                iacEstimator.setResultRefined(true);
+            } catch (final LockedException e) {
+                Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,
+                        "Could not enable IAC refinement", e);
+            }
             if (previousAvailable) {
                 try {
                     setIACEstimatorThreshold(threshold);

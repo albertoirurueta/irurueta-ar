@@ -38,9 +38,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.stubbing.Answer;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -138,6 +140,54 @@ class AlternatingCameraCalibratorTest {
     private static final int MIN_CENTERED_GRID_COORDINATE = -2;
     /** Tolerance for undistorted markers. */
     private static final double MARKER_ABSOLUTE_ERROR = 1e-3;
+
+    /** Number of views of the simulation of the acceptance tests. */
+    private static final int ACCEPTANCE_VIEWS = 10;
+
+    /** Noise of the markers of the simulation of the acceptance tests, in pixels. */
+    private static final double ACCEPTANCE_NOISE = 0.5;
+
+    /** Number of calibrations used to measure the spread of the estimated parameters. */
+    private static final int REPETITIONS = 50;
+
+    /** Seed of the robust estimators in the tests of the polishing and the covariance. */
+    private static final long ESTIMATOR_SEED = 1L;
+
+    /** Minimum ratio between predicted and observed standard deviations. */
+    private static final double MIN_DEVIATION_RATIO = 0.7;
+
+    /** Maximum ratio between predicted and observed standard deviations. */
+    private static final double MAX_DEVIATION_RATIO = 1.4;
+
+    /** Number of intrinsic parameters. */
+    private static final int INTRINSIC_PARAMETERS = 5;
+
+    /** Number of distortion parameters. */
+    private static final int DISTORTION_PARAMETERS = 2;
+
+    /** Position of the horizontal principal point in the covariance. */
+    private static final int HORIZONTAL_PRINCIPAL_POINT_INDEX = 2;
+
+    /** Position of the vertical principal point in the covariance. */
+    private static final int VERTICAL_PRINCIPAL_POINT_INDEX = 3;
+
+    /** Position of the skewness in the covariance. */
+    private static final int SKEWNESS_INDEX = 4;
+
+    /** Known aspect ratio of the focal lengths. */
+    private static final double KNOWN_ASPECT_RATIO = 1.1;
+
+    /** Relative error of the tied elements of the covariance. */
+    private static final double RELATIVE_ERROR = 1e-9;
+
+    /** Maximum error of the focal length of a polished calibration, in pixels. */
+    private static final double POLISHED_FOCAL_LENGTH_ERROR = 5.0;
+
+    /** Maximum error of the first distortion coefficient of a polished calibration. */
+    private static final double POLISHED_K1_ERROR = 0.02;
+
+    /** Maximum root mean square reprojection error of a polished calibration, in pixels. */
+    private static final double POLISHED_REPROJECTION_ERROR = 0.8;
 
     /** Listener notified by the calibrators under test. */
     @Mock
@@ -3463,6 +3513,367 @@ class AlternatingCameraCalibratorTest {
     }
 
     /**
+     * Checks the default maximum number of polishing iterations.
+     */
+    @Test
+    void getMaxPolishingIterations_whenDefault_returnsDefaultValue() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        assertEquals(AlternatingCameraCalibrator.DEFAULT_MAX_POLISHING_ITERATIONS,
+                calibrator.getMaxPolishingIterations());
+    }
+
+    /**
+     * Checks that the maximum number of polishing iterations is updated.
+     */
+    @Test
+    void setMaxPolishingIterations_whenValid_updatesValue() throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        calibrator.setMaxPolishingIterations(NEW_MAX_ITERATIONS);
+
+        assertEquals(NEW_MAX_ITERATIONS, calibrator.getMaxPolishingIterations());
+    }
+
+    /**
+     * Checks that a maximum of zero polishing iterations is rejected.
+     */
+    @Test
+    void setMaxPolishingIterations_whenZero_throwsIllegalArgumentException() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        assertThrows(IllegalArgumentException.class, () -> calibrator.setMaxPolishingIterations(0));
+    }
+
+    /**
+     * Checks that there is no covariance nor converged polishing before calibrating.
+     */
+    @Test
+    void getCovariance_whenNotCalibrated_returnsNull() {
+        final var calibrator = new AlternatingCameraCalibrator();
+
+        assertNull(calibrator.getCovariance());
+        assertFalse(calibrator.isPolishingConverged());
+    }
+
+    /**
+     * Checks that the polishing converges, giving accurate parameters that reproject the markers better than the
+     * robust iterations alone.
+     */
+    @Test
+    void calibrate_whenDistortionEstimated_polishingConvergesAndLowersReprojectionError() throws Exception {
+        final var simulation = createAcceptanceSimulation(0, 1.0, CalibrationSimulation.K1,
+                CalibrationSimulation.K2);
+        final var robust = createAcceptanceCalibrator(simulation);
+        robust.setMaxPolishingIterations(1);
+        robust.calibrate();
+        final var robustError = reprojectionError(robust, simulation);
+
+        final var calibrator = createAcceptanceCalibrator(createAcceptanceSimulation(
+                0, 1.0, CalibrationSimulation.K1, CalibrationSimulation.K2));
+        calibrator.calibrate();
+        final var error = reprojectionError(calibrator, simulation);
+
+        assertTrue(calibrator.isPolishingConverged());
+        assertTrue(error < robustError, () -> error + " >= " + robustError);
+        assertTrue(error < POLISHED_REPROJECTION_ERROR, () -> "error " + error);
+        assertEquals(CalibrationSimulation.FOCAL_LENGTH,
+                calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength(), POLISHED_FOCAL_LENGTH_ERROR);
+        assertEquals(CalibrationSimulation.K1, calibrator.getDistortion().getK1(), POLISHED_K1_ERROR);
+        assertEquals(calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength(),
+                calibrator.getEstimatedImageOfAbsoluteConic().getIntrinsicParameters().getHorizontalFocalLength(),
+                0.0);
+    }
+
+    /**
+     * Checks that a calibration that does not converge within the allowed polishing iterations has no covariance.
+     */
+    @Test
+    void calibrate_whenPolishingDoesNotConverge_returnsNullCovariance() throws Exception {
+        final var calibrator = createAcceptanceCalibrator(createAcceptanceSimulation(
+                0, 1.0, CalibrationSimulation.K1, CalibrationSimulation.K2));
+        calibrator.setMaxPolishingIterations(1);
+
+        calibrator.calibrate();
+
+        assertFalse(calibrator.isPolishingConverged());
+        assertNull(calibrator.getCovariance());
+        assertNotNull(calibrator.getEstimatedIntrinsicParameters());
+        assertNotNull(calibrator.getDistortion());
+    }
+
+    /**
+     * Checks that the result is polished but has no covariance when it is not kept.
+     */
+    @Test
+    void calibrate_whenCovarianceNotKeptAndDistortionEstimated_returnsNullCovariance() throws Exception {
+        final var calibrator = createAcceptanceCalibrator(createAcceptanceSimulation(
+                0, 1.0, CalibrationSimulation.K1, CalibrationSimulation.K2));
+        calibrator.setCovarianceKept(false);
+
+        calibrator.calibrate();
+
+        assertTrue(calibrator.isPolishingConverged());
+        assertNull(calibrator.getCovariance());
+    }
+
+    /**
+     * Checks that nothing is polished when the noise cannot be estimated because patterns only have 4 markers.
+     */
+    @Test
+    void calibrate_whenFourMarkersAndDistortionEstimated_doesNotPolish() throws Exception {
+        final var simulation = new CalibrationSimulation(SEED, ACCEPTANCE_VIEWS, 0.0,
+                Pattern2D.create(Pattern2DType.QR));
+        final var calibrator = new AlternatingCameraCalibrator(simulation.pattern, simulation.samples);
+        calibrator.setPrincipalPointAtOrigin(false);
+        calibrator.setSeed(ESTIMATOR_SEED);
+
+        calibrator.calibrate();
+
+        assertFalse(calibrator.isPolishingConverged());
+        assertNull(calibrator.getCovariance());
+    }
+
+    /**
+     * Checks that seeded calibrations of the same data give the same polished result and covariance.
+     */
+    @Test
+    void calibrate_whenSameSeedAndDistortionEstimated_givesSameCovariance() throws Exception {
+        final var calibrator1 = createAcceptanceCalibrator(createAcceptanceSimulation(
+                0, 1.0, CalibrationSimulation.K1, CalibrationSimulation.K2));
+        final var calibrator2 = createAcceptanceCalibrator(createAcceptanceSimulation(
+                0, 1.0, CalibrationSimulation.K1, CalibrationSimulation.K2));
+
+        calibrator1.calibrate();
+        calibrator2.calibrate();
+
+        assertSameResult(calibrator1, calibrator2);
+        assertEquals(calibrator1.getCovariance(), calibrator2.getCovariance());
+    }
+
+    /**
+     * Checks that with a principal point at the origin and an unknown aspect ratio, the covariance of the principal
+     * point and of the skewness is zero.
+     */
+    @Test
+    void calibrate_whenPrincipalPointAtOrigin_returnsZeroCovarianceOfFixedParameters() throws Exception {
+        final var simulation = createAcceptanceSimulation(0, 1.0, CalibrationSimulation.K1,
+                CalibrationSimulation.K2);
+        for (final var sample : simulation.samples) {
+            final var centered = new ArrayList<Point2D>();
+            for (final var marker : sample.getSampledMarkers()) {
+                centered.add(new InhomogeneousPoint2D(
+                        marker.getInhomX() - CalibrationSimulation.PRINCIPAL_POINT_X,
+                        marker.getInhomY() - CalibrationSimulation.PRINCIPAL_POINT_Y));
+            }
+            sample.setSampledMarkers(centered);
+        }
+        final var calibrator = createAcceptanceCalibrator(simulation);
+        calibrator.setZeroSkewness(true);
+        calibrator.setPrincipalPointAtOrigin(true);
+        calibrator.setFocalDistanceAspectRatioKnown(false);
+
+        calibrator.calibrate();
+
+        assertTrue(calibrator.isPolishingConverged());
+        final var covariance = calibrator.getCovariance();
+        assertTrue(covariance.getElementAt(0, 0) > 0.0);
+        assertTrue(covariance.getElementAt(1, 1) > 0.0);
+        for (final var fixed : new int[]{
+                HORIZONTAL_PRINCIPAL_POINT_INDEX, VERTICAL_PRINCIPAL_POINT_INDEX, SKEWNESS_INDEX}) {
+            for (var i = 0; i < covariance.getRows(); i++) {
+                assertEquals(0.0, covariance.getElementAt(fixed, i), 0.0);
+                assertEquals(0.0, covariance.getElementAt(i, fixed), 0.0);
+            }
+        }
+    }
+
+    /**
+     * Checks that the predicted standard deviation of every parameter matches the spread observed over several
+     * calibrations, with and without distortion.
+     */
+    @Test
+    void calibrate_whenNoisySamples_returnsCovarianceMatchingSpread() throws Exception {
+        assertCovarianceMatchesSpread(false, 0.0, 0.0);
+        assertCovarianceMatchesSpread(true, CalibrationSimulation.K1, CalibrationSimulation.K2);
+    }
+
+    /**
+     * Checks that a known aspect ratio ties the covariance of the vertical focal length to the one of the horizontal
+     * focal length.
+     */
+    @Test
+    void calibrate_whenKnownAspectRatio_tiesFocalLengthCovariance() throws Exception {
+        for (final var estimateDistortion : new boolean[]{false, true}) {
+            final var calibrator = createAcceptanceCalibrator(createAcceptanceSimulation(0, KNOWN_ASPECT_RATIO,
+                    estimateDistortion ? CalibrationSimulation.K1 : 0.0,
+                    estimateDistortion ? CalibrationSimulation.K2 : 0.0));
+            calibrator.setEstimateRadialDistortion(estimateDistortion);
+            calibrator.setZeroSkewness(true);
+            calibrator.setFocalDistanceAspectRatioKnown(true);
+            calibrator.setFocalDistanceAspectRatio(KNOWN_ASPECT_RATIO);
+
+            calibrator.calibrate();
+
+            final var covariance = calibrator.getCovariance();
+            final var variance = covariance.getElementAt(0, 0);
+            assertTrue(variance > 0.0);
+            final var tied = KNOWN_ASPECT_RATIO * KNOWN_ASPECT_RATIO * variance;
+            assertEquals(tied, covariance.getElementAt(1, 1), RELATIVE_ERROR * tied);
+            assertEquals(KNOWN_ASPECT_RATIO * variance, covariance.getElementAt(0, 1), RELATIVE_ERROR * tied);
+            assertEquals(KNOWN_ASPECT_RATIO * variance, covariance.getElementAt(1, 0), RELATIVE_ERROR * tied);
+            for (var i = 0; i < covariance.getRows(); i++) {
+                assertEquals(0.0, covariance.getElementAt(SKEWNESS_INDEX, i), 0.0);
+                assertEquals(0.0, covariance.getElementAt(i, SKEWNESS_INDEX), 0.0);
+            }
+        }
+    }
+
+    /**
+     * Calibrates several noisy repetitions of the simulation of the acceptance tests and checks that the predicted
+     * standard deviation of every parameter is close to the observed one.
+     *
+     * @param estimateDistortion true to estimate radial distortion.
+     * @param k1                 first distortion coefficient of the simulation.
+     * @param k2                 second distortion coefficient of the simulation.
+     * @throws Exception if a calibration fails.
+     */
+    private static void assertCovarianceMatchesSpread(
+            final boolean estimateDistortion, final double k1, final double k2) throws Exception {
+        final var size = INTRINSIC_PARAMETERS + (estimateDistortion ? DISTORTION_PARAMETERS : 0);
+        // every calibration is independent and seeded, hence they are run in parallel
+        final var results = IntStream.range(0, REPETITIONS).parallel()
+                .mapToObj(seed -> calibrateRepetition(seed, estimateDistortion, k1, k2, size))
+                .toList();
+
+        final var sums = new double[size];
+        final var squares = new double[size];
+        final var predicted = new double[size];
+        for (final var result : results) {
+            for (var i = 0; i < size; i++) {
+                sums[i] += result[0][i];
+                squares[i] += result[0][i] * result[0][i];
+                predicted[i] += result[1][i];
+            }
+        }
+
+        final var ratios = new double[size];
+        final var observed = new double[size];
+        for (var i = 0; i < size; i++) {
+            final var mean = sums[i] / REPETITIONS;
+            observed[i] = Math.sqrt((squares[i] - REPETITIONS * mean * mean) / (REPETITIONS - 1));
+            ratios[i] = predicted[i] / REPETITIONS / observed[i];
+        }
+        final var message = "distortion " + estimateDistortion + ", ratios " + Arrays.toString(ratios)
+                + ", observed " + Arrays.toString(observed);
+        Logger.getLogger(AlternatingCameraCalibratorTest.class.getName()).log(Level.INFO, message);
+        for (final var ratio : ratios) {
+            assertTrue(ratio >= MIN_DEVIATION_RATIO && ratio <= MAX_DEVIATION_RATIO, message);
+        }
+    }
+
+    /**
+     * Calibrates one noisy repetition of the simulation of the acceptance tests.
+     *
+     * @param seed               seed of the noise.
+     * @param estimateDistortion true to estimate radial distortion.
+     * @param k1                 first distortion coefficient of the simulation.
+     * @param k2                 second distortion coefficient of the simulation.
+     * @param size               number of estimated parameters.
+     * @return the estimated parameters and their predicted standard deviations.
+     */
+    private static double[][] calibrateRepetition(
+            final int seed, final boolean estimateDistortion, final double k1, final double k2, final int size) {
+        try {
+            final var calibrator = createAcceptanceCalibrator(createAcceptanceSimulation(seed, 1.0, k1, k2));
+            calibrator.setEstimateRadialDistortion(estimateDistortion);
+
+            calibrator.calibrate();
+
+            final var intrinsic = calibrator.getEstimatedIntrinsicParameters();
+            final var values = new double[size];
+            values[0] = intrinsic.getHorizontalFocalLength();
+            values[1] = intrinsic.getVerticalFocalLength();
+            values[HORIZONTAL_PRINCIPAL_POINT_INDEX] = intrinsic.getHorizontalPrincipalPoint();
+            values[VERTICAL_PRINCIPAL_POINT_INDEX] = intrinsic.getVerticalPrincipalPoint();
+            values[SKEWNESS_INDEX] = intrinsic.getSkewness();
+            if (estimateDistortion) {
+                values[INTRINSIC_PARAMETERS] = calibrator.getDistortion().getK1();
+                values[INTRINSIC_PARAMETERS + 1] = calibrator.getDistortion().getK2();
+            }
+
+            final var covariance = calibrator.getCovariance();
+            assertNotNull(covariance, "seed " + seed);
+            assertEquals(size, covariance.getRows());
+            assertEquals(size, covariance.getColumns());
+            final var deviations = new double[size];
+            for (var i = 0; i < size; i++) {
+                deviations[i] = Math.sqrt(covariance.getElementAt(i, i));
+            }
+            return new double[][]{values, deviations};
+        } catch (final Exception e) {
+            throw new AssertionError("calibration of seed " + seed + " failed", e);
+        }
+    }
+
+    /**
+     * Creates the simulation of the acceptance tests.
+     *
+     * @param seed        seed of the noise.
+     * @param aspectRatio ratio between the vertical and horizontal focal lengths.
+     * @param k1          first distortion coefficient.
+     * @param k2          second distortion coefficient.
+     * @return the simulation.
+     * @throws Exception if the simulation cannot be built.
+     */
+    private static CalibrationSimulation createAcceptanceSimulation(
+            final long seed, final double aspectRatio, final double k1, final double k2) throws Exception {
+        return new CalibrationSimulation(seed, ACCEPTANCE_VIEWS, ACCEPTANCE_NOISE, aspectRatio, k1, k2);
+    }
+
+    /**
+     * Creates a seeded calibrator of a simulation that estimates skewness and principal point.
+     *
+     * @param simulation simulation to be calibrated.
+     * @return the calibrator.
+     * @throws LockedException never, the calibrator is not running.
+     */
+    private static AlternatingCameraCalibrator createAcceptanceCalibrator(final CalibrationSimulation simulation)
+            throws LockedException {
+        final var calibrator = new AlternatingCameraCalibrator(simulation.pattern, simulation.samples);
+        calibrator.setZeroSkewness(false);
+        calibrator.setPrincipalPointAtOrigin(false);
+        calibrator.setSeed(ESTIMATOR_SEED);
+        return calibrator;
+    }
+
+    /**
+     * Computes the root mean square distance between the sampled markers and the ones predicted by a calibration.
+     *
+     * @param calibrator calibrator that has been run.
+     * @param simulation data that has been calibrated.
+     * @return root mean square reprojection error.
+     * @throws Exception if a marker cannot be predicted.
+     */
+    private static double reprojectionError(
+            final AlternatingCameraCalibrator calibrator, final CalibrationSimulation simulation) throws Exception {
+        final var distortion = calibrator.getDistortion();
+        final var ideal = simulation.pattern.getIdealPoints();
+        var sum = 0.0;
+        var count = 0;
+        for (final var sample : calibrator.getSamples()) {
+            final var predicted = sample.getHomography().transformPointsAndReturnNew(ideal);
+            for (var i = 0; i < ideal.size(); i++) {
+                final var distance = distortion.distort(predicted.get(i))
+                        .distanceTo(sample.getSampledMarkers().get(i));
+                sum += distance * distance;
+                count++;
+            }
+        }
+        return Math.sqrt(sum / count);
+    }
+
+    /**
      * Asserts the settings that do not depend on the constructor arguments of a new calibrator.
      *
      * @param calibrator calibrator just created.
@@ -3620,6 +4031,7 @@ class AlternatingCameraCalibratorTest {
      */
     private void assertLocked(final AlternatingCameraCalibrator calibrator) {
         assertThrows(LockedException.class, () -> calibrator.setMaxIterations(1));
+        assertThrows(LockedException.class, () -> calibrator.setMaxPolishingIterations(1));
         assertThrows(LockedException.class, () -> calibrator.setConvergenceThreshold(CONVERGENCE_THRESHOLD));
         assertThrows(LockedException.class, () -> calibrator.setDistortionMethod(RobustEstimatorMethod.LMEDS));
         assertThrows(LockedException.class, () -> calibrator.setDistortionEstimatorThreshold(1.0));

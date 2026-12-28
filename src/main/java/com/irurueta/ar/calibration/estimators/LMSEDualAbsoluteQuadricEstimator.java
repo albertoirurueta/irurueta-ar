@@ -166,7 +166,7 @@ public class LMSEDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEstimat
     @Override
     public void estimate(final DualAbsoluteQuadric result) throws LockedException, NotReadyException,
             DualAbsoluteQuadricEstimatorException {
-        DualAbsoluteQuadricEquations.estimate(this, kind -> estimateKind(result, kind));
+        DualAbsoluteQuadricEquations.estimate(this, result, this::estimateKind);
     }
 
     /**
@@ -191,20 +191,22 @@ public class LMSEDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEstimat
     /**
      * Estimates the Dual Absolute Quadric (DAQ) for a combination of constraints.
      *
+     * @param views  cameras used in the estimation.
      * @param result instance where estimated DAQ will be stored.
      * @param kind   combination of constraints.
      * @throws DualAbsoluteQuadricEstimatorException if an error occurs during estimation.
      */
-    private void estimateKind(final DualAbsoluteQuadric result, final DualAbsoluteQuadricEquations.Kind kind)
+    private void estimateKind(final List<PinholeCamera> views, final DualAbsoluteQuadric result,
+                              final DualAbsoluteQuadricEquations.Kind kind)
             throws DualAbsoluteQuadricEstimatorException {
         try {
-            final var a = new Matrix(isLMSESolutionAllowed() ? kind.getEquationsPerCamera() * cameras.size()
+            final var a = new Matrix(isLMSESolutionAllowed() ? kind.getEquationsPerCamera() * views.size()
                     : kind.exactRows(singularityEnforced), BaseQuadric.N_PARAMS);
 
             final var equations = new DualAbsoluteQuadricEquations(this, kind);
             var eqCounter = 0;
             final var minReqEqs = getMinRequiredEquations();
-            for (final var camera : cameras) {
+            for (final var camera : views) {
                 equations.fill(camera, a, eqCounter);
                 eqCounter += kind.getEquationsPerCamera();
 

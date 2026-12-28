@@ -187,6 +187,17 @@ class MSACDualAbsoluteQuadricRobustEstimatorTest {
     private static final int MIN_CAMERAS_WITHOUT_CONSTRAINTS = 5;
 
     /**
+     * Seed of the estimator in the covariance tests.
+     */
+    private static final long COVARIANCE_SEED = 1L;
+
+    /**
+     * Inlier threshold of the covariance tests. It accepts every camera, because the residual of the robust
+     * estimators is not zero for the exact quadric of a general scene.
+     */
+    private static final double ALL_INLIERS_THRESHOLD = 10.0;
+
+    /**
      * Listener notified by the estimators under test.
      */
     @Mock
@@ -1216,6 +1227,51 @@ class MSACDualAbsoluteQuadricRobustEstimatorTest {
             return null;
         }).when(listener).onEstimateProgressChange(any(), anyFloat());
         return iterations;
+    }
+
+    /**
+     * Checks {@code estimate} when input covariances: returns the covariance of the solution of the winning subset,
+     * without changing the estimation.
+     */
+    @Test
+    void estimate_whenInputCovariances_returnsCovarianceOfWinningSubset() throws Exception {
+        QuadricCovarianceSimulation.assertCovarianceOfWinningSubset(
+                MSACDualAbsoluteQuadricRobustEstimatorTest::covarianceEstimator,
+                MSACDualAbsoluteQuadricRobustEstimatorTest::referenceEstimator);
+    }
+
+    /**
+     * Creates a robust estimator with a fixed seed and rank 3 not enforced.
+     *
+     * @param cameras cameras of the estimator.
+     * @return configured estimator.
+     */
+    private static DualAbsoluteQuadricRobustEstimator covarianceEstimator(final List<PinholeCamera> cameras) {
+        final var estimator = new MSACDualAbsoluteQuadricRobustEstimator(cameras);
+        try {
+            estimator.setSingularityEnforced(false);
+            estimator.setSeed(COVARIANCE_SEED);
+            estimator.setThreshold(ALL_INLIERS_THRESHOLD);
+        } catch (final LockedException e) {
+            throw new IllegalStateException(e);
+        }
+        return estimator;
+    }
+
+    /**
+     * Creates a non robust estimator configured as the robust ones.
+     *
+     * @param cameras cameras of the estimator.
+     * @return configured estimator.
+     */
+    private static DualAbsoluteQuadricEstimator referenceEstimator(final List<PinholeCamera> cameras) {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator(cameras);
+        try {
+            estimator.setSingularityEnforced(false);
+        } catch (final LockedException e) {
+            throw new IllegalStateException(e);
+        }
+        return estimator;
     }
 
     /**

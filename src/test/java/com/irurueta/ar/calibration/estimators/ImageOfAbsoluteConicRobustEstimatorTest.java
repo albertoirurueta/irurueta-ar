@@ -17,6 +17,7 @@ package com.irurueta.ar.calibration.estimators;
 
 import com.irurueta.geometry.ProjectiveTransformation2D;
 import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
 
@@ -572,6 +573,39 @@ class ImageOfAbsoluteConicRobustEstimatorTest {
         assertNull(estimator.getQualityScores());
         assertEquals(ImageOfAbsoluteConicRobustEstimator.DEFAULT_ROBUST_METHOD, estimator.getMethod());
         assertInstanceOf(PROSACImageOfAbsoluteConicRobustEstimator.class, estimator);
+    }
+
+    /** Checks that by default there are no covariances, no refinement and no results of them. */
+    @Test
+    void getCovariances_whenDefault_returnsNull() {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create();
+
+        assertNull(estimator.getCovariances());
+        assertNull(estimator.getIntrinsicParametersCovariance());
+        assertNull(estimator.getInliers());
+        assertFalse(estimator.isResultRefined());
+        assertFalse(ImageOfAbsoluteConicRobustEstimator.DEFAULT_REFINE_RESULT);
+    }
+
+    /** Checks that provided covariances are stored. */
+    @Test
+    void setCovariances_whenValid_updatesValue() throws Exception {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create();
+        final var covariances = HomographyCovarianceScene.createCovariances(NUMBER_OF_HOMOGRAPHIES);
+
+        estimator.setCovariances(covariances);
+
+        assertSame(covariances, estimator.getCovariances());
+    }
+
+    /** Checks that the refinement flag is stored. */
+    @Test
+    void setResultRefined_whenValid_updatesValue() throws LockedException {
+        final var estimator = ImageOfAbsoluteConicRobustEstimator.create();
+
+        estimator.setResultRefined(true);
+
+        assertTrue(estimator.isResultRefined());
     }
 
     /**

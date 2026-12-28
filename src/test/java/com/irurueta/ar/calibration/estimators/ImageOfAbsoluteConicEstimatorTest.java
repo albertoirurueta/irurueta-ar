@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.ProjectiveTransformation2D;
 import com.irurueta.geometry.Transformation2D;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -32,6 +34,11 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @ExtendWith(MockitoExtension.class)
 class ImageOfAbsoluteConicEstimatorTest {
+
+    /**
+     * Number of rows and columns of the covariance of a homography.
+     */
+    private static final int HOMOGRAPHY_COVARIANCE_SIZE = 9;
 
     /**
      * Listener assigned to the estimators under test.
@@ -381,6 +388,31 @@ class ImageOfAbsoluteConicEstimatorTest {
         final var emptyHomographies = new ArrayList<Transformation2D>();
         assertThrows(IllegalArgumentException.class, () -> ImageOfAbsoluteConicEstimator.create(emptyHomographies,
                 listener, ImageOfAbsoluteConicEstimatorType.WEIGHTED_IAC_ESTIMATOR));
+    }
+
+    /**
+     * Checks that estimators are created without covariances.
+     */
+    @Test
+    void getCovariances_whenNotSet_returnsNull() {
+        final var estimator = ImageOfAbsoluteConicEstimator.create();
+
+        assertNull(estimator.getCovariances());
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Checks that provided covariances are kept, including null elements.
+     */
+    @Test
+    void setCovariances_whenValid_updatesValue() throws Exception {
+        final var estimator = ImageOfAbsoluteConicEstimator.create();
+        final var covariances = Arrays.asList(
+                new Matrix(HOMOGRAPHY_COVARIANCE_SIZE, HOMOGRAPHY_COVARIANCE_SIZE), null);
+
+        estimator.setCovariances(covariances);
+
+        assertSame(covariances, estimator.getCovariances());
     }
 
     /**

@@ -151,13 +151,13 @@ public class MSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteConi
     @Override
     public ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException, RobustEstimatorException {
         return estimateLocked(() -> {
-            final var innerEstimator = new MSACRobustEstimator<ImageOfAbsoluteConic>(
-                    new ImageOfAbsoluteConicInnerListener(this, threshold, null));
+            final var innerListener = new ImageOfAbsoluteConicInnerListener(this, threshold, null);
+            final var innerEstimator = new MSACRobustEstimator<ImageOfAbsoluteConic>(innerListener);
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             innerEstimator.setSeed(seed);
-            return innerEstimator.estimate();
+            return estimateAndRefine(innerEstimator, innerListener);
         });
     }
 

@@ -181,14 +181,14 @@ public class LMedSImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCon
     @Override
     public ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException, RobustEstimatorException {
         return estimateLocked(() -> {
-            final var innerEstimator = new LMedSRobustEstimator<ImageOfAbsoluteConic>(
-                    new ImageOfAbsoluteConicInnerListener(this, stopThreshold, null));
+            final var innerListener = new ImageOfAbsoluteConicInnerListener(this, stopThreshold, null);
+            final var innerEstimator = new LMedSRobustEstimator<ImageOfAbsoluteConic>(innerListener);
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             innerEstimator.setSeed(seed);
             innerEstimator.setStopThreshold(stopThreshold);
-            return innerEstimator.estimate();
+            return estimateAndRefine(innerEstimator, innerListener);
         });
     }
 

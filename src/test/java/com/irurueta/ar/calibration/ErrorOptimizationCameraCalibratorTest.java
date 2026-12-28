@@ -38,6 +38,8 @@ import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -455,7 +457,7 @@ class ErrorOptimizationCameraCalibratorTest {
     /**
      * Seed of the simulation and of the robust estimators of the QR pattern calibration.
      */
-    private static final long QR_SEED = 8L;
+    private static final long QR_SEED = 2L;
 
     /**
      * Seed of the simulation and of the robust estimators of a QR pattern calibration where a view is left with only
@@ -467,6 +469,56 @@ class ErrorOptimizationCameraCalibratorTest {
      * Width and height of the simulated QR code, in meters.
      */
     private static final double SIMULATED_QR_SIZE = 0.4;
+
+    /**
+     * Number of views of the pattern in the covariance tests.
+     */
+    private static final int COVARIANCE_VIEWS = 10;
+
+    /**
+     * Number of calibrations, each with its own noise, used to measure the spread of the estimated parameters.
+     */
+    private static final int COVARIANCE_RUNS = 50;
+
+    /**
+     * Seed of the noise of a calibration whose covariance is checked.
+     */
+    private static final long COVARIANCE_NOISE_SEED = 0L;
+
+    /**
+     * Minimum ratio between the predicted and the observed standard deviation of a parameter.
+     */
+    private static final double MIN_DEVIATION_RATIO = 0.7;
+
+    /**
+     * Maximum ratio between the predicted and the observed standard deviation of a parameter.
+     */
+    private static final double MAX_DEVIATION_RATIO = 1.4;
+
+    /**
+     * Focal length aspect ratio of the camera in the tests where it is known.
+     */
+    private static final double KNOWN_ASPECT_RATIO = 1.1;
+
+    /**
+     * Relative error allowed in the covariance of tied focal lengths.
+     */
+    private static final double TIED_RELATIVE_ERROR = 1e-9;
+
+    /**
+     * Number of intrinsic parameters in a covariance.
+     */
+    private static final int INTRINSIC_COVARIANCE_SIZE = 5;
+
+    /**
+     * Number of intrinsic and radial distortion parameters in a covariance.
+     */
+    private static final int DISTORTION_COVARIANCE_SIZE = 7;
+
+    /**
+     * Position of the skewness in a covariance.
+     */
+    private static final int SKEWNESS_POSITION = 4;
 
     /**
      * Listener notified by the calibrators under test.
@@ -4860,6 +4912,142 @@ class ErrorOptimizationCameraCalibratorTest {
     }
 
     /**
+     * Checks that the standard deviations given by the covariance match the spread of the parameters estimated from
+     * views that only differ in their noise.
+     *
+     * @param distortion true to estimate radial distortion.
+     * @throws Exception if a calibration fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void calibrate_whenNoisySamples_returnsCovarianceMatchingSpread(final boolean distortion) throws Exception {
+        final var size = distortion ? DISTORTION_COVARIANCE_SIZE : INTRINSIC_COVARIANCE_SIZE;
+        final var values = new double[size][COVARIANCE_RUNS];
+        final var predicted = new double[size];
+        for (var run = 0; run < COVARIANCE_RUNS; run++) {
+            final var calibrator = createCovarianceCalibrator(run, 1.0, distortion);
+
+            calibrator.calibrate();
+
+            final var covariance = calibrator.getCovariance();
+            assertNotNull(covariance, "run " + run);
+            assertEquals(size, covariance.getRows());
+            assertEquals(size, covariance.getColumns());
+            final var parameters = estimatedParameters(calibrator, size);
+            for (var i = 0; i < size; i++) {
+                values[i][run] = parameters[i];
+                predicted[i] += Math.sqrt(covariance.getElementAt(i, i)) / COVARIANCE_RUNS;
+            }
+        }
+
+        final var ratios = new double[size];
+        for (var i = 0; i < size; i++) {
+            ratios[i] = predicted[i] / standardDeviation(values[i]);
+        }
+        Logger.getLogger(ErrorOptimizationCameraCalibratorTest.class.getName()).log(Level.INFO,
+                "Predicted / observed standard deviations (distortion {0}): {1}",
+                new Object[]{distortion, Arrays.toString(ratios)});
+        for (var i = 0; i < size; i++) {
+            assertTrue(ratios[i] >= MIN_DEVIATION_RATIO && ratios[i] <= MAX_DEVIATION_RATIO,
+                    "parameter " + i + " ratios " + Arrays.toString(ratios));
+        }
+    }
+
+    /**
+     * Checks that with a known aspect ratio and no skewness the covariance of the focal lengths is tied, and the
+     * skewness has no uncertainty.
+     *
+     * @param distortion true to estimate radial distortion.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void calibrate_whenKnownAspectRatio_tiesFocalLengthCovariance(final boolean distortion) throws Exception {
+        final var calibrator = createCovarianceCalibrator(COVARIANCE_NOISE_SEED, KNOWN_ASPECT_RATIO, distortion);
+        calibrator.setZeroSkewness(true);
+        calibrator.setFocalDistanceAspectRatioKnown(true);
+        calibrator.setFocalDistanceAspectRatio(KNOWN_ASPECT_RATIO);
+
+        calibrator.calibrate();
+
+        final var covariance = calibrator.getCovariance();
+        assertNotNull(covariance);
+        final var variance = covariance.getElementAt(0, 0);
+        assertTrue(variance > 0.0);
+        final var tiedVariance = KNOWN_ASPECT_RATIO * KNOWN_ASPECT_RATIO * variance;
+        assertEquals(tiedVariance, covariance.getElementAt(1, 1), TIED_RELATIVE_ERROR * tiedVariance);
+        final var crossCovariance = KNOWN_ASPECT_RATIO * variance;
+        assertEquals(crossCovariance, covariance.getElementAt(0, 1), TIED_RELATIVE_ERROR * crossCovariance);
+        assertEquals(crossCovariance, covariance.getElementAt(1, 0), TIED_RELATIVE_ERROR * crossCovariance);
+        for (var i = 0; i < covariance.getRows(); i++) {
+            assertEquals(0.0, covariance.getElementAt(i, SKEWNESS_POSITION), 0.0);
+            assertEquals(0.0, covariance.getElementAt(SKEWNESS_POSITION, i), 0.0);
+        }
+    }
+
+    /**
+     * Checks that there is no covariance before calibrating.
+     */
+    @Test
+    void getCovariance_whenNotCalibrated_returnsNull() {
+        final var calibrator = new ErrorOptimizationCameraCalibrator();
+
+        assertNull(calibrator.getCovariance());
+    }
+
+    /**
+     * Checks that no covariance is given when it is not kept.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenCovarianceIsNotKept_returnsNoCovariance() throws Exception {
+        final var calibrator = createCovarianceCalibrator(COVARIANCE_NOISE_SEED, 1.0, true);
+        calibrator.setCovarianceKept(false);
+
+        calibrator.calibrate();
+
+        assertNotNull(calibrator.getDistortion());
+        assertNull(calibrator.getCovariance());
+    }
+
+    /**
+     * Checks that no covariance is given when the parameters of the fit are discarded because they are worse than the
+     * initial ones.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenFitIsDiscarded_returnsNoCovariance() throws Exception {
+        final var calibrator = spy(createCovarianceCalibrator(COVARIANCE_NOISE_SEED, 1.0, true));
+        // each sum of squares is larger than the previous one, so the fitted parameters are never better
+        final var cost = new int[1];
+        doAnswer(invocation -> (double) ++cost[0]).when(calibrator).computeSquaredReprojectionError(any());
+
+        calibrator.calibrate();
+
+        assertFalse(calibrator.isFitConverged());
+        assertNull(calibrator.getCovariance());
+    }
+
+    /**
+     * Checks that no covariance is given when the fit does not reach a result.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenFitReachesIterationLimit_returnsNoCovariance() throws Exception {
+        final var calibrator = createCovarianceCalibrator(COVARIANCE_NOISE_SEED, 1.0, true);
+        calibrator.setLevenbergMarquardtMaxIters(1);
+        calibrator.setLevenbergMarquardtTolerance(UNREACHABLE_TOLERANCE);
+
+        calibrator.calibrate();
+
+        assertFalse(calibrator.isFitConverged());
+        assertNull(calibrator.getCovariance());
+    }
+
+    /**
      * Evaluates both coordinates of a marker and expands their derivatives into a Jacobian of all the parameters.
      *
      * @param evaluator    evaluator being tested.
@@ -4933,6 +5121,61 @@ class ErrorOptimizationCameraCalibratorTest {
                 commonParams.clone(), viewParams.clone(), new double[COMMON_PARAMS], new double[VIEW_PARAMS]);
         assertNotEquals(previous, actual);
         assertEquals(expected, actual, 0.0);
+    }
+
+    /**
+     * Creates a calibrator of the scene of the acceptance tests, which estimates the skewness and the principal point.
+     *
+     * @param noiseSeed   seed of the noise of the markers.
+     * @param aspectRatio focal length aspect ratio of the simulated camera.
+     * @param distortion  true to simulate and estimate radial distortion.
+     * @return a calibrator.
+     * @throws Exception if the calibrator cannot be created.
+     */
+    private static ErrorOptimizationCameraCalibrator createCovarianceCalibrator(
+            final long noiseSeed, final double aspectRatio, final boolean distortion) throws Exception {
+        final var simulation = new CalibrationSimulation(noiseSeed, COVARIANCE_VIEWS, SIMULATION_NOISE, aspectRatio,
+                distortion ? CalibrationSimulation.K1 : 0.0, distortion ? CalibrationSimulation.K2 : 0.0);
+        final var calibrator = new ErrorOptimizationCameraCalibrator(simulation.pattern, simulation.samples);
+        calibrator.setEstimateRadialDistortion(distortion);
+        calibrator.setZeroSkewness(false);
+        calibrator.setPrincipalPointAtOrigin(false);
+        calibrator.setSeed(ESTIMATOR_SEED);
+        return calibrator;
+    }
+
+    /**
+     * Gets the estimated parameters of a calibration in the order of its covariance.
+     *
+     * @param calibrator calibrator that has been run.
+     * @param size       number of parameters.
+     * @return estimated parameters.
+     */
+    private static double[] estimatedParameters(final ErrorOptimizationCameraCalibrator calibrator, final int size) {
+        final var intrinsic = calibrator.getEstimatedIntrinsicParameters();
+        final var result = new double[size];
+        result[0] = intrinsic.getHorizontalFocalLength();
+        result[1] = intrinsic.getVerticalFocalLength();
+        result[2] = intrinsic.getHorizontalPrincipalPoint();
+        result[3] = intrinsic.getVerticalPrincipalPoint();
+        result[SKEWNESS_POSITION] = intrinsic.getSkewness();
+        if (size > INTRINSIC_COVARIANCE_SIZE) {
+            final var kParams = calibrator.getDistortion().getKParams();
+            System.arraycopy(kParams, 0, result, INTRINSIC_COVARIANCE_SIZE, size - INTRINSIC_COVARIANCE_SIZE);
+        }
+        return result;
+    }
+
+    /**
+     * Computes the sample standard deviation of some values.
+     *
+     * @param values values.
+     * @return standard deviation.
+     */
+    private static double standardDeviation(final double[] values) {
+        final var mean = Arrays.stream(values).average().orElse(0.0);
+        final var sum = Arrays.stream(values).map(value -> (value - mean) * (value - mean)).sum();
+        return Math.sqrt(sum / (values.length - 1));
     }
 
     /**

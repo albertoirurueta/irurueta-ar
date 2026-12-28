@@ -15,17 +15,45 @@
  */
 package com.irurueta.ar.calibration;
 
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Tests for the factory methods of {@link CameraCalibrator}.
  */
 class CameraCalibratorTest {
+
+    /**
+     * Seed of the noise of the simulations.
+     */
+    private static final long SEED = 1L;
+
+    /**
+     * Number of views of the simulations.
+     */
+    private static final int VIEWS = 10;
+
+    /**
+     * Standard deviation of the noise of the markers, in pixels.
+     */
+    private static final double NOISE = 0.5;
+
+    /**
+     * Number of intrinsic parameters.
+     */
+    private static final int INTRINSIC_PARAMETERS = 5;
+
+    /**
+     * Maximum error of the focal length, in pixels, when the conic is fitted to all the homographies.
+     */
+    private static final double FOCAL_LENGTH_TOLERANCE = 5.0;
 
     /**
      * Checks the error optimization calibrator created without data.
@@ -285,6 +313,155 @@ class CameraCalibratorTest {
     }
 
     /**
+     * Checks that the covariance can be disabled.
+     *
+     * @throws LockedException never, since the calibrator is not locked.
+     */
+    @Test
+    void setCovarianceKept_whenDisabled_updatesValue() throws LockedException {
+        final var calibrator = CameraCalibrator.create();
+
+        calibrator.setCovarianceKept(false);
+
+        assertFalse(calibrator.isCovarianceKept());
+    }
+
+    /**
+     * Checks that the covariance setting cannot be changed while calibrating.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void setCovarianceKept_whenLocked_throwsLockedException() throws Exception {
+        final var calibrator = createSimulatedCalibrator(createSimulation());
+        final var listener = mock(CameraCalibratorListener.class);
+        doAnswer(invocation -> {
+            assertThrows(LockedException.class, () -> calibrator.setCovarianceKept(false));
+            return null;
+        }).when(listener).onCalibrateStart(calibrator);
+        calibrator.setListener(listener);
+
+        calibrator.calibrate();
+
+        verify(listener).onCalibrateStart(calibrator);
+        assertTrue(calibrator.isCovarianceKept());
+    }
+
+    /**
+     * Checks that the intrinsic parameters are fitted to all views and that their covariance is returned.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenNoDistortion_returnsFittedParametersAndCovariance() throws Exception {
+        final var calibrator = createSimulatedCalibrator(createSimulation());
+
+        calibrator.calibrate();
+
+        assertEquals(CalibrationSimulation.FOCAL_LENGTH,
+                calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength(), FOCAL_LENGTH_TOLERANCE);
+        assertTrue(calibrator.getIACEstimator().isResultRefined());
+        assertEquals(VIEWS, calibrator.getIACEstimator().getInliers().cardinality());
+        final var covariance = calibrator.getCovariance();
+        assertEquals(INTRINSIC_PARAMETERS, covariance.getRows());
+        assertEquals(INTRINSIC_PARAMETERS, covariance.getColumns());
+        assertTrue(covariance.getElementAt(0, 0) > 0.0);
+    }
+
+    /**
+     * Checks that the homography fit of each view and the markers it uses are kept.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenNoDistortion_keepsHomographyFitAndInliersOfEachView() throws Exception {
+        final var calibrator = createSimulatedCalibrator(createSimulation());
+
+        calibrator.calibrate();
+
+        assertEquals(VIEWS, calibrator.getHomographyFits().size());
+        assertEquals(VIEWS, calibrator.getHomographyInliers().size());
+        final var markers = calibrator.getPattern().getIdealPoints().size();
+        for (var i = 0; i < VIEWS; i++) {
+            assertNotNull(calibrator.getHomographyFits().get(i));
+            assertTrue(calibrator.getHomographyInliers().get(i).cardinality() > markers / 2);
+        }
+    }
+
+    /**
+     * Checks that the conic is still fitted to all inlier homographies after changing its robust method.
+     *
+     * @throws LockedException never, since the calibrator is not locked.
+     */
+    @Test
+    void setImageOfAbsoluteConicMethod_whenChanged_keepsRefinement() throws LockedException {
+        final var calibrator = CameraCalibrator.create();
+
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.RANSAC);
+
+        assertTrue(calibrator.getIACEstimator().isResultRefined());
+    }
+
+    /**
+     * Checks that no covariance is returned when it is not kept, even after a calibration that kept it.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenCovarianceNotKept_returnsNullCovariance() throws Exception {
+        final var calibrator = createSimulatedCalibrator(createSimulation());
+        calibrator.calibrate();
+        calibrator.setCovarianceKept(false);
+
+        calibrator.calibrate();
+
+        assertNull(calibrator.getCovariance());
+    }
+
+    /**
+     * Checks that no covariance is returned when the noise of the markers cannot be estimated, because homographies
+     * are obtained from 4 markers.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenFourMarkers_returnsNullCovariance() throws Exception {
+        final var calibrator = createSimulatedCalibrator(
+                new CalibrationSimulation(SEED, VIEWS, 0.0, Pattern2D.create(Pattern2DType.QR)));
+
+        calibrator.calibrate();
+
+        assertNotNull(calibrator.getEstimatedIntrinsicParameters());
+        assertNull(calibrator.getCovariance());
+    }
+
+    /**
+     * Creates the simulation of the acceptance tests without distortion.
+     *
+     * @return the simulation.
+     * @throws Exception if the simulation cannot be built.
+     */
+    private static CalibrationSimulation createSimulation() throws Exception {
+        return new CalibrationSimulation(SEED, VIEWS, NOISE, 1.0, 0.0, 0.0);
+    }
+
+    /**
+     * Creates a seeded calibrator of a simulation that does not estimate distortion.
+     *
+     * @param simulation simulation to be calibrated.
+     * @return the calibrator.
+     * @throws Exception if the calibrator cannot be configured.
+     */
+    private static CameraCalibrator createSimulatedCalibrator(final CalibrationSimulation simulation)
+            throws Exception {
+        final var calibrator = CameraCalibrator.create(simulation.pattern, simulation.samples);
+        calibrator.setEstimateRadialDistortion(false);
+        calibrator.setPrincipalPointAtOrigin(false);
+        calibrator.setSeed(SEED);
+        return calibrator;
+    }
+
+    /**
      * Creates a list containing a single empty sample.
      *
      * @return list of samples.
@@ -306,6 +483,8 @@ class CameraCalibratorTest {
         assertNull(calibrator.getEstimatedImageOfAbsoluteConic());
         assertNull(calibrator.getEstimatedIntrinsicParameters());
         assertNull(calibrator.getDistortion());
+        assertNull(calibrator.getCovariance());
+        assertTrue(calibrator.isCovarianceKept());
         assertEquals(CameraCalibrator.DEFAULT_ESTIMATE_RADIAL_DISTORTION, calibrator.getEstimateRadialDistortion());
         assertEquals(CameraCalibrator.DEFAULT_HOMOGRAPHY_METHOD, calibrator.getHomographyMethod());
         assertEquals(CameraCalibrator.DEFAULT_IAC_METHOD, calibrator.getImageOfAbsoluteConicMethod());

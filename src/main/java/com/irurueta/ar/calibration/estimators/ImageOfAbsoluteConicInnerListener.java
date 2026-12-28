@@ -24,7 +24,9 @@ import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
 import com.irurueta.numerical.robust.RobustEstimator;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Listener of the robust estimators of numerical library used to estimate an image of absolute conic (IAC).
@@ -55,6 +57,12 @@ class ImageOfAbsoluteConicInnerListener implements PROMedSRobustEstimatorListene
      * Subset of homographies picked on each iteration.
      */
     private final List<Transformation2D> subsetHomographies = new ArrayList<>();
+
+    /**
+     * Indices of the homographies used to compute each solution. Solutions are compared by identity, since the
+     * robust estimators return one of the instances that have been added as solutions.
+     */
+    private final Map<ImageOfAbsoluteConic, int[]> subsets = new IdentityHashMap<>();
 
     /**
      * Constructor.
@@ -100,6 +108,7 @@ class ImageOfAbsoluteConicInnerListener implements PROMedSRobustEstimatorListene
 
             final var iac = estimator.iacEstimator.estimate();
             solutions.add(iac);
+            subsets.put(iac, samplesIndices.clone());
         } catch (final LockedException | NotReadyException | ImageOfAbsoluteConicEstimatorException
                 | RuntimeException ignored) {
             // if anything fails, no solution is added
@@ -149,5 +158,16 @@ class ImageOfAbsoluteConicInnerListener implements PROMedSRobustEstimatorListene
     @Override
     public double[] getQualityScores() {
         return qualityScores;
+    }
+
+    /**
+     * Gets the indices of the homographies used to compute a solution.
+     *
+     * @param solution a solution added by this listener.
+     * @return indices of the subset of homographies of the solution, or null if the solution was not added by this
+     * listener.
+     */
+    int[] getSubset(final ImageOfAbsoluteConic solution) {
+        return subsets.get(solution);
     }
 }

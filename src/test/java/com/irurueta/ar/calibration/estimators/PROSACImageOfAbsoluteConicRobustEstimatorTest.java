@@ -263,6 +263,12 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest {
      */
     private static final double PERCENT = 100.0;
 
+    /** Number of views used to check covariances. */
+    private static final int NUM_COVARIANCE_VIEWS = 6;
+
+    /** Seed of the estimator used to check covariances. */
+    private static final long COVARIANCE_ESTIMATION_SEED = 1L;
+
     /**
      * Point reused when computing homography residuals.
      */
@@ -1778,6 +1784,27 @@ class PROSACImageOfAbsoluteConicRobustEstimatorTest {
         assertEquals(iac1.getD(), iac2.getD(), 0.0);
         assertEquals(iac1.getE(), iac2.getE(), 0.0);
         assertEquals(iac1.getF(), iac2.getF(), 0.0);
+    }
+
+    /** Checks that the covariance of the estimate is computed from the covariances of the homographies. */
+    @Test
+    void estimate_whenInputCovariances_returnsCovariance() throws Exception {
+        final var estimator = new PROSACImageOfAbsoluteConicRobustEstimator();
+        HomographyCovarianceScene.configure(estimator, HomographyCovarianceScene.addNoise(
+                HomographyCovarianceScene.createHomographies(NUM_COVARIANCE_VIEWS), 0));
+        final var qualityScores = new double[NUM_COVARIANCE_VIEWS];
+        Arrays.fill(qualityScores, 1.0);
+        estimator.setQualityScores(qualityScores);
+        estimator.setSeed(COVARIANCE_ESTIMATION_SEED);
+        estimator.setCovariances(HomographyCovarianceScene.createCovariances(NUM_COVARIANCE_VIEWS));
+
+        assertNotNull(estimator.estimate());
+
+        final var covariance = estimator.getIntrinsicParametersCovariance();
+        assertNotNull(covariance);
+        assertTrue(covariance.getElementAt(0, 0) > 0.0);
+        assertTrue(covariance.getElementAt(1, 1) > 0.0);
+        assertNull(estimator.getInliers());
     }
 
     /**

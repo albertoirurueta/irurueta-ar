@@ -28,6 +28,27 @@ provided: `AlternatingCameraCalibrator` (alternates between estimating intrinsic
 `ErrorOptimizationCameraCalibrator` (jointly refines both by minimizing reprojection error). Both are created
 through the `CameraCalibrator.create(...)` factory, selected via `CameraCalibratorMethod`.
 
+== Fit to all inlier homographies
+
+The robust estimators only look for a good minimal subset of the data: a homography from 4 markers, and the image of the
+absolute conic from 2 or 3 homographies. Both calibrators now use it to find the inliers, and then fit to all of them
+(https://github.com/albertoirurueta/irurueta-ar/issues/89[#89]):
+
+* Each homography of a pattern having more than 4 markers is fitted by least squares to its inlier markers. A marker is
+  an inlier when its distance to the fitted homography is at most the larger of the homography threshold and
+  stem:[3 \times 1.4826] times the median distance. Patterns of 4 markers keep the robust homography.
+* The image of the absolute conic is fitted to all inlier homographies, because the calibrators enable
+  `setResultRefined(true)` in their conic estimator (see
+  xref:calibration/self-calibration.adoc#_refining_the_robust_conic[Refining the robust conic]).
+
+IMPORTANT: The results of both calibrators differ from those of earlier versions. In a simulation of 10 views with 0.5 px
+of noise, repeated 50 times, the standard deviation of the focal length went from 25 to 72 px (the result of a minimal
+subset) to 1.25 to 1.9 px.
+
+About 1 view set in 50 still gets a degenerate robust homography. The covariance is then null and the focal length can
+be far off, so calibrate again with another xref:#_seeding_the_robust_estimators[seed] when the covariance is missing and
+a result was expected.
+
 == Radial distortion
 
 Lens radial distortion is estimated separately from the pinhole intrinsics, following the same two-tier
@@ -38,6 +59,19 @@ from noisy detections. These classes are provided by `irurueta-geometry`, not by
 `com.irurueta.geometry.distortion.RadialDistortion` and
 `com.irurueta.geometry.distortion.estimators.RadialDistortionEstimator`. The calibrators refine the estimated
 distortion over the inliers by default.
+
+== Polishing phase of `AlternatingCameraCalibrator`
+
+Each iteration of the alternation between intrinsic parameters and radial distortion uses random minimal subsets, so
+with distortion its best result can be far from the true one. For that reason, when distortion is estimated,
+`AlternatingCameraCalibrator` polishes it: the inlier markers and views are frozen, and the alternation is repeated with
+least squares fits over all of them (undistort the markers, fit each homography, fit the image of the absolute conic,
+fit the distortion) until the parameters stop changing.
+
+The polishing starts from no distortion and runs at most `getMaxPolishingIterations()` iterations (1000 by default;
+in the simulations it needed about 100). `isPolishingConverged()` tells whether it converged. When it does not converge,
+or a step fails, the result of the robust iterations is kept and there is no covariance. Patterns of 4 markers are not
+polished, because nothing is left to estimate the noise from.
 
 == Joint refinement with `ErrorOptimizationCameraCalibrator`
 
@@ -64,6 +98,109 @@ lower sum of squared distances (the metric minimized by the solver), and `isFitC
 var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
 calibrator.calibrate();
 boolean converged = calibrator.isFitConverged(); // false: initial or best-so-far parameters were kept
+----
+
+== Covariance of the estimated parameters
+
+After `calibrate()`, `getCovariance()` returns the covariance of the estimated parameters, obtained from the residuals of
+the markers. Its rows and columns are the horizontal focal length, the vertical focal length, the horizontal principal
+point, the vertical principal point and the skewness, followed by one for each distortion parameter: 5 x 5 without
+distortion, and 7 x 7 with 2 distortion parameters. It is computed unless `setCovarianceKept(false)` is called
+(enabled by default), which saves time, mostly with `AlternatingCameraCalibrator` and distortion.
+
+=== Without distortion
+
+Both calibrators propagate the noise to first order. Homography stem:[\mathbf{H}_v] of view stem:[v] is the least
+squares fit of 8 parameters to its stem:[n_v] inlier markers, so with stem:[\mathbf{J}_v] the derivative of the
+transformed ideal points respect to them, and stem:[r] the residuals:
+
+[stem]
+++++
+\boldsymbol{\Sigma}_{H_v} = \sigma^2 \left(\mathbf{J}_v^T \mathbf{J}_v\right)^{-1},
+\qquad \sigma^2 = \frac{\sum_v \lVert r_v \rVert^2}{\sum_v (2 n_v - 8)}
+++++
+
+The noise variance stem:[\sigma^2] is pooled over all views. The intrinsic parameters stem:[\boldsymbol{\theta}] are a
+function of the homographies, fitted through the image of the absolute conic, so
+
+[stem]
+++++
+\boldsymbol{\Sigma}_\theta = \sum_v \mathbf{J}_{\theta,v}\, \boldsymbol{\Sigma}_{H_v}\, \mathbf{J}_{\theta,v}^T,
+\qquad \mathbf{J}_{\theta,v} = \frac{\partial \boldsymbol{\theta}}{\partial \mathbf{H}_v}
+++++
+
+=== With distortion, `ErrorOptimizationCameraCalibrator`
+
+The covariance is that of the common parameters of the last Levenberg-Marquardt fit, taking into account that the pose
+of each view is estimated too. With the blocks of the xref:#_performance_and_convergence[normal matrix], stem:[M]
+fitted markers, stem:[c] common parameters and stem:[V'] views that take part:
+
+[stem]
+++++
+\boldsymbol{\Sigma}_c = \sigma^2 \left(\mathbf{A} - \sum_{v} \mathbf{B}_v \mathbf{D}_v^{-1} \mathbf{B}_v^T\right)^{-1},
+\qquad \sigma^2 = \frac{\sum \lVert r \rVert^2}{2 M - c - 6 V'}
+++++
+
+=== With distortion, `AlternatingCameraCalibrator`
+
+The polished parameters stem:[\mathbf{x}] are the fixed point stem:[\mathbf{x} = G(\mathbf{x}, \mathbf{m})] of one
+polishing step, which also depends on the sampled markers stem:[\mathbf{m}]. Differentiating there, with
+stem:[\mathbf{A} = \partial G / \partial \mathbf{x}], stem:[\mathbf{B} = \partial G / \partial \mathbf{m}], stem:[M] inlier
+markers, stem:[V] views and stem:[k] distortion parameters:
+
+[stem]
+++++
+\boldsymbol{\Sigma}_x = \sigma^2 (\mathbf{I} - \mathbf{A})^{-1} \mathbf{B} \mathbf{B}^T (\mathbf{I} - \mathbf{A})^{-T},
+\qquad \sigma^2 = \frac{\sum d^2}{2 M - 8 V - k}
+++++
+
+where stem:[d] are the distances between sampled and predicted markers.
+
+=== Fixed and tied parameters
+
+Only the free parameters are estimated. Their covariance is expanded to the full layout with
+stem:[\boldsymbol{\Sigma} = \mathbf{E} \boldsymbol{\Sigma}_{free} \mathbf{E}^T]: a fixed parameter (zero skewness, or a
+principal point at the origin) has zero rows and columns, and a vertical focal length tied to the horizontal one by a
+known aspect ratio stem:[a] has stem:[a] times its row and column, so that its variance is stem:[a^2] times that of the
+horizontal one and their covariance stem:[a] times it.
+
+=== When the covariance is null
+
+* Before `calibrate()`, or with `setCovarianceKept(false)`.
+* When the noise cannot be estimated, for example with patterns of 4 markers (QR patterns).
+* When a robust homography is degenerate, or the covariance cannot be computed.
+* With distortion: in `ErrorOptimizationCameraCalibrator` when the fit gives none or its parameters are discarded, and
+  in `AlternatingCameraCalibrator` when the polishing does not converge.
+
+=== Accuracy
+
+In the simulation above (10 views, 0.5 px, 50 calibrations, skewness estimated) the predicted standard deviation of each
+parameter divided by the observed one was:
+
+[cols="2,1,1",options="header"]
+|===
+|Calibrator |Without distortion |With 2 distortion parameters
+
+|`ErrorOptimizationCameraCalibrator` |0.92 to 1.06 |0.80 to 1.05
+|`AlternatingCameraCalibrator` |0.92 to 1.06 |0.88 to 1.20
+|===
+
+The covariance is a first order estimate: expect it to be less accurate with more noise, poorly tilted views or few
+markers.
+
+=== Example
+
+[source,java]
+----
+var calibrator = new AlternatingCameraCalibrator(pattern, samples);
+calibrator.setZeroSkewness(true);
+calibrator.setSeed(1L);
+calibrator.calibrate();
+
+Matrix covariance = calibrator.getCovariance(); // null when it cannot be computed
+if (covariance != null) {
+    double focalLengthDeviation = Math.sqrt(covariance.getElementAt(0, 0)); // horizontal focal length, in pixels
+}
 ----
 
 == Performance and convergence
@@ -102,6 +239,10 @@ QR pattern, with 4 markers per view, seen in only 2 views with the default setti
 A view with fewer than 3 usable markers (e.g. because the others are outliers) does not determine its own pose. Its
 markers provide no information about the common parameters either, so the view is left out of the fit and keeps its
 initial pose.
+
+NOTE: The times, pass counts and tolerance grid of this section were measured before
+https://github.com/albertoirurueta/irurueta-ar/issues/89[#89] changed the initial estimate of the fit (the convergence
+rates below were measured after it).
 
 === Time per pass
 
@@ -177,46 +318,28 @@ configured tolerance, because it has two samples per marker, so that the setting
 
 === Non-convergence
 
-With the default settings (1000 iterations, tolerance 1e-4) and the estimators seeded, 100 calibrations of the same
-simulation of the circles pattern (simulation and estimator seeds 0 to 99) did not converge in 2 cases with 12 views
-and in 1 case with 20 views, all by reaching the iteration limit. They started from a poor initial estimate (an initial
-focal distance error of thousands of pixels, produced by the randomized robust estimators), and all 3 converged when the
-calibration was repeated on the same data with another estimator seed. The dense solver, run with the same seeds and
-dependency versions, did not converge in the same 3 runs and in another one with 20 views, which stopped at a singular
-matrix. Its median errors were practically the same:
+With the default settings (1000 iterations, tolerance 1e-4) and the estimators seeded, all of 100 calibrations of the
+same simulation of the circles pattern converged with 12 views, and all of 100 with 20 views. A fit that reaches the
+iteration limit because it starts from a poor initial estimate can be calibrated again.
 
-[cols="1,1,1,1,1,1,1"]
+The fit converges much less often with harder data:
+
+[cols="3,1"]
 |===
-|Views |Solver |Not converged (of 100) |Median passes |Median focal error |Median principal point error |Median k1 error
+|Data (100 simulations of each kind) |Converged
 
-|12 |dense |2 |136 |1.4613% |8.7063 px |3.2606%
-|12 |block |2 |134 |1.4613% |8.7213 px |3.2607%
-|20 |dense |2 |122.5 |1.0603% |5.9078 px |2.1599%
-|20 |block |1 |124 |1.0604% |5.9073 px |2.1604%
+|QR pattern (4 markers per view, a QR code 0.4 m wide), 20 views, 0.5 px of noise |67 of 100
+|Circles pattern seen from very far, without noise (random cameras like the ones of the unit tests), 20 to 29 views
+|11 of 100
 |===
 
-The block solver needed 28252 passes in total for 12 views and 23312 for 20 views (digests of the passes da61b6d1 and
-18e6209b).
+With the QR pattern the other fits stopped at a singular reduced system of the common parameters. With the views taken
+from very far they stopped at a singular system (of one view or of the reduced one), except one calibration that failed
+before the fit.
 
-The fit converges much less often with harder data, about as often as with the dense solver. Both solvers were run on
-the same 100 simulations of each kind, with the same seeds:
-
-[cols="3,1,1"]
-|===
-|Data |Converged, dense |Converged, block
-
-|QR pattern (4 markers per view, a QR code 0.4 m wide), 20 views, 0.5 px of noise, seeds 1 to 100 |55 of 100 |56 of 100
-|Circles pattern seen from very far, without noise (random cameras like the ones of the unit tests), 20 to 29 views, seeds 0 to 99 |36 of 100 |36 of 100
-|===
-
-* With the QR pattern, 43 of the other fits of the block solver stopped at a singular reduced system of the common
-  parameters and 1 reached the iteration limit. A fit that converges is not necessarily accurate with so few markers: in
-  the 54 simulations where both solvers converged, the median focal length error was 15% with the block solver and 75%
-  with the dense one.
-* With the views taken from very far, 44 fits of the block solver stopped at a singular reduced system, 17 at a singular
-  system of one view, and 3 calibrations failed before the fit with both solvers. The solvers did not converge in the
-  same simulations: 23 converged with both, and 13 with only one of them in each case. When both converged, the
-  median focal length error was the same (4.0%).
+WARNING: The distant, noiseless views got worse with https://github.com/albertoirurueta/irurueta-ar/issues/89[#89]:
+convergence dropped from 36 to 11 of 100, and the median focal length error rose from 3.4% to 10.4%. The likely cause is
+that the initial estimate now comes from the fit to all inliers, but this has been inferred and not isolated.
 
 When `isFitConverged()` returns `false`, the initial parameters or the best-so-far fitted parameters, whichever has the
 lower sum of squared distances, are kept. If the result matters, repeat `calibrate()` with another seed, or with the
@@ -286,6 +409,14 @@ RadialDistortion distortion = calibrator.getDistortion();
 |`CameraCalibrator`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/calibration/CameraCalibrator.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/calibration/CameraCalibrator.html[Javadoc]
+
+|`AlternatingCameraCalibrator`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/calibration/AlternatingCameraCalibrator.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/calibration/AlternatingCameraCalibrator.html[Javadoc]
+
+|`ErrorOptimizationCameraCalibrator`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/calibration/ErrorOptimizationCameraCalibrator.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/calibration/ErrorOptimizationCameraCalibrator.html[Javadoc]
 
 |`RadialDistortion`
 |https://github.com/albertoirurueta/irurueta-geometry/blob/develop/src/main/java/com/irurueta/geometry/distortion/RadialDistortion.java[Source (irurueta-geometry)]

@@ -187,6 +187,22 @@ class RANSACDualAbsoluteQuadricRobustEstimatorTest {
     private static final int MIN_CAMERAS_WITHOUT_CONSTRAINTS = 5;
 
     /**
+     * Seed of the estimator in the covariance tests.
+     */
+    private static final long COVARIANCE_SEED = 1L;
+
+    /**
+     * Inlier threshold of the covariance tests. It accepts every camera, because the residual of the robust
+     * estimators is not zero for the exact quadric of a general scene.
+     */
+    private static final double ALL_INLIERS_THRESHOLD = 10.0;
+
+    /**
+     * Size of a covariance that is rejected.
+     */
+    private static final int COVARIANCE_WRONG_SIZE = 8;
+
+    /**
      * Listener notified by the estimators under test.
      */
     @Mock
@@ -1231,6 +1247,104 @@ class RANSACDualAbsoluteQuadricRobustEstimatorTest {
     }
 
     /**
+     * Checks {@code estimate} when input covariances: returns a covariance matching the spread of the estimations.
+     */
+    @Test
+    void estimate_whenInputCovariances_returnsCovarianceMatchingSpread() throws Exception {
+        QuadricCovarianceSimulation.assertRobustSpreadMatches(
+                RANSACDualAbsoluteQuadricRobustEstimatorTest::covarianceEstimator);
+    }
+
+    /**
+     * Checks {@code estimate} when input covariances: returns the covariance of the solution of the winning subset,
+     * without changing the estimation.
+     */
+    @Test
+    void estimate_whenInputCovariances_returnsCovarianceOfWinningSubset() throws Exception {
+        QuadricCovarianceSimulation.assertCovarianceOfWinningSubset(
+                RANSACDualAbsoluteQuadricRobustEstimatorTest::covarianceEstimator,
+                RANSACDualAbsoluteQuadricRobustEstimatorTest::referenceEstimator);
+    }
+
+    /**
+     * Checks {@code estimate} when no input covariances, or one camera lacks it: returns no covariance, even if a
+     * previous estimation had one.
+     */
+    @Test
+    void estimate_whenNoInputCovariances_returnsNoCovariance() throws Exception {
+        final var estimator = covarianceEstimator(QuadricCovarianceSimulation.noisyCameras(
+                QuadricCovarianceSimulation.scene(1.0), 0));
+        estimator.estimate();
+        assertNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setCovariances(QuadricCovarianceSimulation.covariances());
+        estimator.estimate();
+        assertNotNull(estimator.getIntrinsicParametersCovariance());
+
+        final var covariances = new ArrayList<>(QuadricCovarianceSimulation.covariances());
+        covariances.set(1, null);
+        estimator.setCovariances(covariances);
+        estimator.estimate();
+        assertNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setCovariances(QuadricCovarianceSimulation.covariances().subList(1,
+                QuadricCovarianceSimulation.CAMERAS));
+        estimator.estimate();
+        assertNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setCovariances(null);
+        estimator.estimate();
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Checks {@code setCovariances} when wrong size: throws illegal argument exception.
+     */
+    @Test
+    void setCovariances_whenWrongSize_throwsIllegalArgumentException() throws Exception {
+        final var estimator = new RANSACDualAbsoluteQuadricRobustEstimator();
+        final var covariances = Collections.singletonList(Matrix.identity(COVARIANCE_WRONG_SIZE,
+                COVARIANCE_WRONG_SIZE));
+
+        assertThrows(IllegalArgumentException.class, () -> estimator.setCovariances(covariances));
+        assertNull(estimator.getCovariances());
+    }
+
+    /**
+     * Creates a robust estimator with a fixed seed and rank 3 not enforced.
+     *
+     * @param cameras cameras of the estimator.
+     * @return configured estimator.
+     */
+    private static DualAbsoluteQuadricRobustEstimator covarianceEstimator(final List<PinholeCamera> cameras) {
+        final var estimator = new RANSACDualAbsoluteQuadricRobustEstimator(cameras);
+        try {
+            estimator.setSingularityEnforced(false);
+            estimator.setSeed(COVARIANCE_SEED);
+            estimator.setThreshold(ALL_INLIERS_THRESHOLD);
+        } catch (final LockedException e) {
+            throw new IllegalStateException(e);
+        }
+        return estimator;
+    }
+
+    /**
+     * Creates a non robust estimator configured as the robust ones.
+     *
+     * @param cameras cameras of the estimator.
+     * @return configured estimator.
+     */
+    private static DualAbsoluteQuadricEstimator referenceEstimator(final List<PinholeCamera> cameras) {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator(cameras);
+        try {
+            estimator.setSingularityEnforced(false);
+        } catch (final LockedException e) {
+            throw new IllegalStateException(e);
+        }
+        return estimator;
+    }
+
+    /**
      * Creates the two cameras needed by the default constraints.
      *
      * @return list of cameras.
@@ -1357,6 +1471,7 @@ class RANSACDualAbsoluteQuadricRobustEstimatorTest {
         assertThrows(LockedException.class, () -> ransacEstimator.setConfidence(NEW_CONFIDENCE));
         assertThrows(LockedException.class, () -> ransacEstimator.setMaxIterations(NEW_MAX_ITERATIONS));
         assertThrows(LockedException.class, () -> ransacEstimator.setCameras(null));
+        assertThrows(LockedException.class, () -> ransacEstimator.setCovariances(null));
         assertThrows(LockedException.class, ransacEstimator::estimate);
     }
 }

@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.calibration.DualAbsoluteQuadric;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
@@ -22,6 +24,7 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -40,6 +43,12 @@ public abstract class DualAbsoluteQuadricRobustEstimator
     public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.LMEDS;
 
     /**
+     * Number of elements of a camera matrix, which is the number of rows and columns of its covariance.
+     */
+    private static final int CAMERA_ELEMENTS =
+            PinholeCamera.PINHOLE_CAMERA_MATRIX_ROWS * PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS;
+
+    /**
      * Cameras to estimate dual absolute quadric (DAQ).
      */
     protected List<PinholeCamera> cameras;
@@ -48,6 +57,16 @@ public abstract class DualAbsoluteQuadricRobustEstimator
      * Internal non-robust estimator of DAQ.
      */
     protected final LMSEDualAbsoluteQuadricEstimator daqEstimator;
+
+    /**
+     * Covariances of the elements of each camera matrix, or null if not provided.
+     */
+    private List<Matrix> covariances;
+
+    /**
+     * Covariance of the intrinsic parameters of the last estimation, or null if it could not be computed.
+     */
+    private Matrix intrinsicParametersCovariance;
 
     /**
      * Constructor.
@@ -344,6 +363,51 @@ public abstract class DualAbsoluteQuadricRobustEstimator
     }
 
     /**
+     * Gets the covariances of the elements of each camera matrix.
+     *
+     * @return covariances of the cameras, or null if not provided.
+     */
+    public List<Matrix> getCovariances() {
+        return covariances;
+    }
+
+    /**
+     * Sets the covariances of the elements of each camera matrix, used to compute the covariance of the estimated
+     * intrinsic parameters.
+     * <p>
+     * The list is parallel to the list of cameras. Each covariance is a 12 x 12 matrix respect to the elements of
+     * the camera matrix in the order of {@code camera.getInternalMatrix().toArray(false)}, which is by rows (m11, m12,
+     * m13, m14, m21, ...). Elements are taken as they are when the estimation starts. The covariance of the intrinsic
+     * parameters is only computed if there is one covariance for every camera.
+     *
+     * @param covariances covariances of the cameras. Both the list and its elements can be null.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if a non-null covariance is not 12 x 12.
+     */
+    public void setCovariances(final List<Matrix> covariances) throws LockedException {
+        checkNotLocked();
+        IntrinsicCovariancePropagation.checkCovariances(covariances, CAMERA_ELEMENTS);
+        this.covariances = covariances;
+    }
+
+    /**
+     * Gets the covariance of the intrinsic parameters of the last estimation, which are those of the dual image of
+     * the absolute conic of the estimated quadric.
+     * <p>
+     * A robust estimation returns the solution of the best minimal subset of cameras, hence this is the covariance of
+     * that solution and it only accounts for the covariances of the cameras of that subset. It is a symmetric 5 x 5
+     * matrix respect to the horizontal focal length, the vertical focal length, the horizontal principal point, the
+     * vertical principal point and the skewness, in that order. Parameters fixed by the constraints have zero
+     * covariance.
+     *
+     * @return covariance of the intrinsic parameters, or null if nothing has been estimated, if the covariance of
+     * some camera was missing, or if it could not be computed.
+     */
+    public Matrix getIntrinsicParametersCovariance() {
+        return intrinsicParametersCovariance;
+    }
+
+    /**
      * Returns minimum number of required cameras needed to estimate the
      * Dual Absolute Quadric (DAQ).
      * At least 8 equations are needed to solve the DAQ
@@ -594,6 +658,36 @@ public abstract class DualAbsoluteQuadricRobustEstimator
     }
 
     /**
+     * Runs a robust estimation while this instance is locked and computes the covariance of the intrinsic
+     * parameters of the solution of the winning subset of cameras, if there is one covariance for every camera.
+     *
+     * @param innerListener listener used by the underlying robust estimator.
+     * @param estimation    estimation to be run.
+     * @return estimated Dual Absolute Quadric (DAQ).
+     * @throws LockedException          if this estimator is already locked because an estimation is in progress.
+     * @throws NotReadyException        if provided input data is not enough to start the estimation.
+     * @throws RobustEstimatorException if estimation fails for any reason.
+     */
+    final DualAbsoluteQuadric estimateWithCovariance(
+            final DualAbsoluteQuadricInnerListener innerListener, final Estimation<DualAbsoluteQuadric> estimation)
+            throws LockedException, NotReadyException, RobustEstimatorException {
+        return estimateLocked(() -> {
+            intrinsicParametersCovariance = null;
+
+            // cameras are copied before the estimation, which normalizes them
+            final var matrices = IntrinsicCovariancePropagation.areUsable(covariances, cameras.size())
+                    ? copyCameraMatrices() : null;
+
+            final var result = estimation.estimate();
+
+            if (matrices != null) {
+                intrinsicParametersCovariance = subsetCovariance(matrices, innerListener.subsetOf(result));
+            }
+            return result;
+        });
+    }
+
+    /**
      * Computes residual for the equation p2T*daq*p1.
      *
      * @param daq estimated DAQ.
@@ -675,6 +769,53 @@ public abstract class DualAbsoluteQuadricRobustEstimator
                 + q.h() * 2.0 * (e.p14() * e.p12() * r2 - e.p24() * e.p22())
                 + q.i() * 2.0 * (e.p14() * e.p13() * r2 - e.p24() * e.p23()) + q.j() * (e.p14() * e.p14() * r2
                 - e.p24() * e.p24());
+    }
+
+    /**
+     * Copies the matrices of the cameras.
+     *
+     * @return copies of the matrices of the cameras.
+     */
+    private List<Matrix> copyCameraMatrices() {
+        final var result = new ArrayList<Matrix>(cameras.size());
+        for (final var camera : cameras) {
+            result.add(new Matrix(camera.getInternalMatrix()));
+        }
+        return result;
+    }
+
+    /**
+     * Computes the covariance of the intrinsic parameters estimated from a subset of cameras, using the inner
+     * estimator.
+     *
+     * @param matrices matrices of all the cameras as they were when the estimation started.
+     * @param subset   indices of the cameras of the subset.
+     * @return covariance of the intrinsic parameters, or null if it cannot be computed.
+     * @throws com.irurueta.numerical.LockedException if the inner estimator is locked.
+     */
+    private Matrix subsetCovariance(final List<Matrix> matrices, final int[] subset)
+            throws com.irurueta.numerical.LockedException {
+        final var subsetCameras = new ArrayList<PinholeCamera>(subset.length);
+        final var subsetCovariances = new ArrayList<Matrix>(subset.length);
+        try {
+            for (final var index : subset) {
+                subsetCameras.add(new PinholeCamera(matrices.get(index)));
+                subsetCovariances.add(covariances.get(index));
+            }
+
+            daqEstimator.setCameras(subsetCameras);
+            daqEstimator.setCovariances(subsetCovariances);
+            try {
+                daqEstimator.estimate();
+                return daqEstimator.getIntrinsicParametersCovariance();
+            } finally {
+                daqEstimator.setCovariances(null);
+            }
+        } catch (final LockedException e) {
+            throw new com.irurueta.numerical.LockedException(e);
+        } catch (final AlgebraException | NotReadyException | DualAbsoluteQuadricEstimatorException e) {
+            return null;
+        }
     }
 
     /**

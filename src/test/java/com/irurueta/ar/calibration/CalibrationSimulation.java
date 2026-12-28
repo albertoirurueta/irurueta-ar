@@ -54,6 +54,26 @@ class CalibrationSimulation {
     static final double K2 = 0.05;
 
     /**
+     * Seed of the poses of the scene of the acceptance tests.
+     */
+    private static final long ACCEPTANCE_POSE_SEED = 5L;
+
+    /**
+     * Minimum distance between the camera and the centre of the pattern in the scene of the acceptance tests.
+     */
+    private static final double MIN_ACCEPTANCE_DISTANCE = 0.45;
+
+    /**
+     * Maximum distance between the camera and the centre of the pattern in the scene of the acceptance tests.
+     */
+    private static final double MAX_ACCEPTANCE_DISTANCE = 0.65;
+
+    /**
+     * Maximum rotation angle, in degrees, of each axis in the scene of the acceptance tests.
+     */
+    private static final double MAX_ACCEPTANCE_ANGLE_DEGREES = 45.0;
+
+    /**
      * Threshold of the image of absolute conic estimator.
      */
     private static final double IAC_ESTIMATOR_THRESHOLD = 1e-6;
@@ -133,6 +153,61 @@ class CalibrationSimulation {
     }
 
     /**
+     * Creates the simulation of the circles pattern used by the acceptance tests. The poses are the same for every
+     * seed, each view looks at the centre of the pattern from 0.45 to 0.65 away with rotations of up to 45 degrees,
+     * and only the noise depends on the seed.
+     *
+     * @param seed        seed of the noise.
+     * @param numViews    number of views of the pattern.
+     * @param noiseStd    standard deviation of the gaussian noise added to each marker, in pixels.
+     * @param aspectRatio ratio between the vertical and horizontal focal lengths.
+     * @param k1          first radial distortion coefficient.
+     * @param k2          second radial distortion coefficient.
+     * @throws Exception if the simulation cannot be built.
+     */
+    CalibrationSimulation(final long seed, final int numViews, final double noiseStd, final double aspectRatio,
+                          final double k1, final double k2) throws Exception {
+        pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+        final var poseRandom = new Random(ACCEPTANCE_POSE_SEED);
+        final var noiseRandom = new Random(seed);
+        final var intrinsic = new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, aspectRatio * FOCAL_LENGTH,
+                PRINCIPAL_POINT_X, PRINCIPAL_POINT_Y, 0.0);
+        final var distortion = new RadialDistortion(k1, k2);
+        distortion.setIntrinsic(intrinsic);
+
+        final var points3D = new ArrayList<Point3D>();
+        var centreX = 0.0;
+        var centreY = 0.0;
+        final var markers = pattern.getIdealPoints();
+        for (final var marker : markers) {
+            points3D.add(new HomogeneousPoint3D(marker.getInhomX(), marker.getInhomY(), 0.0, 1.0));
+            centreX += marker.getInhomX() / markers.size();
+            centreY += marker.getInhomY() / markers.size();
+        }
+
+        for (var v = 0; v < numViews; v++) {
+            final var rotation = new MatrixRotation3D(randomAcceptanceAngle(poseRandom),
+                    randomAcceptanceAngle(poseRandom), randomAcceptanceAngle(poseRandom));
+            final var distance = MIN_ACCEPTANCE_DISTANCE
+                    + poseRandom.nextDouble() * (MAX_ACCEPTANCE_DISTANCE - MIN_ACCEPTANCE_DISTANCE);
+            // the third row of the rotation is the direction of the optical axis
+            final var axis = rotation.asInhomogeneousMatrix();
+            final var center = new InhomogeneousPoint3D(centreX - distance * axis.getElementAt(2, 0),
+                    centreY - distance * axis.getElementAt(2, 1), -distance * axis.getElementAt(2, 2));
+            final var camera = new PinholeCamera(intrinsic, rotation, center);
+            camera.normalize();
+
+            final var distorted = distortion.distort(camera.project(points3D));
+            final var noisy = new ArrayList<Point2D>();
+            for (final var point : distorted) {
+                noisy.add(new InhomogeneousPoint2D(point.getInhomX() + noiseRandom.nextGaussian() * noiseStd,
+                        point.getInhomY() + noiseRandom.nextGaussian() * noiseStd));
+            }
+            samples.add(new CameraCalibratorSample(noisy));
+        }
+    }
+
+    /**
      * Gets the number of markers (points) of all the views.
      *
      * @return number of markers.
@@ -171,5 +246,15 @@ class CalibrationSimulation {
         calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
         calibrator.setIACEstimatorThreshold(IAC_ESTIMATOR_THRESHOLD);
         return calibrator;
+    }
+
+    /**
+     * Picks a rotation angle of the scene of the acceptance tests.
+     *
+     * @param random random generator of the poses.
+     * @return angle in radians.
+     */
+    private static double randomAcceptanceAngle(final Random random) {
+        return Math.toRadians((2.0 * random.nextDouble() - 1.0) * MAX_ACCEPTANCE_ANGLE_DEGREES);
     }
 }

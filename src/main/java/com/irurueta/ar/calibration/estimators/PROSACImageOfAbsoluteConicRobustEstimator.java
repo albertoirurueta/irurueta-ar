@@ -270,13 +270,13 @@ public class PROSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCo
     @Override
     public ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException, RobustEstimatorException {
         return estimateLocked(() -> {
-            final var innerEstimator = new PROSACRobustEstimator<ImageOfAbsoluteConic>(
-                    new ImageOfAbsoluteConicInnerListener(this, threshold, qualityScores));
+            final var innerListener = new ImageOfAbsoluteConicInnerListener(this, threshold, qualityScores);
+            final var innerEstimator = new PROSACRobustEstimator<ImageOfAbsoluteConic>(innerListener);
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             innerEstimator.setSeed(seed);
-            return innerEstimator.estimate();
+            return estimateAndRefine(innerEstimator, innerListener);
         });
     }
 

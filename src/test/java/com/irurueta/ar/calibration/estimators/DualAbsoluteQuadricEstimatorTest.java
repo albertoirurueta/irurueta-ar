@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.AlgebraException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.statistics.UniformRandomizer;
@@ -24,6 +26,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -62,6 +65,11 @@ class DualAbsoluteQuadricEstimatorTest {
      * Cameras required when skewness and aspect ratio are unknown and singularity is not enforced.
      */
     private static final int REQUIRED_CAMERAS_WITHOUT_CONSTRAINTS = 5;
+
+    /**
+     * Number of elements of a camera matrix.
+     */
+    private static final int CAMERA_ELEMENTS = 12;
 
     /**
      * Listener notified by the estimators under test.
@@ -764,5 +772,38 @@ class DualAbsoluteQuadricEstimatorTest {
 
         // check correctness
         assertFalse(estimator.isReady());
+    }
+
+    /**
+     * Checks {@code getCovariances} when default: returns null.
+     */
+    @Test
+    void getCovariances_whenDefault_returnsNull() {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
+        assertNull(estimator.getCovariances());
+    }
+
+    /**
+     * Checks {@code setCovariances} when valid, including a missing covariance: updates value.
+     */
+    @Test
+    void setCovariances_whenValid_updatesValue() throws AlgebraException, LockedException {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+        final var covariances = Arrays.asList(new Matrix(CAMERA_ELEMENTS, CAMERA_ELEMENTS), null);
+
+        estimator.setCovariances(covariances);
+
+        assertSame(covariances, estimator.getCovariances());
+    }
+
+    /**
+     * Checks {@code getIntrinsicParametersCovariance} when nothing has been estimated: returns null.
+     */
+    @Test
+    void getIntrinsicParametersCovariance_whenNotEstimated_returnsNull() {
+        final var estimator = DualAbsoluteQuadricEstimator.create();
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
     }
 }

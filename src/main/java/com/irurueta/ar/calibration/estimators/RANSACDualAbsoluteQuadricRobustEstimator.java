@@ -139,9 +139,9 @@ public class RANSACDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadri
      */
     @Override
     public DualAbsoluteQuadric estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        return estimateLocked(() -> {
-            final var innerEstimator = new RANSACRobustEstimator<DualAbsoluteQuadric>(
-                    new DualAbsoluteQuadricInnerListener(this, threshold, null));
+        final var innerListener = new DualAbsoluteQuadricInnerListener(this, threshold, null);
+        return estimateWithCovariance(innerListener, () -> {
+            final var innerEstimator = new RANSACRobustEstimator<DualAbsoluteQuadric>(innerListener);
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
