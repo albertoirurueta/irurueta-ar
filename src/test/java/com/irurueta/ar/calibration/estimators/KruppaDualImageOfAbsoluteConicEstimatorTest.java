@@ -15,8 +15,12 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
 import com.irurueta.ar.calibration.DualImageOfAbsoluteConic;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
 import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
@@ -28,8 +32,15 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -95,6 +106,111 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
      * Maximum number of attempts of the estimation tests.
      */
     private static final int TIMES = 1000;
+
+    /**
+     * Seed of a scene where Kruppa's equations are accurately solved with a known aspect ratio.
+     */
+    private static final long KNOWN_ASPECT_RATIO_SCENE_SEED = 10L;
+
+    /**
+     * Seed of a scene where Kruppa's equations are accurately solved with an unknown aspect ratio.
+     */
+    private static final long UNKNOWN_ASPECT_RATIO_SCENE_SEED = 313L;
+
+    /**
+     * Number of estimations used to measure the spread of the focal length.
+     */
+    private static final int SPREAD_TRIALS = 50;
+
+    /**
+     * Standard deviation of the noise of the camera parameters, small enough for the linear propagation to hold.
+     */
+    private static final double NOISE_STANDARD_DEVIATION = 1e-4;
+
+    /**
+     * Step used to differentiate the fundamental matrix respect to the camera parameters.
+     */
+    private static final double DIFFERENCE_STEP = 1e-6;
+
+    /**
+     * Minimum ratio between the predicted and the observed standard deviations.
+     */
+    private static final double MIN_DEVIATION_RATIO = 0.7;
+
+    /**
+     * Maximum ratio between the predicted and the observed standard deviations.
+     */
+    private static final double MAX_DEVIATION_RATIO = 1.4;
+
+    /**
+     * Focal length of the scene used to check covariances.
+     */
+    private static final double SCENE_FOCAL_LENGTH = 50.0;
+
+    /**
+     * Aspect ratio of the scene used to check covariances when it is unknown.
+     */
+    private static final double SCENE_UNKNOWN_ASPECT_RATIO = 1.2;
+
+    /**
+     * Horizontal principal point of the scene used to check covariances.
+     */
+    private static final double SCENE_PRINCIPAL_POINT_X = 3.0;
+
+    /**
+     * Vertical principal point of the scene used to check covariances.
+     */
+    private static final double SCENE_PRINCIPAL_POINT_Y = -2.0;
+
+    /**
+     * Maximum absolute value in degrees of the rotation angles of the scene used to check covariances.
+     */
+    private static final double SCENE_MAX_ANGLE_DEGREES = 30.0;
+
+    /**
+     * Maximum absolute value of the camera center coordinates of the scene used to check covariances.
+     */
+    private static final double SCENE_MAX_CENTER_COORDINATE = 5.0;
+
+    /**
+     * Number of parameters of each camera: 4 intrinsic parameters, 3 rotation angles and 3 center coordinates.
+     */
+    private static final int CAMERA_PARAMETERS = 10;
+
+    /**
+     * Position of the first rotation angle within the parameters of a camera.
+     */
+    private static final int ROTATION_POSITION = 4;
+
+    /**
+     * Position of the first center coordinate within the parameters of a camera.
+     */
+    private static final int CENTER_POSITION = 7;
+
+    /**
+     * Number of elements of a fundamental matrix.
+     */
+    private static final int ELEMENTS = 9;
+
+    /**
+     * Number of intrinsic parameters.
+     */
+    private static final int PARAMETERS = 5;
+
+    /**
+     * Number of rows and columns of a covariance of wrong size.
+     */
+    private static final int WRONG_SIZE = 8;
+
+    /**
+     * Variance of each element of the fundamental matrix, for tests not depending on its value.
+     */
+    private static final double ELEMENT_VARIANCE = 1e-10;
+
+    /**
+     * Relative tolerance to check ties between covariances.
+     */
+    private static final double RELATIVE_ERROR = 1e-9;
 
     /**
      * Listener notified by the estimators under test.
@@ -556,6 +672,153 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
     }
 
     /**
+     * The predicted standard deviation of the focal lengths matches the one observed when the parameters of the
+     * cameras are noisy, and principal point and skewness are fixed.
+     *
+     * @param aspectRatioKnown whether the aspect ratio of the focal lengths is known.
+     * @param sceneSeed        seed used to create the scene.
+     */
+    @ParameterizedTest
+    @CsvSource({"true, " + KNOWN_ASPECT_RATIO_SCENE_SEED, "false, " + UNKNOWN_ASPECT_RATIO_SCENE_SEED})
+    void estimate_whenInputCovariances_returnsCovarianceMatchingSpread(
+            final boolean aspectRatioKnown, final long sceneSeed)
+            throws AlgebraException, InvalidPairOfCamerasException, LockedException, NotReadyException,
+            com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException,
+            KruppaDualImageOfAbsoluteConicEstimatorException, InvalidPinholeCameraIntrinsicParametersException {
+        final var aspectRatio = aspectRatioKnown ? 1.0 : SCENE_UNKNOWN_ASPECT_RATIO;
+        final var scene = createScene(sceneSeed, aspectRatio);
+        final var covariance = fundamentalMatrixCovariance(scene);
+        final var estimator = createSceneEstimator(aspectRatioKnown);
+
+        final var horizontal = new double[SPREAD_TRIALS];
+        final var vertical = new double[SPREAD_TRIALS];
+        var predictedHorizontal = 0.0;
+        var predictedVertical = 0.0;
+        for (var seed = 0; seed < SPREAD_TRIALS; seed++) {
+            final var random = new Random(seed);
+            final var noisy = scene.clone();
+            for (var i = 0; i < noisy.length; i++) {
+                noisy[i] += NOISE_STANDARD_DEVIATION * random.nextGaussian();
+            }
+            estimator.setFundamentalMatrix(new FundamentalMatrix(fundamentalMatrixElements(noisy)));
+            estimator.setCovariances(List.of(covariance));
+
+            final var intrinsic = estimator.estimate().getIntrinsicParameters();
+            final var result = estimator.getIntrinsicParametersCovariance();
+
+            assertNotNull(result);
+            assertLayout(result, aspectRatioKnown);
+            horizontal[seed] = intrinsic.getHorizontalFocalLength();
+            vertical[seed] = intrinsic.getVerticalFocalLength();
+            predictedHorizontal += Math.sqrt(result.getElementAt(0, 0)) / SPREAD_TRIALS;
+            predictedVertical += Math.sqrt(result.getElementAt(1, 1)) / SPREAD_TRIALS;
+        }
+
+        final var horizontalRatio = predictedHorizontal / standardDeviation(horizontal);
+        final var verticalRatio = predictedVertical / standardDeviation(vertical);
+        assertTrue(horizontalRatio >= MIN_DEVIATION_RATIO && horizontalRatio <= MAX_DEVIATION_RATIO,
+                () -> "horizontal ratio: " + horizontalRatio);
+        assertTrue(verticalRatio >= MIN_DEVIATION_RATIO && verticalRatio <= MAX_DEVIATION_RATIO,
+                () -> "vertical ratio: " + verticalRatio);
+    }
+
+    /**
+     * Without a covariance of the fundamental matrix, either because none is given or because it is unknown, no
+     * covariance of the intrinsic parameters is computed.
+     */
+    @Test
+    void estimate_whenNoInputCovariances_returnsNoCovariance() throws AlgebraException,
+            InvalidPairOfCamerasException, LockedException, NotReadyException,
+            com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException,
+            KruppaDualImageOfAbsoluteConicEstimatorException {
+        final var estimator = createSceneEstimator(true);
+        estimator.setFundamentalMatrix(new FundamentalMatrix(
+                fundamentalMatrixElements(createScene(KNOWN_ASPECT_RATIO_SCENE_SEED, 1.0))));
+
+        estimator.estimate();
+
+        assertNull(estimator.getCovariances());
+        assertNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setCovariances(Collections.singletonList(null));
+        estimator.estimate();
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Providing a covariance neither changes the estimated DIAC nor modifies the fundamental matrix.
+     */
+    @Test
+    void estimate_whenInputCovariances_keepsEstimateAndFundamentalMatrix() throws AlgebraException,
+            InvalidPairOfCamerasException, LockedException, NotReadyException,
+            com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException,
+            KruppaDualImageOfAbsoluteConicEstimatorException {
+        final var elements = fundamentalMatrixElements(createScene(KNOWN_ASPECT_RATIO_SCENE_SEED, 1.0));
+        elements.multiplyByScalar(SCENE_FOCAL_LENGTH);
+        final var fundamentalMatrix = new FundamentalMatrix(elements);
+        final var estimator = createSceneEstimator(true);
+        estimator.setFundamentalMatrix(fundamentalMatrix);
+        final var expected = estimator.estimate().asMatrix();
+
+        estimator.setCovariances(List.of(isotropicCovariance()));
+        final var result = estimator.estimate().asMatrix();
+
+        assertNotNull(estimator.getIntrinsicParametersCovariance());
+        assertTrue(result.equals(expected, 0.0));
+        assertTrue(fundamentalMatrix.getInternalMatrix().equals(elements, 0.0));
+    }
+
+    /**
+     * A failed estimation discards the covariance of the previous one.
+     */
+    @Test
+    void estimate_whenEstimationFails_clearsCovariance() throws AlgebraException, InvalidPairOfCamerasException,
+            LockedException, NotReadyException, com.irurueta.geometry.NotAvailableException,
+            InvalidFundamentalMatrixException, KruppaDualImageOfAbsoluteConicEstimatorException {
+        final var estimator = createSceneEstimator(true);
+        estimator.setFundamentalMatrix(new FundamentalMatrix(
+                fundamentalMatrixElements(createScene(KNOWN_ASPECT_RATIO_SCENE_SEED, 1.0))));
+        estimator.setCovariances(List.of(isotropicCovariance()));
+        estimator.estimate();
+        assertNotNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setFundamentalMatrix(new FundamentalMatrix());
+
+        assertThrows(KruppaDualImageOfAbsoluteConicEstimatorException.class, estimator::estimate);
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * A 9 x 9 covariance can be set.
+     */
+    @Test
+    void setCovariances_whenValid_updatesValue() throws AlgebraException, LockedException {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+        final var covariances = List.of(isotropicCovariance());
+
+        estimator.setCovariances(covariances);
+
+        assertSame(covariances, estimator.getCovariances());
+    }
+
+    /**
+     * A covariance which is not 9 x 9, or a list not containing exactly one element, is rejected.
+     */
+    @Test
+    void setCovariances_whenWrongSize_throwsIllegalArgumentException() throws AlgebraException {
+        final var estimator = new KruppaDualImageOfAbsoluteConicEstimator();
+        final var wrong = List.of(new Matrix(WRONG_SIZE, WRONG_SIZE));
+        final var two = Arrays.asList(isotropicCovariance(), isotropicCovariance());
+        final var empty = List.<Matrix>of();
+
+        assertThrows(IllegalArgumentException.class, () -> estimator.setCovariances(wrong));
+        assertThrows(IllegalArgumentException.class, () -> estimator.setCovariances(two));
+        assertThrows(IllegalArgumentException.class, () -> estimator.setCovariances(empty));
+        assertNull(estimator.getCovariances());
+    }
+
+    /**
      * Asserts that the estimator is locked while it is notifying its listener.
      * 
      * @param estimator estimator being checked.
@@ -569,7 +832,152 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
         assertThrows(LockedException.class, () -> estimator.setFocalDistanceAspectRatio(1.0));
         assertThrows(LockedException.class, () -> estimator.setListener(null));
         assertThrows(LockedException.class, () -> estimator.setFundamentalMatrix(null));
+        assertThrows(LockedException.class, () -> estimator.setCovariances(null));
         assertThrows(LockedException.class, estimator::estimate);
         assertThrows(LockedException.class, () -> estimator.estimate(null));
+    }
+
+    /**
+     * Creates the parameters of a pair of cameras sharing their intrinsic parameters.
+     *
+     * @param seed        seed of the poses of the cameras.
+     * @param aspectRatio ratio between vertical and horizontal focal lengths.
+     * @return the parameters of the left camera followed by the ones of the right camera.
+     */
+    private static double[] createScene(final long seed, final double aspectRatio) {
+        final var random = new Random(seed);
+        final var result = new double[2 * CAMERA_PARAMETERS];
+        for (var offset = 0; offset < result.length; offset += CAMERA_PARAMETERS) {
+            result[offset] = SCENE_FOCAL_LENGTH;
+            result[offset + 1] = aspectRatio * SCENE_FOCAL_LENGTH;
+            result[offset + 2] = SCENE_PRINCIPAL_POINT_X;
+            result[offset + 3] = SCENE_PRINCIPAL_POINT_Y;
+            for (var i = ROTATION_POSITION; i < CENTER_POSITION; i++) {
+                result[offset + i] = Math.toRadians(SCENE_MAX_ANGLE_DEGREES * (2.0 * random.nextDouble() - 1.0));
+            }
+            for (var i = CENTER_POSITION; i < CAMERA_PARAMETERS; i++) {
+                result[offset + i] = SCENE_MAX_CENTER_COORDINATE * (2.0 * random.nextDouble() - 1.0);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Creates one of the cameras of a scene.
+     *
+     * @param scene  parameters of the cameras.
+     * @param offset position of the first parameter of the camera.
+     * @return the camera.
+     */
+    private static PinholeCamera createCamera(final double[] scene, final int offset) {
+        final var intrinsic = new PinholeCameraIntrinsicParameters(scene[offset], scene[offset + 1],
+                scene[offset + 2], scene[offset + 3], 0.0);
+        final var rotation = new Quaternion(scene[offset + ROTATION_POSITION], scene[offset + ROTATION_POSITION + 1],
+                scene[offset + ROTATION_POSITION + 2]);
+        final var center = new InhomogeneousPoint3D(scene[offset + CENTER_POSITION],
+                scene[offset + CENTER_POSITION + 1], scene[offset + CENTER_POSITION + 2]);
+        return new PinholeCamera(intrinsic, rotation, center);
+    }
+
+    /**
+     * Computes the unit norm fundamental matrix of the cameras of a scene.
+     *
+     * @param scene parameters of the cameras.
+     * @return the internal matrix of the fundamental matrix.
+     */
+    private static Matrix fundamentalMatrixElements(final double[] scene) throws AlgebraException,
+            InvalidPairOfCamerasException, com.irurueta.geometry.NotAvailableException {
+        final var result = new FundamentalMatrix(createCamera(scene, 0), createCamera(scene, CAMERA_PARAMETERS))
+                .getInternalMatrix();
+        result.multiplyByScalar(1.0 / Utils.normF(result));
+        return result;
+    }
+
+    /**
+     * Computes numerically the covariance of the elements, in row order, of the fundamental matrix of a scene whose
+     * camera parameters are noisy.
+     *
+     * @param scene parameters of the cameras.
+     * @return a 9 x 9 matrix.
+     */
+    private static Matrix fundamentalMatrixCovariance(final double[] scene) throws AlgebraException,
+            InvalidPairOfCamerasException, com.irurueta.geometry.NotAvailableException {
+        final var jacobian = new Matrix(ELEMENTS, scene.length);
+        for (var column = 0; column < scene.length; column++) {
+            final var forward = scene.clone();
+            forward[column] += DIFFERENCE_STEP;
+            final var backward = scene.clone();
+            backward[column] -= DIFFERENCE_STEP;
+            final var next = fundamentalMatrixElements(forward).toArray(false);
+            final var previous = fundamentalMatrixElements(backward).toArray(false);
+            for (var row = 0; row < ELEMENTS; row++) {
+                jacobian.setElementAt(row, column, (next[row] - previous[row]) / (2.0 * DIFFERENCE_STEP));
+            }
+        }
+
+        final var result = jacobian.multiplyAndReturnNew(jacobian.transposeAndReturnNew());
+        result.multiplyByScalar(NOISE_STANDARD_DEVIATION * NOISE_STANDARD_DEVIATION);
+        return result;
+    }
+
+    /**
+     * Creates a covariance of independent elements of equal variance.
+     *
+     * @return a 9 x 9 matrix.
+     */
+    private static Matrix isotropicCovariance() throws AlgebraException {
+        final var result = Matrix.identity(ELEMENTS, ELEMENTS);
+        result.multiplyByScalar(ELEMENT_VARIANCE);
+        return result;
+    }
+
+    /**
+     * Creates an estimator for the scene used to check covariances.
+     *
+     * @param aspectRatioKnown true if the aspect ratio, equal to one, is known.
+     * @return the estimator.
+     */
+    private static KruppaDualImageOfAbsoluteConicEstimator createSceneEstimator(final boolean aspectRatioKnown)
+            throws LockedException {
+        final var result = new KruppaDualImageOfAbsoluteConicEstimator();
+        result.setPrincipalPointX(SCENE_PRINCIPAL_POINT_X);
+        result.setPrincipalPointY(SCENE_PRINCIPAL_POINT_Y);
+        result.setFocalDistanceAspectRatioKnown(aspectRatioKnown);
+        return result;
+    }
+
+    /**
+     * Asserts that principal point and skewness have zero covariance, and that focal lengths are tied when the
+     * aspect ratio (equal to one) is known.
+     *
+     * @param covariance       covariance of the intrinsic parameters.
+     * @param aspectRatioKnown true if the aspect ratio is known.
+     */
+    private static void assertLayout(final Matrix covariance, final boolean aspectRatioKnown) {
+        assertEquals(PARAMETERS, covariance.getRows());
+        assertEquals(PARAMETERS, covariance.getColumns());
+        for (var i = 2; i < PARAMETERS; i++) {
+            for (var j = 0; j < PARAMETERS; j++) {
+                assertEquals(0.0, covariance.getElementAt(i, j), 0.0);
+                assertEquals(0.0, covariance.getElementAt(j, i), 0.0);
+            }
+        }
+        if (aspectRatioKnown) {
+            final var variance = covariance.getElementAt(0, 0);
+            assertEquals(variance, covariance.getElementAt(1, 1), RELATIVE_ERROR * variance);
+            assertEquals(variance, covariance.getElementAt(0, 1), RELATIVE_ERROR * variance);
+        }
+    }
+
+    /**
+     * Computes the sample standard deviation of some values.
+     *
+     * @param values values.
+     * @return their standard deviation.
+     */
+    private static double standardDeviation(final double[] values) {
+        final var mean = Arrays.stream(values).average().orElseThrow();
+        final var sum = Arrays.stream(values).map(value -> (value - mean) * (value - mean)).sum();
+        return Math.sqrt(sum / (values.length - 1));
     }
 }

@@ -18,9 +18,12 @@ package com.irurueta.ar.calibration.estimators;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.CholeskyDecomposer;
 import com.irurueta.algebra.Complex;
+import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.algebra.Utils;
 import com.irurueta.ar.calibration.DualImageOfAbsoluteConic;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
 import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.estimators.LockedException;
@@ -28,6 +31,7 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.NumericalException;
 import com.irurueta.numerical.polynomials.Polynomial;
 
+import java.util.List;
 import java.util.function.DoubleUnaryOperator;
 
 /**
@@ -39,6 +43,10 @@ import java.util.function.DoubleUnaryOperator;
  * Hence, this class can be used for auto-calibration purposes.
  * Notice that the {@link DualAbsoluteQuadricEstimator} is a more robust method of
  * auto-calibration.
+ * <p>
+ * When the covariance of the elements of the fundamental matrix is provided, the covariance of the estimated
+ * intrinsic parameters is computed too.
+ * <p>
  * This class is based on:
  * S.D. Hippisley-Cox &amp; J.Porrill. Auto-calibration - Kruppa's equations and the
  * intrinsic parameters of a camera. AI Vision Research Unit. University of
@@ -64,6 +72,12 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
     private static final int POLY_DEGREE_UNKNOWN_ASPECT_RATIO = 4;
 
     /**
+     * Number of rows and columns of the covariance of the elements of the fundamental matrix.
+     */
+    private static final int FUNDAMENTAL_MATRIX_COVARIANCE_SIZE =
+            FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS * FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS;
+
+    /**
      * Known horizontal principal point coordinate.
      */
     private double principalPointX;
@@ -83,6 +97,16 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * Fundamental matrix to estimate DIAC from.
      */
     private FundamentalMatrix fundamentalMatrix;
+
+    /**
+     * Covariance of the elements of the fundamental matrix, as a list of one matrix, or null if not provided.
+     */
+    private List<Matrix> covariances;
+
+    /**
+     * Covariance of the intrinsic parameters of the last estimation, or null if not available.
+     */
+    private Matrix intrinsicParametersCovariance;
 
     /**
      * Constructor.
@@ -223,6 +247,58 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
     }
 
     /**
+     * Gets the covariance of the elements of the fundamental matrix.
+     *
+     * @return a list containing one 9 x 9 covariance, or null if not provided.
+     */
+    public List<Matrix> getCovariances() {
+        return covariances;
+    }
+
+    /**
+     * Sets the covariance of the elements of the fundamental matrix, which is used to compute the covariance of the
+     * estimated intrinsic parameters.
+     * <p>
+     * The rows and columns of the covariance follow the row order of the 3 x 3 internal matrix (m11, m12, m13, m21,
+     * ...), with the elements as they are when the estimation starts.
+     * <p>
+     * Notice that the covariance returned by
+     * {@link com.irurueta.ar.epipolar.refiners.FundamentalMatrixRefiner#getCovariance()} follows the column order of
+     * the matrix (the order of its internal buffer: m11, m21, m31, m12, ...), so its rows and columns must be
+     * reordered before being provided here.
+     *
+     * @param covariances a list containing one 9 x 9 covariance (which can be null if unknown), or null if not
+     *                    available.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if the list does not contain exactly one element, or if that element is not a
+     *                                  9 x 9 matrix.
+     */
+    public void setCovariances(final List<Matrix> covariances) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        if (covariances != null && covariances.size() != 1) {
+            throw new IllegalArgumentException("covariances must contain exactly one element");
+        }
+        IntrinsicCovariancePropagation.checkCovariances(covariances, FUNDAMENTAL_MATRIX_COVARIANCE_SIZE);
+        this.covariances = covariances;
+    }
+
+    /**
+     * Gets the covariance of the intrinsic parameters obtained in the last estimation, respect to the horizontal
+     * focal length, the vertical focal length, the horizontal principal point, the vertical principal point and the
+     * skewness, in that order.
+     * Since principal point and skewness are fixed, their rows and columns are zero. When the aspect ratio is known,
+     * the vertical focal length is tied to the horizontal one.
+     *
+     * @return a 5 x 5 matrix, or null if no covariance of the fundamental matrix was provided, if it could not be
+     * computed or if no estimation has succeeded.
+     */
+    public Matrix getIntrinsicParametersCovariance() {
+        return intrinsicParametersCovariance;
+    }
+
+    /**
      * Returns value indicating whether required data has been provided so that
      * DIAC estimation can start.
      * If true, estimator is ready to compute the DIAC, otherwise more data
@@ -276,16 +352,20 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
 
         try {
             locked = true;
+            intrinsicParametersCovariance = null;
 
             if (listener != null) {
                 listener.onEstimateStart(this);
             }
 
-            if (focalDistanceAspectRatioKnown) {
-                estimateKnownAspectRatio(result);
-            } else {
-                estimateUnknownAspectRatio(result);
+            final var matrix = copyFundamentalMatrix();
+            // elements as given, which are the ones the covariance refers to
+            final var elements = matrix.toArray(false);
+            if (!fundamentalMatrix.isNormalized()) {
+                normalize(matrix);
             }
+            estimate(matrix, result);
+            intrinsicParametersCovariance = propagateCovariance(elements);
 
             if (listener != null) {
                 listener.onEstimateEnd(this);
@@ -296,21 +376,104 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
     }
 
     /**
-     * Builds the coefficients of Kruppa's equations from the SVD decomposition of the fundamental matrix.
+     * Estimates the DIAC from a matrix.
      *
-     * @return coefficients of Kruppa's equations.
-     * @throws AlgebraException      if SVD decomposition fails.
-     * @throws NotReadyException     if fundamental matrix is not ready.
-     * @throws NotAvailableException if fundamental matrix is not available.
+     * @param matrix normalised 3 x 3 matrix relating both views. It does not need to have rank 2.
+     * @param result instance where estimated DIAC will be stored.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if an error occurs during estimation.
      */
-    private KruppaCoefficients buildCoefficients() throws AlgebraException, NotReadyException,
-            NotAvailableException {
+    private void estimate(final Matrix matrix, final DualImageOfAbsoluteConic result)
+            throws KruppaDualImageOfAbsoluteConicEstimatorException {
+        if (focalDistanceAspectRatioKnown) {
+            estimateKnownAspectRatio(matrix, result);
+        } else {
+            estimateUnknownAspectRatio(matrix, result);
+        }
+    }
+
+    /**
+     * Copies the internal matrix of the fundamental matrix, so that the latter is not modified.
+     *
+     * @return a copy of the internal matrix.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if the fundamental matrix has no internal matrix.
+     */
+    private Matrix copyFundamentalMatrix() throws KruppaDualImageOfAbsoluteConicEstimatorException {
+        try {
+            return fundamentalMatrix.getInternalMatrix();
+        } catch (final NotAvailableException ex) {
+            throw new KruppaDualImageOfAbsoluteConicEstimatorException(ex);
+        }
+    }
+
+    /**
+     * Scales a matrix to have unit Frobenius norm.
+     *
+     * @param matrix matrix to be normalised, which is modified.
+     */
+    private static void normalize(final Matrix matrix) {
+        matrix.multiplyByScalar(1.0 / Utils.normF(matrix));
+    }
+
+    /**
+     * Computes the covariance of the intrinsic parameters from the covariance of the fundamental matrix, to first
+     * order.
+     *
+     * @param elements elements of the fundamental matrix in row order, as given to the estimation.
+     * @return a 5 x 5 matrix, or null if no covariance was provided or it cannot be computed.
+     */
+    private Matrix propagateCovariance(final double[] elements) {
+        if (!IntrinsicCovariancePropagation.areUsable(covariances, 1)) {
+            return null;
+        }
+
+        final var layout = new IntrinsicCovariancePropagation.Layout(focalDistanceAspectRatioKnown,
+                focalDistanceAspectRatio, true, true);
+        return IntrinsicCovariancePropagation.propagate(List.of(elements), covariances,
+                this::intrinsicParameters, layout);
+    }
+
+    /**
+     * Computes the intrinsic parameters obtained from the elements of a fundamental matrix.
+     *
+     * @param inputs a list containing the elements of a 3 x 3 matrix in row order, which are not modified.
+     * @return horizontal focal length, vertical focal length, horizontal principal point, vertical principal point
+     * and skewness.
+     * @throws AlgebraException                                 if the matrix cannot be created.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if the DIAC cannot be estimated.
+     * @throws InvalidPinholeCameraIntrinsicParametersException if the DIAC has no intrinsic parameters.
+     */
+    private double[] intrinsicParameters(final List<double[]> inputs) throws AlgebraException,
+            KruppaDualImageOfAbsoluteConicEstimatorException, InvalidPinholeCameraIntrinsicParametersException {
+        final var matrix = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,
+                FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
+        matrix.fromArray(inputs.getFirst(), false);
+        normalize(matrix);
+
+        final var diac = new DualImageOfAbsoluteConic(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        estimate(matrix, diac);
+
+        final var intrinsic = diac.getIntrinsicParameters();
+        return new double[]{
+                intrinsic.getHorizontalFocalLength(), intrinsic.getVerticalFocalLength(),
+                intrinsic.getHorizontalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),
+                intrinsic.getSkewness()
+        };
+    }
+
+    /**
+     * Builds the coefficients of Kruppa's equations from the SVD decomposition of a fundamental matrix. Only the two
+     * largest singular values and their vectors are used.
+     *
+     * @param matrix 3 x 3 matrix to be decomposed.
+     * @return coefficients of Kruppa's equations.
+     * @throws AlgebraException if SVD decomposition fails.
+     */
+    private KruppaCoefficients buildCoefficients(final Matrix matrix) throws AlgebraException {
         final var x0 = principalPointX;
         final var y0 = principalPointY;
 
         // SVD decompose fundamental matrix
-        fundamentalMatrix.normalize();
-        final var decomposer = new SingularValueDecomposer(fundamentalMatrix.getInternalMatrix());
+        final var decomposer = new SingularValueDecomposer(matrix);
         decomposer.decompose();
 
         final var sigmas = decomposer.getSingularValues();
@@ -466,6 +629,7 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
     /**
      * Estimates the DIAC assuming unknown aspect ratio.
      *
+     * @param matrix 3 x 3 matrix to be decomposed.
      * @param result instance where estimated DIAC will be stored.
      * @throws KruppaDualImageOfAbsoluteConicEstimatorException if an error
      *                                                          occurs during estimation, usually because
@@ -473,10 +637,10 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      *                                                          degenerate camera movements, or because of
      *                                                          numerical instabilities.
      */
-    private void estimateUnknownAspectRatio(final DualImageOfAbsoluteConic result)
+    private void estimateUnknownAspectRatio(final Matrix matrix, final DualImageOfAbsoluteConic result)
             throws KruppaDualImageOfAbsoluteConicEstimatorException {
         try {
-            final var c = buildCoefficients();
+            final var c = buildCoefficients(matrix);
 
 
             final var tmp = (c.polyP * c.polyJ + c.polyA * c.polyM) / (c.polyG * c.polyM - c.polyP * c.polyD);
@@ -717,6 +881,7 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
     /**
      * Estimates the DIAC assuming known aspect ratio.
      *
+     * @param matrix 3 x 3 matrix to be decomposed.
      * @param result instance where estimated DIAC will be stored.
      * @throws KruppaDualImageOfAbsoluteConicEstimatorException if an error
      *                                                          occurs during estimation, usually because
@@ -724,10 +889,10 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      *                                                          degenerate camera movements, or because of
      *                                                          numerical instabilities.
      */
-    private void estimateKnownAspectRatio(final DualImageOfAbsoluteConic result)
+    private void estimateKnownAspectRatio(final Matrix matrix, final DualImageOfAbsoluteConic result)
             throws KruppaDualImageOfAbsoluteConicEstimatorException {
         try {
-            final var c = buildCoefficients();
+            final var c = buildCoefficients(matrix);
 
             // try to solve any of Kruppa's equations
             final var roots = knownAspectRatioRoots(c.polyA, c.polyB, c.polyC, c.polyD, c.polyE, c.polyF, c.polyG,

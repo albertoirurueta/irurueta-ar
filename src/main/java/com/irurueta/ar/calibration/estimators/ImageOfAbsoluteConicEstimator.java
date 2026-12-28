@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.calibration.ImageOfAbsoluteConic;
 import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.LockedException;
@@ -63,6 +64,11 @@ public abstract class ImageOfAbsoluteConicEstimator extends IntrinsicConstraints
     protected static final int MIN_REQUIRED_EQUATIONS = 5;
 
     /**
+     * Number of rows and columns of the covariance of the elements of a homography.
+     */
+    private static final int HOMOGRAPHY_COVARIANCE_SIZE = 9;
+
+    /**
      * Listener to be notified of events such as when estimation starts, ends or
      * estimation progress changes.
      */
@@ -74,6 +80,16 @@ public abstract class ImageOfAbsoluteConicEstimator extends IntrinsicConstraints
      * intrinsic parameters.
      */
     protected List<Transformation2D> homographies;
+
+    /**
+     * Covariances of the elements of the homographies.
+     */
+    private List<Matrix> covariances;
+
+    /**
+     * Covariance of the intrinsic parameters of the last estimation, or null if it could not be computed.
+     */
+    private Matrix intrinsicParametersCovariance;
 
     /**
      * Constructor.
@@ -172,6 +188,55 @@ public abstract class ImageOfAbsoluteConicEstimator extends IntrinsicConstraints
             throw new LockedException();
         }
         internalSetHomographies(homographies);
+    }
+
+    /**
+     * Gets the covariances of the elements of the homographies.
+     *
+     * @return covariances of the homographies, or null if not provided.
+     */
+    public List<Matrix> getCovariances() {
+        return covariances;
+    }
+
+    /**
+     * Sets the covariances of the elements of the homographies, which are used to compute the covariance of the
+     * estimated intrinsic parameters.
+     * <p>
+     * The list is parallel to the list of homographies. Each covariance is a 9 x 9 matrix referred to the elements
+     * of the 3 x 3 matrix of its homography, and the rows and columns of the covariance follow the row order of that
+     * matrix (m11, m12, m13, m21, ...). Elements are taken as they are when the estimation starts (hence, in the
+     * same scale). The homographies are considered to be independent from each other.
+     * <p>
+     * If the list is null, has a length different to the one of the homographies or contains null elements, no
+     * covariance of the intrinsic parameters is computed. The estimated IAC does not depend on the covariances.
+     *
+     * @param covariances covariances of the homographies, or null.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if a non-null covariance is not 9 x 9.
+     */
+    public void setCovariances(final List<Matrix> covariances) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        IntrinsicCovariancePropagation.checkCovariances(covariances, HOMOGRAPHY_COVARIANCE_SIZE);
+        this.covariances = covariances;
+    }
+
+    /**
+     * Gets the covariance of the intrinsic parameters obtained from the IAC of the last estimation, propagated to
+     * first order from the covariances of the homographies.
+     * <p>
+     * It is a 5 x 5 matrix referred to the horizontal focal length, the vertical focal length, the horizontal
+     * principal point, the vertical principal point and the skewness, in that order. Parameters fixed by the
+     * constraints have zero covariance and, when the aspect ratio is known (and skewness is zero), the vertical focal
+     * length varies as the aspect ratio times the horizontal one.
+     *
+     * @return covariance of the intrinsic parameters, or null if no estimation has been made, the covariances of the
+     * homographies are not enough or it could not be computed.
+     */
+    public Matrix getIntrinsicParametersCovariance() {
+        return intrinsicParametersCovariance;
     }
 
     /**
@@ -389,5 +454,14 @@ public abstract class ImageOfAbsoluteConicEstimator extends IntrinsicConstraints
             throw new IllegalArgumentException();
         }
         this.homographies = newHomographies;
+    }
+
+    /**
+     * Sets the covariance of the intrinsic parameters of the current estimation.
+     *
+     * @param covariance covariance of the intrinsic parameters, or null.
+     */
+    final void setIntrinsicParametersCovariance(final Matrix covariance) {
+        intrinsicParametersCovariance = covariance;
     }
 }

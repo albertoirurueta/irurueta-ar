@@ -192,6 +192,11 @@ class PROMedSDualAbsoluteQuadricRobustEstimatorTest {
     private static final int MIN_CAMERAS_WITHOUT_CONSTRAINTS = 5;
 
     /**
+     * Seed of the estimator in the covariance tests.
+     */
+    private static final long COVARIANCE_SEED = 1L;
+
+    /**
      * Listener notified by the estimators under test.
      */
     @Mock
@@ -1442,6 +1447,51 @@ class PROMedSDualAbsoluteQuadricRobustEstimatorTest {
             return null;
         }).when(listener).onEstimateProgressChange(any(), anyFloat());
         return iterations;
+    }
+
+    /**
+     * Checks {@code estimate} when input covariances: returns the covariance of the solution of the winning subset,
+     * without changing the estimation.
+     */
+    @Test
+    void estimate_whenInputCovariances_returnsCovarianceOfWinningSubset() throws Exception {
+        QuadricCovarianceSimulation.assertCovarianceOfWinningSubset(
+                PROMedSDualAbsoluteQuadricRobustEstimatorTest::covarianceEstimator,
+                PROMedSDualAbsoluteQuadricRobustEstimatorTest::referenceEstimator);
+    }
+
+    /**
+     * Creates a robust estimator with a fixed seed and rank 3 not enforced.
+     *
+     * @param cameras cameras of the estimator.
+     * @return configured estimator.
+     */
+    private static DualAbsoluteQuadricRobustEstimator covarianceEstimator(final List<PinholeCamera> cameras) {
+        final var estimator = new PROMedSDualAbsoluteQuadricRobustEstimator(cameras,
+                new double[cameras.size()]);
+        try {
+            estimator.setSingularityEnforced(false);
+            estimator.setSeed(COVARIANCE_SEED);
+        } catch (final LockedException e) {
+            throw new IllegalStateException(e);
+        }
+        return estimator;
+    }
+
+    /**
+     * Creates a non robust estimator configured as the robust ones.
+     *
+     * @param cameras cameras of the estimator.
+     * @return configured estimator.
+     */
+    private static DualAbsoluteQuadricEstimator referenceEstimator(final List<PinholeCamera> cameras) {
+        final var estimator = new LMSEDualAbsoluteQuadricEstimator(cameras);
+        try {
+            estimator.setSingularityEnforced(false);
+        } catch (final LockedException e) {
+            throw new IllegalStateException(e);
+        }
+        return estimator;
     }
 
     /**

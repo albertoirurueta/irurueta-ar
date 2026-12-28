@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
@@ -38,6 +39,16 @@ class DualAbsoluteQuadricRobustEstimatorTest {
      * Aspect ratio set by tests.
      */
     private static final double NEW_ASPECT_RATIO = 0.5;
+
+    /**
+     * Number of elements of a camera matrix.
+     */
+    private static final int CAMERA_ELEMENTS = 12;
+
+    /**
+     * Size of a covariance that is rejected.
+     */
+    private static final int WRONG_SIZE = 8;
 
     /**
      * Determinant threshold set by tests.
@@ -1284,5 +1295,40 @@ class DualAbsoluteQuadricRobustEstimatorTest {
 
         // check correctness
         assertFalse(estimator.isReady());
+    }
+
+    /**
+     * Checks {@code getCovariances} when default: returns null, as the covariance of the intrinsic parameters.
+     */
+    @Test
+    void getCovariances_whenDefault_returnsNull() {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+
+        assertNull(estimator.getCovariances());
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Checks {@code setCovariances} when valid: updates covariances.
+     */
+    @Test
+    void setCovariances_whenValid_updatesCovariances() throws Exception {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+        final var covariances = Collections.singletonList(Matrix.identity(CAMERA_ELEMENTS, CAMERA_ELEMENTS));
+
+        estimator.setCovariances(covariances);
+
+        assertSame(covariances, estimator.getCovariances());
+    }
+
+    /**
+     * Checks {@code setCovariances} when wrong size: throws illegal argument exception.
+     */
+    @Test
+    void setCovariances_whenWrongSize_throwsIllegalArgumentException() throws Exception {
+        final var estimator = DualAbsoluteQuadricRobustEstimator.create();
+        final var covariances = Collections.singletonList(Matrix.identity(WRONG_SIZE, WRONG_SIZE));
+
+        assertThrows(IllegalArgumentException.class, () -> estimator.setCovariances(covariances));
     }
 }

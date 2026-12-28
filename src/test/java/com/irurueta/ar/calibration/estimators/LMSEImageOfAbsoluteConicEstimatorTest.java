@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.calibration.ImageOfAbsoluteConic;
 import com.irurueta.ar.calibration.Pattern2D;
 import com.irurueta.ar.calibration.Pattern2DType;
@@ -27,11 +29,15 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -117,6 +123,54 @@ class LMSEImageOfAbsoluteConicEstimatorTest {
 
     /** Minimum ratio of successful trials without LMSE and principal point at origin. */
     private static final double MIN_SUCCEEDED_RATIO_PRINCIPAL_POINT_NO_LMSE = 0.5;
+
+    /** Number of views used to check the covariance of the intrinsic parameters. */
+    private static final int COVARIANCE_VIEWS = 6;
+
+    /** Number of rows and columns of the covariance of a homography. */
+    private static final int HOMOGRAPHY_COVARIANCE_SIZE = 9;
+
+    /** Rows and columns of a covariance having a wrong size. */
+    private static final int WRONG_COVARIANCE_SIZE = 8;
+
+    /** Number of intrinsic parameters. */
+    private static final int INTRINSIC_PARAMETERS = 5;
+
+    /** Horizontal focal length of the camera used to check covariances. */
+    private static final double COVARIANCE_FOCAL_LENGTH = 5.0;
+
+    /** Aspect ratio of the camera used to check covariances. */
+    private static final double COVARIANCE_ASPECT_RATIO = 1.2;
+
+    /** Standard deviation of the noise added to each element of the normalized homographies. */
+    private static final double HOMOGRAPHY_NOISE = 1e-4;
+
+    /** Maximum tilt of the views, in degrees. */
+    private static final double TILT_DEGREES = 35.0;
+
+    /** Maximum turn of the views around the optical axis, in degrees. */
+    private static final double TURN_DEGREES = 60.0;
+
+    /** Maximum lateral displacement of the pattern. */
+    private static final double LATERAL_DISPLACEMENT = 0.5;
+
+    /** Distance to the pattern. */
+    private static final double PATTERN_DISTANCE = 4.0;
+
+    /** Seed of the views of the scene. */
+    private static final long SCENE_SEED = 1234L;
+
+    /** Number of estimations with different noise used to measure the spread. */
+    private static final int REPETITIONS = 50;
+
+    /** Minimum ratio between the predicted and the observed standard deviation. */
+    private static final double MIN_DEVIATION_RATIO = 0.7;
+
+    /** Maximum ratio between the predicted and the observed standard deviation. */
+    private static final double MAX_DEVIATION_RATIO = 1.4;
+
+    /** Relative error of the tied elements of a covariance. */
+    private static final double TIED_RELATIVE_ERROR = 1e-9;
 
     /** Listener notified by the estimators under test. */
     @Mock
@@ -3468,6 +3522,168 @@ class LMSEImageOfAbsoluteConicEstimatorTest {
     }
 
     /**
+     * Checks that the predicted standard deviation of both focal lengths matches the one observed when noise is added
+     * to the homographies.
+     */
+    @Test
+    void estimate_whenInputCovariances_returnsCovarianceMatchingSpread() throws Exception {
+        final var exact = createCovarianceHomographies();
+        final var covariances = createCovariances(exact.size());
+
+        final var focalLengths = new double[2][REPETITIONS];
+        final var variances = new double[2];
+        for (var seed = 0; seed < REPETITIONS; seed++) {
+            final var estimator = createCovarianceEstimator(addNoise(exact, new Random(seed)));
+            estimator.setZeroSkewness(false);
+            estimator.setPrincipalPointAtOrigin(false);
+            estimator.setCovariances(covariances);
+
+            final var intrinsic = estimator.estimate().getIntrinsicParameters();
+            final var covariance = estimator.getIntrinsicParametersCovariance();
+
+            assertNotNull(covariance);
+            focalLengths[0][seed] = intrinsic.getHorizontalFocalLength();
+            focalLengths[1][seed] = intrinsic.getVerticalFocalLength();
+            variances[0] += covariance.getElementAt(0, 0) / REPETITIONS;
+            variances[1] += covariance.getElementAt(1, 1) / REPETITIONS;
+        }
+
+        for (var i = 0; i < focalLengths.length; i++) {
+            final var ratio = Math.sqrt(variances[i]) / standardDeviation(focalLengths[i]);
+
+            final var msg = "Predicted / observed deviation of focal length " + i + ": " + ratio;
+            Logger.getLogger(LMSEImageOfAbsoluteConicEstimatorTest.class.getName()).log(Level.INFO, msg);
+            assertTrue(ratio > MIN_DEVIATION_RATIO && ratio < MAX_DEVIATION_RATIO, msg);
+        }
+    }
+
+    /**
+     * Checks that without covariances no covariance of the intrinsic parameters is computed, and that covariances do
+     * not change the estimated parameters.
+     */
+    @Test
+    void estimate_whenNoInputCovariances_returnsNoCovariance() throws Exception {
+        final var homographies = addNoise(createCovarianceHomographies(), new Random(0));
+        final var estimator = createCovarianceEstimator(homographies);
+        estimator.setCovariances(createCovariances(homographies.size()));
+        final var expected = estimator.estimate().getIntrinsicParameters();
+        assertNotNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setCovariances(null);
+        final var intrinsic = estimator.estimate().getIntrinsicParameters();
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+        assertSameIntrinsicParameters(expected, intrinsic);
+    }
+
+    /** Checks that no covariance is computed when one homography lacks its covariance. */
+    @Test
+    void estimate_whenOneCovarianceIsMissing_returnsNoCovariance() throws Exception {
+        final var homographies = createCovarianceHomographies();
+        final var covariances = createCovariances(homographies.size());
+        covariances.set(1, null);
+        final var estimator = createCovarianceEstimator(homographies);
+        estimator.setCovariances(covariances);
+
+        assertNotNull(estimator.estimate());
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /** Checks that no covariance is computed when the list of covariances has another length. */
+    @Test
+    void estimate_whenCovariancesHaveAnotherLength_returnsNoCovariance() throws Exception {
+        final var homographies = createCovarianceHomographies();
+        final var estimator = createCovarianceEstimator(homographies);
+        estimator.setCovariances(createCovariances(homographies.size() + 1));
+
+        assertNotNull(estimator.estimate());
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Checks that fixed parameters have zero covariance and that a known aspect ratio ties the focal lengths, for
+     * each combination of constraints.
+     *
+     * @param zeroSkewness           true if skewness is assumed to be zero.
+     * @param principalPointAtOrigin true if the principal point is assumed to be at the origin.
+     * @param aspectRatioKnown       true if the focal distance aspect ratio is assumed to be known.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "false, false, false", "true, false, false", "false, true, false", "true, true, false",
+            "true, false, true", "true, true, true", "false, false, true"
+    })
+    void estimate_whenConstraints_returnsCovarianceWithLayout(
+            final boolean zeroSkewness, final boolean principalPointAtOrigin, final boolean aspectRatioKnown)
+            throws Exception {
+        final var homographies = createCovarianceHomographies();
+        final var estimator = createCovarianceEstimator(homographies);
+        estimator.setZeroSkewness(zeroSkewness);
+        estimator.setPrincipalPointAtOrigin(principalPointAtOrigin);
+        estimator.setFocalDistanceAspectRatioKnown(aspectRatioKnown);
+        estimator.setFocalDistanceAspectRatio(COVARIANCE_ASPECT_RATIO);
+        estimator.setCovariances(createCovariances(homographies.size()));
+
+        assertNotNull(estimator.estimate());
+
+        final var covariance = estimator.getIntrinsicParametersCovariance();
+        assertNotNull(covariance);
+        assertEquals(INTRINSIC_PARAMETERS, covariance.getRows());
+        assertEquals(INTRINSIC_PARAMETERS, covariance.getColumns());
+        final var fixed = new boolean[]{false, false, principalPointAtOrigin, principalPointAtOrigin, zeroSkewness};
+        for (var i = 0; i < INTRINSIC_PARAMETERS; i++) {
+            assertEquals(fixed[i], covariance.getElementAt(i, i) == 0.0);
+            for (var j = 0; j < INTRINSIC_PARAMETERS; j++) {
+                assertEquals(covariance.getElementAt(i, j), covariance.getElementAt(j, i), 0.0);
+                if (fixed[i]) {
+                    assertEquals(0.0, covariance.getElementAt(i, j), 0.0);
+                }
+            }
+        }
+        if (zeroSkewness && aspectRatioKnown) {
+            final var variance = covariance.getElementAt(0, 0);
+            assertEquals(COVARIANCE_ASPECT_RATIO * COVARIANCE_ASPECT_RATIO * variance,
+                    covariance.getElementAt(1, 1), TIED_RELATIVE_ERROR * variance);
+            assertEquals(COVARIANCE_ASPECT_RATIO * variance, covariance.getElementAt(0, 1),
+                    TIED_RELATIVE_ERROR * variance);
+        }
+    }
+
+    /** Checks that the covariance computation does not modify the homographies. */
+    @Test
+    void estimate_whenInputCovariances_doesNotModifyHomographies() throws Exception {
+        final var homographies = createCovarianceHomographies();
+        // use a scale that any normalization would change
+        final var matrix = ((ProjectiveTransformation2D) homographies.getFirst()).asMatrix();
+        matrix.multiplyByScalar(COVARIANCE_FOCAL_LENGTH);
+        ((ProjectiveTransformation2D) homographies.getFirst()).setT(matrix);
+        final var expected = homographies.stream()
+                .map(homography -> ((ProjectiveTransformation2D) homography).asMatrix()).toList();
+        final var estimator = createCovarianceEstimator(homographies);
+        estimator.setCovariances(createCovariances(homographies.size()));
+
+        assertNotNull(estimator.estimate());
+
+        assertNotNull(estimator.getIntrinsicParametersCovariance());
+        for (var i = 0; i < expected.size(); i++) {
+            assertArrayEquals(expected.get(i).getBuffer(),
+                    ((ProjectiveTransformation2D) homographies.get(i)).asMatrix().getBuffer(), 0.0);
+        }
+    }
+
+    /** Checks that covariances having a wrong size are rejected. */
+    @Test
+    void setCovariances_whenWrongSize_throwsIllegalArgumentException() throws Exception {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator();
+        final var covariances = List.of(new Matrix(WRONG_COVARIANCE_SIZE, WRONG_COVARIANCE_SIZE));
+
+        assertThrows(IllegalArgumentException.class, () -> estimator.setCovariances(covariances));
+        assertNull(estimator.getCovariances());
+    }
+
+    /**
      * Makes the listener check that the estimator is locked whenever estimation starts or ends.
      */
     private void assertLockedOnCallbacks() {
@@ -3490,6 +3706,7 @@ class LMSEImageOfAbsoluteConicEstimatorTest {
         assertThrows(LockedException.class, () -> estimator.setZeroSkewness(true));
         assertThrows(LockedException.class, () -> estimator.setPrincipalPointAtOrigin(true));
         assertThrows(LockedException.class, () -> estimator.setListener(listener));
+        assertThrows(LockedException.class, () -> estimator.setCovariances(null));
         assertThrows(LockedException.class, () -> estimator.setHomographies(null));
         assertThrows(LockedException.class, () -> estimator.setLMSESolutionAllowed(true));
     }
@@ -3505,5 +3722,126 @@ class LMSEImageOfAbsoluteConicEstimatorTest {
         homographies.add(new ProjectiveTransformation2D());
         homographies.add(new ProjectiveTransformation2D());
         return homographies;
+    }
+
+    /**
+     * Creates the estimator used to check covariances.
+     *
+     * @param homographies homographies of the estimator.
+     * @return a new estimator.
+     * @throws LockedException never expected.
+     */
+    private static LMSEImageOfAbsoluteConicEstimator createCovarianceEstimator(
+            final List<Transformation2D> homographies) throws LockedException {
+        final var estimator = new LMSEImageOfAbsoluteConicEstimator(homographies);
+        estimator.setLMSESolutionAllowed(true);
+        return estimator;
+    }
+
+    /**
+     * Creates the exact homographies of a fixed scene, observed by a camera having the principal point at the origin,
+     * no skewness and the aspect ratio used to check covariances.
+     *
+     * @return normalized homographies.
+     * @throws AlgebraException never expected.
+     */
+    private static List<Transformation2D> createCovarianceHomographies() throws AlgebraException {
+        final var random = new Random(SCENE_SEED);
+        final var intrinsic = new PinholeCameraIntrinsicParameters(COVARIANCE_FOCAL_LENGTH,
+                COVARIANCE_FOCAL_LENGTH * COVARIANCE_ASPECT_RATIO, 0.0, 0.0, 0.0).getInternalMatrix();
+        final var homographies = new ArrayList<Transformation2D>();
+        for (var v = 0; v < COVARIANCE_VIEWS; v++) {
+            final var rotation = new MatrixRotation3D(Math.toRadians(uniform(random, TILT_DEGREES)),
+                    Math.toRadians(uniform(random, TILT_DEGREES)), Math.toRadians(uniform(random, TURN_DEGREES)))
+                    .asInhomogeneousMatrix();
+            final var translation = new double[]{uniform(random, LATERAL_DISPLACEMENT),
+                    uniform(random, LATERAL_DISPLACEMENT), PATTERN_DISTANCE};
+            final var extrinsic = new Matrix(ProjectiveTransformation2D.HOM_COORDS,
+                    ProjectiveTransformation2D.HOM_COORDS);
+            for (var i = 0; i < ProjectiveTransformation2D.HOM_COORDS; i++) {
+                extrinsic.setElementAt(i, 0, rotation.getElementAt(i, 0));
+                extrinsic.setElementAt(i, 1, rotation.getElementAt(i, 1));
+                extrinsic.setElementAt(i, 2, translation[i]);
+            }
+            homographies.add(new ProjectiveTransformation2D(intrinsic.multiplyAndReturnNew(extrinsic)));
+        }
+        return homographies;
+    }
+
+    /**
+     * Draws a value uniformly distributed around zero.
+     *
+     * @param random    random generator.
+     * @param amplitude maximum absolute value.
+     * @return the drawn value.
+     */
+    private static double uniform(final Random random, final double amplitude) {
+        return amplitude * (2.0 * random.nextDouble() - 1.0);
+    }
+
+    /**
+     * Adds independent gaussian noise to each element of the homographies.
+     *
+     * @param homographies exact homographies.
+     * @param random       random generator.
+     * @return noisy copies of the homographies.
+     */
+    private static List<Transformation2D> addNoise(final List<Transformation2D> homographies, final Random random) {
+        final var result = new ArrayList<Transformation2D>();
+        for (final var homography : homographies) {
+            final var matrix = ((ProjectiveTransformation2D) homography).asMatrix();
+            final var buffer = matrix.getBuffer();
+            for (var i = 0; i < buffer.length; i++) {
+                buffer[i] += HOMOGRAPHY_NOISE * random.nextGaussian();
+            }
+            final var noisy = new ProjectiveTransformation2D();
+            noisy.setT(matrix);
+            result.add(noisy);
+        }
+        return result;
+    }
+
+    /**
+     * Creates the covariances of the noise added to the homographies.
+     *
+     * @param size number of covariances.
+     * @return a modifiable list of covariances.
+     * @throws AlgebraException never expected.
+     */
+    private static List<Matrix> createCovariances(final int size) throws AlgebraException {
+        final var result = new ArrayList<Matrix>();
+        for (var i = 0; i < size; i++) {
+            final var covariance = Matrix.identity(HOMOGRAPHY_COVARIANCE_SIZE, HOMOGRAPHY_COVARIANCE_SIZE);
+            covariance.multiplyByScalar(HOMOGRAPHY_NOISE * HOMOGRAPHY_NOISE);
+            result.add(covariance);
+        }
+        return result;
+    }
+
+    /**
+     * Computes the sample standard deviation.
+     *
+     * @param values values.
+     * @return standard deviation of the values.
+     */
+    private static double standardDeviation(final double[] values) {
+        final var mean = Arrays.stream(values).average().orElseThrow();
+        final var sum = Arrays.stream(values).map(value -> (value - mean) * (value - mean)).sum();
+        return Math.sqrt(sum / (values.length - 1));
+    }
+
+    /**
+     * Checks that two sets of intrinsic parameters are identical.
+     *
+     * @param expected expected parameters.
+     * @param actual   actual parameters.
+     */
+    private static void assertSameIntrinsicParameters(
+            final PinholeCameraIntrinsicParameters expected, final PinholeCameraIntrinsicParameters actual) {
+        assertEquals(expected.getHorizontalFocalLength(), actual.getHorizontalFocalLength(), 0.0);
+        assertEquals(expected.getVerticalFocalLength(), actual.getVerticalFocalLength(), 0.0);
+        assertEquals(expected.getHorizontalPrincipalPoint(), actual.getHorizontalPrincipalPoint(), 0.0);
+        assertEquals(expected.getVerticalPrincipalPoint(), actual.getVerticalPrincipalPoint(), 0.0);
+        assertEquals(expected.getSkewness(), actual.getSkewness(), 0.0);
     }
 }

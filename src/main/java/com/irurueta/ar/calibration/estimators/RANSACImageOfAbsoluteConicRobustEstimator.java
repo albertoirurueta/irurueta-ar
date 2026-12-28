@@ -150,13 +150,13 @@ public class RANSACImageOfAbsoluteConicRobustEstimator extends ImageOfAbsoluteCo
     @Override
     public ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException, RobustEstimatorException {
         return estimateLocked(() -> {
-            final var innerEstimator = new RANSACRobustEstimator<ImageOfAbsoluteConic>(
-                    new ImageOfAbsoluteConicInnerListener(this, threshold, null));
+            final var innerListener = new ImageOfAbsoluteConicInnerListener(this, threshold, null);
+            final var innerEstimator = new RANSACRobustEstimator<ImageOfAbsoluteConic>(innerListener);
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);
             innerEstimator.setSeed(seed);
-            return innerEstimator.estimate();
+            return estimateAndRefine(innerEstimator, innerListener);
         });
     }
 

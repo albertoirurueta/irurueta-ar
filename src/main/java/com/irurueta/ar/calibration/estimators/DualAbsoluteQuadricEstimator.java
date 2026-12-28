@@ -82,6 +82,12 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
     protected static final int MIN_REQUIRED_EQUATIONS = 9;
 
     /**
+     * Number of elements of a camera matrix, which is the number of rows and columns of its covariance.
+     */
+    private static final int CAMERA_ELEMENTS =
+            PinholeCamera.PINHOLE_CAMERA_MATRIX_ROWS * PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS;
+
+    /**
      * Index of the coefficient a of the quadric, in the order they are laid out in the unknowns of the system
      * of equations.
      */
@@ -178,6 +184,16 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
      * List of cameras used to estimate the Dual Absolute Quadric (DAQ).
      */
     protected List<PinholeCamera> cameras;
+
+    /**
+     * Covariances of the elements of each camera matrix, or null if not provided.
+     */
+    protected List<Matrix> covariances;
+
+    /**
+     * Covariance of the intrinsic parameters of the last estimation, or null if it could not be computed.
+     */
+    protected Matrix intrinsicParametersCovariance;
 
     /**
      * Constructor.
@@ -366,6 +382,53 @@ public abstract class DualAbsoluteQuadricEstimator extends IntrinsicConstraintsS
             throw new IllegalArgumentException();
         }
         this.cameras = cameras;
+    }
+
+    /**
+     * Gets the covariances of the elements of each camera matrix.
+     *
+     * @return covariances of the cameras, or null if not provided.
+     */
+    public List<Matrix> getCovariances() {
+        return covariances;
+    }
+
+    /**
+     * Sets the covariances of the elements of each camera matrix, used to compute the covariance of the estimated
+     * intrinsic parameters. They do not modify the estimated Dual Absolute Quadric.
+     * <p>
+     * The list is parallel to the list of cameras. Each covariance is a 12 x 12 matrix respect to the elements of
+     * the camera matrix, and its rows and columns follow the row order of that 3 x 4 matrix (m11, m12, m13, m14,
+     * m21, ...). Elements are taken as they are when the estimation starts. The covariance of the intrinsic
+     * parameters is only computed if there is one covariance for every camera.
+     *
+     * @param covariances covariances of the cameras. Both the list and its elements can be null.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if a non-null covariance is not 12 x 12.
+     */
+    public void setCovariances(final List<Matrix> covariances) throws LockedException {
+        if (isLocked()) {
+            throw new LockedException();
+        }
+        IntrinsicCovariancePropagation.checkCovariances(covariances, CAMERA_ELEMENTS);
+        this.covariances = covariances;
+    }
+
+    /**
+     * Gets the covariance of the intrinsic parameters of the last estimation, which are those of the dual image of
+     * the absolute conic of the estimated Dual Absolute Quadric.
+     * <p>
+     * It is a 5 x 5 matrix respect to the horizontal focal length, the vertical focal length, the horizontal
+     * principal point, the vertical principal point and the skewness, in that order. Parameters fixed by the
+     * constraints have zero covariance.
+     *
+     * @return covariance of the intrinsic parameters, or null if nothing has been estimated, if the covariance of
+     * any camera was not provided or if it could not be computed. It is always null when the rank-3 constraint is enforced (see
+     * {@link #isSingularityEnforced()}), which is the default, because the estimation cannot then be differentiated
+     * reliably.
+     */
+    public Matrix getIntrinsicParametersCovariance() {
+        return intrinsicParametersCovariance;
     }
 
     /**

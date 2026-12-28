@@ -40,27 +40,32 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Calibrates a camera in order to find its intrinsic parameters and radial
- * distortion by first estimating the intrinsic parameters without accounting
- * for radial distortion and then use an optimization algorithm to minimize
- * error and adjust estimated camera pose, intrinsic parameters and radial
- * distortion parameters.
+ * Calibrates a camera in order to find its intrinsic parameters and radial distortion by first estimating the intrinsic
+ * parameters without accounting for radial distortion and then use an optimization algorithm to minimize error and
+ * adjust estimated camera pose, intrinsic parameters and radial distortion parameters.
  * <p>
- * The optimization is a Levenberg-Marquardt fit, where the rotation of each view is parametrized
- * as a 3-component rotation vector. If the fit does not converge (e.g. the maximum number of iterations
- * is reached or a matrix is singular), calibration does not fail. Instead, the initial parameters or the
- * best parameters reached by the fit are kept, whichever have the lower sum of squared re-projection
- * distances over the fitted markers (the quantity minimized by the solver). The re-projection error
- * reported by the calibrator is the mean distance, so in rare cases it can be slightly higher after the fit.
- * Use {@link #isFitConverged()} to know whether the fit converged.
+ * The optimization is a Levenberg-Marquardt fit, where the rotation of each view is parametrized as a 3-component
+ * rotation vector. If the fit does not converge (e.g. the maximum number of iterations is reached or a matrix is
+ * singular), calibration does not fail. Instead, the initial parameters or the best parameters reached by the fit are
+ * kept, whichever have the lower sum of squared re-projection distances over the fitted markers (the quantity minimized
+ * by the solver). The re-projection error reported by the calibrator is the mean distance, so in rare cases it can be
+ * slightly higher after the fit. Use {@link #isFitConverged()} to know whether the fit converged.
  * <p>
- * Each marker only depends on the common parameters (intrinsic and distortion parameters) and on the pose of its
- * own view, so the fit eliminates the views with the Schur complement. The cost of each iteration grows linearly
- * with the number of views, and no matrix having the size of all the parameters is built. Each coordinate of a
- * marker is fitted as a separate sample, and there must be more samples than parameters.
+ * Each marker only depends on the common parameters (intrinsic and distortion parameters) and on the pose of its own
+ * view, so the fit eliminates the views with the Schur complement. The cost of each iteration grows linearly with the
+ * number of views, and no matrix having the size of all the parameters is built. Each coordinate of a marker is fitted
+ * as a separate sample, and there must be more samples than parameters.
  * <p>
  * Views with fewer than 3 usable markers (e.g. because the others are outliers) do not determine their own pose, so
  * they are left out of the fit and keep their initial pose.
+ * <p>
+ * When radial distortion is estimated, {@link #getCovariance()} is obtained from the last fit: it is the covariance of
+ * the estimated intrinsic and distortion parameters, taking into account that the poses of the views are also
+ * estimated, scaled by the noise variance found in the residuals of the fitted markers. It is a square matrix whose
+ * rows and columns correspond to the horizontal focal length, vertical focal length, horizontal principal point,
+ * vertical principal point, skewness and distortion parameters. Rows and columns of parameters that are fixed are zero.
+ * It is null when the last fit does not provide it (e.g. it does not converge) or its parameters are discarded. Without
+ * radial distortion estimation, it is the 5 x 5 covariance described at {@link CameraCalibrator#getCovariance()}.
  * <p>
  * This class is based on technique described at:
  * Zhengyou Zhang. A Flexible New Technique for Camera Calibration. Technical
@@ -190,6 +195,12 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * Indicates whether the Levenberg-Marquardt fit of the last calibration converged.
      */
     private boolean fitConverged;
+
+    /**
+     * Covariance of the common parameters of the last fit, scaled by the noise variance of its residuals, or null if
+     * the fit did not provide it or its parameters were discarded.
+     */
+    private Matrix fitCovariance;
 
     /**
      * Number of evaluation passes of the function being fitted during the current fit.
@@ -375,31 +386,27 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
-     * Indicates whether the Levenberg-Marquardt fit of the last calibration converged.
-     * When it does not converge, the calibrator keeps the initial or the best fitted parameters,
-     * whichever has the lower sum of squared re-projection distances over the fitted markers (the quantity
-     * the solver minimizes). The re-projection error reported by the calibrator is the mean distance, so it can
-     * in rare cases be slightly higher after the fit.
+     * Indicates whether the Levenberg-Marquardt fit of the last calibration converged. When it does not converge, the
+     * calibrator keeps the initial or the best fitted parameters, whichever has the lower sum of squared re-projection
+     * distances over the fitted markers (the quantity the solver minimizes). The re-projection error reported by the
+     * calibrator is the mean distance, so it can in rare cases be slightly higher after the fit.
      * <p>
      * Measured with the default settings (1000 iterations and a tolerance of 1e-4) and 0.5 px noise on simulations of
-     * the circles pattern, the fit did not converge in 2 of 100 calibrations with 12 views and in 1 of 100 with 20
-     * views. All of them reached the iteration limit, starting from a poor initial estimate (an initial focal length
-     * error of thousands of pixels) coming from the randomized robust estimators. Those calibrations converged when
-     * repeated on the same data, so the caller may calibrate again when this method returns false. A calibrator
-     * with a seed set always gives the same result for the same data, so to try again, set another seed, or
-     * null, with {@link #setSeed(Long)} before calibrating.
+     * the circles pattern, the fit converged in all of 100 calibrations with 12 views and in all of 100 with 20 views.
+     * When a fit reaches the iteration limit because it starts from a poor initial estimate coming from the randomized
+     * robust estimators, the caller may calibrate again. A calibrator with a seed set always gives the same result for
+     * the same data, so to try again, set another seed, or null, with {@link #setSeed(Long)} before calibrating.
      * <p>
      * The fit converges much less often with harder data. With a QR pattern (4 markers per view, a QR code 0.4 m wide,
-     * 20 views, 0.5 px of noise) it converged in 56 of 100 calibrations, and with 20 to 29 random views taken from very
-     * far, in 36 of 100. The others stopped at a singular system (of one of the views or of the reduced system of the
-     * common parameters), except one that reached the iteration limit and 3 calibrations that failed before the fit.
-     * The dense solver used before had about the same rates (55 and 36 of 100).
+     * 20 views, 0.5 px of noise) it converged in 67 of 100 calibrations, and the others stopped at a singular reduced
+     * system of the common parameters. With 20 to 29 random views of the circles pattern taken from very far and
+     * without noise, it converged in 11 of 100. The others stopped at a singular system (of one of the views or of the
+     * reduced system of the common parameters), except one calibration that failed before the fit.
      * <p>
-     * The fit is not run, and this method returns false, when there are not more marker coordinates (2 per marker)
-     * than parameters, e.g. with a QR pattern seen in only 2 views and the default settings.
+     * The fit is not run, and this method returns false, when there are not more marker coordinates (2 per marker) than
+     * parameters, e.g. with a QR pattern seen in only 2 views and the default settings.
      * <p>
-     * This value is only meaningful after calling {@link #calibrate()} with radial distortion
-     * estimation enabled.
+     * This value is only meaningful after calling {@link #calibrate()} with radial distortion estimation enabled.
      *
      * @return true if the fit converged, false otherwise or if it was not run.
      */
@@ -535,6 +542,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             throws CalibrationException {
 
         radialDistortionProgress = 0.0f;
+        // the covariance found without distortion no longer applies
+        covariance = null;
 
         if (listener != null) {
             listener.onRadialDistortionEstimationStarts(this);
@@ -636,6 +645,9 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
 
             final var error = computeReprojectionError(idealFallbackPatternMarkers);
             fittedReprojectionError = error;
+            covariance = isCovarianceKept() ? CalibrationCovariance.expand(fitCovariance, isZeroSkewness(),
+                    isPrincipalPointAtOrigin(), isFocalDistanceAspectRatioKnown(), getFocalDistanceAspectRatio(),
+                    distortion.getKParams().length) : null;
 
             fittingProgress = 1.0f;
             notifyProgress();
@@ -709,15 +721,15 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
     }
 
     /**
-     * Fits the function of provided evaluator and keeps the fitted parameters, unless the initial ones have a
-     * lower sum of squared re-projection distances over the fitted markers (the quantity the solver minimizes).
-     * Reported re-projection errors remain mean distances, so they can in rare cases be slightly higher after
-     * the fit.
+     * Fits the function of provided evaluator and keeps the fitted parameters, unless the initial ones have a lower sum
+     * of squared re-projection distances over the fitted markers (the quantity the solver minimizes). Reported
+     * re-projection errors remain mean distances, so they can in rare cases be slightly higher after the fit.
      * <p>
      * Each coordinate of a marker is a separate sample of the solver, and the parameters of each view are a block of
-     * it. If the fitter cannot be created because the block structure is not valid (e.g. there are no views) or the
-     * fit fails (e.g. there are not more samples than parameters), the reason is kept in
-     * {@link #getFitFailureMessage()}.
+     * it. If the fitter cannot be created because the block structure is not valid (e.g. there are no views) or the fit
+     * fails (e.g. there are not more samples than parameters), the reason is kept in {@link #getFitFailureMessage()}.
+     * <p>
+     * The covariance of the common parameters is kept when the fitter provides it and the fitted parameters are kept.
      *
      * @param evaluator                   evaluator of the function to be fitted.
      * @param x                           ideal markers, having one marker on each row.
@@ -736,6 +748,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         fitFirstDecrease = 0.0;
         fitConvergenceProgress = 0.0;
         fitFailureMessage = null;
+        fitCovariance = null;
 
         final BlockLevenbergMarquardtMultiDimensionFitter fitter;
         try {
@@ -776,6 +789,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             // fit made things worse (or produced invalid values), so initial parameters are restored
             converged = false;
             dataFromParams(startParams);
+        } else {
+            fitCovariance = commonCovariance(fitter, cost);
         }
 
         return converged;
@@ -1168,12 +1183,42 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         final var fitter = new BlockLevenbergMarquardtMultiDimensionFitter(evaluator, sampleX, sampleY, 1.0,
                 numCommonParameters, blockSizes, sampleBlocks);
         fitter.setItmax(levenbergMarquardtMaxIters);
+        // the covariance is scaled with the noise variance of the fitted markers instead
+        fitter.setCovarianceAdjusted(false);
         // the solver compares chi square divided by (samples - parameters) with its tolerance. There are as many
         // samples as coordinates, instead of as markers, so that value is about that many times smaller for the same
         // data, and the tolerance is reduced accordingly to keep its meaning
         fitter.setTol(Math.max(Double.MIN_VALUE, levenbergMarquardtTolerance / coordinates));
         holdUnusedViews(fitter);
         return fitter;
+    }
+
+    /**
+     * Gets the covariance of the common parameters of a fit, scaled by the noise variance of each marker coordinate,
+     * which is estimated as the sum of squared residuals of the fitted markers divided by the number of their
+     * coordinates minus the number of parameters fitted to them.
+     *
+     * @param fitter       fitter that has been run.
+     * @param sumOfSquares sum of squared residuals of the fitted markers for the parameters of the fitter.
+     * @return covariance of the common parameters, or null if the fitter does not provide it or the noise cannot be
+     * estimated because there are not more marker coordinates than parameters.
+     */
+    private Matrix commonCovariance(final BlockLevenbergMarquardtMultiDimensionFitter fitter,
+                                    final double sumOfSquares) {
+        final var result = fitter.getCommonCovar();
+        if (result == null) {
+            return null;
+        }
+
+        var degreesOfFreedom = -numCommonParameters;
+        for (final var usedMarkers : countUsedMarkers()) {
+            // the parameters of views having no used markers are held
+            if (usedMarkers > 0) {
+                degreesOfFreedom += Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH * usedMarkers
+                        - PARAMETERS_PER_HOMOGRAPHY;
+            }
+        }
+        return degreesOfFreedom > 0 ? result.multiplyByScalarAndReturnNew(sumOfSquares / degreesOfFreedom) : null;
     }
 
     /**

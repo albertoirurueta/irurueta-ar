@@ -147,6 +147,52 @@ class RANSACImageOfAbsoluteConicRobustEstimatorTest {
     /** Minimum ratio of successes with a QR pattern. */
     private static final double MIN_QR_SUCCEEDED_RATIO = 0.75;
 
+    /** Number of views used to check covariances. */
+    private static final int COVARIANCE_VIEWS = 6;
+
+    /** Number of views used to check the refinement. */
+    private static final int REFINEMENT_VIEWS = 20;
+
+    /** Number of repetitions of the estimations used to measure the spread of the focal length. */
+    private static final int REPETITIONS = 50;
+
+    /** Seed of the estimator used to check covariances. */
+    private static final long COVARIANCE_ESTIMATION_SEED = 1L;
+
+    /**
+     * Threshold small enough so that only homographies solved exactly by a subset are its inliers. Hence, every subset
+     * has the same number of inliers and the first one wins whatever the noise is.
+     * <p>
+     * Without refinement the covariance only describes the winning subset, so the spread test of the unrefined
+     * estimator only holds when the same subset wins in every repetition. With the default threshold (1e-6) another
+     * subset can win, and the ratio between the predicted and the observed deviations was measured at 1.30 to 1.40
+     * with one estimator seed and up to 8.0 with another, outside the accepted limits. The refined estimator is
+     * checked with the default threshold by
+     * {@link #estimate_whenResultRefined_returnsCovarianceMatchingSpread()}.
+     */
+    private static final double SUBSET_THRESHOLD = 1e-12;
+
+    /** Factor applied to the homographies to check that the covariance does not depend on their scale. */
+    private static final double HOMOGRAPHY_SCALE = 250.0;
+
+    /** Error allowed between covariances obtained in two scales, relative to the variance of the focal length. */
+    private static final double SCALE_RELATIVE_ERROR = 1e-4;
+
+    /** Minimum ratio between the predicted and the observed deviations. */
+    private static final double MIN_DEVIATION_RATIO = 0.7;
+
+    /** Maximum ratio between the predicted and the observed deviations. */
+    private static final double MAX_DEVIATION_RATIO = 1.4;
+
+    /** Horizontal focal length of the camera of the outlier homography. */
+    private static final double OUTLIER_FOCAL_LENGTH = 12.0;
+
+    /** Vertical focal length of the camera of the outlier homography. */
+    private static final double OUTLIER_VERTICAL_FOCAL_LENGTH = 3.0;
+
+    /** Seed of the pose of the outlier homography. */
+    private static final long OUTLIER_SEED = 5L;
+
     /** Listener notified by the estimators under test. */
     @Mock
     private ImageOfAbsoluteConicRobustEstimatorListener listener;
@@ -1247,6 +1293,158 @@ class RANSACImageOfAbsoluteConicRobustEstimatorTest {
     }
 
     /**
+     * Checks that the predicted standard deviation of the focal lengths matches the one observed when noise is added
+     * to the homographies and the same subset wins.
+     */
+    @Test
+    void estimate_whenInputCovariances_returnsCovarianceMatchingSpread() throws Exception {
+        assertCovarianceMatchesSpread(COVARIANCE_VIEWS, false);
+    }
+
+    /** Checks that without covariances there is no covariance and the estimate is not changed by them. */
+    @Test
+    void estimate_whenNoInputCovariances_returnsNoCovariance() throws Exception {
+        final var homographies = HomographyCovarianceScene.addNoise(
+                HomographyCovarianceScene.createHomographies(COVARIANCE_VIEWS), 0);
+        final var estimator = createCovarianceEstimator(homographies, false);
+        estimator.setCovariances(HomographyCovarianceScene.createCovariances(COVARIANCE_VIEWS));
+        final var expected = estimator.estimate();
+        assertNotNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setCovariances(null);
+        final var iac = estimator.estimate();
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+        assertSameConic(expected, iac);
+
+        final var covariances = HomographyCovarianceScene.createCovariances(COVARIANCE_VIEWS);
+        covariances.set(1, null);
+        estimator.setCovariances(covariances);
+        assertSameConic(expected, estimator.estimate());
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /** Checks that covariances of a wrong size are rejected. */
+    @Test
+    void setCovariances_whenWrongSize_throwsIllegalArgumentException() throws Exception {
+        final var estimator = new RANSACImageOfAbsoluteConicRobustEstimator();
+        final var covariances = List.of(Matrix.identity(HomographyCovarianceScene.COVARIANCE_SIZE - 1,
+                HomographyCovarianceScene.COVARIANCE_SIZE - 1));
+
+        assertThrows(IllegalArgumentException.class, () -> estimator.setCovariances(covariances));
+        assertNull(estimator.getCovariances());
+    }
+
+    /** Checks that the refinement reduces the spread of the estimated focal length. */
+    @Test
+    void estimate_whenResultRefined_reducesSpread() throws Exception {
+        final var exact = HomographyCovarianceScene.createHomographies(REFINEMENT_VIEWS);
+        final var focalLengths = new double[2][REPETITIONS];
+        for (var seed = 0; seed < REPETITIONS; seed++) {
+            for (var i = 0; i < focalLengths.length; i++) {
+                final var estimator = createCovarianceEstimator(
+                        HomographyCovarianceScene.addNoise(exact, seed), i == 1);
+                focalLengths[i][seed] = estimator.estimate().getIntrinsicParameters().getHorizontalFocalLength();
+            }
+        }
+
+        final var robustDeviation = HomographyCovarianceScene.standardDeviation(focalLengths[0]);
+        final var refinedDeviation = HomographyCovarianceScene.standardDeviation(focalLengths[1]);
+        final var msg = "Robust deviation: " + robustDeviation + ", refined deviation: " + refinedDeviation;
+        Logger.getLogger(RANSACImageOfAbsoluteConicRobustEstimatorTest.class.getName()).log(Level.INFO, msg);
+        assertTrue(refinedDeviation < robustDeviation, msg);
+    }
+
+    /** Checks that the covariance of the refined result matches the observed spread. */
+    @Test
+    void estimate_whenResultRefined_returnsCovarianceMatchingSpread() throws Exception {
+        assertCovarianceMatchesSpread(REFINEMENT_VIEWS, true);
+    }
+
+    /**
+     * Checks that the covariance does not change when the homographies and their covariances are given in another
+     * scale, whether the result is refined or not.
+     */
+    @Test
+    void estimate_whenHomographiesInAnotherScale_returnsSameCovariance() throws Exception {
+        for (final var refined : new boolean[]{false, true}) {
+            final var expected = covarianceInScale(1.0, refined);
+            final var actual = covarianceInScale(HOMOGRAPHY_SCALE, refined);
+
+            assertNotNull(expected);
+            assertNotNull(actual);
+            for (var i = 0; i < expected.getRows(); i++) {
+                for (var j = 0; j < expected.getColumns(); j++) {
+                    assertEquals(expected.getElementAt(i, j), actual.getElementAt(i, j),
+                            SCALE_RELATIVE_ERROR * Math.abs(expected.getElementAt(0, 0)));
+                }
+            }
+        }
+    }
+
+    /** Checks that a homography far from the others is not used by the refinement. */
+    @Test
+    void estimate_whenResultRefinedAndFarHomography_excludesItFromInliers() throws Exception {
+        final var homographies = HomographyCovarianceScene.addNoise(
+                HomographyCovarianceScene.createHomographies(REFINEMENT_VIEWS), 0);
+        homographies.add(HomographyCovarianceScene.createHomography(new Random(OUTLIER_SEED), OUTLIER_FOCAL_LENGTH,
+                OUTLIER_VERTICAL_FOCAL_LENGTH));
+        final var estimator = createCovarianceEstimator(homographies, true);
+
+        final var intrinsic = estimator.estimate().getIntrinsicParameters();
+
+        final var inliers = estimator.getInliers();
+        assertNotNull(inliers);
+        assertFalse(inliers.get(REFINEMENT_VIEWS));
+        assertTrue(inliers.cardinality() > REFINEMENT_VIEWS / 2);
+        assertEquals(HomographyCovarianceScene.FOCAL_LENGTH, intrinsic.getHorizontalFocalLength(),
+                VERY_LARGE_ABSOLUTE_ERROR);
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /** Checks that disabling the refinement gives the same results as by default. */
+    @Test
+    void estimate_whenRefinementDisabled_returnsRobustResult() throws Exception {
+        final var homographies = HomographyCovarianceScene.addNoise(
+                HomographyCovarianceScene.createHomographies(REFINEMENT_VIEWS), 0);
+        final var estimator = createCovarianceEstimator(homographies, false);
+        final var expected = estimator.estimate();
+
+        estimator.setResultRefined(true);
+        estimator.estimate();
+        assertNotNull(estimator.getInliers());
+        estimator.setResultRefined(false);
+        final var iac = estimator.estimate();
+
+        assertNull(estimator.getInliers());
+        assertSameConic(expected, iac);
+    }
+
+    /** Checks that the robust result is returned when the refinement cannot be fitted. */
+    @Test
+    void estimate_whenRefinementFails_returnsRobustResult() throws Exception {
+        // residuals of the invalid homographies make their median invalid too, hence there are no inliers
+        final var nan = new ProjectiveTransformation2D();
+        final var matrix = new Matrix(HOMOGRAPHY_ROWS, HOMOGRAPHY_ROWS);
+        matrix.initialize(Double.NaN);
+        nan.setT(matrix);
+        final var homographies = new ArrayList<Transformation2D>();
+        homographies.add(HomographyCovarianceScene.createHomography(new Random(0),
+                HomographyCovarianceScene.FOCAL_LENGTH, HomographyCovarianceScene.FOCAL_LENGTH));
+        homographies.add(nan);
+        homographies.add(nan);
+        final var estimator = new RANSACImageOfAbsoluteConicRobustEstimator(homographies);
+        estimator.setSeed(COVARIANCE_ESTIMATION_SEED);
+        final var expected = estimator.estimate();
+
+        estimator.setResultRefined(true);
+        final var iac = estimator.estimate();
+
+        assertNull(estimator.getInliers());
+        assertSameConic(expected, iac);
+    }
+
+    /**
      * Checks the values that do not depend on the arguments of the constructor.
      *
      * @param estimator estimator just built.
@@ -1282,6 +1480,113 @@ class RANSACImageOfAbsoluteConicRobustEstimatorTest {
     }
 
     /**
+     * Checks that the predicted standard deviation of both focal lengths matches the one observed when noise is added
+     * to the homographies.
+     *
+     * @param views   number of homographies.
+     * @param refined true to refine the result.
+     * @throws Exception if the estimation fails.
+     */
+    private static void assertCovarianceMatchesSpread(final int views, final boolean refined) throws Exception {
+        final var exact = HomographyCovarianceScene.createHomographies(views);
+        final var covariances = HomographyCovarianceScene.createCovariances(views);
+
+        final var focalLengths = new double[2][REPETITIONS];
+        final var variances = new double[2];
+        for (var seed = 0; seed < REPETITIONS; seed++) {
+            final var estimator = createCovarianceEstimator(
+                    HomographyCovarianceScene.addNoise(exact, seed), refined);
+            estimator.setCovariances(covariances);
+            if (!refined) {
+                // the spread of the robust result is only the one of a solution when the same subset always wins
+                estimator.setThreshold(SUBSET_THRESHOLD);
+            }
+
+            final var intrinsic = estimator.estimate().getIntrinsicParameters();
+            final var covariance = estimator.getIntrinsicParametersCovariance();
+
+            assertNotNull(covariance);
+            focalLengths[0][seed] = intrinsic.getHorizontalFocalLength();
+            focalLengths[1][seed] = intrinsic.getVerticalFocalLength();
+            variances[0] += covariance.getElementAt(0, 0) / REPETITIONS;
+            variances[1] += covariance.getElementAt(1, 1) / REPETITIONS;
+        }
+
+        for (var i = 0; i < focalLengths.length; i++) {
+            final var ratio = Math.sqrt(variances[i])
+                    / HomographyCovarianceScene.standardDeviation(focalLengths[i]);
+
+            final var msg = "Refined " + refined + ", predicted / observed deviation of focal length " + i + ": "
+                    + ratio;
+            Logger.getLogger(RANSACImageOfAbsoluteConicRobustEstimatorTest.class.getName()).log(Level.INFO, msg);
+            assertTrue(ratio > MIN_DEVIATION_RATIO && ratio < MAX_DEVIATION_RATIO, msg);
+        }
+    }
+
+    /**
+     * Estimates the covariance of the intrinsic parameters with the homographies of the scene multiplied by a
+     * factor, and their covariances by its square, which describes the same uncertainty.
+     *
+     * @param scale   factor of the homographies.
+     * @param refined true to refine the result.
+     * @return covariance of the intrinsic parameters.
+     * @throws Exception if estimation fails.
+     */
+    private static Matrix covarianceInScale(final double scale, final boolean refined) throws Exception {
+        final var homographies = new ArrayList<Transformation2D>();
+        for (final var homography : HomographyCovarianceScene.addNoise(
+                HomographyCovarianceScene.createHomographies(REFINEMENT_VIEWS), 0)) {
+            final var matrix = homography.asMatrix();
+            matrix.multiplyByScalar(scale);
+            // the matrix is set afterwards because the constructor taking a matrix normalizes it
+            final var scaled = new ProjectiveTransformation2D();
+            scaled.setT(matrix);
+            homographies.add(scaled);
+        }
+        final var covariances = HomographyCovarianceScene.createCovariances(homographies.size());
+        for (final var covariance : covariances) {
+            covariance.multiplyByScalar(scale * scale);
+        }
+
+        final var estimator = createCovarianceEstimator(homographies, refined);
+        estimator.setCovariances(covariances);
+        estimator.estimate();
+        return estimator.getIntrinsicParametersCovariance();
+    }
+
+    /**
+     * Creates the estimator used to check covariances.
+     *
+     * @param homographies homographies of the estimator.
+     * @param refined      true to refine the result.
+     * @return a new estimator.
+     * @throws LockedException never expected.
+     */
+    private static RANSACImageOfAbsoluteConicRobustEstimator createCovarianceEstimator(
+            final List<Transformation2D> homographies, final boolean refined) throws LockedException {
+        final var estimator = new RANSACImageOfAbsoluteConicRobustEstimator();
+        HomographyCovarianceScene.configure(estimator, homographies);
+        estimator.setResultRefined(refined);
+        estimator.setSeed(COVARIANCE_ESTIMATION_SEED);
+        return estimator;
+    }
+
+    /**
+     * Checks that two conics are identical.
+     *
+     * @param expected expected conic.
+     * @param actual   actual conic.
+     */
+    private static void assertSameConic(final ImageOfAbsoluteConic expected, final ImageOfAbsoluteConic actual) {
+        assertEquals(expected.getA(), actual.getA(), 0.0);
+        assertEquals(expected.getB(), actual.getB(), 0.0);
+        assertEquals(expected.getC(), actual.getC(), 0.0);
+        assertEquals(expected.getD(), actual.getD(), 0.0);
+        assertEquals(expected.getE(), actual.getE(), 0.0);
+        assertEquals(expected.getF(), actual.getF(), 0.0);
+    }
+
+    /**
      * Makes every callback of the listener check that the notifying estimator is locked.
      */
     private void stubLockedAssertions() {
@@ -1303,6 +1608,8 @@ class RANSACImageOfAbsoluteConicRobustEstimatorTest {
      */
     private void assertLocked(final RANSACImageOfAbsoluteConicRobustEstimator estimator) {
         assertThrows(LockedException.class, () -> estimator.setConfidence(NEW_CONFIDENCE));
+        assertThrows(LockedException.class, () -> estimator.setCovariances(null));
+        assertThrows(LockedException.class, () -> estimator.setResultRefined(true));
         assertThrows(LockedException.class, () -> estimator.setHomographies(null));
         assertThrows(LockedException.class, () -> estimator.setListener(listener));
         assertThrows(LockedException.class, () -> estimator.setMaxIterations(NEW_MAX_ITERATIONS));

@@ -23,9 +23,13 @@ import com.irurueta.geometry.ProjectiveTransformation2D;
 import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 
 /**
@@ -44,9 +48,35 @@ public abstract class ImageOfAbsoluteConicRobustEstimator
     public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.PROSAC;
 
     /**
+     * Default value indicating whether the result of the robust estimation is refined using all inliers.
+     */
+    public static final boolean DEFAULT_REFINE_RESULT = false;
+
+    /**
      * Factor to compute the mean of the two errors of a homography.
      */
     private static final double MEAN_FACTOR = 0.5;
+
+    /**
+     * Number of rows and columns of the covariance of the elements of a homography.
+     */
+    private static final int HOMOGRAPHY_COVARIANCE_SIZE = 9;
+
+    /**
+     * Homographies whose residual is larger than this factor times the standard deviation of the residuals are not
+     * used to refine the result.
+     */
+    private static final double OUTLIER_FACTOR = 3.0;
+
+    /**
+     * Factor to convert the median of absolute values into a standard deviation.
+     */
+    private static final double MEDIAN_TO_STD = 1.4826;
+
+    /**
+     * Number of times that inliers are selected and the conic is fitted to them when refining the result.
+     */
+    private static final int REFINEMENT_ITERATIONS = 2;
 
     /**
      * Homographies to estimate image of absolute conic (IAC).
@@ -95,6 +125,26 @@ public abstract class ImageOfAbsoluteConicRobustEstimator
      * This instance is reused for performance reasons.
      */
     private Matrix mult1;
+
+    /**
+     * Covariances of the elements of the homographies.
+     */
+    private List<Matrix> covariances;
+
+    /**
+     * Covariance of the intrinsic parameters of the last estimation, or null if it could not be computed.
+     */
+    private Matrix intrinsicParametersCovariance;
+
+    /**
+     * Indicates whether the result of the robust estimation is refined using all inliers.
+     */
+    private boolean resultRefined = DEFAULT_REFINE_RESULT;
+
+    /**
+     * Homographies used to refine the result of the last estimation, or null if it was not refined.
+     */
+    private BitSet inliers;
 
     /**
      * Constructor.
@@ -312,6 +362,91 @@ public abstract class ImageOfAbsoluteConicRobustEstimator
     public void setHomographies(final List<Transformation2D> homographies) throws LockedException {
         checkNotLocked();
         internalSetHomographies(homographies);
+    }
+
+    /**
+     * Gets the covariances of the elements of the homographies.
+     *
+     * @return covariances of the homographies, or null if not provided.
+     */
+    public List<Matrix> getCovariances() {
+        return covariances;
+    }
+
+    /**
+     * Sets the covariances of the elements of the homographies, which are used to compute the covariance of the
+     * estimated intrinsic parameters.
+     * <p>
+     * The list is parallel to the list of homographies. Each covariance is a 9 x 9 matrix referred to the elements
+     * of the 3 x 3 matrix of its homography, and the rows and columns of the covariance follow the row order of that
+     * matrix (m11, m12, m13, m21, ...). Elements are taken as they are when the estimation starts (hence, in the
+     * same scale). The homographies are considered to be independent from each other.
+     * <p>
+     * If the list is null, has a length different to the one of the homographies or contains null elements, no
+     * covariance of the intrinsic parameters is computed. The estimated IAC does not depend on the covariances.
+     *
+     * @param covariances covariances of the homographies, or null.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if a non-null covariance is not 9 x 9.
+     */
+    public void setCovariances(final List<Matrix> covariances) throws LockedException {
+        checkNotLocked();
+        IntrinsicCovariancePropagation.checkCovariances(covariances, HOMOGRAPHY_COVARIANCE_SIZE);
+        this.covariances = covariances;
+    }
+
+    /**
+     * Gets the covariance of the intrinsic parameters obtained from the IAC of the last estimation, propagated to
+     * first order from the covariances of the homographies.
+     * <p>
+     * It is a 5 x 5 matrix referred to the horizontal focal length, the vertical focal length, the horizontal
+     * principal point, the vertical principal point and the skewness, in that order. Parameters fixed by the
+     * constraints have zero covariance and, when the aspect ratio is known (and skewness is zero), the vertical focal
+     * length varies as the aspect ratio times the horizontal one.
+     * <p>
+     * It is the covariance of the estimate that has been returned: the one of the conic fitted to the inliers when
+     * the result is refined, or otherwise the one of the solution of the winning subset of homographies.
+     *
+     * @return covariance of the intrinsic parameters, or null if no estimation has been made, the covariances of the
+     * homographies are not enough or it could not be computed.
+     */
+    public Matrix getIntrinsicParametersCovariance() {
+        return intrinsicParametersCovariance;
+    }
+
+    /**
+     * Indicates whether the result of the robust estimation is refined using all inliers.
+     *
+     * @return true if the result is refined, false otherwise.
+     */
+    public boolean isResultRefined() {
+        return resultRefined;
+    }
+
+    /**
+     * Specifies whether the result of the robust estimation must be refined using all inliers.
+     * <p>
+     * When enabled, the homographies whose residual is at most the largest of the threshold and three times the
+     * standard deviation of the residuals (estimated from their median) are considered inliers, and an LMSE conic is
+     * fitted to them. Inliers are then selected again for the fitted conic, which is fitted once more. If a fit
+     * fails, the result of the robust estimation is returned without refinement.
+     *
+     * @param resultRefined true to refine the result, false otherwise.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setResultRefined(final boolean resultRefined) throws LockedException {
+        checkNotLocked();
+        this.resultRefined = resultRefined;
+    }
+
+    /**
+     * Gets the homographies used to refine the result of the last estimation. Bit positions correspond to positions
+     * in the list of homographies.
+     *
+     * @return homographies used by the refinement, or null if the result was not refined.
+     */
+    public BitSet getInliers() {
+        return inliers;
     }
 
     /**
@@ -585,6 +720,176 @@ public abstract class ImageOfAbsoluteConicRobustEstimator
         } catch (final AlgebraException e) {
             return Double.MAX_VALUE;
         }
+    }
+
+    /**
+     * Runs a robust estimation, refines its result when requested and computes the covariance of the intrinsic
+     * parameters of the returned conic. This must be called while the estimator is locked.
+     *
+     * @param robustEstimator robust estimator to be run.
+     * @param innerListener   listener of the robust estimator.
+     * @return estimated IAC.
+     * @throws com.irurueta.numerical.LockedException   if the robust estimator is locked.
+     * @throws com.irurueta.numerical.NotReadyException if the robust estimator is not ready.
+     * @throws RobustEstimatorException                 if estimation fails.
+     */
+    final ImageOfAbsoluteConic estimateAndRefine(
+            final RobustEstimator<ImageOfAbsoluteConic> robustEstimator,
+            final ImageOfAbsoluteConicInnerListener innerListener)
+            throws com.irurueta.numerical.LockedException, com.irurueta.numerical.NotReadyException,
+            RobustEstimatorException {
+        intrinsicParametersCovariance = null;
+        inliers = null;
+
+        // covariances refer to the homographies as they are now, and residuals normalize them in place, hence their
+        // matrices are copied first
+        final var usableCovariances = IntrinsicCovariancePropagation.areUsable(covariances, homographies.size());
+        final var matrices = usableCovariances || resultRefined ? copyMatrices() : null;
+
+        final var result = robustEstimator.estimate();
+
+        if (resultRefined) {
+            final var refined = refine(result, matrices, innerListener.getThreshold(), usableCovariances);
+            if (refined != null) {
+                return refined;
+            }
+        }
+
+        if (usableCovariances) {
+            computeSubsetCovariance(matrices, innerListener.getSubset(result));
+        }
+        return result;
+    }
+
+    /**
+     * Copies the matrix of each homography.
+     *
+     * @return copies of the matrices of the homographies.
+     */
+    private List<Matrix> copyMatrices() {
+        final var result = new ArrayList<Matrix>(homographies.size());
+        for (final var homography : homographies) {
+            result.add(homography.asMatrix());
+        }
+        return result;
+    }
+
+    /**
+     * Fits a conic to the inliers of the robust estimation, selects the inliers of the fitted conic and fits it once
+     * more. The covariance and the inliers of the estimator are only updated when all fits succeed.
+     *
+     * @param initial           result of the robust estimation.
+     * @param matrices          matrices of the homographies when the estimation started.
+     * @param threshold         threshold of the robust estimation.
+     * @param usableCovariances true if the covariance of the intrinsic parameters must be computed.
+     * @return the fitted conic, or null if a fit fails.
+     */
+    private ImageOfAbsoluteConic refine(
+            final ImageOfAbsoluteConic initial, final List<Matrix> matrices, final double threshold,
+            final boolean usableCovariances) {
+        try {
+            var iac = initial;
+            BitSet selected = null;
+            LMSEImageOfAbsoluteConicEstimator fitter = null;
+            for (var i = 0; i < REFINEMENT_ITERATIONS; i++) {
+                selected = selectInliers(iac, threshold);
+                final var indices = selected.stream().toArray();
+                fitter = createFitter(matrices, indices, usableCovariances);
+                fitter.setLMSESolutionAllowed(true);
+                iac = fitter.estimate();
+            }
+
+            inliers = selected;
+            intrinsicParametersCovariance = fitter.getIntrinsicParametersCovariance();
+            return iac;
+        } catch (final LockedException | NotReadyException | ImageOfAbsoluteConicEstimatorException
+                | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Selects the homographies whose residual is at most the largest of the threshold and three times the standard
+     * deviation of the residuals, estimated from their median.
+     *
+     * @param iac       conic used to compute the residuals.
+     * @param threshold threshold of the robust estimation.
+     * @return selected homographies.
+     */
+    private BitSet selectInliers(final ImageOfAbsoluteConic iac, final double threshold) {
+        final var residuals = new double[homographies.size()];
+        for (var i = 0; i < residuals.length; i++) {
+            residuals[i] = residual(iac, homographies.get(i));
+        }
+
+        final var sorted = residuals.clone();
+        Arrays.sort(sorted);
+        final var limit = Math.max(threshold, OUTLIER_FACTOR * MEDIAN_TO_STD * sorted[sorted.length / 2]);
+
+        final var result = new BitSet(residuals.length);
+        for (var i = 0; i < residuals.length; i++) {
+            result.set(i, residuals[i] <= limit);
+        }
+        return result;
+    }
+
+    /**
+     * Computes the covariance of the intrinsic parameters of the solution of a minimal subset of homographies.
+     *
+     * @param matrices matrices of the homographies when the estimation started.
+     * @param subset   indices of the homographies of the subset.
+     */
+    private void computeSubsetCovariance(final List<Matrix> matrices, final int[] subset) {
+        if (subset == null) {
+            return;
+        }
+
+        try {
+            final var fitter = createFitter(matrices, subset, true);
+            fitter.estimate();
+            intrinsicParametersCovariance = fitter.getIntrinsicParametersCovariance();
+        } catch (final LockedException | NotReadyException | ImageOfAbsoluteConicEstimatorException
+                | RuntimeException ignored) {
+            // no covariance is available
+        }
+    }
+
+    /**
+     * Creates a non-robust estimator for some of the homographies, having the constraints of this estimator.
+     *
+     * @param matrices        matrices of the homographies when the estimation started.
+     * @param indices         indices of the homographies to be used.
+     * @param withCovariances true to also set the covariances of the homographies.
+     * @return a new estimator.
+     * @throws LockedException          never, since the estimator is new.
+     * @throws IllegalArgumentException if there are not enough homographies.
+     */
+    private LMSEImageOfAbsoluteConicEstimator createFitter(
+            final List<Matrix> matrices, final int[] indices, final boolean withCovariances)
+            throws LockedException {
+        final var selectedHomographies = new ArrayList<Transformation2D>(indices.length);
+        final var selectedCovariances = new ArrayList<Matrix>(indices.length);
+        for (final var index : indices) {
+            // the matrix is set afterwards because the constructor taking a matrix normalizes it, and covariances
+            // refer to the scale that homographies had when the estimation started
+            final var homography = new ProjectiveTransformation2D();
+            homography.setT(new Matrix(matrices.get(index)));
+            selectedHomographies.add(homography);
+            if (withCovariances) {
+                selectedCovariances.add(covariances.get(index));
+            }
+        }
+
+        final var result = new LMSEImageOfAbsoluteConicEstimator();
+        result.setZeroSkewness(isZeroSkewness());
+        result.setPrincipalPointAtOrigin(isPrincipalPointAtOrigin());
+        result.setFocalDistanceAspectRatioKnown(isFocalDistanceAspectRatioKnown());
+        result.setFocalDistanceAspectRatio(getFocalDistanceAspectRatio());
+        result.setHomographies(selectedHomographies);
+        if (withCovariances) {
+            result.setCovariances(selectedCovariances);
+        }
+        return result;
     }
 
     /**

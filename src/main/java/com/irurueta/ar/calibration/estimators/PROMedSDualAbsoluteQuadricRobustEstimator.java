@@ -290,9 +290,9 @@ public class PROMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadr
      */
     @Override
     public DualAbsoluteQuadric estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        return estimateLocked(() -> {
-            final var innerEstimator = new PROMedSRobustEstimator<DualAbsoluteQuadric>(
-                    new DualAbsoluteQuadricInnerListener(this, stopThreshold, qualityScores));
+        final var innerListener = new DualAbsoluteQuadricInnerListener(this, stopThreshold, qualityScores);
+        return estimateWithCovariance(innerListener, () -> {
+            final var innerEstimator = new PROMedSRobustEstimator<DualAbsoluteQuadric>(innerListener);
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);

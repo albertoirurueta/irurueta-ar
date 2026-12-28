@@ -24,7 +24,9 @@ import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
 import com.irurueta.numerical.robust.RobustEstimator;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Listener of the robust estimators of numerical library used to estimate a dual absolute quadric (DAQ).
@@ -55,6 +57,12 @@ class DualAbsoluteQuadricInnerListener implements PROMedSRobustEstimatorListener
      * Subset of cameras picked on each iteration.
      */
     private final List<PinholeCamera> subsetCameras = new ArrayList<>();
+
+    /**
+     * Indices of the cameras of the subset that produced each preliminary solution. Solutions are compared by
+     * identity.
+     */
+    private final Map<DualAbsoluteQuadric, int[]> subsets = new IdentityHashMap<>();
 
     /**
      * Constructor.
@@ -99,6 +107,7 @@ class DualAbsoluteQuadricInnerListener implements PROMedSRobustEstimatorListener
 
             final var daq = estimator.daqEstimator.estimate();
             solutions.add(daq);
+            subsets.put(daq, samplesIndices.clone());
         } catch (final LockedException | NotReadyException | DualAbsoluteQuadricEstimatorException
                 | RuntimeException ignored) {
             // if anything fails, no solution is added
@@ -148,5 +157,15 @@ class DualAbsoluteQuadricInnerListener implements PROMedSRobustEstimatorListener
     @Override
     public double[] getQualityScores() {
         return qualityScores;
+    }
+
+    /**
+     * Gets the indices of the cameras of the subset that produced a solution.
+     *
+     * @param solution a preliminary solution of this listener.
+     * @return indices of the cameras of its subset, or null if the solution was not produced by this listener.
+     */
+    int[] subsetOf(final DualAbsoluteQuadric solution) {
+        return subsets.get(solution);
     }
 }

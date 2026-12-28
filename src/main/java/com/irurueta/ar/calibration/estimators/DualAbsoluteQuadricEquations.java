@@ -15,10 +15,17 @@
  */
 package com.irurueta.ar.calibration.estimators;
 
+import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.calibration.DualAbsoluteQuadric;
+import com.irurueta.ar.calibration.DualImageOfAbsoluteConic;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Fills the equations that each camera contributes to the estimation of a Dual Absolute Quadric (DAQ), for each
@@ -83,15 +90,18 @@ final class DualAbsoluteQuadricEquations {
 
     /**
      * Estimates the DAQ using an estimator's settings and notifying its listener. Nothing is estimated unless the
-     * principal point is at the origin.
+     * principal point is at the origin. When there is a covariance for every camera and the rank-3 constraint is not
+     * enforced, the covariance of the intrinsic parameters is also computed.
      *
      * @param estimator  estimator whose settings are used.
+     * @param result     instance where estimated DAQ will be stored.
      * @param estimation estimation to be executed for the constraints of the estimator.
      * @throws LockedException                       if estimator is locked.
      * @throws NotReadyException                     if input has not yet been provided.
      * @throws DualAbsoluteQuadricEstimatorException if an error occurs during estimation.
      */
-    static void estimate(final DualAbsoluteQuadricEstimator estimator, final Estimation estimation)
+    static void estimate(final DualAbsoluteQuadricEstimator estimator, final DualAbsoluteQuadric result,
+                         final Estimation estimation)
             throws LockedException, NotReadyException, DualAbsoluteQuadricEstimatorException {
         if (estimator.isLocked()) {
             throw new LockedException();
@@ -102,17 +112,26 @@ final class DualAbsoluteQuadricEquations {
 
         try {
             estimator.locked = true;
+            estimator.intrinsicParametersCovariance = null;
             if (estimator.listener != null) {
                 estimator.listener.onEstimateStart(estimator);
             }
 
             if (estimator.principalPointAtOrigin) {
-                if (estimator.zeroSkewness) {
-                    estimation.estimate(estimator.focalDistanceAspectRatioKnown
-                            ? Kind.ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO
-                            : Kind.ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN);
-                } else {
-                    estimation.estimate(Kind.PRINCIPAL_POINT_AT_ORIGIN);
+                final var kind = Kind.of(estimator);
+
+                // cameras are copied before the estimation, which normalizes them. When the rank-3 constraint is
+                // enforced, the root chosen to enforce it can change between nearby inputs, so that the estimation
+                // cannot be differentiated reliably and no covariance is computed
+                final var inputs = !estimator.singularityEnforced && IntrinsicCovariancePropagation.areUsable(
+                        estimator.covariances, estimator.cameras.size()) ? elementsOf(estimator.cameras) : null;
+
+                estimation.estimate(estimator.cameras, result, kind);
+
+                if (inputs != null) {
+                    estimator.intrinsicParametersCovariance = IntrinsicCovariancePropagation.propagate(inputs,
+                            estimator.covariances, values -> intrinsicsOf(values, estimation, kind),
+                            kind.layout(estimator.focalDistanceAspectRatio));
                 }
             }
 
@@ -156,6 +175,66 @@ final class DualAbsoluteQuadricEquations {
     }
 
     /**
+     * Copies the elements of the matrices of the cameras.
+     *
+     * @param cameras cameras to be copied.
+     * @return elements of each camera matrix, in row order.
+     */
+    private static List<double[]> elementsOf(final List<PinholeCamera> cameras) {
+        final var result = new ArrayList<double[]>(cameras.size());
+        for (final var camera : cameras) {
+            result.add(camera.getInternalMatrix().toArray(false));
+        }
+        return result;
+    }
+
+    /**
+     * Estimates the intrinsic parameters from the elements of the camera matrices.
+     *
+     * @param elements   elements of each camera matrix, in row order.
+     * @param estimation estimation of the DAQ.
+     * @param kind       combination of constraints.
+     * @return horizontal focal length, vertical focal length, horizontal principal point, vertical principal point
+     * and skewness.
+     * @throws AlgebraException                                  if a camera cannot be created.
+     * @throws DualAbsoluteQuadricEstimatorException             if the DAQ cannot be estimated.
+     * @throws InvalidPinholeCameraIntrinsicParametersException if the DAQ has no valid intrinsic parameters.
+     */
+    private static double[] intrinsicsOf(final List<double[]> elements, final Estimation estimation, final Kind kind)
+            throws AlgebraException, DualAbsoluteQuadricEstimatorException,
+            InvalidPinholeCameraIntrinsicParametersException {
+        final var cameras = new ArrayList<PinholeCamera>(elements.size());
+        for (final var values : elements) {
+            final var matrix = new Matrix(PinholeCamera.PINHOLE_CAMERA_MATRIX_ROWS,
+                    PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS);
+            matrix.fromArray(values, false);
+            cameras.add(new PinholeCamera(matrix));
+        }
+
+        final var daq = new DualAbsoluteQuadric();
+        estimation.estimate(cameras, daq, kind);
+
+        final var intrinsic = positiveDefinite(daq.getDualImageOfAbsoluteConic()).getIntrinsicParameters();
+        return new double[]{intrinsic.getHorizontalFocalLength(), intrinsic.getVerticalFocalLength(),
+                intrinsic.getHorizontalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),
+                intrinsic.getSkewness()};
+    }
+
+    /**
+     * Changes the sign of a negative definite conic, which represents the same conic, so that its intrinsic
+     * parameters can be obtained.
+     *
+     * @param diac dual image of the absolute conic, which is modified.
+     * @return the provided conic.
+     */
+    private static DualImageOfAbsoluteConic positiveDefinite(final DualImageOfAbsoluteConic diac) {
+        if (diac.getF() < 0.0) {
+            diac.setParameters(-diac.getA(), -diac.getB(), -diac.getC(), -diac.getD(), -diac.getE(), -diac.getF());
+        }
+        return diac;
+    }
+
+    /**
      * Combinations of constraints for which the DAQ can be estimated.
      */
     enum Kind {
@@ -179,8 +258,41 @@ final class DualAbsoluteQuadricEquations {
          */
         private final int equationsPerCamera;
 
+        /**
+         * Constructor.
+         *
+         * @param equationsPerCamera number of equations contributed by each camera.
+         */
         Kind(final int equationsPerCamera) {
             this.equationsPerCamera = equationsPerCamera;
+        }
+
+        /**
+         * Gets the combination of constraints of an estimator whose principal point is at the origin.
+         *
+         * @param estimator estimator whose constraints are used.
+         * @return combination of constraints.
+         */
+        static Kind of(final DualAbsoluteQuadricEstimator estimator) {
+            if (!estimator.zeroSkewness) {
+                return PRINCIPAL_POINT_AT_ORIGIN;
+            }
+            return estimator.focalDistanceAspectRatioKnown
+                    ? ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO
+                    : ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN;
+        }
+
+        /**
+         * Gets which intrinsic parameters are estimated.
+         *
+         * @param aspectRatio ratio between the vertical and the horizontal focal lengths, only used when it is
+         *                    known.
+         * @return layout of the estimated parameters.
+         */
+        IntrinsicCovariancePropagation.Layout layout(final double aspectRatio) {
+            return new IntrinsicCovariancePropagation.Layout(
+                    this == ZERO_SKEWNESS_PRINCIPAL_POINT_AT_ORIGIN_KNOWN_ASPECT_RATIO, aspectRatio, true,
+                    this != PRINCIPAL_POINT_AT_ORIGIN);
         }
 
         /**
@@ -253,9 +365,12 @@ final class DualAbsoluteQuadricEquations {
         /**
          * Estimates the DAQ.
          *
-         * @param kind combination of constraints.
+         * @param cameras cameras used in the estimation, which are normalized.
+         * @param result  instance where estimated DAQ will be stored.
+         * @param kind    combination of constraints.
          * @throws DualAbsoluteQuadricEstimatorException if estimation fails.
          */
-        void estimate(Kind kind) throws DualAbsoluteQuadricEstimatorException;
+        void estimate(List<PinholeCamera> cameras, DualAbsoluteQuadric result, Kind kind)
+                throws DualAbsoluteQuadricEstimatorException;
     }
 }

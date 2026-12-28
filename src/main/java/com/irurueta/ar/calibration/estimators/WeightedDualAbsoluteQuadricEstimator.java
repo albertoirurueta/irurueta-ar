@@ -333,7 +333,7 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
     @Override
     public void estimate(final DualAbsoluteQuadric result) throws LockedException, NotReadyException,
             DualAbsoluteQuadricEstimatorException {
-        DualAbsoluteQuadricEquations.estimate(this, kind -> estimateKind(result, kind));
+        DualAbsoluteQuadricEquations.estimate(this, result, this::estimateKind);
     }
 
     /**
@@ -361,14 +361,16 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
     /**
      * Estimates the Dual Absolute Quadric (DAQ) for a combination of constraints.
      *
+     * @param views  cameras used in the estimation.
      * @param result instance where estimated DAQ will be stored.
      * @param kind   combination of constraints.
      * @throws DualAbsoluteQuadricEstimatorException if an error occurs during estimation.
      */
-    private void estimateKind(final DualAbsoluteQuadric result, final DualAbsoluteQuadricEquations.Kind kind)
+    private void estimateKind(final List<PinholeCamera> views, final DualAbsoluteQuadric result,
+                              final DualAbsoluteQuadricEquations.Kind kind)
             throws DualAbsoluteQuadricEstimatorException {
         try {
-            final var nCams = Math.min(cameras.size(), maxCameras);
+            final var nCams = Math.min(views.size(), maxCameras);
             final var selection = WeightSelection.selectWeights(weights, sortWeights, nCams);
             final var selected = selection.getSelected();
 
@@ -386,7 +388,7 @@ public class WeightedDualAbsoluteQuadricEstimator extends DualAbsoluteQuadricEst
 
             var cameraCounter = 0;
             var previousNorm = 1.0;
-            for (final var camera : cameras) {
+            for (final var camera : views) {
                 if (selected[cameraCounter]) {
                     equations.fill(camera, target, 0);
 

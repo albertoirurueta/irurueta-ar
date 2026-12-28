@@ -19,11 +19,13 @@ import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.ar.calibration.ImageOfAbsoluteConic;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
 import com.irurueta.geometry.ProjectiveTransformation2D;
 import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -142,16 +144,18 @@ final class ImageOfAbsoluteConicSolver {
     }
 
     /**
-     * Estimates the IAC using an estimator's settings and notifying its listener.
+     * Estimates the IAC using an estimator's settings and notifying its listener. When the covariances of all the
+     * homographies of the estimator are available, the covariance of the intrinsic parameters is also computed.
      *
-     * @param estimator  estimator whose settings are used.
-     * @param estimation estimation to be executed for the constraints of the estimator.
+     * @param estimator estimator whose settings are used.
+     * @param factory   creates the solver of the estimator for a list of homographies parallel to the one of the
+     *                  estimator.
      * @return estimated IAC.
      * @throws LockedException                        if estimator is locked.
      * @throws NotReadyException                      if input has not yet been provided.
      * @throws ImageOfAbsoluteConicEstimatorException if an error occurs during estimation.
      */
-    static ImageOfAbsoluteConic estimate(final ImageOfAbsoluteConicEstimator estimator, final Estimation estimation)
+    static ImageOfAbsoluteConic estimate(final ImageOfAbsoluteConicEstimator estimator, final SolverFactory factory)
             throws LockedException, NotReadyException, ImageOfAbsoluteConicEstimatorException {
         if (estimator.isLocked()) {
             throw new LockedException();
@@ -162,12 +166,30 @@ final class ImageOfAbsoluteConicSolver {
 
         try {
             estimator.locked = true;
+            estimator.setIntrinsicParametersCovariance(null);
+
+            // covariances refer to the homographies as they are now, hence their elements are copied first
+            final var covariances = estimator.getCovariances();
+            final var inputs = IntrinsicCovariancePropagation.areUsable(covariances, estimator.homographies.size())
+                    ? elementsInRowOrder(estimator.homographies) : null;
+
             if (estimator.listener != null) {
                 estimator.listener.onEstimateStart(estimator);
             }
 
-            final var iac = estimation.estimate(Constraints.of(estimator.zeroSkewness,
-                    estimator.principalPointAtOrigin, estimator.focalDistanceAspectRatioKnown));
+            final var constraints = Constraints.of(estimator.zeroSkewness, estimator.principalPointAtOrigin,
+                    estimator.focalDistanceAspectRatioKnown);
+            final var iac = factory.create(estimator.homographies).solve(constraints);
+
+            if (inputs != null) {
+                // the aspect ratio is only used by the constraints when skewness is zero
+                final var layout = new IntrinsicCovariancePropagation.Layout(
+                        estimator.zeroSkewness && estimator.focalDistanceAspectRatioKnown,
+                        Math.abs(estimator.focalDistanceAspectRatio), estimator.principalPointAtOrigin,
+                        estimator.zeroSkewness);
+                estimator.setIntrinsicParametersCovariance(IntrinsicCovariancePropagation.propagate(inputs,
+                        covariances, elements -> intrinsicParameters(factory, elements, constraints), layout));
+            }
 
             if (estimator.listener != null) {
                 estimator.listener.onEstimateEnd(estimator);
@@ -255,6 +277,65 @@ final class ImageOfAbsoluteConicSolver {
         } catch (final AlgebraException e) {
             throw new ImageOfAbsoluteConicEstimatorException(e);
         }
+    }
+
+    /**
+     * Copies the elements of the matrix of each homography.
+     *
+     * @param homographies homographies to be copied.
+     * @return elements of each homography, in row order.
+     * @throws ImageOfAbsoluteConicEstimatorException if a numerical error occurs.
+     */
+    private static List<double[]> elementsInRowOrder(final List<Transformation2D> homographies)
+            throws ImageOfAbsoluteConicEstimatorException {
+        try {
+            final var size = ProjectiveTransformation2D.HOM_COORDS;
+            final var h = new Matrix(size, size);
+            final var result = new ArrayList<double[]>(homographies.size());
+            for (final var homography : homographies) {
+                homography.asMatrix(h);
+                final var elements = new double[size * size];
+                for (var i = 0; i < elements.length; i++) {
+                    elements[i] = h.getElementAt(i / size, i % size);
+                }
+                result.add(elements);
+            }
+            return result;
+        } catch (final AlgebraException e) {
+            throw new ImageOfAbsoluteConicEstimatorException(e);
+        }
+    }
+
+    /**
+     * Computes the intrinsic parameters given by the homographies having the provided elements.
+     *
+     * @param factory     creates the solver for the homographies.
+     * @param elements    elements of each homography, in row order.
+     * @param constraints constraints to be assumed.
+     * @return horizontal focal length, vertical focal length, horizontal principal point, vertical principal point
+     * and skewness.
+     * @throws AlgebraException                                  if a numerical error occurs.
+     * @throws ImageOfAbsoluteConicEstimatorException            if the IAC cannot be estimated.
+     * @throws InvalidPinholeCameraIntrinsicParametersException if the IAC does not correspond to a camera.
+     */
+    private static double[] intrinsicParameters(final SolverFactory factory, final List<double[]> elements,
+                                                final Constraints constraints)
+            throws AlgebraException, ImageOfAbsoluteConicEstimatorException,
+            InvalidPinholeCameraIntrinsicParametersException {
+        final var size = ProjectiveTransformation2D.HOM_COORDS;
+        final var homographies = new ArrayList<Transformation2D>(elements.size());
+        for (final var values : elements) {
+            final var h = new Matrix(size, size);
+            for (var i = 0; i < values.length; i++) {
+                h.setElementAt(i / size, i % size, values[i]);
+            }
+            homographies.add(new ProjectiveTransformation2D(h));
+        }
+
+        final var intrinsic = factory.create(homographies).solve(constraints).getIntrinsicParameters();
+        return new double[]{intrinsic.getHorizontalFocalLength(), intrinsic.getVerticalFocalLength(),
+                intrinsic.getHorizontalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),
+                intrinsic.getSkewness()};
     }
 
     /**
@@ -439,6 +520,13 @@ final class ImageOfAbsoluteConicSolver {
         return Math.pow(x, 2.0) - Math.pow(y, 2.0);
     }
 
+    /**
+     * Fills the row of the first equation of a homography when no constraints are assumed.
+     *
+     * @param a   matrix of the system of equations.
+     * @param row row to be filled.
+     * @param h   elements of the homography.
+     */
     private static void fillFirstNoConstraints(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, h.h11 * h.h12);
         a.setElementAt(row, 1, h.h11 * h.h22 + h.h21 * h.h12);
@@ -448,6 +536,13 @@ final class ImageOfAbsoluteConicSolver {
         a.setElementAt(row, NO_CONSTRAINTS_F_COLUMN, h.h31 * h.h32);
     }
 
+    /**
+     * Fills the row of the second equation of a homography when no constraints are assumed.
+     *
+     * @param a   matrix of the system of equations.
+     * @param row row to be filled.
+     * @param h   elements of the homography.
+     */
     private static void fillSecondNoConstraints(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, squareDifference(h.h11, h.h12));
         a.setElementAt(row, 1, 2.0 * (h.h11 * h.h21 - h.h12 * h.h22));
@@ -457,6 +552,13 @@ final class ImageOfAbsoluteConicSolver {
         a.setElementAt(row, NO_CONSTRAINTS_F_COLUMN, squareDifference(h.h31, h.h32));
     }
 
+    /**
+     * Fills the row of the first equation of a homography when skewness is zero.
+     *
+     * @param a   matrix of the system of equations.
+     * @param row row to be filled.
+     * @param h   elements of the homography.
+     */
     private static void fillFirstZeroSkewness(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, h.h11 * h.h12);
         a.setElementAt(row, 1, h.h21 * h.h22);
@@ -465,6 +567,13 @@ final class ImageOfAbsoluteConicSolver {
         a.setElementAt(row, ZERO_SKEWNESS_F_COLUMN, h.h31 * h.h32);
     }
 
+    /**
+     * Fills the row of the second equation of a homography when skewness is zero.
+     *
+     * @param a   matrix of the system of equations.
+     * @param row row to be filled.
+     * @param h   elements of the homography.
+     */
     private static void fillSecondZeroSkewness(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, squareDifference(h.h11, h.h12));
         a.setElementAt(row, 1, squareDifference(h.h21, h.h22));
@@ -473,6 +582,13 @@ final class ImageOfAbsoluteConicSolver {
         a.setElementAt(row, ZERO_SKEWNESS_F_COLUMN, squareDifference(h.h31, h.h32));
     }
 
+    /**
+     * Fills the row of the first equation of a homography when the principal point is at the origin.
+     *
+     * @param a   matrix of the system of equations.
+     * @param row row to be filled.
+     * @param h   elements of the homography.
+     */
     private static void fillFirstPrincipalPointAtOrigin(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, h.h11 * h.h12);
         a.setElementAt(row, 1, h.h11 * h.h22 + h.h21 * h.h12);
@@ -480,6 +596,13 @@ final class ImageOfAbsoluteConicSolver {
         a.setElementAt(row, PRINCIPAL_POINT_F_COLUMN, h.h31 * h.h32);
     }
 
+    /**
+     * Fills the row of the second equation of a homography when the principal point is at the origin.
+     *
+     * @param a   matrix of the system of equations.
+     * @param row row to be filled.
+     * @param h   elements of the homography.
+     */
     private static void fillSecondPrincipalPointAtOrigin(final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, squareDifference(h.h11, h.h12));
         a.setElementAt(row, 1, 2.0 * (h.h11 * h.h21 - h.h12 * h.h22));
@@ -487,6 +610,14 @@ final class ImageOfAbsoluteConicSolver {
         a.setElementAt(row, PRINCIPAL_POINT_F_COLUMN, squareDifference(h.h31, h.h32));
     }
 
+    /**
+     * Fills the row of the first equation of a homography when skewness is zero and the principal point is at the
+     * origin.
+     *
+     * @param a   matrix of the system of equations.
+     * @param row row to be filled.
+     * @param h   elements of the homography.
+     */
     private static void fillFirstZeroSkewnessPrincipalPointAtOrigin(
             final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, h.h11 * h.h12);
@@ -494,6 +625,14 @@ final class ImageOfAbsoluteConicSolver {
         a.setElementAt(row, 2, h.h31 * h.h32);
     }
 
+    /**
+     * Fills the row of the second equation of a homography when skewness is zero and the principal point is at the
+     * origin.
+     *
+     * @param a   matrix of the system of equations.
+     * @param row row to be filled.
+     * @param h   elements of the homography.
+     */
     private static void fillSecondZeroSkewnessPrincipalPointAtOrigin(
             final Matrix a, final int row, final HomographyElements h) {
         a.setElementAt(row, 0, squareDifference(h.h11, h.h12));
@@ -553,6 +692,14 @@ final class ImageOfAbsoluteConicSolver {
          */
         private final boolean stopAfterFirstEquation;
 
+        /**
+         * Constructor.
+         *
+         * @param columns                number of unknowns.
+         * @param removedEquations       number of equations that are not needed to solve the system.
+         * @param stopAfterFirstEquation true if the limit of equations is checked after the first equation of each
+         *                               homography, false if it is checked after the second one.
+         */
         Constraints(final int columns, final int removedEquations, final boolean stopAfterFirstEquation) {
             this.columns = columns;
             this.removedEquations = removedEquations;
@@ -584,19 +731,19 @@ final class ImageOfAbsoluteConicSolver {
     }
 
     /**
-     * Estimates the IAC for the constraints defined by the settings of an estimator, notifying its listener and
-     * locking it meanwhile.
+     * Creates the solver of an estimator for a list of homographies.
      */
     @FunctionalInterface
-    interface Estimation {
+    interface SolverFactory {
         /**
-         * Estimates the IAC for provided constraints.
+         * Creates a solver with the settings of the estimator.
          *
-         * @param constraints constraints to be assumed.
-         * @return estimated IAC.
-         * @throws ImageOfAbsoluteConicEstimatorException if estimation fails.
+         * @param homographies list of homographies, parallel to the one of the estimator.
+         * @return a solver for provided homographies.
+         * @throws ImageOfAbsoluteConicEstimatorException if the solver cannot be created.
          */
-        ImageOfAbsoluteConic estimate(Constraints constraints) throws ImageOfAbsoluteConicEstimatorException;
+        ImageOfAbsoluteConicSolver create(List<Transformation2D> homographies)
+                throws ImageOfAbsoluteConicEstimatorException;
     }
 
     /**

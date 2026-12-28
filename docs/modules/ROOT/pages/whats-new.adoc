@@ -6,6 +6,23 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Both camera calibrators report the
+  xref:calibration/camera-calibration.adoc#_covariance_of_the_estimated_parameters[covariance] of the intrinsic and
+  distortion parameters, from the residuals of the markers (`getCovariance()`, `setCovarianceKept`)
+  (https://github.com/albertoirurueta/irurueta-ar/issues/89[#89]).
+* ✨ The image of the absolute conic, dual absolute quadric and Kruppa estimators report the
+  xref:calibration/self-calibration.adoc#_covariance_of_the_intrinsic_parameters[covariance of the intrinsic parameters]
+  from the covariances of their inputs, and the robust conic estimators can refine their result over all inliers
+  (`setResultRefined`). With the rank-3 constraint enforced (the default) the quadric estimators return no covariance
+  (https://github.com/albertoirurueta/irurueta-ar/issues/89[#89]).
+* 💥 *Breaking:* the results of both camera calibrators differ from those of earlier versions, because they are now
+  fitted to all inlier markers and homographies instead of being those of a minimal subset, and
+  `AlternatingCameraCalibrator` polishes its result when distortion is estimated. In a simulation of 10 views with 0.5 px
+  of noise the standard deviation of the focal length went from 25 to 72 px to 1.25 to 1.9 px. On distant noiseless
+  circle views `ErrorOptimizationCameraCalibrator` converges less often (11 instead of 36 of 100, median focal length
+  error from 3.4% to 10.4%; the cause is inferred, not isolated, and tracked in
+  https://github.com/albertoirurueta/irurueta-ar/issues/94[#94])
+  (https://github.com/albertoirurueta/irurueta-ar/issues/89[#89]).
 * ✨ `SparseReconstructor` and `KnownBaselineSparseReconstructor` give every inlier point and every camera a
   xref:sfm/uncertainty.adoc[covariance], with or without bundle adjustment, with new settings
   `pointsCovarianceKept` and `initialCamerasCovarianceKept`, and accept the standard deviation of the baseline

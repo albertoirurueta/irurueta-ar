@@ -181,6 +181,86 @@ xref:reference.adoc#ref-thesis[Irurueta, PhD thesis] xref:attachment$irurueta-ph
 
 Maps to `com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimator`.
 
+== Covariance of the intrinsic parameters
+
+The image of the absolute conic estimators (`LMSE`, weighted and robust), the dual absolute quadric estimators (the same
+three kinds) and `KruppaDualImageOfAbsoluteConicEstimator` can report the covariance of the intrinsic parameters they
+give, propagated from the covariances of their inputs
+(https://github.com/albertoirurueta/irurueta-ar/issues/89[#89]). Set them with `setCovariances(List<Matrix>)`, parallel
+to the inputs, and read `getIntrinsicParametersCovariance()` after `estimate()`. The estimate itself does not change.
+
+With inputs stem:[\mathbf{x}_i] having covariances stem:[\mathbf{C}_i], assumed independent, and stem:[g] the estimation,
+to first order:
+
+[stem]
+++++
+\boldsymbol{\Sigma}_\theta = \sum_i \mathbf{J}_i\, \mathbf{C}_i\, \mathbf{J}_i^T,
+\qquad \mathbf{J}_i = \frac{\partial g}{\partial \mathbf{x}_i}
+++++
+
+The derivatives are computed numerically through the same linear solution, with the selection of inputs frozen. The
+result is a 5 x 5 matrix for the horizontal focal length, vertical focal length, horizontal principal point, vertical
+principal point and skewness. Fixed parameters have zero rows and columns, and a vertical focal length tied by a known
+aspect ratio stem:[a] has stem:[a] times the row and column of the horizontal one.
+
+=== Inputs and their layouts
+
+[cols="2,1,3",options="header"]
+|===
+|Estimator |Covariance |Elements
+
+|Image of the absolute conic |9 x 9 per homography |3 x 3 matrix in row order
+|Dual absolute quadric |12 x 12 per camera |3 x 4 camera matrix in row order
+|Kruppa |9 x 9, a list of exactly one |3 x 3 internal matrix of the fundamental matrix, in row order
+|===
+
+Each covariance refers to the elements *as they are when `estimate()` starts*, including their scale: several estimators
+normalise their inputs in place afterwards. The intrinsic parameters do not depend on the scale of an input, but its
+covariance does.
+
+NOTE: `FundamentalMatrixRefiner.getCovariance()` follows the *column* order of the matrix (m11, m21, m31, m12, ...), so
+its rows and columns must be reordered before giving it to the Kruppa estimator.
+
+The covariance is null without covariances, with a list of another length than the inputs, with a null element in it, or
+when it cannot be computed. A non-null matrix of a wrong size throws `IllegalArgumentException`.
+
+=== Robust estimators and their winning subset
+
+A robust estimator returns the solution of the best minimal subset of its inputs, so without refinement its covariance
+describes only that subset: it says nothing about the variation due to another subset winning in a repetition. With
+noisy inputs, that variation can be the larger one.
+
+=== Refining the robust conic
+
+`ImageOfAbsoluteConicRobustEstimator.setResultRefined(true)` (disabled by default, enabled by the
+xref:calibration/camera-calibration.adoc[calibrators]) fits the conic to all inlier homographies instead: those whose
+residual is at most the larger of the threshold and stem:[3 \times 1.4826] times the median residual. The inliers are
+selected again with the fitted conic, which is fitted once more. `getInliers()` returns them, and the covariance is that
+of the fitted conic. If a fit fails, the robust result is returned without refinement.
+
+=== Dual absolute quadric with the rank-3 constraint enforced
+
+WARNING: With the xref:#_enforcing_the_rank_3_constraint[rank-3 constraint] enforced, which is the default, the
+quadric estimators return *no covariance*: `getIntrinsicParametersCovariance()` is null. The root chosen to enforce the
+constraint can change between nearby inputs, so the estimation cannot be differentiated reliably; when it was, the
+predicted deviation of the LMSE and weighted estimators was wrong by orders of magnitude. Call
+`setSingularityEnforced(false)` when the covariance matters: with it disabled the predicted deviation divided by the
+observed one stayed between 0.7 and 1.4.
+
+=== Example
+
+[source,java]
+----
+// one 9 x 9 covariance per homography, referred to its matrix in row order
+var estimator = ImageOfAbsoluteConicRobustEstimator.create(homographies, RobustEstimatorMethod.RANSAC);
+estimator.setResultRefined(true);
+estimator.setCovariances(homographyCovariances);
+ImageOfAbsoluteConic iac = estimator.estimate();
+
+Matrix covariance = estimator.getIntrinsicParametersCovariance(); // 5 x 5, or null
+BitSet inliers = estimator.getInliers();                          // homographies used by the refinement
+----
+
 == Critical motion sequences
 
 Both methods can degenerate for certain camera motions: pure rotation about a single axis, too little

@@ -150,8 +150,8 @@ public class LMSEImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicEstim
     @Override
     public ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException,
             ImageOfAbsoluteConicEstimatorException {
-        return ImageOfAbsoluteConicSolver.estimate(this, constraints -> new ImageOfAbsoluteConicSolver(homographies,
-                null, null, allowLMSESolution, focalDistanceAspectRatio).solve(constraints));
+        return ImageOfAbsoluteConicSolver.estimate(this, inputs -> new ImageOfAbsoluteConicSolver(inputs, null, null,
+                allowLMSESolution, focalDistanceAspectRatio));
     }
 
     /**

@@ -141,9 +141,9 @@ public class MSACDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadricR
      */
     @Override
     public DualAbsoluteQuadric estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        return estimateLocked(() -> {
-            final var innerEstimator = new MSACRobustEstimator<DualAbsoluteQuadric>(
-                    new DualAbsoluteQuadricInnerListener(this, threshold, null));
+        final var innerListener = new DualAbsoluteQuadricInnerListener(this, threshold, null);
+        return estimateWithCovariance(innerListener, () -> {
+            final var innerEstimator = new MSACRobustEstimator<DualAbsoluteQuadric>(innerListener);
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);

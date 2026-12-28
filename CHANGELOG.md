@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added the covariance of the estimated intrinsic and radial distortion parameters to `AlternatingCameraCalibrator` and
+  `ErrorOptimizationCameraCalibrator`, from the residuals of the markers: `CameraCalibrator.getCovariance()`,
+  `isCovarianceKept()` and `setCovarianceKept(boolean)` (enabled by default). `AlternatingCameraCalibrator` also has
+  `getMaxPolishingIterations()`, `setMaxPolishingIterations(int)` (1000 by default) and `isPolishingConverged()` (#89).
+- Added `setCovariances(List<Matrix>)`, `getCovariances()` and `getIntrinsicParametersCovariance()` to the image of the
+  absolute conic, dual absolute quadric and Kruppa estimators, and `setResultRefined(boolean)` (disabled by default),
+  `isResultRefined()` and `getInliers()` to the robust image of the absolute conic estimators. With the rank-3
+  constraint enforced (the default) the quadric estimators return no covariance, because the estimation cannot then be
+  differentiated reliably; call `setSingularityEnforced(false)` to get it (#89).
 - Added a covariance for every inlier point and every camera of `SparseReconstructor` and
   `KnownBaselineSparseReconstructor`, with or without bundle adjustment, propagated from the noise of the 2D samples;
   `setPointsCovarianceKept(boolean)` and `setInitialCamerasCovarianceKept(boolean)` (both enabled by default) in their
@@ -77,6 +86,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** the results of both camera calibrators differ from those of earlier versions. Each homography of a
+  pattern with more than 4 markers is now fitted by least squares to its inlier markers, the image of the absolute conic
+  is fitted to all inlier homographies instead of being that of a minimal subset, and `AlternatingCameraCalibrator`
+  polishes its result when distortion is estimated. On distant noiseless circle views
+  `ErrorOptimizationCameraCalibrator` converges less often (11 instead of 36 of 100 simulations, median focal length
+  error from 3.4% to 10.4%); the likely cause is the fit to all inliers, inferred and not isolated,
+  which is tracked in #94 (#89).
 - Breaking: additional cameras of `SparseReconstructor` and `KnownBaselineSparseReconstructor` have the covariance
   layout of `BundleAdjusterResult`, 6 x 6 with EPnP and no suggested values and 11 x 11 otherwise, instead of the one of
   their robust estimator. `additionalCamerasCovarianceKept` now applies to every additional camera, refined or not, and

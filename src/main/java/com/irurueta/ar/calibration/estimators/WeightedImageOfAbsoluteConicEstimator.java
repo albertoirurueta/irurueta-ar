@@ -272,11 +272,11 @@ public class WeightedImageOfAbsoluteConicEstimator extends ImageOfAbsoluteConicE
     @Override
     public ImageOfAbsoluteConic estimate() throws LockedException, NotReadyException,
             ImageOfAbsoluteConicEstimatorException {
-        return ImageOfAbsoluteConicSolver.estimate(this, constraints -> {
+        return ImageOfAbsoluteConicSolver.estimate(this, inputs -> {
             try {
                 final var selection = WeightSelection.selectWeights(weights, sortWeights, maxHomographies);
-                return new ImageOfAbsoluteConicSolver(homographies, selection.getSelected(), weights, true,
-                        focalDistanceAspectRatio, selection.getNumSelected()).solve(constraints);
+                return new ImageOfAbsoluteConicSolver(inputs, selection.getSelected(), weights, true,
+                        focalDistanceAspectRatio, selection.getNumSelected());
             } catch (final SortingException e) {
                 throw new ImageOfAbsoluteConicEstimatorException(e);
             }

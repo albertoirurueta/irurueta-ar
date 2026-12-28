@@ -175,9 +175,9 @@ public class LMedSDualAbsoluteQuadricRobustEstimator extends DualAbsoluteQuadric
      */
     @Override
     public DualAbsoluteQuadric estimate() throws LockedException, NotReadyException, RobustEstimatorException {
-        return estimateLocked(() -> {
-            final var innerEstimator = new LMedSRobustEstimator<DualAbsoluteQuadric>(
-                    new DualAbsoluteQuadricInnerListener(this, stopThreshold, null));
+        final var innerListener = new DualAbsoluteQuadricInnerListener(this, stopThreshold, null);
+        return estimateWithCovariance(innerListener, () -> {
+            final var innerEstimator = new LMedSRobustEstimator<DualAbsoluteQuadric>(innerListener);
             innerEstimator.setConfidence(confidence);
             innerEstimator.setMaxIterations(maxIterations);
             innerEstimator.setProgressDelta(progressDelta);

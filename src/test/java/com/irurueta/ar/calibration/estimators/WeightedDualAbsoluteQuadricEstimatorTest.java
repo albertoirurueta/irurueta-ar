@@ -31,6 +31,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -148,6 +150,31 @@ class WeightedDualAbsoluteQuadricEstimatorTest {
      * Cameras required when skewness and aspect ratio are unknown and singularity is not enforced.
      */
     private static final int REQUIRED_CAMERAS_WITHOUT_CONSTRAINTS = 5;
+
+    /**
+     * Size of a covariance that is rejected.
+     */
+    private static final int COVARIANCE_WRONG_SIZE = 9;
+
+    /**
+     * Aspect ratio used to check tied focal lengths.
+     */
+    private static final double COVARIANCE_ASPECT_RATIO = 1.2;
+
+    /**
+     * Position of the horizontal principal point in the covariance of the intrinsic parameters.
+     */
+    private static final int HORIZONTAL_PRINCIPAL_POINT = 2;
+
+    /**
+     * Position of the vertical principal point in the covariance of the intrinsic parameters.
+     */
+    private static final int VERTICAL_PRINCIPAL_POINT = 3;
+
+    /**
+     * Position of the skewness in the covariance of the intrinsic parameters.
+     */
+    private static final int SKEWNESS = 4;
 
     /**
      * Listener notified by the estimators under test.
@@ -1853,6 +1880,121 @@ class WeightedDualAbsoluteQuadricEstimatorTest {
     }
 
     /**
+     * Checks {@code estimate} when input covariances: returns a covariance matching the spread of the estimations.
+     */
+    @Test
+    void estimate_whenInputCovariances_returnsCovarianceMatchingSpread() throws Exception {
+        QuadricCovarianceSimulation.assertSpreadMatches(WeightedDualAbsoluteQuadricEstimatorTest::covarianceEstimator);
+    }
+
+    /**
+     * Checks {@code estimate} when input covariances: returns the same estimation as without them.
+     */
+    @Test
+    void estimate_whenInputCovariances_returnsSameEstimate() throws Exception {
+        QuadricCovarianceSimulation.assertSameEstimate(WeightedDualAbsoluteQuadricEstimatorTest::covarianceEstimator);
+    }
+
+    /**
+     * Checks {@code estimate} when no input covariances: returns no covariance, even if a previous estimation had one.
+     */
+    @Test
+    void estimate_whenNoInputCovariances_returnsNoCovariance() throws Exception {
+        final var estimator = covarianceEstimator(QuadricCovarianceSimulation.noisyCameras(
+                QuadricCovarianceSimulation.scene(1.0), 0));
+        estimator.estimate();
+        assertNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setCovariances(QuadricCovarianceSimulation.covariances());
+        estimator.estimate();
+        assertNotNull(estimator.getIntrinsicParametersCovariance());
+
+        estimator.setCovariances(null);
+        estimator.estimate();
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Checks {@code estimate} when an input lacks its covariance: returns no covariance.
+     */
+    @Test
+    void estimate_whenInputLacksCovariance_returnsNoCovariance() throws Exception {
+        final var estimator = covarianceEstimator(QuadricCovarianceSimulation.noisyCameras(
+                QuadricCovarianceSimulation.scene(1.0), 0));
+        final var covariances = new ArrayList<>(QuadricCovarianceSimulation.covariances());
+        covariances.set(1, null);
+        estimator.setCovariances(covariances);
+
+        estimator.estimate();
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Checks {@code estimate} when the list of covariances has another length: returns no covariance.
+     */
+    @Test
+    void estimate_whenCovariancesOfAnotherLength_returnsNoCovariance() throws Exception {
+        final var estimator = covarianceEstimator(QuadricCovarianceSimulation.noisyCameras(
+                QuadricCovarianceSimulation.scene(1.0), 0));
+        estimator.setCovariances(QuadricCovarianceSimulation.covariances().subList(1,
+                QuadricCovarianceSimulation.CAMERAS));
+
+        estimator.estimate();
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Checks {@code setCovariances} when wrong size: throws illegal argument exception.
+     */
+    @Test
+    void setCovariances_whenWrongSize_throwsIllegalArgumentException() throws AlgebraException {
+        final var estimator = new WeightedDualAbsoluteQuadricEstimator();
+        final var covariances = List.of(new Matrix(COVARIANCE_WRONG_SIZE, COVARIANCE_WRONG_SIZE));
+
+        assertThrows(IllegalArgumentException.class, () -> estimator.setCovariances(covariances));
+        assertNull(estimator.getCovariances());
+    }
+
+    /**
+     * Checks {@code estimate} when the rank-3 constraint is enforced: the estimation cannot be differentiated
+     * reliably, so no covariance is returned.
+     */
+    @Test
+    void estimate_whenSingularityEnforced_returnsNullCovariance() throws Exception {
+        final var estimator = covarianceEstimator(QuadricCovarianceSimulation.noisyCameras(
+                QuadricCovarianceSimulation.scene(1.0), 0));
+        estimator.setSingularityEnforced(true);
+        estimator.setCovariances(QuadricCovarianceSimulation.covariances());
+
+        estimator.estimate();
+
+        assertNull(estimator.getIntrinsicParametersCovariance());
+    }
+
+    /**
+     * Checks {@code estimate} when known aspect ratio: focal lengths are tied and principal point and skewness fixed.
+     */
+    @Test
+    void estimate_whenKnownAspectRatio_returnsCovarianceWithTiedFocalLengths() throws Exception {
+        final var estimator = covarianceEstimator(QuadricCovarianceSimulation.noisyCameras(
+                QuadricCovarianceSimulation.scene(COVARIANCE_ASPECT_RATIO), 0));
+        estimator.setFocalDistanceAspectRatio(COVARIANCE_ASPECT_RATIO);
+        estimator.setCovariances(QuadricCovarianceSimulation.covariances());
+
+        estimator.estimate();
+
+        final var covariance = estimator.getIntrinsicParametersCovariance();
+        final var variance = covariance.getElementAt(0, 0);
+        assertTrue(variance > 0.0);
+        assertEquals(COVARIANCE_ASPECT_RATIO * variance, covariance.getElementAt(1, 0), ABSOLUTE_ERROR * variance);
+        assertEquals(COVARIANCE_ASPECT_RATIO * COVARIANCE_ASPECT_RATIO * variance, covariance.getElementAt(1, 1),
+                ABSOLUTE_ERROR * variance);
+        assertZeroRows(covariance, HORIZONTAL_PRINCIPAL_POINT, VERTICAL_PRINCIPAL_POINT, SKEWNESS);
+    }
+
+    /**
      * Makes the listener check that the estimator is locked whenever it is notified.
      */
     private void stubLockedAssertions() {
@@ -1894,5 +2036,40 @@ class WeightedDualAbsoluteQuadricEstimatorTest {
         assertThrows(LockedException.class, () -> wEstimator.setEnforcedSingularityValidated(false));
         assertThrows(LockedException.class, () -> wEstimator.setDeterminantThreshold(1.0));
         assertThrows(LockedException.class, () -> wEstimator.setCameras(null));
+        assertThrows(LockedException.class, () -> wEstimator.setCovariances(null));
+    }
+
+    /**
+     * Checks that rows and columns of fixed parameters are zero.
+     *
+     * @param covariance covariance of the intrinsic parameters.
+     * @param rows       positions of the fixed parameters.
+     */
+    private static void assertZeroRows(final Matrix covariance, final int... rows) {
+        for (final var row : rows) {
+            for (var i = 0; i < covariance.getColumns(); i++) {
+                assertEquals(0.0, covariance.getElementAt(row, i), 0.0);
+                assertEquals(0.0, covariance.getElementAt(i, row), 0.0);
+            }
+        }
+    }
+
+    /**
+     * Creates an estimator that does not enforce a rank 3 quadric, whose estimation varies continuously with the
+     * cameras.
+     *
+     * @param cameras cameras used to estimate the quadric.
+     * @return estimator.
+     */
+    private static WeightedDualAbsoluteQuadricEstimator covarianceEstimator(final List<PinholeCamera> cameras) {
+        final var weights = new double[cameras.size()];
+        Arrays.fill(weights, 1.0);
+        final var estimator = new WeightedDualAbsoluteQuadricEstimator(cameras, weights);
+        try {
+            estimator.setSingularityEnforced(false);
+        } catch (final LockedException e) {
+            throw new IllegalStateException(e);
+        }
+        return estimator;
     }
 }
