@@ -22,12 +22,14 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -39,6 +41,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -161,6 +164,11 @@ class TemporaryFileBundleAdjusterTest extends BaseBundleAdjusterTest {
     private static final int REFERENCE_VIEWS = 1;
 
     /**
+     * Ids of the points whose joint covariance is compared, in different groups and not in the order of the input.
+     */
+    private static final List<String> JOINT_POINT_IDS = List.of("point-150", "point-3", "point-70", "point-4");
+
+    /**
      * Logger of the measures of the large scene.
      */
     private static final Logger LOGGER = Logger.getLogger(TemporaryFileBundleAdjusterTest.class.getName());
@@ -274,6 +282,41 @@ class TemporaryFileBundleAdjusterTest extends BaseBundleAdjusterTest {
         final var elementWise = mode != BundleAdjusterIntrinsicsMode.PER_VIEW;
         assertSameCameras(expected, result, elementWise);
         assertSamePoints(expected, result, elementWise);
+    }
+
+    /**
+     * Checks that the adjustment by blocks gives the same joint covariance as the one in memory, with points in
+     * different groups requested in an order that is not the one of the input.
+     *
+     * @param covariances whether covariances are kept.
+     * @throws Exception if an adjustment fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void adjust_whenJointCovarianceRequested_returnsSameAsInMemory(final boolean covariances) throws Exception {
+        final var input = BundleAdjustmentScene.builder().noise(NOISE).build().createInput().toInput();
+        final var configuration = BundleAdjusterConfiguration.make().setCovariancesKept(covariances)
+                .setJointCovariancePointIds(JOINT_POINT_IDS);
+
+        final var expected = new InMemoryBundleAdjuster(configuration).adjust(input).getJointCovariance();
+        final var result = new TemporaryFileBundleAdjuster(configuration).adjust(createInput(input))
+                .getJointCovariance();
+
+        assertNotNull(expected);
+        assertNotNull(result);
+        assertEquals(POINT_UNKNOWNS * JOINT_POINT_IDS.size(), result.getRows());
+        assertEquals(POINT_UNKNOWNS * JOINT_POINT_IDS.size(), result.getColumns());
+        for (var row = 0; row < result.getRows(); row += POINT_UNKNOWNS) {
+            for (var column = 0; column < result.getColumns(); column += POINT_UNKNOWNS) {
+                final var expectedBlock = expected.getSubmatrix(
+                        row, column, row + POINT_UNKNOWNS - 1, column + POINT_UNKNOWNS - 1).getBuffer();
+                final var largest = Arrays.stream(expectedBlock).map(Math::abs).max().orElseThrow();
+                assertTrue(largest > 0.0);
+                assertArrayEquals(expectedBlock, result.getSubmatrix(
+                                row, column, row + POINT_UNKNOWNS - 1, column + POINT_UNKNOWNS - 1).getBuffer(),
+                        RELATIVE_TOLERANCE * largest);
+            }
+        }
     }
 
     /**

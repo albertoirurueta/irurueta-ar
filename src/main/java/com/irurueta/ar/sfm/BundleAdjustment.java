@@ -27,10 +27,12 @@ import com.irurueta.numerical.fitting.FittingException;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * One bundle adjustment of a problem: the fits of the solver, the outliers, the covariances and the result. It is
@@ -106,6 +108,11 @@ final class BundleAdjustment {
     private Matrix[] viewCovariances;
 
     /**
+     * Joint covariance of the requested points, or null if it is not requested or not available.
+     */
+    private Matrix jointCovariance;
+
+    /**
      * Constructor.
      *
      * @param problem          problem being adjusted.
@@ -132,13 +139,45 @@ final class BundleAdjustment {
     BundleAdjusterResult run() throws ReconstructionException {
         try {
             fitRepeatedly();
-            if (converged && configuration.isCovariancesKept()) {
+            if (converged) {
                 computeCovariances();
             }
             return createResult();
         } catch (final BundleAdjustmentProblem.UncheckedReconstructionException e) {
             throw e.getCause();
         }
+    }
+
+    /**
+     * Creates the fitter of an evaluator, holding the held points and the dummy common parameter.
+     *
+     * @param problem   problem being adjusted.
+     * @param evaluator function to be fitted.
+     * @param selection elements taking part.
+     * @return the fitter, without covariances.
+     */
+    static BlockLevenbergMarquardtGroupFitter createFitter(
+            final BundleAdjustmentProblem problem, final ReprojectionEvaluator evaluator,
+            final ParticipationSelector.Selection selection) {
+        final var fitter = new BlockLevenbergMarquardtGroupFitter(evaluator, evaluator,
+                evaluator.getNumberOfCommonParameters(), evaluator.getBlockSizes());
+        fitter.setItmax(problem.getConfiguration().getMaxIterations());
+        fitter.setTol(problem.getConfiguration().getConvergenceTolerance());
+        fitter.setCovarianceEnabled(false);
+        fitter.setCovarianceAdjusted(false);
+
+        if (selection.getNumberOfCommonParameters() == 0) {
+            fitter.hold(0, 0.0);
+        }
+        for (var block = 0; block < evaluator.getNumberOfBlocks(); block++) {
+            if (problem.isPointHeld(evaluator.getBlockPoint(block))) {
+                final var offset = fitter.getBlockOffset(block);
+                for (var i = offset; i < offset + fitter.getBlockSize(block); i++) {
+                    fitter.hold(i, fitter.getA()[i]);
+                }
+            }
+        }
+        return fitter;
     }
 
     /**
@@ -185,7 +224,7 @@ final class BundleAdjustment {
         }
 
         final var evaluator = createEvaluator(selection);
-        final var fitter = createFitter(evaluator, selection);
+        final var fitter = createFitter(problem, evaluator, selection);
         final var result = tryFit(fitter);
         numberOfPasses += evaluator.getNumberOfPasses();
         accept(evaluator, fitter, selection);
@@ -193,24 +232,70 @@ final class BundleAdjustment {
     }
 
     /**
-     * Fits again from the solution to obtain the covariances. If that fails, the solution is kept without them.
+     * Fits again from the solution to obtain the covariances of cameras and points, if they are kept, and the joint
+     * covariance of the requested points, if all of them take part. If that fails, the solution is kept without them.
+     * <p>
+     * The solution only moves to the one of this fit if covariances of cameras and points are kept, so that requesting a
+     * joint covariance never changes the solution.
      *
      * @throws CancelledReconstructionException if the adjustment is cancelled.
      */
     private void computeCovariances() throws CancelledReconstructionException {
+        final var kept = configuration.isCovariancesKept();
+        final var requested = problem.getJointCovariancePoints();
+        final var joint = requested.length > 0 && Arrays.stream(requested).allMatch(lastSelection::isPointUsed);
+        if (!kept && !joint) {
+            return;
+        }
+
         final var evaluator = createEvaluator(lastSelection);
-        final var fitter = createFitter(evaluator, lastSelection);
-        final var blockCovariances = new Matrix[evaluator.getNumberOfBlocks()];
+        final var fitter = createFitter(problem, evaluator, lastSelection);
+        final var blockCovariances = new Matrix[kept ? evaluator.getNumberOfBlocks() : 0];
+        // the covariances needed by the joint one are kept only for the requested points
+        final var requestedPoints = Arrays.stream(requested).boxed().collect(Collectors.toSet());
+        final var requestedCovariances = new HashMap<Integer, Matrix>();
+        final var requestedCommonCovariances = new HashMap<Integer, Matrix>();
         fitter.setCovarianceEnabled(true);
         fitter.setNdone(1);
-        fitter.setBlockCovarianceListener((block, blockCovar, blockCommonCovar) ->
-                blockCovariances[block] = blockCovar);
+        fitter.setBlockCovarianceListener((block, blockCovar, blockCommonCovar) -> {
+            if (kept) {
+                blockCovariances[block] = blockCovar;
+            }
+            final var point = evaluator.getBlockPoint(block);
+            if (requestedPoints.contains(point)) {
+                requestedCovariances.put(point, blockCovar);
+                requestedCommonCovariances.put(point, blockCommonCovar);
+            }
+        });
         if (!tryFit(fitter)) {
             return;
         }
 
-        accept(evaluator, fitter, lastSelection);
         final var variance = fitter.getReducedChisq();
+        // it has to be computed before the covariances of the blocks are scaled in place
+        if (joint) {
+            jointCovariance = PointsJointCovariance.compute(
+                    Arrays.stream(requested).mapToObj(requestedCovariances::get).toList(),
+                    Arrays.stream(requested).mapToObj(requestedCommonCovariances::get).toList(),
+                    fitter.getCommonCovar(), variance);
+        }
+        if (kept) {
+            accept(evaluator, fitter, lastSelection);
+            storeCovariances(evaluator, fitter, blockCovariances, variance);
+        }
+    }
+
+    /**
+     * Stores the covariances of the points that are not held and of the views taking part.
+     *
+     * @param evaluator        fitted function.
+     * @param fitter           fitter which has computed the covariances.
+     * @param blockCovariances covariance of each block, which are scaled in place.
+     * @param variance         variance of the residuals.
+     */
+    private void storeCovariances(
+            final ReprojectionEvaluator evaluator, final BlockLevenbergMarquardtGroupFitter fitter,
+            final Matrix[] blockCovariances, final double variance) {
         pointCovariances = new Matrix[problem.getNumberOfPoints()];
         for (var block = 0; block < blockCovariances.length; block++) {
             final var point = evaluator.getBlockPoint(block);
@@ -251,36 +336,6 @@ final class BundleAdjustment {
             }
         };
         return new ReprojectionEvaluator(problem, selection, sharedIntrinsics, listener);
-    }
-
-    /**
-     * Creates the fitter of an evaluator, holding the held points and the dummy common parameter.
-     *
-     * @param evaluator function to be fitted.
-     * @param selection elements taking part.
-     * @return the fitter, without covariances.
-     */
-    private BlockLevenbergMarquardtGroupFitter createFitter(
-            final ReprojectionEvaluator evaluator, final ParticipationSelector.Selection selection) {
-        final var fitter = new BlockLevenbergMarquardtGroupFitter(evaluator, evaluator,
-                evaluator.getNumberOfCommonParameters(), evaluator.getBlockSizes());
-        fitter.setItmax(configuration.getMaxIterations());
-        fitter.setTol(configuration.getConvergenceTolerance());
-        fitter.setCovarianceEnabled(false);
-        fitter.setCovarianceAdjusted(false);
-
-        if (selection.getNumberOfCommonParameters() == 0) {
-            fitter.hold(0, 0.0);
-        }
-        for (var block = 0; block < evaluator.getNumberOfBlocks(); block++) {
-            if (problem.isPointHeld(evaluator.getBlockPoint(block))) {
-                final var offset = fitter.getBlockOffset(block);
-                for (var i = offset; i < offset + fitter.getBlockSize(block); i++) {
-                    fitter.hold(i, fitter.getA()[i]);
-                }
-            }
-        }
-        return fitter;
     }
 
     /**
@@ -373,7 +428,7 @@ final class BundleAdjustment {
                 adjusted ? problem.currentError(usedSamples) : Double.NaN,
                 numberOfPasses, pointCovariances != null);
         return new BundleAdjusterResult(cameras, points, outliers, undeterminedViewIds, undeterminedPoints,
-                summary);
+                summary, jointCovariance);
     }
 
     /**

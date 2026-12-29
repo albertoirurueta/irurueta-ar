@@ -44,7 +44,8 @@ import java.util.stream.Stream;
  * <p>
  * The configuration of the adjuster is used to build the one of each adjustment, and it is restored afterwards. The held
  * views and points of the adjuster configuration are replaced, since other references could change the scale of the
- * reconstruction.
+ * reconstruction. The joint covariance requested by that configuration is cleared, since adjustments do not use it and
+ * the requested points might not take part in them.
  * <p>
  * An adjustment changes nothing when it fails, when the reconstruction is cancelled, when its result does not match
  * what was adjusted, or when it does not reduce the error. A failure of the storage is always thrown.
@@ -101,7 +102,7 @@ final class ReconstructionAdjustment {
         final var viewIds = storage.getViewIds();
         final var window = viewIds.subList(Math.max(0, viewIds.size() - views), viewIds.size());
 
-        final var pointIds = inlierPointIds(window.stream()
+        final var pointIds = inlierPointIds(storage, window.stream()
                 .flatMap(viewId -> storage.getViewSamples(viewId).stream())
                 .filter(Sample2D::isInlier)
                 .map(Sample2D::getPointId)
@@ -132,19 +133,20 @@ final class ReconstructionAdjustment {
     Changes adjustAll() {
         final var storage = reconstruction.getStorage();
         final var configuration = adjuster.getConfiguration().copy().setHeldViewIds(Set.of());
-        return adjust(configuration, storage.getViewIds(), inlierPointIds(storage.getPointIds()));
+        return adjust(configuration, storage.getViewIds(), inlierPointIds(storage, storage.getPointIds()));
     }
 
     /**
-     * Keeps the ids of the points that are inliers.
+     * Keeps the ids of the points that are inliers, reading them by blocks.
      *
+     * @param storage  storage of the reconstruction.
      * @param pointIds ids of points.
      * @return ids of the stored inlier points, in the same order.
      * @throws ReconstructionStorageException if the storage fails.
      */
-    private List<String> inlierPointIds(final List<String> pointIds) {
-        return blocks(pointIds)
-                .flatMap(block -> reconstruction.getStorage().getPoints(block).stream())
+    static List<String> inlierPointIds(final GuardedReconstructionStorage storage, final List<String> pointIds) {
+        return blocks(storage, pointIds)
+                .flatMap(block -> storage.getPoints(block).stream())
                 .filter(point -> point != null && point.isInlier())
                 .map(ReconstructedPoint3D::getId)
                 .toList();
@@ -159,7 +161,7 @@ final class ReconstructionAdjustment {
      * @throws ReconstructionStorageException if the storage fails.
      */
     private Set<Integer> olderViewIds(final List<String> pointIds, final Set<Integer> window) {
-        return blocks(pointIds)
+        return blocks(reconstruction.getStorage(), pointIds)
                 .flatMap(block -> reconstruction.getStorage().getPointSamples(block).stream())
                 .flatMap(List::stream)
                 .filter(Sample2D::isInlier)
@@ -171,7 +173,8 @@ final class ReconstructionAdjustment {
     /**
      * Runs an adjustment and, if it is accepted, stores what has changed.
      *
-     * @param configuration configuration of the adjustment, whose held points are replaced.
+     * @param configuration configuration of the adjustment, whose held points and points of joint covariance are
+     *                      replaced.
      * @param viewIds       ids of the views taking part.
      * @param pointIds      ids of the points taking part.
      * @return what has changed.
@@ -184,7 +187,7 @@ final class ReconstructionAdjustment {
             return Changes.NONE;
         }
 
-        configuration.setHeldPoints(Set.of());
+        configuration.setHeldPoints(Set.of()).setJointCovariancePointIds(List.of());
         final var storage = reconstruction.getStorage();
         final var input = new StorageBundleAdjusterInput(storage, viewIds, pointIds, cancellation);
         final var result = run(configuration, input);
@@ -325,7 +328,7 @@ final class ReconstructionAdjustment {
         final var kept = reconstruction.isPointsCovarianceKept();
         final var changed = new ArrayList<String>();
         var start = 0;
-        for (final var block : blocks(pointIds).toList()) {
+        for (final var block : blocks(storage, pointIds).toList()) {
             final var previousPoints = storage.getPoints(block);
             final var updated = new ArrayList<ReconstructedPoint3D>();
             for (var i = 0; i < previousPoints.size(); i++) {
@@ -365,12 +368,13 @@ final class ReconstructionAdjustment {
     /**
      * Splits the ids of points into the blocks that are read or written at once.
      *
+     * @param storage  storage of the reconstruction.
      * @param pointIds ids of points.
      * @return the blocks, in order.
      * @throws ReconstructionStorageException if the storage fails.
      */
-    private Stream<List<String>> blocks(final List<String> pointIds) {
-        final var storage = reconstruction.getStorage();
+    private static Stream<List<String>> blocks(
+            final GuardedReconstructionStorage storage, final List<String> pointIds) {
         final var size = storage.getPointsPerBlock(storage.getViewIds().size());
         return IntStream.iterate(0, start -> start < pointIds.size(), start -> start + size)
                 .mapToObj(start -> pointIds.subList(start, Math.min(start + size, pointIds.size())));

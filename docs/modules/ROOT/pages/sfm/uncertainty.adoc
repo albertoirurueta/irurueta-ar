@@ -1,7 +1,7 @@
 = Uncertainty of points and cameras
 :stem: latexmath
-:description: How irurueta-ar gives every reconstructed point and camera a covariance, with or without bundle adjustment, from the noise of the 2D samples.
-:keywords: covariance, uncertainty, error ellipsoid, Accuracy3D, standard deviation, confidence, noise propagation, structure from motion, SparseReconstructor, KnownBaselineSparseReconstructor, baseline standard deviation
+:description: How irurueta-ar gives every reconstructed point and camera a covariance, with or without bundle adjustment, and the standard deviation of distances and path lengths between points.
+:keywords: covariance, uncertainty, error ellipsoid, Accuracy3D, standard deviation, confidence, noise propagation, distance, path length, joint covariance, ReconstructionDistanceEstimator, structure from motion, SparseReconstructor, KnownBaselineSparseReconstructor, baseline standard deviation
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -11,7 +11,7 @@ needed. `ReconstructedPoint3D.getCovariance()` and `EstimatedCamera.getCovarianc
 none. The other re-constructors do not compute these covariances.
 
 <<_error_ellipsoids_and_standard_deviations,Error ellipsoids and standard deviations>> can be read from them
-directly.
+directly, and <<_distances_between_points,distances between points>> get their own standard deviation.
 
 == What each covariance describes
 
@@ -179,7 +179,8 @@ of the scale:
 ++++
 
 Pass it to the methods of <<_error_ellipsoids_and_standard_deviations,Error ellipsoids and standard deviations>> to
-include it in the ellipsoid of a point or of a camera centre.
+include it in the ellipsoid of a point or of a camera centre, and to
+`ReconstructionDistanceEstimator.setRelativeScaleError` to include it in <<_distances_between_points,distances>>.
 
 == Error ellipsoids and standard deviations
 
@@ -269,6 +270,204 @@ An invalid confidence, or a negative, NaN or infinite scale error, throws `Illeg
 no covariance. A covariance of an unexpected size (not stem:[3 \times 3] for a point; neither stem:[6 \times 6] nor
 stem:[11 \times 11] for a camera) throws `IllegalStateException`.
 
+== Distances between points
+
+`ReconstructionDistanceEstimator` computes the distance between two `ReconstructedPoint3D`, or the length of the path
+through an ordered list of them, together with its variance and standard deviation:
+
+[source,java]
+----
+final var result = new ReconstructionDistanceEstimator().estimatePathLength(points, jointCovariance);
+result.getDistance();          // distance or length, in the units of the points
+result.getVariance();          // in squared units
+result.getStandardDeviation(); // square root of the variance
+result.getCorrelationMode();   // INDEPENDENT or CORRELATED
+----
+
+`estimateDistance(point1, point2)` and `estimateDistance(point1, point2, jointCovariance)` are the case of 2 points, and
+`estimatePathLength(points)` is the same as giving a `null` joint covariance. The points and matrices given are not
+modified. The maths is that of `DistanceUncertainty3D` of `irurueta-geometry`.
+
+=== Variance of a distance and of a path
+
+The length of the path through the points stem:[\mathbf{p}_1, \dots, \mathbf{p}_N] is
+
+[stem]
+++++
+L = \sum_{i=1}^{N-1} \lVert \mathbf{p}_{i+1} - \mathbf{p}_i \rVert,
+\qquad
+\mathbf{u}_i = \frac{\mathbf{p}_{i+1} - \mathbf{p}_i}{\lVert \mathbf{p}_{i+1} - \mathbf{p}_i \rVert}
+++++
+
+The distance between two points is the case stem:[N = 2]. With stem:[\mathbf{g}] the gradient of the length with respect
+to the stem:[3N] coordinates and stem:[\mathbf{C}] their stem:[3N \times 3N] joint covariance, first-order propagation
+gives
+
+[stem]
+++++
+\operatorname{var}(L) = \mathbf{g}^{T}\mathbf{C}\,\mathbf{g},
+\qquad
+\mathbf{g}_i = \mathbf{u}_{i-1} - \mathbf{u}_i
+++++
+
+leaving out the term of stem:[\mathbf{g}_i] that does not exist at either end of the path. For the distance
+stem:[d] between two points stem:[\mathbf{a}] and stem:[\mathbf{b}], with stem:[\mathbf{u}] the unit vector from
+stem:[\mathbf{a}] to stem:[\mathbf{b}],
+
+[stem]
+++++
+\operatorname{var}(d) = \mathbf{u}^{T}\big(\mathbf{C}_{aa} + \mathbf{C}_{bb} - \mathbf{C}_{ab} - \mathbf{C}_{ab}^{T}\big)\,
+\mathbf{u}
+++++
+
+Taking the points as independent leaves only the diagonal blocks,
+stem:[\operatorname{var}(L) = \sum_i \mathbf{g}_i^{T}\mathbf{C}_{ii}\,\mathbf{g}_i]. This is a first-order approximation,
+which is only good when the errors of the points are small compared with the distances between consecutive points.
+
+The points of a reconstruction share the cameras, so their errors are correlated. A positive correlation along the line
+that joins two points moves both together and barely changes their distance, while a negative one increases its error, so
+ignoring the correlation can overstate or understate the standard deviation.
+
+image::sfm/distance-error-correlation.svg[Error of the distance between two points with independent and with correlated errors,700,role=text-center]
+
+=== Error of the scale of a distance
+
+A relative error stem:[e] of the scale multiplies every distance by the same factor, so it adds to the variance of a
+length stem:[L] once, whatever the number of points:
+
+[stem]
+++++
+\operatorname{var}(L)' = \operatorname{var}(L) + (e\,L)^2
+++++
+
+Set stem:[e] with `setRelativeScaleError`, for example to
+`KnownBaselineSparseReconstructor.getRelativeScaleError()`. It is 0 by default, and negative, NaN and infinite values
+throw `IllegalArgumentException`. It applies to all correlation modes.
+
+=== Correlation modes
+
+`setCorrelationMode` chooses a `ReconstructionDistanceCorrelationMode`. A `null` mode throws `IllegalArgumentException`,
+and `getCorrelationMode()` and `getRelativeScaleError()` return the settings of the estimator.
+
+[cols="1,3,3,1",options="header"]
+|===
+|Mode |Covariance used |Fails with `NotAvailableException` when |Result reports
+
+|`INDEPENDENT`
+|The one of each point, `ReconstructedPoint3D.getCovariance()`. A joint covariance is ignored, although its size is
+still checked.
+|A point has no covariance.
+|`INDEPENDENT`
+
+|`CORRELATED`
+|The joint covariance of all the points. The covariances of the points are not used, so points do not need one.
+|There is no joint covariance.
+|`CORRELATED`
+
+|`AUTOMATIC` (default)
+|As `CORRELATED` when a joint covariance is given, and as `INDEPENDENT` otherwise.
+|No joint covariance is given and a point has none.
+|`CORRELATED` or `INDEPENDENT`, the one used. Never `AUTOMATIC`.
+|===
+
+In independent mode, a point that appears several times in a path is one error, not several independent ones: entries
+that are the same instance, or different instances with the same non-null id, share the covariance of the first of them.
+A joint covariance already describes this with its own blocks.
+
+The joint covariance is a `Matrix` of size stem:[3N \times 3N], with coordinates
+stem:[x_1, y_1, z_1, x_2, \dots] in the order of the points, and in the same units as them. It can be obtained from a
+re-constructor, as below, or from a bundle adjustment (see
+xref:sfm/bundle-adjustment.adoc#_joint_covariance_of_points[Joint covariance of points]).
+
+=== Joint covariance from a re-constructor
+
+`SparseReconstructor` and `KnownBaselineSparseReconstructor` give it with `getPointsJointCovariance(ids)`:
+
+* The matrix follows the order of the ids. The id of a point that was joined into another one gives that other point, and
+repeated ids repeat their blocks.
+* Its units are those of `getEuclideanPoints()`, squared. Divide it by the squared `getCurrentScale()` to obtain the one
+of `getMetricPoints()`.
+* It is computed on each request from all views, inlier points and inlier samples of the storage, which is only read.
+Nothing of the re-constructor or of its adjuster changes. It does not need a bundle adjustment to have run, nor
+`covariancesKept`, nor any of the covariance settings of the re-constructor.
+* It linearizes the reprojection function at the stored state, taking the stored cameras and points as the optimum of an
+adjustment with the intrinsic parameters mode of the adjuster. *It is only accurate when they are close to that
+optimum*, which a final adjustment (`setFinalAdjustmentEnabled(true)`) ensures. The residual variance is obtained from
+the stored state.
+* The error of the baseline, or any other error of the scale, is not included: use `setRelativeScaleError`.
+
+It can be asked when the re-constructor is not running: after it finishes, fails or is cancelled, also from `onFinish`,
+`onFail` and `onCancel`. It cannot be asked while it runs, neither from the other listener methods nor between two calls
+to `processOneView`.
+
+[cols="1,2",options="header"]
+|===
+|Exception |Thrown when
+
+|`NullPointerException`
+|The list or one of its ids is `null`.
+
+|`LockedException` (`com.irurueta.geometry.estimators`)
+|The reconstruction is running.
+
+|`IllegalArgumentException`
+|The list is empty or an id is unknown.
+
+|`NotAvailableException` (`com.irurueta.geometry`)
+|A point is an outlier or cannot be determined, the data is not enough for the intrinsic parameters mode, or the
+covariance cannot be computed.
+
+|`ReconstructionStorageException`
+|The storage fails.
+|===
+
+=== Coincident points
+
+The length has no gradient when two consecutive points are equal, so a `CoincidentPointsException` is thrown, also when
+the relative scale error is not 0. Points that are not consecutive can coincide, so a path can visit a place twice and can
+be closed by repeating its first point at the end.
+
+Invalid arguments throw `IllegalArgumentException`: a `null` list, fewer than 2 points, a `null` point or a point without
+coordinates, coordinates that are not finite, a joint covariance that is not stem:[3N \times 3N] (checked in every mode),
+a covariance that is used and is not finite and symmetric, or a result that is not finite or has a negative variance.
+
+=== Example of a path length
+
+The length of the path through some points of a finished reconstruction, and the distance between its ends:
+
+[source,java]
+----
+import com.irurueta.ar.sfm.KnownBaselineSparseReconstructor;
+import com.irurueta.ar.sfm.ReconstructionDistance;
+import com.irurueta.ar.sfm.ReconstructionDistanceEstimator;
+import com.irurueta.geometry.CoincidentPointsException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.estimators.LockedException;
+
+import java.util.List;
+
+public final class ReconstructionDistances {
+
+    public static void measure(final KnownBaselineSparseReconstructor reconstructor, final List<String> ids)
+            throws LockedException, NotAvailableException, CoincidentPointsException {
+        // points and joint covariance, both Euclidean and in the order of the ids
+        final var points = reconstructor.getEuclideanPoints(ids);
+        final var jointCovariance = reconstructor.getPointsJointCovariance(ids);
+
+        final var estimator = new ReconstructionDistanceEstimator()
+                .setRelativeScaleError(reconstructor.getRelativeScaleError());
+
+        // automatic mode: correlated, because a joint covariance is given
+        final ReconstructionDistance length = estimator.estimatePathLength(points, jointCovariance);
+        final var metres = length.getDistance(); // if the baseline is in metres
+        final var deviation = length.getStandardDeviation();
+
+        // without a joint covariance the points are taken as independent
+        final var ends = estimator.estimateDistance(points.getFirst(), points.getLast());
+    }
+}
+----
+
 == When there is no covariance
 
 The covariance is `null`, and the reconstruction goes on, for:
@@ -287,8 +486,11 @@ covariances; try another initial method.
 
 == Limits
 
-* The covariance of a point does not include the uncertainty of its cameras, and that of a camera does not include the
-uncertainty of its points. Only a xref:sfm/bundle-adjustment.adoc[bundle adjustment] gives the joint uncertainty.
+* Without an adjustment, the covariance of a point does not include the uncertainty of its cameras, and that of a camera
+does not include the uncertainty of its points. A xref:sfm/bundle-adjustment.adoc[bundle adjustment] with
+`covariancesKept` includes both. The correlation between points is only given by the joint covariance of an adjustment
+(`setJointCovariancePointIds`) or by <<_joint_covariance_from_a_re_constructor,`getPointsJointCovariance`>>, which takes
+the stored state as the optimum of an adjustment.
 * The points of the first pair come from the same samples as its cameras, so without an adjustment *the error of the
 first pair is understated*.
 * A camera that is not refined can have a larger error than its covariance says.
@@ -414,6 +616,22 @@ public final class ReconstructionUncertainty {
 |`EstimatedCamera`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/EstimatedCamera.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/EstimatedCamera.html[Javadoc]
+
+|`ReconstructionDistanceEstimator`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionDistanceEstimator.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionDistanceEstimator.html[Javadoc]
+
+|`ReconstructionDistance`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionDistance.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionDistance.html[Javadoc]
+
+|`ReconstructionDistanceCorrelationMode`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionDistanceCorrelationMode.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionDistanceCorrelationMode.html[Javadoc]
+
+|`SparseReconstructor`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/SparseReconstructor.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/SparseReconstructor.html[Javadoc]
 
 |`BaseSparseReconstructorConfiguration`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BaseSparseReconstructorConfiguration.java[Source]

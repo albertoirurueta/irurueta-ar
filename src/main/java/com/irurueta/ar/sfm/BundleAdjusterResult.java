@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.Matrix;
+
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -51,6 +53,11 @@ import java.util.Set;
  * </ol>
  * Undetermined and held elements have no covariance, except for a held camera whose intrinsic parameters are refined,
  * which has one with zeros in its pose.
+ * <p>
+ * When the configuration requests the joint covariance of some points, it is returned by
+ * {@link #getJointCovariance()}, whether the covariances of cameras and points are kept or not. It is a 3N x 3N matrix
+ * for N requested points, whose rows and columns follow the order {@code x1, y1, z1, x2, ...} of the requested ids, and
+ * it includes the residual variance.
  */
 public final class BundleAdjusterResult {
 
@@ -85,9 +92,14 @@ public final class BundleAdjusterResult {
     private final Summary summary;
 
     /**
+     * Joint covariance of the requested points, or null if it was not requested or is not available.
+     */
+    private final Matrix jointCovariance;
+
+    /**
      * Constructor. Collections are copied, and their elements are not.
      * <p>
-     * It allows callers implementing their own adjuster to create its results.
+     * It allows callers implementing their own adjuster to create its results, which have no joint covariance.
      *
      * @param cameras             adjusted cameras, in the same order as the input.
      * @param points              adjusted points, in the same order as the input.
@@ -107,12 +119,43 @@ public final class BundleAdjusterResult {
             final List<Sample2D> outliers, final Set<Integer> undeterminedViewIds,
             final Set<Integer> undeterminedPoints, final boolean converged, final double initialError,
             final double finalError, final int numberOfPasses, final boolean covarianceAvailable) {
-        this(cameras, points, outliers, undeterminedViewIds, undeterminedPoints,
-                new Summary(converged, initialError, finalError, numberOfPasses, covarianceAvailable));
+        this(cameras, points, outliers, undeterminedViewIds, undeterminedPoints, converged, initialError,
+                finalError, numberOfPasses, covarianceAvailable, null);
     }
 
     /**
-     * Constructor. Collections are copied, and their elements are not.
+     * Constructor. Collections are copied, and their elements and the joint covariance are not.
+     * <p>
+     * It allows callers implementing their own adjuster to create its results with a joint covariance.
+     *
+     * @param cameras             adjusted cameras, in the same order as the input.
+     * @param points              adjusted points, in the same order as the input.
+     * @param outliers            input samples left out of the last adjustment as outliers.
+     * @param undeterminedViewIds view ids of the cameras that could not be determined.
+     * @param undeterminedPoints  positions of the points that could not be determined.
+     * @param converged           true if the adjustment converged.
+     * @param initialError        root mean square error per coordinate, in pixels, of the initial values.
+     * @param finalError          root mean square error per coordinate, in pixels, of the returned values.
+     * @param numberOfPasses      number of passes over the samples done by the solver.
+     * @param covarianceAvailable true if covariances of cameras and points are available.
+     * @param jointCovariance     joint covariance of the requested points, or null if it was not requested or is not
+     *                            available.
+     * @throws NullPointerException if any collection, or any element of the lists, is null.
+     */
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public BundleAdjusterResult(
+            final List<EstimatedCamera> cameras, final List<ReconstructedPoint3D> points,
+            final List<Sample2D> outliers, final Set<Integer> undeterminedViewIds,
+            final Set<Integer> undeterminedPoints, final boolean converged, final double initialError,
+            final double finalError, final int numberOfPasses, final boolean covarianceAvailable,
+            final Matrix jointCovariance) {
+        this(cameras, points, outliers, undeterminedViewIds, undeterminedPoints,
+                new Summary(converged, initialError, finalError, numberOfPasses, covarianceAvailable),
+                jointCovariance);
+    }
+
+    /**
+     * Constructor. Collections are copied, and their elements and the joint covariance are not.
      *
      * @param cameras             adjusted cameras, in the same order as the input.
      * @param points              adjusted points, in the same order as the input.
@@ -120,18 +163,20 @@ public final class BundleAdjusterResult {
      * @param undeterminedViewIds view ids of the cameras that could not be determined.
      * @param undeterminedPoints  positions of the points that could not be determined.
      * @param summary             scalar values describing how the adjustment went.
+     * @param jointCovariance     joint covariance of the requested points, or null.
      * @throws NullPointerException if any collection, or any element of the lists, is null.
      */
     BundleAdjusterResult(
             final List<EstimatedCamera> cameras, final List<ReconstructedPoint3D> points,
             final List<Sample2D> outliers, final Set<Integer> undeterminedViewIds,
-            final Set<Integer> undeterminedPoints, final Summary summary) {
+            final Set<Integer> undeterminedPoints, final Summary summary, final Matrix jointCovariance) {
         this.cameras = List.copyOf(cameras);
         this.points = List.copyOf(points);
         this.outliers = List.copyOf(outliers);
         this.undeterminedViewIds = Collections.unmodifiableSet(new LinkedHashSet<>(undeterminedViewIds));
         this.undeterminedPoints = Collections.unmodifiableSet(new LinkedHashSet<>(undeterminedPoints));
         this.summary = summary;
+        this.jointCovariance = jointCovariance;
     }
 
     /**
@@ -200,6 +245,17 @@ public final class BundleAdjusterResult {
      */
     public boolean isCovarianceAvailable() {
         return summary.covarianceAvailable();
+    }
+
+    /**
+     * Gets the joint covariance of the points whose ids are set with
+     * {@link BundleAdjusterConfiguration#setJointCovariancePointIds(List)}, as described in this class.
+     *
+     * @return a 3N x 3N matrix for N requested points, or null if it was not requested or is not available, which
+     * happens when the adjustment does not converge, a requested point is undetermined or it cannot be computed.
+     */
+    public Matrix getJointCovariance() {
+        return jointCovariance;
     }
 
     /**

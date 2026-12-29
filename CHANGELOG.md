@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added `ReconstructionDistanceEstimator`, which gives the distance between two reconstructed points, or the length of a
+  path through several of them, with its variance and standard deviation (`ReconstructionDistance`), treating the points
+  as independent, correlated or whichever is possible (`ReconstructionDistanceCorrelationMode`), optionally with the
+  relative error of the scale; `getPointsJointCovariance(List<String>)` in `SparseReconstructor` and
+  `KnownBaselineSparseReconstructor`; `BundleAdjusterConfiguration.setJointCovariancePointIds(List<String>)`, and
+  `BundleAdjusterResult.getJointCovariance()` with a new constructor taking it (#91).
 - Added `ReconstructedPoint3D.getAccuracy(confidence)` and `getAccuracy(confidence, relativeScaleError)`, and
   `EstimatedCamera.getCenterAccuracy(confidence)` and `getCenterAccuracy(confidence, relativeScaleError)`, which give
   the error ellipsoid (`Accuracy3D`) of a point or camera centre from its covariance, optionally including the relative

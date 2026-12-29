@@ -551,6 +551,118 @@ class ReprojectionEvaluatorTest {
     }
 
     /**
+     * Checks that the function linearized at the current state requires its arguments.
+     *
+     * @throws ReconstructionException if the scene cannot be read.
+     */
+    @Test
+    void atCurrentState_whenNullArguments_throwsIllegalArgumentException() throws ReconstructionException {
+        final var problem = problem(scene(0.0), new BundleAdjusterConfiguration());
+        final var selection = select(problem);
+        final var listener = mock(ReprojectionEvaluator.PassListener.class);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> ReprojectionEvaluator.atCurrentState(null, selection, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> ReprojectionEvaluator.atCurrentState(problem, null, listener));
+        assertThrows(IllegalArgumentException.class,
+                () -> ReprojectionEvaluator.atCurrentState(problem, selection, null));
+    }
+
+    /**
+     * Checks that all evaluated values of the linearized function are 0.
+     *
+     * @throws Exception if the scene cannot be evaluated.
+     */
+    @Test
+    void atCurrentState_whenEvaluated_returnsNullValues() throws Exception {
+        final var problem = problem(scene(NOISE), new BundleAdjusterConfiguration());
+        final var evaluator = linearized(problem);
+        final var parameters = evaluator.createInitialParametersArray();
+
+        for (var i = 0; i < numberOfSamples(evaluator); i++) {
+            assertEquals(0.0, evaluate(evaluator, problem, parameters, i), 0.0);
+        }
+    }
+
+    /**
+     * Checks that derivatives of the linearized function are those of the current state, whatever the parameters.
+     *
+     * @throws Exception if the scene cannot be evaluated.
+     */
+    @Test
+    void atCurrentState_whenOtherParameters_returnsDerivativesOfCurrentState() throws Exception {
+        final var problem = problem(scene(NOISE), new BundleAdjusterConfiguration());
+        final var normal = evaluator(problem);
+        final var parameters = normal.createInitialParametersArray();
+        final var other = parameters.clone();
+        for (var i = 0; i < other.length; i++) {
+            other[i] += 1.0;
+        }
+        final var linearized = linearized(problem);
+
+        for (var i = 0; i < numberOfSamples(linearized); i++) {
+            assertArrayEquals(derivatives(normal, problem, parameters, i),
+                    derivatives(linearized, problem, other, i), 0.0);
+        }
+    }
+
+    /**
+     * Checks that the linearized function keeps the intrinsic parameters of views that share them, using those of each
+     * view for its derivatives.
+     *
+     * @throws Exception if the scene cannot be evaluated.
+     */
+    @Test
+    void atCurrentState_whenSharedIntrinsicsDiffer_keepsThoseOfEachView() throws Exception {
+        final var problem = problem(scene(NOISE), sharedConfiguration());
+        problem.getView(1).setIntrinsics(sharedIntrinsics());
+        final var before = problem.getView(0).getIntrinsics().getHorizontalFocalLength();
+
+        final var evaluator = linearized(problem);
+
+        assertEquals(before, problem.getView(0).getIntrinsics().getHorizontalFocalLength(), 0.0);
+        assertEquals(SHARED_INTRINSICS[0], problem.getView(1).getIntrinsics().getHorizontalFocalLength(), 0.0);
+        final var parameters = evaluator.createInitialParametersArray();
+        for (var sample = 0; sample < SAMPLES; sample++) {
+            final var view = problem.getView(problem.getSampleView(sample));
+            final var common = new double[evaluator.getNumberOfCommonParameters()];
+            view.initialParameters(common);
+            final var local = Arrays.stream(view.getCommonParameterPositions())
+                    .mapToDouble(position -> common[position]).toArray();
+            final var commonDerivatives = new double[2 * local.length];
+            final var blockDerivatives = new double[SAMPLE_SIZE * POINT_SIZE];
+            assertTrue(view.project(local, coordinates(problem.getPoint(problem.getSamplePoint(sample))),
+                    new double[SAMPLE_SIZE], commonDerivatives, blockDerivatives));
+            assertArrayEquals(Arrays.copyOf(commonDerivatives, local.length),
+                    Arrays.copyOf(derivatives(evaluator, problem, parameters, SAMPLE_SIZE * sample), local.length),
+                    0.0);
+        }
+    }
+
+    /**
+     * Checks that a fit of the linearized function moves neither its parameters nor the state of the problem.
+     *
+     * @throws Exception if the fit fails.
+     */
+    @Test
+    void atCurrentState_whenFitted_keepsState() throws Exception {
+        final var problem = problem(scene(NOISE), sharedConfiguration());
+        final var samples = select(problem).getUsedSamples();
+        final var sum = problem.currentSumOfSquares(samples);
+        final var point = coordinates(problem.getPoint(0));
+        final var evaluator = linearized(problem);
+        final var fitter = fitter(evaluator);
+        final var initial = evaluator.createInitialParametersArray();
+
+        fitter.fit();
+
+        assertArrayEquals(initial, fitter.getA(), 0.0);
+        assertArrayEquals(point, coordinates(problem.getPoint(0)), 0.0);
+        assertEquals(sum, problem.currentSumOfSquares(samples), 0.0);
+    }
+
+    /**
      * Creates the problem under test. Subclasses create it in another mode.
      *
      * @param input         input of the problem.
@@ -731,6 +843,50 @@ class ReprojectionEvaluatorTest {
         return evaluator.evaluate(group, inGroup, block, new double[1], commonParams,
                 Arrays.copyOfRange(parameters, offset, offset + POINT_SIZE), new double[commons.length],
                 new double[POINT_SIZE]);
+    }
+
+    /**
+     * Creates an evaluator of the function of a problem linearized at its current state.
+     *
+     * @param problem a problem.
+     * @return the evaluator.
+     */
+    private static ReprojectionEvaluator linearized(final BundleAdjustmentProblem problem) {
+        return ReprojectionEvaluator.atCurrentState(
+                problem, select(problem), mock(ReprojectionEvaluator.PassListener.class));
+    }
+
+    /**
+     * Gets the derivatives of a sample of a fitter when all samples are used.
+     *
+     * @param evaluator  an evaluator.
+     * @param problem    its problem.
+     * @param parameters all parameters.
+     * @param i          position of the sample of the fitter.
+     * @return derivatives respect to the common parameters of the sample followed by those respect to its point.
+     * @throws EvaluationException if the evaluation fails.
+     */
+    private static double[] derivatives(
+            final ReprojectionEvaluator evaluator, final BundleAdjustmentProblem problem, final double[] parameters,
+            final int i) throws EvaluationException {
+        final var sample = i / SAMPLE_SIZE;
+        final var block = problem.getSamplePoint(sample);
+        final var commons = positions(problem, sample);
+        final var commonParams = Arrays.stream(commons).mapToDouble(position -> parameters[position]).toArray();
+        final var offset = evaluator.getNumberOfCommonParameters() + POINT_SIZE * block;
+        var group = 0;
+        var inGroup = i;
+        while (inGroup >= evaluator.getNumberOfSamples(group)) {
+            inGroup -= evaluator.getNumberOfSamples(group);
+            group++;
+        }
+        final var commonDerivatives = new double[commons.length];
+        final var blockDerivatives = new double[POINT_SIZE];
+        evaluator.evaluate(group, inGroup, block, new double[1], commonParams,
+                Arrays.copyOfRange(parameters, offset, offset + POINT_SIZE), commonDerivatives, blockDerivatives);
+        final var result = Arrays.copyOf(commonDerivatives, commons.length + POINT_SIZE);
+        System.arraycopy(blockDerivatives, 0, result, commons.length, POINT_SIZE);
+        return result;
     }
 
     /**

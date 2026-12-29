@@ -20,8 +20,10 @@ import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -83,6 +85,22 @@ class BundleAdjusterConfigurationTest {
     private static final int SECOND_POINT = 5;
 
     /**
+     * Id of a point whose joint covariance is requested.
+     */
+    private static final String FIRST_POINT_ID = "first";
+
+    /**
+     * Id of another point whose joint covariance is requested.
+     */
+    private static final String SECOND_POINT_ID = "second";
+
+    /**
+     * Requested ids, not sorted and with a repetition.
+     */
+    private static final List<String> REQUESTED_POINT_IDS =
+            List.of(SECOND_POINT_ID, FIRST_POINT_ID, SECOND_POINT_ID);
+
+    /**
      * Expected default: max iterations.
      */
     private static final int EXPECTED_MAX_ITERATIONS = 100;
@@ -121,6 +139,7 @@ class BundleAdjusterConfigurationTest {
         assertFalse(configuration.isCovariancesKept());
         assertTrue(configuration.getHeldViewIds().isEmpty());
         assertTrue(configuration.getHeldPoints().isEmpty());
+        assertTrue(configuration.getJointCovariancePointIds().isEmpty());
     }
 
     /**
@@ -156,6 +175,7 @@ class BundleAdjusterConfigurationTest {
         assertTrue(copy.isCovariancesKept());
         assertEquals(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID), copy.getHeldViewIds());
         assertEquals(Set.of(FIRST_POINT, SECOND_POINT), copy.getHeldPoints());
+        assertEquals(REQUESTED_POINT_IDS, copy.getJointCovariancePointIds());
     }
 
     /**
@@ -168,11 +188,13 @@ class BundleAdjusterConfigurationTest {
 
         copy.setMaxIterations(BundleAdjusterConfiguration.DEFAULT_MAX_ITERATIONS)
                 .setHeldViewIds(Set.of())
-                .setHeldPoints(Set.of());
+                .setHeldPoints(Set.of())
+                .setJointCovariancePointIds(List.of());
 
         assertEquals(NEW_MAX_ITERATIONS, configuration.getMaxIterations());
         assertEquals(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID), configuration.getHeldViewIds());
         assertEquals(Set.of(FIRST_POINT, SECOND_POINT), configuration.getHeldPoints());
+        assertEquals(REQUESTED_POINT_IDS, configuration.getJointCovariancePointIds());
     }
 
     /**
@@ -562,6 +584,86 @@ class BundleAdjusterConfigurationTest {
     }
 
     /**
+     * The setter stores the ids, keeping their order and repetitions, and returns the same instance.
+     */
+    @Test
+    void setJointCovariancePointIds_whenValid_keepsOrderAndRepetitions() {
+        final var configuration = new BundleAdjusterConfiguration();
+
+        final var result = configuration.setJointCovariancePointIds(REQUESTED_POINT_IDS);
+
+        assertSame(configuration, result);
+        assertEquals(REQUESTED_POINT_IDS, configuration.getJointCovariancePointIds());
+    }
+
+    /**
+     * An empty list removes a previous request.
+     */
+    @Test
+    void setJointCovariancePointIds_whenEmpty_requestsNothing() {
+        final var configuration = new BundleAdjusterConfiguration()
+                .setJointCovariancePointIds(REQUESTED_POINT_IDS);
+
+        configuration.setJointCovariancePointIds(List.of());
+
+        assertTrue(configuration.getJointCovariancePointIds().isEmpty());
+    }
+
+    /**
+     * The setter copies the list, so that later changes have no effect.
+     */
+    @Test
+    void setJointCovariancePointIds_whenListChanges_keepsCopy() {
+        final var configuration = new BundleAdjusterConfiguration();
+
+        final var values = new ArrayList<String>();
+        values.add(FIRST_POINT_ID);
+        configuration.setJointCovariancePointIds(values);
+
+        values.add(SECOND_POINT_ID);
+
+        assertEquals(List.of(FIRST_POINT_ID), configuration.getJointCovariancePointIds());
+    }
+
+    /**
+     * The returned list cannot be modified.
+     */
+    @Test
+    void getJointCovariancePointIds_whenModified_throwsException() {
+        final var configuration = new BundleAdjusterConfiguration();
+
+        configuration.setJointCovariancePointIds(new ArrayList<>(List.of(FIRST_POINT_ID)));
+        final var values = configuration.getJointCovariancePointIds();
+
+        assertThrows(UnsupportedOperationException.class, () -> values.add(SECOND_POINT_ID));
+    }
+
+    /**
+     * The setter rejects a {@code null} list and keeps the previous value.
+     */
+    @Test
+    void setJointCovariancePointIds_whenNull_throwsException() {
+        final var configuration = new BundleAdjusterConfiguration()
+                .setJointCovariancePointIds(REQUESTED_POINT_IDS);
+
+        assertThrows(IllegalArgumentException.class, () -> configuration.setJointCovariancePointIds(null));
+        assertEquals(REQUESTED_POINT_IDS, configuration.getJointCovariancePointIds());
+    }
+
+    /**
+     * The setter rejects a list with a {@code null} id and keeps the previous value.
+     */
+    @Test
+    void setJointCovariancePointIds_whenNullElement_throwsException() {
+        final var configuration = new BundleAdjusterConfiguration()
+                .setJointCovariancePointIds(REQUESTED_POINT_IDS);
+        final var values = Collections.<String>singletonList(null);
+
+        assertThrows(IllegalArgumentException.class, () -> configuration.setJointCovariancePointIds(values));
+        assertEquals(REQUESTED_POINT_IDS, configuration.getJointCovariancePointIds());
+    }
+
+    /**
      * A serialized configuration keeps all its values.
      *
      * @throws IOException            if serialization fails.
@@ -584,7 +686,8 @@ class BundleAdjusterConfigurationTest {
                 .setMaxOutlierRepetitions(NEW_MAX_OUTLIER_REPETITIONS)
                 .setCovariancesKept(true)
                 .setHeldViewIds(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID))
-                .setHeldPoints(Set.of(FIRST_POINT, SECOND_POINT));
+                .setHeldPoints(Set.of(FIRST_POINT, SECOND_POINT))
+                .setJointCovariancePointIds(REQUESTED_POINT_IDS);
 
         final var bytes = SerializationHelper.serialize(configuration);
         final var result = SerializationHelper.<BundleAdjusterConfiguration>deserialize(bytes);
@@ -603,6 +706,7 @@ class BundleAdjusterConfigurationTest {
         assertEquals(configuration.isCovariancesKept(), result.isCovariancesKept());
         assertEquals(configuration.getHeldViewIds(), result.getHeldViewIds());
         assertEquals(configuration.getHeldPoints(), result.getHeldPoints());
+        assertEquals(configuration.getJointCovariancePointIds(), result.getJointCovariancePointIds());
     }
 
     /**
@@ -622,6 +726,7 @@ class BundleAdjusterConfigurationTest {
                 .setMaxOutlierRepetitions(NEW_MAX_OUTLIER_REPETITIONS)
                 .setCovariancesKept(true)
                 .setHeldViewIds(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID))
-                .setHeldPoints(Set.of(FIRST_POINT, SECOND_POINT));
+                .setHeldPoints(Set.of(FIRST_POINT, SECOND_POINT))
+                .setJointCovariancePointIds(REQUESTED_POINT_IDS);
     }
 }

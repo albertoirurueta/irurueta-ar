@@ -31,6 +31,9 @@ package com.irurueta.ar.sfm;
  * the principal axes of all cameras meet at one point, {@link BundleAdjusterIntrinsicsMode#PER_VIEW} cannot determine
  * them: the adjustment can converge with a null error to wrong focal lengths.
  * <p>
+ * When the joint covariance of some points is requested, the covariances of those points with the parameters of the
+ * cameras are also kept while it is computed, and the result has a 3N x 3N matrix for N requested points.
+ * <p>
  * If the adjustment does not converge, the result has the adjusted values only if their error is not higher than the
  * error of the initial ones.
  */

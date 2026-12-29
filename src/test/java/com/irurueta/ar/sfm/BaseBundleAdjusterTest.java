@@ -1152,6 +1152,37 @@ abstract class BaseBundleAdjusterTest {
     }
 
     /**
+     * Creates an input whose last camera only observes coincident points, so that its pose is partially undetermined.
+     *
+     * @return the input.
+     * @throws CameraException if a point cannot be projected.
+     */
+    static InMemoryBundleAdjusterInput degenerateInput() throws CameraException {
+        final var scene = BundleAdjustmentScene.builder().build();
+        final var camera = scene.addCamera(0.2, 0.1, 0.0);
+        final var input = scene.createInput();
+        final var points = new ArrayList<>(input.points());
+        final var samples = new ArrayList<>(input.samples());
+        final var trueCameras = scene.getTrueCameras();
+        final var truth = scene.getTruePoints().getFirst();
+        for (var i = 0; i < COINCIDENT_POINTS; i++) {
+            final var point = new ReconstructedPoint3D();
+            point.setPoint(new InhomogeneousPoint3D(truth.getInhomX(), truth.getInhomY(), truth.getInhomZ()));
+            points.add(point);
+            for (final var view : new int[]{0, 1, camera}) {
+                final var projection = new InhomogeneousPoint2D();
+                trueCameras.get(view).project(truth, projection);
+                final var sample = new Sample2D();
+                sample.setViewId(BundleAdjustmentScene.viewId(view));
+                sample.setPoint(projection);
+                sample.setReconstructedPoint(point);
+                samples.add(sample);
+            }
+        }
+        return new InMemoryBundleAdjusterInput(input.cameras(), points, samples);
+    }
+
+    /**
      * Provides the invalid inputs of an adjustment.
      *
      * @return the cause, the configuration and the input of each case.
@@ -1211,37 +1242,6 @@ abstract class BaseBundleAdjusterTest {
      */
     private static BundleAdjustmentScene noisyScene() {
         return BundleAdjustmentScene.builder().noise(NOISE).build();
-    }
-
-    /**
-     * Creates an input whose last camera only observes coincident points, so that its pose is partially undetermined.
-     *
-     * @return the input.
-     * @throws CameraException if a point cannot be projected.
-     */
-    private static InMemoryBundleAdjusterInput degenerateInput() throws CameraException {
-        final var scene = BundleAdjustmentScene.builder().build();
-        final var camera = scene.addCamera(0.2, 0.1, 0.0);
-        final var input = scene.createInput();
-        final var points = new ArrayList<>(input.points());
-        final var samples = new ArrayList<>(input.samples());
-        final var trueCameras = scene.getTrueCameras();
-        final var truth = scene.getTruePoints().getFirst();
-        for (var i = 0; i < COINCIDENT_POINTS; i++) {
-            final var point = new ReconstructedPoint3D();
-            point.setPoint(new InhomogeneousPoint3D(truth.getInhomX(), truth.getInhomY(), truth.getInhomZ()));
-            points.add(point);
-            for (final var view : new int[]{0, 1, camera}) {
-                final var projection = new InhomogeneousPoint2D();
-                trueCameras.get(view).project(truth, projection);
-                final var sample = new Sample2D();
-                sample.setViewId(BundleAdjustmentScene.viewId(view));
-                sample.setPoint(projection);
-                sample.setReconstructedPoint(point);
-                samples.add(sample);
-            }
-        }
-        return new InMemoryBundleAdjusterInput(input.cameras(), points, samples);
     }
 
     /**

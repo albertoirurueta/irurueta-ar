@@ -889,6 +889,24 @@ class ReconstructionAdjustmentTest {
     }
 
     /**
+     * An adjuster configured with ids of its own, which are not in the reconstruction, still adjusts and keeps them.
+     */
+    @Test
+    void adjustAll_whenAdjusterRequestsJointCovariance_clearsItOnlyForTheAdjustment() {
+        load(VIEWS);
+        configuration.setJointCovariancePointIds(List.of("unknown"));
+        final var inliers = inlierSamples();
+        final var error = reprojectionError(inliers);
+
+        final var changes = adjustment.adjustAll();
+
+        assertFalse(changes.failed());
+        assertTrue(reprojectionError(inliers) < error);
+        assertSame(configuration, adjuster.getConfiguration());
+        assertEquals(List.of("unknown"), configuration.getJointCovariancePointIds());
+    }
+
+    /**
      * Changes without views and points are empty.
      */
     @Test

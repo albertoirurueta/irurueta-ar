@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -23,6 +25,8 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,6 +61,11 @@ class BundleAdjusterResultTest {
     private static final int POINT_POSITION = 2;
 
     /**
+     * Size of the joint covariance of one point.
+     */
+    private static final int COVARIANCE_SIZE = 3;
+
+    /**
      * Camera contained in the tested result.
      */
     private final EstimatedCamera camera = new EstimatedCamera();
@@ -79,6 +88,33 @@ class BundleAdjusterResultTest {
         final var result = new BundleAdjusterResult(List.of(camera), List.of(point), List.of(outlier),
                 Set.of(VIEW_ID), Set.of(POINT_POSITION), true, INITIAL_ERROR, FINAL_ERROR, PASSES, false);
 
+        assertEquals(List.of(camera), result.getCameras());
+        assertEquals(List.of(point), result.getPoints());
+        assertEquals(List.of(outlier), result.getOutliers());
+        assertEquals(Set.of(VIEW_ID), result.getUndeterminedViewIds());
+        assertEquals(Set.of(POINT_POSITION), result.getUndeterminedPoints());
+        assertTrue(result.isConverged());
+        assertEquals(INITIAL_ERROR, result.getInitialError(), 0.0);
+        assertEquals(FINAL_ERROR, result.getFinalError(), 0.0);
+        assertEquals(PASSES, result.getNumberOfPasses());
+        assertFalse(result.isCovarianceAvailable());
+        assertNull(result.getJointCovariance());
+    }
+
+    /**
+     * Every argument of the public constructor with a joint covariance is returned by its getter.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void constructor_whenJointCovarianceIsGiven_returnsEveryValue() throws WrongSizeException {
+        final var jointCovariance = new Matrix(COVARIANCE_SIZE, COVARIANCE_SIZE);
+
+        final var result = new BundleAdjusterResult(List.of(camera), List.of(point), List.of(outlier),
+                Set.of(VIEW_ID), Set.of(POINT_POSITION), true, INITIAL_ERROR, FINAL_ERROR, PASSES, false,
+                jointCovariance);
+
+        assertSame(jointCovariance, result.getJointCovariance());
         assertEquals(List.of(camera), result.getCameras());
         assertEquals(List.of(point), result.getPoints());
         assertEquals(List.of(outlier), result.getOutliers());
@@ -141,7 +177,8 @@ class BundleAdjusterResultTest {
     @Test
     void constructor_whenInputListIsModifiedAfterwards_keepsItsOwnCopy() {
         final var cameras = new ArrayList<>(List.of(camera));
-        final var result = new BundleAdjusterResult(cameras, List.of(), List.of(), Set.of(), Set.of(), newSummary());
+        final var result = new BundleAdjusterResult(cameras, List.of(), List.of(), Set.of(), Set.of(), newSummary(),
+                null);
 
         cameras.clear();
 
@@ -180,7 +217,7 @@ class BundleAdjusterResultTest {
     @Test
     void isConverged_whenNotConverged_returnsFalse() {
         final var summary = new BundleAdjusterResult.Summary(false, INITIAL_ERROR, FINAL_ERROR, PASSES, false);
-        final var result = new BundleAdjusterResult(List.of(), List.of(), List.of(), Set.of(), Set.of(), summary);
+        final var result = new BundleAdjusterResult(List.of(), List.of(), List.of(), Set.of(), Set.of(), summary, null);
 
         assertFalse(result.isConverged());
     }
@@ -287,6 +324,6 @@ class BundleAdjusterResultTest {
      */
     private BundleAdjusterResult newResult() {
         return new BundleAdjusterResult(List.of(camera), List.of(point), List.of(outlier), Set.of(VIEW_ID),
-                Set.of(POINT_POSITION), newSummary());
+                Set.of(POINT_POSITION), newSummary(), null);
     }
 }

@@ -32,7 +32,9 @@ package com.irurueta.ar.sfm;
  * Memory still grows with the size of the data, since the following is kept: all the cameras; for every point, its
  * initial and current coordinates, the parameters of the solver, a few marks, its copy in the result and, if
  * covariances are kept, its covariance; for every sample, a few numbers and marks; and the samples reported as
- * outliers. The equations, coordinates and objects of the samples are only kept for the group that is loaded.
+ * outliers. When the joint covariance of N points is requested, the covariance of each of them and its covariance with
+ * the parameters of the cameras are also kept, together with the 3N x 3N result. The
+ * equations, coordinates and objects of the samples are only kept for the group that is loaded.
  */
 public class TemporaryFileBundleAdjuster extends BundleAdjuster {
 
