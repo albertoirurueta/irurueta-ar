@@ -31,8 +31,11 @@ import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.NumericalException;
 import com.irurueta.numerical.polynomials.Polynomial;
 
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.DoubleUnaryOperator;
+import java.util.stream.IntStream;
 
 /**
  * Estimates the DIAC (Dual Image of Absolute Conic) by solving Kruppa's
@@ -70,6 +73,19 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
      * known.
      */
     private static final int POLY_DEGREE_UNKNOWN_ASPECT_RATIO = 4;
+
+    /**
+     * Largest element of a singular vector considered to be a rounding error. Actual elements are at least about the
+     * inverse of the focal length.
+     */
+    private static final double NEGLIGIBLE_ELEMENT = 1e-12;
+
+    /**
+     * Maximum ratio between the parameters of one of Kruppa's equations and the size of the terms they are made of, for
+     * the equation to be considered to vanish. Rounding leaves ratios up to about 1e-6 when the cameras only differ in
+     * a translation, and other movements give ratios above 1e-4.
+     */
+    private static final double VANISHING_EQUATION_RATIO = 1e-5;
 
     /**
      * Number of rows and columns of the covariance of the elements of the fundamental matrix.
@@ -484,24 +500,24 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
         final var sigma2 = sigmas[1];
 
         // Column u1
-        final var u11 = u.getElementAt(0, 0);
-        final var u21 = u.getElementAt(1, 0);
-        final var u31 = u.getElementAt(2, 0);
+        final var u11 = withoutRounding(u.getElementAt(0, 0));
+        final var u21 = withoutRounding(u.getElementAt(1, 0));
+        final var u31 = withoutRounding(u.getElementAt(2, 0));
 
         // Column u2
-        final var u12 = u.getElementAt(0, 1);
-        final var u22 = u.getElementAt(1, 1);
-        final var u32 = u.getElementAt(2, 1);
+        final var u12 = withoutRounding(u.getElementAt(0, 1));
+        final var u22 = withoutRounding(u.getElementAt(1, 1));
+        final var u32 = withoutRounding(u.getElementAt(2, 1));
 
         // Column v1
-        final var v11 = v.getElementAt(0, 0);
-        final var v21 = v.getElementAt(1, 0);
-        final var v31 = v.getElementAt(2, 0);
+        final var v11 = withoutRounding(v.getElementAt(0, 0));
+        final var v21 = withoutRounding(v.getElementAt(1, 0));
+        final var v31 = withoutRounding(v.getElementAt(2, 0));
 
         // Column v2
-        final var v12 = v.getElementAt(0, 1);
-        final var v22 = v.getElementAt(1, 1);
-        final var v32 = v.getElementAt(2, 1);
+        final var v12 = withoutRounding(v.getElementAt(0, 1));
+        final var v22 = withoutRounding(v.getElementAt(1, 1));
+        final var v32 = withoutRounding(v.getElementAt(2, 1));
 
         // build Kruppa equations
         final var polyA = u12 * u11;
@@ -552,6 +568,17 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
 
         return new KruppaCoefficients(polyA, polyB, polyC, polyD, polyE, polyF, polyG, polyH, polyI, polyJ, polyK,
                 polyL, polyM, polyN, polyO, polyP, polyQ, polyR);
+    }
+
+    /**
+     * Replaces the elements of singular vectors that are only rounding errors by zero. Otherwise equations that vanish
+     * for cameras aligned with the axes would seem to have solutions.
+     *
+     * @param element element of a singular vector.
+     * @return the element, or zero if it is negligible.
+     */
+    private static double withoutRounding(final double element) {
+        return Math.abs(element) > NEGLIGIBLE_ELEMENT ? element : 0.0;
     }
 
     /**
@@ -895,9 +922,9 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
             final var c = buildCoefficients(matrix);
 
             // try to solve any of Kruppa's equations
-            final var roots = knownAspectRatioRoots(c.polyA, c.polyB, c.polyC, c.polyD, c.polyE, c.polyF, c.polyG,
-                    c.polyH, c.polyI,
-                    c.polyJ, c.polyK, c.polyL, c.polyM, c.polyN, c.polyO, c.polyP, c.polyQ, c.polyR);
+            final var equations = buildKnownAspectRatioEquations(c);
+            final var roots = knownAspectRatioRoots(equations, c);
+            sortByConsistency(roots, equations);
 
             // roots contain possible x values. We use only their real part
             final var r = focalDistanceAspectRatio;
@@ -909,6 +936,58 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
         } catch (final Exception ex) {
             throw new KruppaDualImageOfAbsoluteConicEstimatorException(ex);
         }
+    }
+
+    /**
+     * Builds the three Kruppa's equations when aspect ratio is known.
+     *
+     * @param c coefficients of Kruppa's equations.
+     * @return polynomials of degree 2 on the squared horizontal focal length.
+     */
+    private Polynomial[] buildKnownAspectRatioEquations(final KruppaCoefficients c) {
+        return new Polynomial[]{
+                buildPolynomial3(c.polyA, c.polyB, c.polyC, c.polyD, c.polyE, c.polyF, c.polyG, c.polyH, c.polyI,
+                        c.polyJ, c.polyK, c.polyL),
+                buildPolynomial4(c.polyD, c.polyE, c.polyF, c.polyG, c.polyH, c.polyI, c.polyM, c.polyN, c.polyO,
+                        c.polyP, c.polyQ, c.polyR),
+                buildPolynomial5(c.polyA, c.polyB, c.polyC, c.polyJ, c.polyK, c.polyL, c.polyM, c.polyN, c.polyO,
+                        c.polyP, c.polyQ, c.polyR)
+        };
+    }
+
+    /**
+     * Sorts the roots of one of Kruppa's equations so that the ones that best satisfy all the equations go first.
+     * Each equation is quadratic and has up to two valid roots, but only the actual squared focal length satisfies all
+     * of them.
+     * This method is only used when aspect ratio is known.
+     *
+     * @param roots     roots to be sorted in place. Only their real part is used.
+     * @param equations Kruppa's equations.
+     */
+    private static void sortByConsistency(final Complex[] roots, final Polynomial[] equations) {
+        Arrays.sort(roots, Comparator.comparingDouble(root -> Arrays.stream(equations)
+                .mapToDouble(equation -> relativeResidual(equation, root.getReal())).sum()));
+    }
+
+    /**
+     * Evaluates a polynomial relative to the size of its terms, so that the result does not depend on the scale of its
+     * parameters.
+     *
+     * @param polynomial polynomial to be evaluated.
+     * @param x          value where the polynomial is evaluated.
+     * @return a value between 0.0, when x is a root, and 1.0, when no term cancels another.
+     */
+    private static double relativeResidual(final Polynomial polynomial, final double x) {
+        var sum = 0.0;
+        var size = 0.0;
+        var power = 1.0;
+        for (final var parameter : polynomial.getPolyParams()) {
+            final var term = parameter * power;
+            sum += term;
+            size += Math.abs(term);
+            power *= x;
+        }
+        return size > 0.0 ? Math.abs(sum) / size : 0.0;
     }
 
     /**
@@ -1076,55 +1155,65 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
     }
 
     /**
-     * Solves Kruppa's equations when aspect ratio is known.
+     * Solves the first of Kruppa's equations that does not vanish, when aspect ratio is known.
      *
-     * @param polyA A parameter of Kruppa's polynomial equation.
-     * @param polyB B parameter of Kruppa's polynomial equation.
-     * @param polyC C parameter of Kruppa's polynomial equation.
-     * @param polyD D parameter of Kruppa's polynomial equation.
-     * @param polyE E parameter of Kruppa's polynomial equation.
-     * @param polyF F parameter of Kruppa's polynomial equation.
-     * @param polyG G parameter of Kruppa's polynomial equation.
-     * @param polyH H parameter of Kruppa's polynomial equation.
-     * @param polyI I parameter of Kruppa's polynomial equation.
-     * @param polyJ J parameter of Kruppa's polynomial equation.
-     * @param polyK K parameter of Kruppa's polynomial equation.
-     * @param polyL L parameter of Kruppa's polynomial equation.
-     * @param polyM M parameter of Kruppa's polynomial equation.
-     * @param polyN N parameter of Kruppa's polynomial equation.
-     * @param polyO O parameter of Kruppa's polynomial equation.
-     * @param polyP P parameter of Kruppa's polynomial equation.
-     * @param polyQ Q parameter of Kruppa's polynomial equation.
-     * @param polyR R parameter of Kruppa's polynomial equation.
-     * @return roots solving Kruppa's equations.
-     * @throws NumericalException if there are numerical instabilities.
+     * @param equations    Kruppa's equations.
+     * @param coefficients coefficients of Kruppa's equations.
+     * @return roots of the equation.
+     * @throws NumericalException                               if there are numerical instabilities.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if all the equations vanish, because any focal length
+     *                                                          satisfies them. This happens when the cameras only
+     *                                                          differ in a translation.
      */
-    // the parameters are the coefficients of the published formula
-    @SuppressWarnings("checkstyle:ParameterNumber")
-    private Complex[] knownAspectRatioRoots(
-            final double polyA, final double polyB, final double polyC, final double polyD,
-            final double polyE, final double polyF, final double polyG, final double polyH,
-            final double polyI, final double polyJ, final double polyK, final double polyL,
-            final double polyM, final double polyN, final double polyO, final double polyP,
-            final double polyQ, final double polyR) throws NumericalException {
-        Complex[] roots;
-        try {
-            final var poly3 = buildPolynomial3(polyA, polyB, polyC, polyD, polyE, polyF, polyG,
-                    polyH, polyI, polyJ, polyK, polyL);
-            roots = poly3.getRoots();
-        } catch (final NumericalException e3) {
-            try {
-                // if solution for poly3 fails, try with 4th polynomial
-                final var poly4 = buildPolynomial4(polyD, polyE, polyF, polyG, polyH,
-                        polyI, polyM, polyN, polyO, polyP, polyQ, polyR);
-                roots = poly4.getRoots();
-            } catch (final NumericalException e4) {
-                final var poly5 = buildPolynomial5(polyA, polyB, polyC,
-                        polyJ, polyK, polyL, polyM, polyN, polyO, polyP, polyQ, polyR);
-                roots = poly5.getRoots();
+    private Complex[] knownAspectRatioRoots(final Polynomial[] equations, final KruppaCoefficients coefficients)
+            throws NumericalException, KruppaDualImageOfAbsoluteConicEstimatorException {
+        // the terms of the second equation containing P, Q or R are subtracted, and the ones of the others are added
+        final var sizes = buildKnownAspectRatioEquations(coefficients.magnitudes(1.0));
+        sizes[1] = buildKnownAspectRatioEquations(coefficients.magnitudes(-1.0))[1];
+
+        for (var i = 0; i < equations.length; i++) {
+            if (!isVanishing(equations[i], sizes[i])) {
+                return quadraticRoots(equations[i]);
             }
         }
+        throw new KruppaDualImageOfAbsoluteConicEstimatorException();
+    }
 
+    /**
+     * Indicates whether an equation vanishes, except for rounding errors, because the terms of each one of its
+     * parameters cancel.
+     *
+     * @param equation equation to be checked.
+     * @param size     the same equation, with the terms of its parameters replaced by their absolute values.
+     * @return true if the equation vanishes, false otherwise.
+     */
+    private static boolean isVanishing(final Polynomial equation, final Polynomial size) {
+        final var parameters = equation.getPolyParams();
+        final var sizes = size.getPolyParams();
+        return IntStream.range(0, parameters.length)
+                .allMatch(i -> Math.abs(parameters[i]) <= VANISHING_EQUATION_RATIO * Math.abs(sizes[i]));
+    }
+
+    /**
+     * Obtains the roots of one of Kruppa's equations when aspect ratio is known.
+     * The parameters of the equation decrease with the powers of the squared focal length, and soon become smaller than
+     * the absolute tolerance that {@link Polynomial} uses to find its degree. For that reason, the equation is solved
+     * for x divided by a scale that makes its last parameter one and none of the others larger.
+     *
+     * @param polynomial polynomial of degree 2.
+     * @return roots of the polynomial.
+     * @throws NumericalException if there are numerical instabilities.
+     */
+    private static Complex[] quadraticRoots(final Polynomial polynomial) throws NumericalException {
+        final var parameters = polynomial.getPolyParams();
+        final var constant = parameters[0] / parameters[2];
+        final var linear = parameters[1] / parameters[2];
+        final var scale = Math.max(Math.abs(linear), Math.sqrt(Math.abs(constant)));
+
+        final var roots = new Polynomial(constant / (scale * scale), linear / scale, 1.0).getRoots();
+        for (final var root : roots) {
+            root.multiplyByScalar(scale);
+        }
         return roots;
     }
 
@@ -1154,5 +1243,18 @@ public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings
                                       double polyF, double polyG, double polyH, double polyI, double polyJ,
                                       double polyK, double polyL, double polyM, double polyN, double polyO,
                                       double polyP, double polyQ, double polyR) {
+
+        /**
+         * Obtains the absolute values of the coefficients.
+         *
+         * @param sign sign of the returned coefficients P, Q and R.
+         * @return coefficients without the sign of the original ones.
+         */
+        private KruppaCoefficients magnitudes(final double sign) {
+            return new KruppaCoefficients(Math.abs(polyA), Math.abs(polyB), Math.abs(polyC), Math.abs(polyD),
+                    Math.abs(polyE), Math.abs(polyF), Math.abs(polyG), Math.abs(polyH), Math.abs(polyI),
+                    Math.abs(polyJ), Math.abs(polyK), Math.abs(polyL), Math.abs(polyM), Math.abs(polyN),
+                    Math.abs(polyO), sign * Math.abs(polyP), sign * Math.abs(polyQ), sign * Math.abs(polyR));
+        }
     }
 }

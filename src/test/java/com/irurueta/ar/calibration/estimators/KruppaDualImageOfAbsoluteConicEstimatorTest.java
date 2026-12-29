@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -211,6 +212,23 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
      * Relative tolerance to check ties between covariances.
      */
     private static final double RELATIVE_ERROR = 1e-9;
+
+    /**
+     * Number of scenes used to check the focal lengths estimated from exact fundamental matrices.
+     */
+    private static final int EXACT_SCENES = 200;
+
+    /**
+     * Focal length of cameras whose images are about one thousand pixels wide.
+     */
+    private static final double LARGE_FOCAL_LENGTH = 1000.0;
+
+    /**
+     * Maximum relative error of the focal lengths estimated from exact fundamental matrices. It is far larger than the
+     * usual error, because rounding matters in the few scenes where one of the equations nearly vanishes, and far
+     * smaller than the error of a wrong root.
+     */
+    private static final double FOCAL_LENGTH_RELATIVE_ERROR = 1e-2;
 
     /**
      * Listener notified by the estimators under test.
@@ -723,6 +741,68 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
     }
 
     /**
+     * With an exact fundamental matrix and a known aspect ratio, the actual focal lengths are estimated for every
+     * scene, even if one of Kruppa's equations has another valid root, and whatever the size of the focal lengths is.
+     *
+     * @param focalLength horizontal focal length of the cameras.
+     * @param aspectRatio ratio between vertical and horizontal focal lengths.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            SCENE_FOCAL_LENGTH + ", 1.0",
+            SCENE_FOCAL_LENGTH + ", " + SCENE_UNKNOWN_ASPECT_RATIO,
+            LARGE_FOCAL_LENGTH + ", 1.0",
+            LARGE_FOCAL_LENGTH + ", " + SCENE_UNKNOWN_ASPECT_RATIO})
+    void estimate_whenAspectRatioIsKnownAndExactMatrix_returnsActualFocalLengths(
+            final double focalLength, final double aspectRatio)
+            throws AlgebraException, InvalidPairOfCamerasException, LockedException, NotReadyException,
+            com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException,
+            KruppaDualImageOfAbsoluteConicEstimatorException, InvalidPinholeCameraIntrinsicParametersException {
+        final var estimator = createSceneEstimator(true);
+        estimator.setFocalDistanceAspectRatio(aspectRatio);
+        final var verticalFocalLength = aspectRatio * focalLength;
+
+        for (var seed = 0; seed < EXACT_SCENES; seed++) {
+            final var scene = createScene(seed, aspectRatio);
+            setFocalLengths(scene, focalLength, verticalFocalLength);
+            estimator.setFundamentalMatrix(new FundamentalMatrix(fundamentalMatrixElements(scene)));
+
+            final var intrinsic = estimator.estimate().getIntrinsicParameters();
+
+            final var message = "scene seed: " + seed;
+            assertEquals(focalLength, intrinsic.getHorizontalFocalLength(), FOCAL_LENGTH_RELATIVE_ERROR * focalLength,
+                    message);
+            assertEquals(verticalFocalLength, intrinsic.getVerticalFocalLength(),
+                    FOCAL_LENGTH_RELATIVE_ERROR * verticalFocalLength, message);
+        }
+    }
+
+    /**
+     * Any focal length satisfies Kruppa's equations when the cameras only differ in a translation, so that none is
+     * estimated.
+     *
+     * @param focalLength focal length of the cameras.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {SCENE_FOCAL_LENGTH, LARGE_FOCAL_LENGTH})
+    void estimate_whenAspectRatioIsKnownAndCamerasOnlyTranslate_throwsException(final double focalLength)
+            throws AlgebraException, InvalidPairOfCamerasException, LockedException,
+            com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException {
+        final var estimator = createSceneEstimator(true);
+
+        for (var seed = 0; seed < EXACT_SCENES; seed++) {
+            final var scene = createScene(seed, 1.0);
+            setFocalLengths(scene, focalLength, focalLength);
+            System.arraycopy(scene, ROTATION_POSITION, scene, CAMERA_PARAMETERS + ROTATION_POSITION,
+                    CENTER_POSITION - ROTATION_POSITION);
+            estimator.setFundamentalMatrix(new FundamentalMatrix(fundamentalMatrixElements(scene)));
+
+            assertThrows(KruppaDualImageOfAbsoluteConicEstimatorException.class, estimator::estimate,
+                    "scene seed: " + seed);
+        }
+    }
+
+    /**
      * Without a covariance of the fundamental matrix, either because none is given or because it is unknown, no
      * covariance of the intrinsic parameters is computed.
      */
@@ -860,6 +940,20 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
             }
         }
         return result;
+    }
+
+    /**
+     * Sets the focal lengths of both cameras of a scene.
+     *
+     * @param scene      parameters of the cameras.
+     * @param horizontal horizontal focal length.
+     * @param vertical   vertical focal length.
+     */
+    private static void setFocalLengths(final double[] scene, final double horizontal, final double vertical) {
+        for (var offset = 0; offset < scene.length; offset += CAMERA_PARAMETERS) {
+            scene[offset] = horizontal;
+            scene[offset + 1] = vertical;
+        }
     }
 
     /**

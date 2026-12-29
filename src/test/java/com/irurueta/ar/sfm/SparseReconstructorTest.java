@@ -197,10 +197,11 @@ class SparseReconstructorTest {
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
     /**
-     * Maximum error of the fundamental matrix of a scene checked with the dual absolute quadric. That method amplifies
-     * the error of the fundamental matrix into the focal length, so less accurate scenes are discarded.
+     * Maximum error of the fundamental matrix of a scene checked with the dual absolute quadric or the dual image of
+     * the absolute conic. Both methods amplify the error of the fundamental matrix into the focal length, so less
+     * accurate scenes are discarded.
      */
-    private static final double DAQ_MATRIX_ERROR = 1e-8;
+    private static final double STRICT_MATRIX_ERROR = 1e-8;
 
     /**
      * Maximum error of a focal length or principal point estimated with the dual absolute quadric, in pixels. The
@@ -1567,15 +1568,15 @@ class SparseReconstructorTest {
 
             // matrices are equal up to scale
             if (!fundamentalMatrix.getInternalMatrix().equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), ABSOLUTE_ERROR)
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), STRICT_MATRIX_ERROR)
                     && !fundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1).equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), ABSOLUTE_ERROR)) {
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), STRICT_MATRIX_ERROR)) {
                 continue;
             }
             assertTrue(fundamentalMatrix.getInternalMatrix().equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), ABSOLUTE_ERROR) ||
-                    fundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1).equals(
-                            estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), ABSOLUTE_ERROR));
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), STRICT_MATRIX_ERROR)
+                    || fundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1).equals(
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), STRICT_MATRIX_ERROR));
 
             // check that reconstructed points are in a metric stratum (up to a
             // certain scale)
@@ -1654,8 +1655,9 @@ class SparseReconstructorTest {
             assertTrue(center2.equals(scaledCenter2, LARGE_ABSOLUTE_ERROR));
 
             assertEquals(scaledIntrinsic1.getHorizontalFocalLength(), intrinsic.getHorizontalFocalLength(),
-                    ABSOLUTE_ERROR);
-            assertEquals(scaledIntrinsic1.getVerticalFocalLength(), intrinsic.getVerticalFocalLength(), ABSOLUTE_ERROR);
+                    LARGE_ABSOLUTE_ERROR);
+            assertEquals(scaledIntrinsic1.getVerticalFocalLength(), intrinsic.getVerticalFocalLength(),
+                    LARGE_ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic1.getSkewness(), intrinsic.getSkewness(), ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic1.getHorizontalPrincipalPoint(), intrinsic.getHorizontalPrincipalPoint(),
                     ABSOLUTE_ERROR);
@@ -1663,8 +1665,9 @@ class SparseReconstructorTest {
                     ABSOLUTE_ERROR);
 
             assertEquals(scaledIntrinsic2.getHorizontalFocalLength(), intrinsic.getHorizontalFocalLength(),
-                    ABSOLUTE_ERROR);
-            assertEquals(scaledIntrinsic2.getVerticalFocalLength(), intrinsic.getVerticalFocalLength(), ABSOLUTE_ERROR);
+                    LARGE_ABSOLUTE_ERROR);
+            assertEquals(scaledIntrinsic2.getVerticalFocalLength(), intrinsic.getVerticalFocalLength(),
+                    LARGE_ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic2.getSkewness(), intrinsic.getSkewness(), ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic2.getHorizontalPrincipalPoint(), intrinsic.getHorizontalPrincipalPoint(),
                     ABSOLUTE_ERROR);
@@ -3401,15 +3404,15 @@ class SparseReconstructorTest {
 
             // matrices are equal up to scale
             if (!fundamentalMatrix.getInternalMatrix().equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), DAQ_MATRIX_ERROR)
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), STRICT_MATRIX_ERROR)
                     && !fundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1).equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), DAQ_MATRIX_ERROR)) {
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), STRICT_MATRIX_ERROR)) {
                 continue;
             }
             assertTrue(fundamentalMatrix.getInternalMatrix().equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), DAQ_MATRIX_ERROR)
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), STRICT_MATRIX_ERROR)
                     || fundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1).equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), DAQ_MATRIX_ERROR));
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), STRICT_MATRIX_ERROR));
 
             // check that reconstructed points are in a metric stratum (up to a
             // certain scale)

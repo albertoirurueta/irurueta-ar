@@ -179,6 +179,10 @@ absolute quadric method needs -- but it only recovers the DIAC, not the plane at
 sensitive to degenerate configurations and is used here as a fallback rather than the default
 xref:reference.adoc#ref-thesis[Irurueta, PhD thesis] xref:attachment$irurueta-phd-thesis.pdf#page=183[&sect;5.3.2], xref:attachment$irurueta-phd-thesis.pdf#page=187[&sect;5.5].
 
+With a known aspect ratio, each pair of terms of that equality gives a quadratic equation on the squared focal length,
+which can have two valid roots. Only the actual focal length satisfies all of them, so the estimator solves one and keeps
+the root that best satisfies the others.
+
 Maps to `com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimator`.
 
 == Covariance of the intrinsic parameters
