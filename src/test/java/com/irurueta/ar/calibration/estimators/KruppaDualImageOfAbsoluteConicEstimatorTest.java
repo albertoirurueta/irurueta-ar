@@ -154,6 +154,11 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
     private static final double SCENE_UNKNOWN_ASPECT_RATIO = 1.2;
 
     /**
+     * Ratio smaller than one between the focal lengths of the cameras of a scene when it is unknown.
+     */
+    private static final double SCENE_SMALL_ASPECT_RATIO = 0.7;
+
+    /**
      * Horizontal principal point of the scene used to check covariances.
      */
     private static final double SCENE_PRINCIPAL_POINT_X = 3.0;
@@ -229,6 +234,12 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
      * smaller than the error of a wrong root.
      */
     private static final double FOCAL_LENGTH_RELATIVE_ERROR = 1e-2;
+
+    /**
+     * Minimum proportion of scenes for which the actual focal lengths are estimated when the aspect ratio is unknown.
+     * About 95% is expected, because other focal lengths can satisfy the equations too.
+     */
+    private static final double MIN_ACTUAL_SCENES_RATIO = 0.9;
 
     /**
      * Listener notified by the estimators under test.
@@ -778,17 +789,130 @@ class KruppaDualImageOfAbsoluteConicEstimatorTest {
     }
 
     /**
-     * Any focal length satisfies Kruppa's equations when the cameras only differ in a translation, so that none is
+     * With an exact fundamental matrix and an unknown aspect ratio, the actual focal lengths are estimated for every
+     * scene, except when other focal lengths having an aspect ratio closer to one satisfy Kruppa's equations too.
+     *
+     * @param focalLength horizontal focal length of the cameras.
+     * @param aspectRatio ratio between vertical and horizontal focal lengths.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            SCENE_FOCAL_LENGTH + ", " + SCENE_SMALL_ASPECT_RATIO,
+            SCENE_FOCAL_LENGTH + ", 1.0",
+            SCENE_FOCAL_LENGTH + ", " + SCENE_UNKNOWN_ASPECT_RATIO,
+            LARGE_FOCAL_LENGTH + ", " + SCENE_SMALL_ASPECT_RATIO,
+            LARGE_FOCAL_LENGTH + ", 1.0",
+            LARGE_FOCAL_LENGTH + ", " + SCENE_UNKNOWN_ASPECT_RATIO})
+    void estimate_whenAspectRatioIsUnknownAndExactMatrix_returnsActualOrSquarerFocalLengths(
+            final double focalLength, final double aspectRatio)
+            throws AlgebraException, InvalidPairOfCamerasException, LockedException, NotReadyException,
+            com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException,
+            KruppaDualImageOfAbsoluteConicEstimatorException, InvalidPinholeCameraIntrinsicParametersException {
+        final var estimator = createSceneEstimator(false);
+        final var verticalFocalLength = aspectRatio * focalLength;
+
+        var numActual = 0;
+        for (var seed = 0; seed < EXACT_SCENES; seed++) {
+            final var scene = createScene(seed, aspectRatio);
+            setFocalLengths(scene, focalLength, verticalFocalLength);
+            estimator.setFundamentalMatrix(new FundamentalMatrix(fundamentalMatrixElements(scene)));
+
+            final var intrinsic = estimator.estimate().getIntrinsicParameters();
+
+            final var horizontal = intrinsic.getHorizontalFocalLength();
+            final var vertical = intrinsic.getVerticalFocalLength();
+            if (Math.abs(horizontal - focalLength) <= FOCAL_LENGTH_RELATIVE_ERROR * focalLength
+                    && Math.abs(vertical - verticalFocalLength) <= FOCAL_LENGTH_RELATIVE_ERROR * verticalFocalLength) {
+                numActual++;
+            } else {
+                assertTrue(Math.abs(Math.log(vertical / horizontal)) < Math.abs(Math.log(aspectRatio)),
+                        "scene seed: " + seed);
+            }
+        }
+
+        assertTrue(numActual >= MIN_ACTUAL_SCENES_RATIO * EXACT_SCENES, "actual focal lengths: " + numActual);
+    }
+
+    /**
+     * With an unknown aspect ratio, the actual focal lengths are also estimated when one of the cameras moves parallel
+     * to the image of the other, although Kruppa's equations have fewer solutions then.
+     *
+     * @param focalLength focal length of the cameras.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {SCENE_FOCAL_LENGTH, LARGE_FOCAL_LENGTH})
+    void estimate_whenAspectRatioIsUnknownAndMovementParallelToImage_returnsActualFocalLengths(
+            final double focalLength)
+            throws AlgebraException, InvalidPairOfCamerasException, LockedException, NotReadyException,
+            com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException,
+            KruppaDualImageOfAbsoluteConicEstimatorException, InvalidPinholeCameraIntrinsicParametersException {
+        final var estimator = createSceneEstimator(false);
+
+        for (var seed = 0; seed < EXACT_SCENES; seed++) {
+            final var scene = createScene(seed, 1.0);
+            setFocalLengths(scene, focalLength, focalLength);
+            // the left camera is not rotated, and both centers have the same depth
+            Arrays.fill(scene, ROTATION_POSITION, CENTER_POSITION, 0.0);
+            scene[CAMERA_PARAMETERS + CAMERA_PARAMETERS - 1] = scene[CAMERA_PARAMETERS - 1];
+            estimator.setFundamentalMatrix(new FundamentalMatrix(fundamentalMatrixElements(scene)));
+
+            final var intrinsic = estimator.estimate().getIntrinsicParameters();
+
+            final var message = "scene seed: " + seed;
+            assertEquals(focalLength, intrinsic.getHorizontalFocalLength(), FOCAL_LENGTH_RELATIVE_ERROR * focalLength,
+                    message);
+            assertEquals(focalLength, intrinsic.getVerticalFocalLength(), FOCAL_LENGTH_RELATIVE_ERROR * focalLength,
+                    message);
+        }
+    }
+
+    /**
+     * When the optical axes of the cameras are on the same plane, which contains the horizontal axes of the images,
+     * infinitely many focal lengths satisfy Kruppa's equations if the aspect ratio is unknown, so that none is
      * estimated.
      *
      * @param focalLength focal length of the cameras.
      */
     @ParameterizedTest
     @ValueSource(doubles = {SCENE_FOCAL_LENGTH, LARGE_FOCAL_LENGTH})
-    void estimate_whenAspectRatioIsKnownAndCamerasOnlyTranslate_throwsException(final double focalLength)
+    void estimate_whenAspectRatioIsUnknownAndCoplanarAxes_throwsException(final double focalLength)
             throws AlgebraException, InvalidPairOfCamerasException, LockedException,
             com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException {
-        final var estimator = createSceneEstimator(true);
+        final var estimator = createSceneEstimator(false);
+
+        for (var seed = 0; seed < EXACT_SCENES; seed++) {
+            final var scene = createScene(seed, 1.0);
+            setFocalLengths(scene, focalLength, focalLength);
+            for (var offset = 0; offset < scene.length; offset += CAMERA_PARAMETERS) {
+                // only keep the rotation around the vertical axis, and the center on the horizontal plane
+                scene[offset + ROTATION_POSITION] = 0.0;
+                scene[offset + ROTATION_POSITION + 2] = 0.0;
+                scene[offset + CENTER_POSITION + 1] = 0.0;
+            }
+            estimator.setFundamentalMatrix(new FundamentalMatrix(fundamentalMatrixElements(scene)));
+
+            assertThrows(KruppaDualImageOfAbsoluteConicEstimatorException.class, estimator::estimate,
+                    "scene seed: " + seed);
+        }
+    }
+
+    /**
+     * Any focal length satisfies Kruppa's equations when the cameras only differ in a translation, so that none is
+     * estimated.
+     *
+     * @param focalLength      focal length of the cameras.
+     * @param aspectRatioKnown true if the aspect ratio is known.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            SCENE_FOCAL_LENGTH + ", true",
+            SCENE_FOCAL_LENGTH + ", false",
+            LARGE_FOCAL_LENGTH + ", true",
+            LARGE_FOCAL_LENGTH + ", false"})
+    void estimate_whenCamerasOnlyTranslate_throwsException(final double focalLength, final boolean aspectRatioKnown)
+            throws AlgebraException, InvalidPairOfCamerasException, LockedException,
+            com.irurueta.geometry.NotAvailableException, InvalidFundamentalMatrixException {
+        final var estimator = createSceneEstimator(aspectRatioKnown);
 
         for (var seed = 0; seed < EXACT_SCENES; seed++) {
             final var scene = createScene(seed, 1.0);

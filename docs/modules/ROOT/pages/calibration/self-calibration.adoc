@@ -179,9 +179,231 @@ absolute quadric method needs -- but it only recovers the DIAC, not the plane at
 sensitive to degenerate configurations and is used here as a fallback rather than the default
 xref:reference.adoc#ref-thesis[Irurueta, PhD thesis] xref:attachment$irurueta-phd-thesis.pdf#page=183[&sect;5.3.2], xref:attachment$irurueta-phd-thesis.pdf#page=187[&sect;5.5].
 
-With a known aspect ratio, each pair of terms of that equality gives a quadratic equation on the squared focal length,
-which can have two valid roots. Only the actual focal length satisfies all of them, so the estimator solves one and keeps
-the root that best satisfies the others.
+The equations are the ones of xref:reference.adoc#ref-hartley-zisserman-2003[Hartley & Zisserman, 2003] &sect;19.4, whose
+form with the SVD of the fundamental matrix comes from xref:reference.adoc#ref-hartley-1997[Hartley, 1997]. The rest of
+this section explains how `KruppaDualImageOfAbsoluteConicEstimator` solves them.
+
+[mermaid]
+....
+flowchart TD
+    F[Fundamental matrix and principal point] --> K{Aspect ratio known?}
+    K -- yes --> Q[SVD, and three quadratic equations on the squared focal length]
+    Q --> Q1[Solve the first one that does not vanish]
+    Q1 --> Q2[Sort its roots by how well they satisfy the three equations]
+    K -- no --> C[Move the origin to the principal point, SVD, build N and D]
+    C --> C0{Any row of zeros?}
+    C0 -- yes --> E[Estimation fails: the solution is not determined]
+    C0 -- no --> C1[Real roots of the cubic det of N - lambda D]
+    C1 --> C2[Null vector of each root: squared focal lengths]
+    C2 --> C3[Sort by aspect ratio, the closest to 1 first]
+    Q2 --> R[Return the first positive definite DIAC]
+    C3 --> R
+....
+
+=== From the DIAC to linear functions
+
+Move the origin of both images to the principal point stem:[(c_x, c_y)], which is known. The fundamental matrix becomes
+
+[stem]
+++++
+\mathbf{F}_c = \mathbf{T}^{T}\,\mathbf{F}\,\mathbf{T}, \qquad
+\mathbf{T} = \begin{pmatrix} 1 & 0 & c_x \\ 0 & 1 & c_y \\ 0 & 0 & 1 \end{pmatrix}
+++++
+
+and, without skewness and with the same intrinsic parameters in both views, the DIAC becomes diagonal:
+
+[stem]
+++++
+\boldsymbol{\omega}_\infty^{*} = \boldsymbol{\omega}_\infty^{*\prime} = \mathrm{diag}(x,\, y,\, 1), \qquad
+x = f_x^2, \quad y = f_y^2
+++++
+
+So, for any two vectors stem:[\mathbf{a}] and stem:[\mathbf{b}], each product of the equations is linear on stem:[x] and
+stem:[y]:
+
+[stem]
+++++
+\mathbf{a}^{T}\boldsymbol{\omega}_\infty^{*}\mathbf{b} = a_1 b_1\,x + a_2 b_2\,y + a_3 b_3
+= (\mathbf{a}\odot\mathbf{b})^{T}\,\mathbf{w}
+++++
+
+where stem:[\mathbf{w} = (x,\, y,\, 1)^{T}] and stem:[\odot] multiplies element by element. The three terms of the Kruppa equations are then quotients
+stem:[\mathbf{n}_i^{T}\mathbf{w} / \mathbf{d}_i^{T}\mathbf{w}], whose coefficients are the rows of two
+stem:[3 \times 3] matrices, with the singular values and vectors of stem:[\mathbf{F}_c]:
+
+[stem]
+++++
+\mathbf{N} = \begin{pmatrix}
+(\mathbf{u}_2 \odot \mathbf{u}_2)^{T} \\ -(\mathbf{u}_1 \odot \mathbf{u}_2)^{T} \\ (\mathbf{u}_1 \odot \mathbf{u}_1)^{T}
+\end{pmatrix}, \qquad
+\mathbf{D} = \begin{pmatrix}
+\sigma_1^2\,(\mathbf{v}_1 \odot \mathbf{v}_1)^{T} \\ \sigma_1\sigma_2\,(\mathbf{v}_1 \odot \mathbf{v}_2)^{T} \\
+\sigma_2^2\,(\mathbf{v}_2 \odot \mathbf{v}_2)^{T}
+\end{pmatrix}
+++++
+
+=== Known aspect ratio
+
+If stem:[r = f_y / f_x] is known, stem:[y = r^2 x] and only stem:[x] is unknown. Making two of the three terms equal,
+and multiplying by their denominators, gives a quadratic equation on stem:[x]:
+
+[stem]
+++++
+(\mathbf{n}_i^{T}\mathbf{w})\,(\mathbf{d}_j^{T}\mathbf{w}) - (\mathbf{n}_j^{T}\mathbf{w})\,(\mathbf{d}_i^{T}\mathbf{w}) = 0
+++++
+
+where stem:[\mathbf{w} = (x,\, r^2 x,\, 1)^{T}]. There are three of them, one for each pair of terms, and each can have two valid roots. Only the actual focal length
+satisfies all of them. The estimator solves the first one that does not vanish, and keeps the root
+that best satisfies the three: the one with the smallest sum of
+stem:[\left|\sum_k p_k x^k\right| / \sum_k \left|p_k x^k\right|], where stem:[p_k] are the parameters of each equation.
+
+Some positions of the cameras do not determine the focal length even then. The ones for a constant focal length were
+studied by xref:reference.adoc#ref-sturm-2005[Sturm et al., 2005]: optical axes that are parallel, or that intersect at a
+point at the same distance from both cameras.
+
+=== Unknown aspect ratio
+
+==== Why not a polynomial of degree 4
+
+The classic method (xref:reference.adoc#ref-hippisley-cox-porrill-1994[Hippisley-Cox & Porrill, 1994] &sect;3, and
+earlier versions of this library) takes two of the equations multiplied by their denominators. Each one is a conic on the
+plane stem:[(x, y)], and eliminating one unknown leaves a polynomial of degree 4: two conics meet at four points.
+
+One of the four points is not a solution. Two equations that share the term stem:[i] are also satisfied when its
+numerator and its denominator are both zero, where the quotient does not exist and the remaining equation does not hold.
+When the shared term is the second one, that point is always stem:[f_x = f_y = 1], because the singular vectors are
+orthogonal:
+
+[stem]
+++++
+\mathbf{w} = (1, 1, 1)^{T} \;\Rightarrow\;
+\begin{cases}
+\mathbf{n}_2^{T}\mathbf{w} = -\mathbf{u}_1^{T}\mathbf{u}_2 = 0 \\
+\mathbf{d}_2^{T}\mathbf{w} = \sigma_1\sigma_2\,\mathbf{v}_1^{T}\mathbf{v}_2 = 0
+\end{cases}
+++++
+
+A root near 1 along with others of about stem:[f^2], which is stem:[10^6] for a focal length of 1000 pixels, also makes
+the polynomial hard to solve accurately.
+
+==== A polynomial of degree 3
+
+Instead of eliminating a focal length, the estimator uses the common value stem:[\lambda] of the three terms as unknown.
+Then stem:[\mathbf{n}_i^{T}\mathbf{w} = \lambda\,\mathbf{d}_i^{T}\mathbf{w}] for the three terms at once:
+
+[stem]
+++++
+(\mathbf{N} - \lambda\,\mathbf{D})\,\mathbf{w} = \mathbf{0}
+++++
+
+This is a generalized eigenvalue problem. It has a solution stem:[\mathbf{w} \neq \mathbf{0}] only when the matrix is
+singular, which is a polynomial of degree 3 on stem:[\lambda]:
+
+[stem]
+++++
+p(\lambda) = \det(\mathbf{N} - \lambda\,\mathbf{D}) = 0
+++++
+
+image::calibration/kruppa-cubic.svg[The determinant is a cubic whose three real roots give a pair of focal lengths each,600,role=text-center]
+
+For each real root stem:[\lambda_k], stem:[\mathbf{w}] is orthogonal to the three rows of
+stem:[\mathbf{M} = \mathbf{N} - \lambda_k\mathbf{D}], so it is the vector product of two of them. The estimator uses the
+two rows stem:[\mathbf{m}_i], stem:[\mathbf{m}_j] that determine it best, which are the ones with the largest product
+after dividing each row by its size:
+
+[stem]
+++++
+\mathbf{w} \propto \mathbf{m}_i \times \mathbf{m}_j, \qquad
+f_x = \sqrt{w_1 / w_3}, \quad f_y = \sqrt{w_2 / w_3}
+++++
+
+Roots whose stem:[w_1/w_3] or stem:[w_2/w_3] is not positive are discarded.
+
+==== Up to three valid solutions
+
+A cubic has one, two or three different real roots, and more than one can give positive focal lengths. This happens for
+about one of every five random pairs of cameras, and Hippisley-Cox & Porrill also found between zero and three sets in
+their simulations. The figure shows an actual example, the same one of the previous figure: two cameras with focal lengths
+of 800 pixels. Each curve has the focal lengths that make two terms equal, and the three curves meet at three points.
+
+image::calibration/kruppa-three-solutions.svg[Three pairs of focal lengths satisfy the Kruppa equations of the same fundamental matrix,700,role=text-center]
+
+The three pairs satisfy the equations exactly, so the fundamental matrix alone cannot tell which one is the actual one.
+The estimator returns the one with the squarest pixels, which has the smallest stem:[\left|\ln(f_y^2 / f_x^2)\right|]. It is
+the actual one if pixels are square, and it was in about 95% of random scenes with aspect ratios of 0.7 or 1.2. Set the
+aspect ratio as known whenever it is.
+
+==== When there are infinitely many solutions
+
+image::calibration/kruppa-undetermined.svg[Cameras that do not determine the focal lengths because everything is on the plane of the horizontal image axes,600,role=text-center]
+
+If the optical axes of both cameras and the movement are on a plane that also contains the horizontal axes of the images,
+the fundamental matrix of the centred images only has four elements that are not zero:
+
+[stem]
+++++
+\mathbf{F}_c = \begin{pmatrix} 0 & a & 0 \\ b & 0 & c \\ 0 & d & 0 \end{pmatrix}
+++++
+
+One of the vectors stem:[\mathbf{u}_1], stem:[\mathbf{u}_2] is then stem:[(0, 1, 0)^{T}] and the other one has a zero second
+element, and the same happens with stem:[\mathbf{v}_1], stem:[\mathbf{v}_2]. All their products element by element are zero,
+so the second rows of stem:[\mathbf{N}] and stem:[\mathbf{D}] vanish. A single equation remains for two unknowns, and
+estimation fails with a `KruppaDualImageOfAbsoluteConicEstimatorException`. The same happens with the vertical axes, and
+when the cameras only differ in a translation. A camera on a tripod or on a vehicle is often close to this case: with a
+known aspect ratio, the remaining equation is enough unless the position is also one of the singular ones above.
+
+==== Numerical accuracy
+
+The coefficients of stem:[x] and stem:[y] are about stem:[f^2] times smaller than the independent terms, so the equations
+are scaled before they are solved:
+
+. Images are centred at the principal point and stem:[\mathbf{F}_c] is divided by its norm. Elements that are only
+  rounding errors become zero, so that rows that vanish are recognised.
+. Each column of stem:[\mathbf{N}] and stem:[\mathbf{D}] is divided by its largest absolute value in both. This only changes
+  the units of stem:[x], stem:[y] and 1, and not stem:[\lambda].
+. The first and the last terms only have squares, so each of them is a weighted mean of the quotients of its coefficients,
+  and stem:[\lambda] cannot exceed the largest one:
++
+[stem]
+++++
+0 < \lambda \le \min_{i \in \{1, 3\}}\; \max_{j}\; \frac{N_{ij}}{D_{ij}}
+++++
++
+When the parameter of highest degree is so small that it only adds a root far above this bound, it is a rounding error and
+the polynomial is solved with one degree less.
+. The polynomial is solved for stem:[\lambda] divided by a scale that makes its parameters 1 or smaller, and each root is
+  refined with up to three steps of Newton's method.
+
+With exact fundamental matrices, and 5000 random scenes for each case, the estimator returned the actual focal lengths in
+these proportions:
+
+[cols="2,1,1,1",options="header"]
+|===
+|Focal length and method |Aspect ratio 0.7 |Aspect ratio 1.0 |Aspect ratio 1.2
+
+|50 pixels, earlier versions (degree 4) |2.1% |1.5% |1.2%
+|50 pixels, degree 3 |95.1% |100% |97.3%
+|1000 pixels, earlier versions (degree 4) |0% |0% |0%
+|1000 pixels, degree 3 |95.1% |100% |97.3%
+|===
+
+The remaining scenes are the ones where another valid pair has squarer pixels than the actual one.
+
+=== Sources of the method
+
+* The equations: xref:reference.adoc#ref-hartley-zisserman-2003[Hartley & Zisserman, 2003] &sect;19.4,
+  xref:reference.adoc#ref-hartley-1997[Hartley, 1997] and
+  xref:reference.adoc#ref-thesis[Irurueta, PhD thesis] xref:attachment$irurueta-phd-thesis.pdf#page=183[&sect;5.3.2]. An
+  online derivation, also with the SVD, is in
+  https://homepages.inf.ed.ac.uk/rbf/CVonline/LOCAL_COPIES/MOHR_TRIGGS/node58.html[Mohr & Triggs, _Projective Geometry for
+  Image Analysis_].
+* The assumptions (known principal point and no skewness), the solution for both focal lengths with a polynomial of degree
+  4, and the observation that there can be several solutions:
+  xref:reference.adoc#ref-hippisley-cox-porrill-1994[Hippisley-Cox & Porrill, 1994].
+* The singular positions with a known aspect ratio: xref:reference.adoc#ref-sturm-2005[Sturm et al., 2005].
+* The polynomial of degree 3 on the common value of the terms, the choice between its solutions and the scaling are not
+  taken from any of these publications. They were derived for this library from the same equations, and checked with the
+  simulations above.
 
 Maps to `com.irurueta.ar.calibration.estimators.KruppaDualImageOfAbsoluteConicEstimator`.
 
@@ -324,5 +546,8 @@ projective reconstruction first, self-calibration second, metric reconstruction 
 
 xref:reference.adoc#ref-thesis[Irurueta, PhD thesis] xref:attachment$irurueta-phd-thesis.pdf#page=37[&sect;1.4.3], xref:attachment$irurueta-phd-thesis.pdf#page=173[&sect;5] +
 xref:reference.adoc#ref-hartley-zisserman-2003[Hartley & Zisserman, 2003] chapter 19 ("Auto-Calibration") +
+xref:reference.adoc#ref-hartley-1997[Hartley, 1997] +
+xref:reference.adoc#ref-hippisley-cox-porrill-1994[Hippisley-Cox & Porrill, 1994] +
+xref:reference.adoc#ref-sturm-2005[Sturm et al., 2005] +
 xref:reference.adoc#ref-hartley-zisserman-2003[Hartley & Zisserman, 2003] &sect;3.6-3.7 (absolute conic / dual
 quadric)

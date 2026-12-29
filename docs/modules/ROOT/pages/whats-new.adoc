@@ -43,6 +43,9 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
   length. It returned a wrong one for about half of the scenes, and for most of them with focal lengths of hundreds of
   pixels or more. Results of the methods that use the dual image of the absolute conic differ from those of earlier
   versions. See xref:calibration/self-calibration.adoc#_the_kruppa_equations[The Kruppa equations].
+* 🐛 `KruppaDualImageOfAbsoluteConicEstimator` with an unknown aspect ratio, which failed or returned wrong focal lengths
+  for nearly all scenes, now finds every pair of focal lengths that satisfies the equations, and returns the one with
+  the squarest pixels. See xref:calibration/self-calibration.adoc#_unknown_aspect_ratio[Unknown aspect ratio].
 * 🐛 The single point triangulators only used the vertical coordinate of the sample of the last view. They now use both
   coordinates of every view, and the sequence re-constructors use all inlier samples, so reconstructed points differ from
   those of earlier versions (https://github.com/albertoirurueta/irurueta-ar/issues/88[#88]).
