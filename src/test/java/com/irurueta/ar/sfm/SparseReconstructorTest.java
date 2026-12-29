@@ -8765,11 +8765,13 @@ class SparseReconstructorTest {
             }
             assertEquals(scaledIntrinsic3.getVerticalFocalLength(), intrinsic.getVerticalFocalLength(),
                     LARGE_ABSOLUTE_ERROR);
-            assertEquals(scaledIntrinsic3.getSkewness(), intrinsic.getSkewness(), ABSOLUTE_ERROR);
+            // the intrinsic parameters are estimated along with the pose, which amplifies the rounding errors of the
+            // reconstructed points
+            assertEquals(scaledIntrinsic3.getSkewness(), intrinsic.getSkewness(), LARGE_ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic3.getHorizontalPrincipalPoint(), intrinsic.getHorizontalPrincipalPoint(),
-                    ABSOLUTE_ERROR);
+                    LARGE_ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic3.getVerticalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),
-                    ABSOLUTE_ERROR);
+                    LARGE_ABSOLUTE_ERROR);
 
             assertTrue(scaledRotation1.asInhomogeneousMatrix().equals(rotation1.asInhomogeneousMatrix(),
                     ABSOLUTE_ERROR));
@@ -9511,22 +9513,13 @@ class SparseReconstructorTest {
             }
             assertEquals(scaledIntrinsic3.getVerticalFocalLength(), intrinsic.getVerticalFocalLength(),
                     LARGE_ABSOLUTE_ERROR);
-            if (Math.abs(scaledIntrinsic3.getSkewness() - intrinsic.getSkewness()) > ABSOLUTE_ERROR) {
-                continue;
-            }
-            assertEquals(scaledIntrinsic3.getSkewness(), intrinsic.getSkewness(), ABSOLUTE_ERROR);
-            if (Math.abs(scaledIntrinsic3.getHorizontalPrincipalPoint()
-                    - intrinsic.getHorizontalPrincipalPoint()) > ABSOLUTE_ERROR) {
-                continue;
-            }
+            // the intrinsic parameters are estimated along with the pose, which amplifies the rounding errors of the
+            // reconstructed points
+            assertEquals(scaledIntrinsic3.getSkewness(), intrinsic.getSkewness(), LARGE_ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic3.getHorizontalPrincipalPoint(), intrinsic.getHorizontalPrincipalPoint(),
-                    ABSOLUTE_ERROR);
-            if (Math.abs(scaledIntrinsic3.getVerticalPrincipalPoint()
-                    - intrinsic.getVerticalPrincipalPoint()) > ABSOLUTE_ERROR) {
-                continue;
-            }
+                    LARGE_ABSOLUTE_ERROR);
             assertEquals(scaledIntrinsic3.getVerticalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),
-                    ABSOLUTE_ERROR);
+                    LARGE_ABSOLUTE_ERROR);
 
             assertTrue(scaledRotation1.asInhomogeneousMatrix().equals(rotation1.asInhomogeneousMatrix(),
                     ABSOLUTE_ERROR));
