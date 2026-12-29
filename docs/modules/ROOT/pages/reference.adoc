@@ -164,3 +164,11 @@ in this list.
 . [[ref-triggs-2000]] B. Triggs, P. F. McLauchlan, R. I. Hartley and A. W. Fitzgibbon. "https://doi.org/10.1007/3-540-44480-7_21[Bundle
   Adjustment - A Modern Synthesis]". _Vision Algorithms: Theory and Practice_, Lecture Notes in Computer Science,
   Vol. 1883, Springer, 298-372, 2000.
+. [[ref-hartley-1997]] R. I. Hartley. "https://doi.org/10.1109/34.574792[Kruppa's Equations Derived from the Fundamental
+  Matrix]". _IEEE Transactions on Pattern Analysis and Machine Intelligence_, Vol. 19, No. 2, pp. 133-135, 1997.
+. [[ref-hippisley-cox-porrill-1994]] S. D. Hippisley-Cox and J. Porrill. "https://doi.org/10.5244/C.8.76[Auto-calibration -
+  Kruppa's Equations and the Intrinsic Parameters of a Camera]". _British Machine Vision Conference_, 1994
+  (https://www.bmva-archive.org.uk/bmvc/1994/bmvc-94-076.pdf[PDF]).
+. [[ref-sturm-2005]] P. Sturm, Z. L. Cheng, P. C. Y. Chen and A. N. Poo. "https://doi.org/10.1016/j.cviu.2004.11.002[Focal
+  Length Calibration from Two Views: Method and Analysis of Singular Cases]". _Computer Vision and Image Understanding_,
+  Vol. 99, No. 1, pp. 58-95, 2005.

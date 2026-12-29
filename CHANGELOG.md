@@ -208,6 +208,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `KruppaDualImageOfAbsoluteConicEstimator` with a known aspect ratio (the default), which returned a wrong focal
+  length for about half of the scenes, and failed or returned a wrong one for most of them with focal lengths of
+  hundreds of pixels or more. It took the first valid root of a single equation; it now takes the one that best
+  satisfies the others too, and solves the equations at a suitable scale. This affects
+  `DualImageOfAbsoluteConicInitialCamerasEstimator` and the re-constructors when they use the dual image of the absolute
+  conic, whose results differ from those of earlier versions.
+- Fixed `KruppaDualImageOfAbsoluteConicEstimator` with an unknown aspect ratio, which failed or returned wrong focal
+  lengths for about 98% of the scenes with focal lengths of 50 pixels, and for all of them with 1000 pixels, even with an
+  exact fundamental matrix. It now finds every pair of focal lengths that satisfies the equations. There can be up to
+  three, which the fundamental matrix cannot tell apart, and the one with the squarest pixels is returned: the actual
+  one if pixels are square, and in about 95% of the scenes with aspect ratios of 0.7 or 1.2.
 - Fixed the single point triangulators (`LMSEHomogeneousSinglePoint3DTriangulator`,
   `LMSEInhomogeneousSinglePoint3DTriangulator`, `WeightedHomogeneousSinglePoint3DTriangulator` and
   `WeightedInhomogeneousSinglePoint3DTriangulator`), which only used the vertical coordinate of the sample of the last

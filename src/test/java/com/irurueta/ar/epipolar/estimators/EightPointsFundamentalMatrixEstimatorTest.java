@@ -134,10 +134,11 @@ class EightPointsFundamentalMatrixEstimatorTest {
     private static final double MAX_CAMERA_SEPARATION = 150.0;
 
     /**
-     * Seed of the scenes checked without LMSE solution and with point normalization. Only 8 correspondences are used
-     * then, and random scenes occasionally have nearly degenerate ones, whose error no reasonable tolerance covers.
+     * Seed of the scenes checked without LMSE solution or with point normalization. Random scenes occasionally have
+     * nearly degenerate correspondences or points projected close to infinity, whose error no reasonable tolerance
+     * covers.
      */
-    private static final long NORMALIZED_POINTS_SEED = 5L;
+    private static final long SCENES_SEED = 5L;
 
     /**
      * Number of attempts of the randomized tests.
@@ -362,9 +363,9 @@ class EightPointsFundamentalMatrixEstimatorTest {
         var avgLeftEpipoleError = 0.0;
         var avgRightEpipoleError = 0.0;
         var numValid = 0;
+        final var randomizer = new UniformRandomizer(new Random(SCENES_SEED));
         for (var j = 0; j < TIMES; j++) {
             // randomly create two pinhole cameras
-            final var randomizer = new UniformRandomizer();
             final var alphaEuler1 = 0.0;
             final var betaEuler1 = 0.0;
             final var gammaEuler1 = 0.0;
@@ -546,7 +547,7 @@ class EightPointsFundamentalMatrixEstimatorTest {
         double rightEpipoleError;
         var avgLeftEpipoleError = 0.0;
         var avgRightEpipoleError = 0.0;
-        final var randomizer = new UniformRandomizer(new Random(NORMALIZED_POINTS_SEED));
+        final var randomizer = new UniformRandomizer(new Random(SCENES_SEED));
         for (var j = 0; j < 2 * TIMES; j++) {
             // randomly create two pinhole cameras
             final var alphaEuler1 = 0.0;
@@ -859,9 +860,9 @@ class EightPointsFundamentalMatrixEstimatorTest {
         double rightEpipoleError;
         var avgLeftEpipoleError = 0.0;
         var avgRightEpipoleError = 0.0;
+        final var randomizer = new UniformRandomizer(new Random(SCENES_SEED));
         for (var j = 0; j < TIMES; j++) {
             // randomly create two pinhole cameras
-            final var randomizer = new UniformRandomizer();
             final var alphaEuler1 = 0.0;
             final var betaEuler1 = 0.0;
             final var gammaEuler1 = 0.0;
