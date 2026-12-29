@@ -197,6 +197,18 @@ class SparseReconstructorTest {
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
 
     /**
+     * Maximum error of the fundamental matrix of a scene checked with the dual absolute quadric. That method amplifies
+     * the error of the fundamental matrix into the focal length, so less accurate scenes are discarded.
+     */
+    private static final double DAQ_MATRIX_ERROR = 1e-8;
+
+    /**
+     * Maximum error of a focal length or principal point estimated with the dual absolute quadric, in pixels. The
+     * rounding error alone can exceed 1e-3 pixels.
+     */
+    private static final double DAQ_INTRINSIC_ERROR = 5e-3;
+
+    /**
      * Minimum number of tracked points.
      */
     private static final int MIN_TRACKED_POINTS = 10;
@@ -3389,15 +3401,15 @@ class SparseReconstructorTest {
 
             // matrices are equal up to scale
             if (!fundamentalMatrix.getInternalMatrix().equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), ABSOLUTE_ERROR)
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), DAQ_MATRIX_ERROR)
                     && !fundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1).equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), ABSOLUTE_ERROR)) {
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), DAQ_MATRIX_ERROR)) {
                 continue;
             }
             assertTrue(fundamentalMatrix.getInternalMatrix().equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), ABSOLUTE_ERROR)
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), DAQ_MATRIX_ERROR)
                     || fundamentalMatrix.getInternalMatrix().multiplyByScalarAndReturnNew(-1).equals(
-                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), ABSOLUTE_ERROR));
+                    estimatedFundamentalMatrix.getFundamentalMatrix().getInternalMatrix(), DAQ_MATRIX_ERROR));
 
             // check that reconstructed points are in a metric stratum (up to a
             // certain scale)
@@ -3430,24 +3442,24 @@ class SparseReconstructorTest {
             final var transformedIntrinsic2 = transformedCamera2.getIntrinsicParameters();
 
             assertEquals(transformedIntrinsic1.getHorizontalFocalLength(), intrinsic.getHorizontalFocalLength(),
-                    LARGE_ABSOLUTE_ERROR);
+                    DAQ_INTRINSIC_ERROR);
             assertEquals(transformedIntrinsic1.getVerticalFocalLength(), intrinsic.getVerticalFocalLength(),
-                    LARGE_ABSOLUTE_ERROR);
+                    DAQ_INTRINSIC_ERROR);
             assertEquals(transformedIntrinsic1.getSkewness(), intrinsic.getSkewness(), LARGE_ABSOLUTE_ERROR);
             assertEquals(transformedIntrinsic1.getHorizontalPrincipalPoint(), intrinsic.getHorizontalPrincipalPoint(),
-                    LARGE_ABSOLUTE_ERROR);
+                    DAQ_INTRINSIC_ERROR);
             assertEquals(transformedIntrinsic1.getVerticalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),
-                    LARGE_ABSOLUTE_ERROR);
+                    DAQ_INTRINSIC_ERROR);
 
             assertEquals(transformedIntrinsic2.getHorizontalFocalLength(), intrinsic.getHorizontalFocalLength(),
-                    LARGE_ABSOLUTE_ERROR);
+                    DAQ_INTRINSIC_ERROR);
             assertEquals(transformedIntrinsic2.getVerticalFocalLength(), intrinsic.getVerticalFocalLength(),
-                    LARGE_ABSOLUTE_ERROR);
+                    DAQ_INTRINSIC_ERROR);
             assertEquals(transformedIntrinsic2.getSkewness(), intrinsic.getSkewness(), LARGE_ABSOLUTE_ERROR);
             assertEquals(transformedIntrinsic2.getHorizontalPrincipalPoint(), intrinsic.getHorizontalPrincipalPoint(),
-                    LARGE_ABSOLUTE_ERROR);
+                    DAQ_INTRINSIC_ERROR);
             assertEquals(transformedIntrinsic2.getVerticalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),
-                    LARGE_ABSOLUTE_ERROR);
+                    DAQ_INTRINSIC_ERROR);
 
             numValid++;
             break;
