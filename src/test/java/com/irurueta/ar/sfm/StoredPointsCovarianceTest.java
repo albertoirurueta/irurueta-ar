@@ -168,6 +168,26 @@ class StoredPointsCovarianceTest {
     }
 
     /**
+     * Checks that the limit of iterations of the adjuster, even the lowest one, does not prevent the computation nor
+     * change its result.
+     *
+     * @throws Exception if the computation fails.
+     */
+    @Test
+    void compute_whenAdjusterAllowsOneIteration_returnsSameMatrix() throws Exception {
+        final var storage = new InMemoryReconstructionStorage();
+        final var ids = requestedIds();
+        loadAdjusted(storage, ids);
+        final var expected = compute(storage, new BundleAdjusterConfiguration(), false, ids);
+        final var configuration = BundleAdjusterConfiguration.make().setMaxIterations(1);
+
+        final var result = compute(storage, configuration, false, ids);
+
+        assertMatrixEquals(expected, result, ROUNDING_ERROR);
+        assertEquals(1, configuration.getMaxIterations());
+    }
+
+    /**
      * Checks that views sharing intrinsic parameters but having different ones are not modified.
      *
      * @throws Exception if the computation fails.

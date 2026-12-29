@@ -37,6 +37,12 @@ import java.util.stream.Collectors;
 final class StoredPointsCovariance {
 
     /**
+     * Minimum number of iterations the fitter needs to end and compute covariances after one iteration without
+     * improvement.
+     */
+    private static final int MIN_ITERATIONS = 2;
+
+    /**
      * Storage of the reconstruction.
      */
     private final GuardedReconstructionStorage storage;
@@ -139,6 +145,7 @@ final class StoredPointsCovariance {
         final var covariances = new HashMap<Integer, Matrix>();
         final var commonCovariances = new HashMap<Integer, Matrix>();
         fitter.setCovarianceEnabled(true);
+        fitter.setItmax(Math.max(MIN_ITERATIONS, problem.getConfiguration().getMaxIterations()));
         fitter.setNdone(1);
         fitter.setBlockCovarianceListener((block, blockCovar, blockCommonCovar) -> {
             final var point = evaluator.getBlockPoint(block);
