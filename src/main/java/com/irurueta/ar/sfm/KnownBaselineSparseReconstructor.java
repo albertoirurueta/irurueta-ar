@@ -96,7 +96,9 @@ public class KnownBaselineSparseReconstructor extends
      * Gets the relative error of the scale of the reconstruction, which is the standard deviation of the baseline
      * divided by the absolute value of the baseline, both taken from the configuration.
      * <p>
-     * Covariances of cameras and points do not include this error.
+     * Covariances of cameras and points do not include this error. It can be taken into account by passing it to
+     * {@link ReconstructedPoint3D#getAccuracy(double, double)} and
+     * {@link EstimatedCamera#getCenterAccuracy(double, double)}.
      *
      * @return relative error of the scale, or zero if the standard deviation of the baseline is zero.
      */

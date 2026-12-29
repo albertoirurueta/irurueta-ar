@@ -1,7 +1,7 @@
 = Uncertainty of points and cameras
 :stem: latexmath
 :description: How irurueta-ar gives every reconstructed point and camera a covariance, with or without bundle adjustment, from the noise of the 2D samples.
-:keywords: covariance, uncertainty, error ellipsoid, noise propagation, structure from motion, SparseReconstructor, KnownBaselineSparseReconstructor, baseline standard deviation
+:keywords: covariance, uncertainty, error ellipsoid, Accuracy3D, standard deviation, confidence, noise propagation, structure from motion, SparseReconstructor, KnownBaselineSparseReconstructor, baseline standard deviation
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -9,6 +9,9 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 which says how much the noise of the 2D samples moves it. No xref:sfm/bundle-adjustment.adoc[bundle adjustment] is
 needed. `ReconstructedPoint3D.getCovariance()` and `EstimatedCamera.getCovariance()` return it, or `null` when there is
 none. The other re-constructors do not compute these covariances.
+
+<<_error_ellipsoids_and_standard_deviations,Error ellipsoids and standard deviations>> can be read from them
+directly.
 
 == What each covariance describes
 
@@ -168,12 +171,103 @@ rotation and intrinsic blocks do not change.
 
 The measured baseline stem:[b] has its own uncertainty. Its standard deviation stem:[\sigma_b]
 (`setBaselineStandardDeviation`) is *not* added to any covariance. `getRelativeScaleError()` returns the relative error
-of the scale, to be added where an absolute magnitude is computed:
+of the scale:
 
 [stem]
 ++++
 \varepsilon_s = \frac{\sigma_b}{\lvert b \rvert}
 ++++
+
+Pass it to the methods of <<_error_ellipsoids_and_standard_deviations,Error ellipsoids and standard deviations>> to
+include it in the ellipsoid of a point or of a camera centre.
+
+== Error ellipsoids and standard deviations
+
+[cols="3,2",options="header"]
+|===
+|Method |Result
+
+|`ReconstructedPoint3D.getAccuracy(confidence)` and `getAccuracy(confidence, relativeScaleError)`
+|`Accuracy3D` of the point.
+
+|`EstimatedCamera.getCenterAccuracy(confidence)` and `getCenterAccuracy(confidence, relativeScaleError)`
+|`Accuracy3D` of the camera centre (rows and columns 3 to 5 of the covariance).
+
+|`EstimatedCamera.getRotationStandardDeviations()`
+|3 standard deviations of the rotation increments, in radians.
+
+|`EstimatedCamera.getIntrinsicParametersStandardDeviations()`
+|5 standard deviations, of stem:[(f_x, f_y, p_x, p_y, s)].
+|===
+
+Nothing is stored: each call computes a new result from the covariance, and neither the point nor the camera is
+modified. `Accuracy3D` belongs to `irurueta-geometry`.
+
+=== Confidence of an ellipsoid
+
+Assuming a Gaussian error, the true position is inside the ellipsoid with probability stem:[c], the confidence, when its
+semi-axes are
+
+[stem]
+++++
+a_i(c) = \sqrt{F^{-1}(c; 3)\,\lambda_i}, \qquad i = 1, 2, 3
+++++
+
+where stem:[F] is the cumulative distribution function of the chi-square distribution with 3 degrees of freedom and
+stem:[\lambda_i] are the eigenvalues of the covariance. The directions of the semi-axes are its eigenvectors, and
+`Accuracy3D` gives them from the largest to the smallest.
+
+The factor stem:[\sqrt{F^{-1}(c; 3)}] that multiplies each standard deviation is 1.538 at a confidence of 0.5 and 2.795
+at 0.95. It is not the 1.96 of a 95% interval of one coordinate, because the 3 coordinates have to be inside the
+ellipsoid at once.
+
+image::sfm/error-ellipsoid-confidences.svg[Section of the error ellipsoid of one covariance at confidences of 0.5 and 0.95,700,role=text-center]
+
+`Accuracy3D.toEllipsoid()` returns the ellipsoid centred at the origin of coordinates, so move its centre to the point
+or camera centre where needed.
+
+The confidence must be greater than 0 and up to 1. A confidence of 1 gives an ellipsoid of infinite size only when the
+covariance has full rank. When it does not, a semi-axis that has length zero at lower confidences is NaN at confidence
+1, and all of them are NaN for a zero covariance, such as that of the pose of the reference camera.
+
+=== Error of the scale
+
+A relative error stem:[e] of the scale moves everything along the line that joins it with the origin of the
+reconstruction. With stem:[\mathbf{X}] the inhomogeneous coordinates of the point or camera centre, relative to that
+origin, the ellipsoid is computed from
+
+[stem]
+++++
+\boldsymbol{\Sigma}' = \boldsymbol{\Sigma} + e^2\,\mathbf{X}\,\mathbf{X}^{T}
+++++
+
+The methods without a `relativeScaleError` argument use 0. This term is for one point or centre: the error of the scale
+is common to all of them, so their errors are correlated through it.
+
+=== Rotation and intrinsic parameters
+
+The rotation increments are the components of the rotation vector stem:[\mathbf{d}] of
+stem:[\exp(\mathbf{d})\,\mathbf{R}], where stem:[\mathbf{R}] is the rotation of the camera: rotations around the
+stem:[x], stem:[y] and stem:[z] axes of the camera frame.
+
+A standard deviation of 0 means that the parameter was fixed: the principal point and the skewness of the first two
+cameras estimated with the dual absolute quadric or image of the absolute conic methods, and the pose of the first one.
+The ellipsoid of the centre of that reference camera has semi-axes of length 0, and the second camera of the first pair has no uncertainty along the
+baseline, unless a relative scale error is given or a bundle adjustment replaced its covariance.
+
+=== Null results and exceptions
+
+The methods return `null` when:
+
+* there is no covariance (see <<_when_there_is_no_covariance,When there is no covariance>>);
+* the elements of the covariance that are used are not finite, or an ellipsoid cannot be computed from them;
+* a non-zero scale error is given and the coordinates of the point are missing or not finite, or there is no camera or
+its centre cannot be computed or is not finite;
+* for the intrinsic parameters, the covariance is stem:[6 \times 6], which only contains the pose.
+
+An invalid confidence, or a negative, NaN or infinite scale error, throws `IllegalArgumentException`, also when there is
+no covariance. A covariance of an unexpected size (not stem:[3 \times 3] for a point; neither stem:[6 \times 6] nor
+stem:[11 \times 11] for a camera) throws `IllegalStateException`.
 
 == When there is no covariance
 
@@ -288,23 +382,21 @@ public final class ReconstructionUncertainty {
         final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
         reconstructor.start();
 
+        // 0.008: covariances do not include it, so it is passed to the methods below
+        final var relativeScaleError = reconstructor.getRelativeScaleError();
+
         for (final var point : reconstructor.getEuclideanPoints()) {
-            final var covariance = point.getCovariance(); // 3 x 3, or null
-            if (covariance != null) {
-                final var standardDeviationX = Math.sqrt(covariance.getElementAt(0, 0));
+            final var accuracy = point.getAccuracy(0.95, relativeScaleError);
+            if (accuracy != null) {
+                final var largestSemiAxis = accuracy.getLargestAccuracy(); // metres
             }
         }
 
         for (final var camera : reconstructor.getEuclideanCameras()) {
-            final var covariance = camera.getCovariance(); // 6 x 6, 11 x 11, or null
-            if (covariance != null) {
-                // rows 0-2 rotation increments, 3-5 centre, 6-10 intrinsic parameters
-                final var centreStandardDeviationX = Math.sqrt(covariance.getElementAt(3, 3));
-            }
+            final var centreAccuracy = camera.getCenterAccuracy(0.95, relativeScaleError);
+            final var rotation = camera.getRotationStandardDeviations(); // radians around x, y, z, or null
+            final var intrinsics = camera.getIntrinsicParametersStandardDeviations(); // fx, fy, px, py, s, or null
         }
-
-        // 0.008: add it to absolute lengths when needed, covariances do not include it
-        final var relativeScaleError = reconstructor.getRelativeScaleError();
     }
 }
 ----

@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added `ReconstructedPoint3D.getAccuracy(confidence)` and `getAccuracy(confidence, relativeScaleError)`, and
+  `EstimatedCamera.getCenterAccuracy(confidence)` and `getCenterAccuracy(confidence, relativeScaleError)`, which give
+  the error ellipsoid (`Accuracy3D`) of a point or camera centre from its covariance, optionally including the relative
+  error of the scale; and `EstimatedCamera.getRotationStandardDeviations()` and
+  `getIntrinsicParametersStandardDeviations()` (#90).
 - Added the covariance of the estimated intrinsic and radial distortion parameters to `AlternatingCameraCalibrator` and
   `ErrorOptimizationCameraCalibrator`, from the residuals of the markers: `CameraCalibrator.getCovariance()`,
   `isCovarianceKept()` and `setCovarianceKept(boolean)` (enabled by default). `AlternatingCameraCalibrator` also has

@@ -42,7 +42,9 @@ import java.util.Set;
  * matrix of the adjustment multiplied by the residual variance. The covariance of a point is a 3 x 3 matrix of its
  * inhomogeneous coordinates. The rows and columns of the covariance of a camera follow this order:
  * <ol>
- * <li>3 rotation increments.</li>
+ * <li>3 rotation increments: the rotation vector {@code d}, in radians, of the rotation {@code exp(d) R}, where
+ * {@code R} is the rotation of the camera. Hence, they are rotations around the x, y and z axes of the camera
+ * frame.</li>
  * <li>3 coordinates of the camera centre.</li>
  * <li>Only when intrinsic parameters are refined: horizontal focal length, vertical focal length, horizontal principal
  * point, vertical principal point and skewness.</li>

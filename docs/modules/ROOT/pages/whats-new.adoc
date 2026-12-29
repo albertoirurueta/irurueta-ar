@@ -6,6 +6,12 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Every reconstructed point and camera gives its
+  xref:sfm/uncertainty.adoc#_error_ellipsoids_and_standard_deviations[error ellipsoid] at a confidence
+  (`ReconstructedPoint3D.getAccuracy`, `EstimatedCamera.getCenterAccuracy`), optionally with the relative error of the
+  scale, and cameras the standard deviations of their rotation and intrinsic parameters
+  (`getRotationStandardDeviations`, `getIntrinsicParametersStandardDeviations`)
+  (https://github.com/albertoirurueta/irurueta-ar/issues/90[#90]).
 * ✨ Both camera calibrators report the
   xref:calibration/camera-calibration.adoc#_covariance_of_the_estimated_parameters[covariance] of the intrinsic and
   distortion parameters, from the residuals of the markers (`getCovariance()`, `setCovarianceKept`)
