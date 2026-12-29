@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.io.ObjectStreamClass;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,6 +38,11 @@ import static org.mockito.Mockito.withSettings;
  * Tests {@link ReconstructedPoint3D}.
  */
 class ReconstructedPoint3DTest {
+
+    /**
+     * Version of the serialized form of earlier builds.
+     */
+    private static final long SERIAL_VERSION_UID = 5404745238151066786L;
 
     /** Quality score set on the instances under test. */
     private static final double NEW_QUALITY_SCORE = 5.0;
@@ -359,6 +365,14 @@ class ReconstructedPoint3DTest {
         rp.setColorData(data);
 
         assertSame(data, rp.getColorData());
+    }
+
+    /**
+     * Checks that the serialized form keeps the version of earlier builds, whose data must still be readable.
+     */
+    @Test
+    void serialVersionUid_whenLookedUp_keepsValueOfEarlierBuilds() {
+        assertEquals(SERIAL_VERSION_UID, ObjectStreamClass.lookup(ReconstructedPoint3D.class).getSerialVersionUID());
     }
 
     /**

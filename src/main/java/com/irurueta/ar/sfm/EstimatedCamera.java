@@ -35,6 +35,12 @@ public class EstimatedCamera implements Serializable {
     public static final double DEFAULT_QUALITY_SCORE = 1.0;
 
     /**
+     * Version of the serialized form. It is the default value of the class before methods to obtain accuracies were
+     * added, so that cameras serialized by those earlier builds can still be read.
+     */
+    private static final long serialVersionUID = 6549034665573546450L;
+
+    /**
      * Size of the covariance of the pose of a camera: 3 rotation increments and 3 coordinates of its centre.
      */
     private static final int POSE_SIZE = 6;

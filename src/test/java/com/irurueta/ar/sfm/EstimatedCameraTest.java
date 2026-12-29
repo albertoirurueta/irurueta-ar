@@ -30,6 +30,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.io.ObjectStreamClass;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,6 +39,11 @@ import static org.junit.jupiter.api.Assertions.*;
  * Tests {@link EstimatedCamera}.
  */
 class EstimatedCameraTest {
+
+    /**
+     * Version of the serialized form of earlier builds.
+     */
+    private static final long SERIAL_VERSION_UID = 6549034665573546450L;
 
     /** Minimum random rotation angle, in degrees. */
     private static final double MIN_ANGLE_DEGREES = -30.0;
@@ -259,6 +265,14 @@ class EstimatedCameraTest {
         ec.setCovariance(cov);
 
         assertSame(cov, ec.getCovariance());
+    }
+
+    /**
+     * Checks that the serialized form keeps the version of earlier builds, whose data must still be readable.
+     */
+    @Test
+    void serialVersionUid_whenLookedUp_keepsValueOfEarlierBuilds() {
+        assertEquals(SERIAL_VERSION_UID, ObjectStreamClass.lookup(EstimatedCamera.class).getSerialVersionUID());
     }
 
     /**
