@@ -6,6 +6,14 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ `ReconstructionDistanceEstimator` gives the
+  xref:sfm/uncertainty.adoc#_distances_between_points[distance between two reconstructed points, or the length of a path]
+  through several of them, with its standard deviation, treating the points as correlated or independent
+  (`ReconstructionDistanceCorrelationMode`) and optionally with the relative error of the scale. The joint covariance of
+  points that it uses is given by `getPointsJointCovariance(ids)` of `SparseReconstructor` and
+  `KnownBaselineSparseReconstructor`, and by the bundle adjusters with
+  xref:sfm/bundle-adjustment.adoc#_joint_covariance_of_points[`setJointCovariancePointIds`]
+  (https://github.com/albertoirurueta/irurueta-ar/issues/91[#91]).
 * ✨ Every reconstructed point and camera gives its
   xref:sfm/uncertainty.adoc#_error_ellipsoids_and_standard_deviations[error ellipsoid] at a confidence
   (`ReconstructedPoint3D.getAccuracy`, `EstimatedCamera.getCenterAccuracy`), optionally with the relative error of the

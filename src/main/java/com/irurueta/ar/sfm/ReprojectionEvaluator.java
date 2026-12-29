@@ -51,6 +51,11 @@ import java.util.stream.IntStream;
  * after another selection is made. After {@link #accept(double[])} it can be used for another fit, which starts from
  * the accepted state.
  * <p>
+ * An evaluator created with {@link #atCurrentState} gives the function linearized at the state that the problem has
+ * when it is created: all measured and evaluated values are 0, so that a fit does not move the parameters, and the
+ * derivatives of each sample are those of its view and point at that state. It is used to obtain covariances without
+ * changing the problem.
+ * <p>
  * Instances are not thread safe.
  */
 final class ReprojectionEvaluator
@@ -129,6 +134,17 @@ final class ReprojectionEvaluator
     private final BlockLevenbergMarquardtSampleGroup[] sampleGroups;
 
     /**
+     * Local parameters of each used view at the state where the function is linearized, indexed by the position of the
+     * view in the problem, or null if the function is not linearized.
+     */
+    private final double[][] linearizedViews;
+
+    /**
+     * Coordinates of the point of each block where the function is linearized, or null if it is not linearized.
+     */
+    private final double[][] linearizedBlocks;
+
+    /**
      * Image coordinates of the last projection.
      */
     private final double[] projection = new double[SAMPLE_SIZE];
@@ -176,15 +192,35 @@ final class ReprojectionEvaluator
     ReprojectionEvaluator(
             final BundleAdjustmentProblem problem, final ParticipationSelector.Selection selection,
             final PinholeCameraIntrinsicParameters sharedIntrinsics, final PassListener listener) {
+        this(problem, selection, listener, false);
+        if (problem.getNumberOfSharedIntrinsics() > 0) {
+            if (sharedIntrinsics == null) {
+                throw new IllegalArgumentException("shared intrinsic parameters are required");
+            }
+            for (final var view : usedViews) {
+                problem.setSharedIntrinsics(view, sharedIntrinsics);
+            }
+        }
+    }
+
+    /**
+     * Constructor which does not modify the problem.
+     *
+     * @param problem    problem being adjusted.
+     * @param selection  elements that take part. It must be the last selection made on the problem.
+     * @param listener   callback called at the start of every pass.
+     * @param linearized true to linearize the function at the current state of the problem.
+     * @throws IllegalArgumentException if the problem, the selection or the listener are null, or if the selection does
+     *                                  not have enough data.
+     */
+    private ReprojectionEvaluator(
+            final BundleAdjustmentProblem problem, final ParticipationSelector.Selection selection,
+            final PassListener listener, final boolean linearized) {
         if (problem == null || selection == null || listener == null) {
             throw new IllegalArgumentException("a problem, a selection and a listener are required");
         }
         if (!selection.isEnoughData()) {
             throw new IllegalArgumentException("there is not enough data");
-        }
-        final var shared = problem.getNumberOfSharedIntrinsics() > 0;
-        if (shared && sharedIntrinsics == null) {
-            throw new IllegalArgumentException("shared intrinsic parameters are required");
         }
 
         this.problem = problem;
@@ -194,12 +230,8 @@ final class ReprojectionEvaluator
         usedSamples = positions(problem.getNumberOfSamples(), selection::isSampleUsed);
         // the fitter requires at least one common parameter
         numberOfCommonParameters = Math.max(1, selection.getNumberOfCommonParameters());
-
-        if (shared) {
-            for (final var view : usedViews) {
-                problem.setSharedIntrinsics(view, sharedIntrinsics);
-            }
-        }
+        linearizedViews = linearized ? currentViewParameters() : null;
+        linearizedBlocks = linearized ? currentBlockCoordinates() : null;
 
         final var blockStarts = new int[problem.getNumberOfGroups() + 1];
         final var sampleStarts = new int[problem.getNumberOfGroups() + 1];
@@ -304,21 +336,23 @@ final class ReprojectionEvaluator
         final var coordinate = i % SAMPLE_SIZE;
         final var sample = usedSamples[used];
         if (coordinate == 0 || projectedSample != used) {
-            finite = problem.getView(problem.getSampleView(sample))
-                    .project(commonParams, blockParams, projection, commonJacobian, pointJacobian);
+            final var view = problem.getSampleView(sample);
+            finite = problem.getView(view).project(
+                    linearizedViews == null ? commonParams : linearizedViews[view],
+                    linearizedBlocks == null ? blockParams : linearizedBlocks[block],
+                    projection, commonJacobian, pointJacobian);
         }
         projectedSample = coordinate == 0 ? used : NONE;
 
         if (!finite) {
             Arrays.fill(commonDerivatives, 0.0);
             Arrays.fill(blockDerivatives, 0.0);
-            final var observation = problem.getObservation(sample);
-            return (coordinate == 0 ? observation.getInhomX() : observation.getInhomY()) + UNEVALUABLE_RESIDUAL;
+            return measuredValue(sample, coordinate) + UNEVALUABLE_RESIDUAL;
         }
 
         System.arraycopy(commonJacobian, coordinate * commonParams.length, commonDerivatives, 0, commonParams.length);
         System.arraycopy(pointJacobian, coordinate * POINT_SIZE, blockDerivatives, 0, POINT_SIZE);
-        return projection[coordinate];
+        return linearizedViews == null ? projection[coordinate] : 0.0;
     }
 
     /**
@@ -383,6 +417,24 @@ final class ReprojectionEvaluator
             sampleGroups[group] = createSampleGroup(group);
         }
         return sampleGroups[group];
+    }
+
+    /**
+     * Creates an evaluator of the function linearized at the current state of a problem, which is not modified: shared
+     * intrinsic parameters are not set into the views, each one keeping its own values.
+     *
+     * @param problem   problem whose state gives the point where the function is linearized.
+     * @param selection elements that take part, obtained from the current state of the problem. It must be the last
+     *                  selection made on the problem.
+     * @param listener  callback called at the start of every pass.
+     * @return the evaluator, which must not be used to accept parameters.
+     * @throws IllegalArgumentException if the problem, the selection or the listener are null, or if the selection does
+     *                                  not have enough data.
+     */
+    static ReprojectionEvaluator atCurrentState(
+            final BundleAdjustmentProblem problem, final ParticipationSelector.Selection selection,
+            final PassListener listener) {
+        return new ReprojectionEvaluator(problem, selection, listener, true);
     }
 
     /**
@@ -470,12 +522,11 @@ final class ReprojectionEvaluator
             }
             final var positions = problem.getView(problem.getSampleView(sample)).getCommonParameterPositions();
             final var deviation = 1.0 / Math.sqrt(problem.getWeight(sample));
-            final var observation = problem.getObservation(sample);
             for (var coordinate = 0; coordinate < SAMPLE_SIZE; coordinate++) {
                 final var i = SAMPLE_SIZE * (used - first) + coordinate;
                 sampleBlocks[i] = block;
                 commonParameters[i] = positions;
-                y[i] = coordinate == 0 ? observation.getInhomX() : observation.getInhomY();
+                y[i] = measuredValue(sample, coordinate);
                 sig[i] = deviation;
             }
         }
@@ -487,6 +538,55 @@ final class ReprojectionEvaluator
             // never happens, because a selection with enough data has samples
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * Gets the value measured for a coordinate of a sample, which is 0 if the function is linearized.
+     *
+     * @param sample     position of the sample in the problem.
+     * @param coordinate 0 for the horizontal coordinate, 1 for the vertical one.
+     * @return the measured value.
+     */
+    private double measuredValue(final int sample, final int coordinate) {
+        if (linearizedViews != null) {
+            return 0.0;
+        }
+        final var observation = problem.getObservation(sample);
+        return coordinate == 0 ? observation.getInhomX() : observation.getInhomY();
+    }
+
+    /**
+     * Gets the local parameters of the current state of each used view. Each view is asked on its own, because views
+     * sharing parameters can have different values.
+     *
+     * @return the local parameters of each view of the problem, null for those that are not used.
+     */
+    private double[][] currentViewParameters() {
+        final var result = new double[problem.getNumberOfViews()][];
+        final var common = new double[numberOfCommonParameters];
+        for (final var view : usedViews) {
+            problem.getView(view).initialParameters(common);
+            result[view] = Arrays.stream(problem.getView(view).getCommonParameterPositions())
+                    .mapToDouble(position -> common[position])
+                    .toArray();
+        }
+        return result;
+    }
+
+    /**
+     * Gets the current coordinates of the point of each block.
+     *
+     * @return the coordinates of each block.
+     */
+    private double[][] currentBlockCoordinates() {
+        final var result = new double[blockPoints.length][POINT_SIZE];
+        for (var block = 0; block < blockPoints.length; block++) {
+            final var point = problem.getPoint(blockPoints[block]);
+            for (var i = 0; i < POINT_SIZE; i++) {
+                result[block][i] = point.getInhomogeneousCoordinate(i);
+            }
+        }
+        return result;
     }
 
     /**

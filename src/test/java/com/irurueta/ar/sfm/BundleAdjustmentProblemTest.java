@@ -124,6 +124,86 @@ class BundleAdjustmentProblemTest {
     private static final double TOLERANCE = 1e-8;
 
     /**
+     * Number of points of the generated scene whose points are requested.
+     */
+    private static final int SCENE_POINTS = 12;
+
+    /**
+     * Number of points of each group of that scene.
+     */
+    private static final int SCENE_POINTS_PER_GROUP = 4;
+
+    /**
+     * Id of a requested point.
+     */
+    private static final String POINT_ID = "requested";
+
+    /**
+     * Nothing is requested by default.
+     *
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    @Test
+    void getJointCovariancePoints_whenNotRequested_returnsEmpty() throws ReconstructionException {
+        final var problem = createProblem(new HandScene().input(), BundleAdjusterConfiguration.make());
+
+        assertArrayEquals(new int[0], problem.getJointCovariancePoints());
+    }
+
+    /**
+     * The positions of the requested points are returned in the order requested, with repetitions.
+     *
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    @Test
+    void getJointCovariancePoints_whenRequested_returnsPositionsInOrder() throws ReconstructionException {
+        final var input = sceneInput(SCENE_POINTS);
+        final var configuration = BundleAdjusterConfiguration.make()
+                .setJointCovariancePointIds(List.of("point-9", "point-1", "point-9"));
+
+        final var problem = createProblem(GroupedBundleAdjusterInputs.split(input, SCENE_POINTS_PER_GROUP),
+                configuration);
+
+        assertArrayEquals(new int[]{9, 1, 9}, problem.getJointCovariancePoints());
+    }
+
+    /**
+     * An id that no point has is rejected.
+     */
+    @Test
+    void constructor_whenUnknownJointCovariancePoint_throwsIllegalArgumentException() {
+        assertRejected(new HandScene().input(),
+                BundleAdjusterConfiguration.make().setJointCovariancePointIds(List.of("unknown")),
+                "unknown point of joint covariance");
+    }
+
+    /**
+     * An id that several points have is rejected.
+     */
+    @Test
+    void constructor_whenAmbiguousJointCovariancePoint_throwsIllegalArgumentException() {
+        final var scene = new HandScene();
+        scene.points.getFirst().setId(POINT_ID);
+        scene.points.getLast().setId(POINT_ID);
+
+        assertRejected(scene.input(),
+                BundleAdjusterConfiguration.make().setJointCovariancePointIds(List.of(POINT_ID)),
+                "several points have the id");
+    }
+
+    /**
+     * The id of a held point is rejected.
+     */
+    @Test
+    void constructor_whenHeldJointCovariancePoint_throwsIllegalArgumentException() {
+        final var scene = new HandScene();
+        scene.points.getFirst().setId(POINT_ID);
+
+        assertRejected(scene.input(), BundleAdjusterConfiguration.make().setHeldPoints(Set.of(0))
+                .setJointCovariancePointIds(List.of(POINT_ID)), "held point");
+    }
+
+    /**
      * A valid input is copied into arrays.
      *
      * @throws ReconstructionException if the input cannot be read.

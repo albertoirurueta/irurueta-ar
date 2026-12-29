@@ -19,9 +19,11 @@ package com.irurueta.ar.sfm;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.PointCorrespondencePinholeCameraRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
@@ -436,6 +438,53 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      */
     public List<ReconstructedPoint3D> getEuclideanPoints(final List<String> ids) {
         return createEuclideanPoints(getMetricPoints(ids));
+    }
+
+    /**
+     * Gets the joint covariance of some reconstructed points, which includes the correlation between them, as used by
+     * {@link ReconstructionDistanceEstimator} to obtain the standard deviation of distances.
+     * <p>
+     * The matrix has size 3N x 3N, N being the number of ids, with the coordinates of the points in the order requested:
+     * {@code x1, y1, z1, x2, ...}. Its units are those of {@link #getEuclideanPoints()}, squared. Divide it by the
+     * squared {@link #getCurrentScale()} to obtain the one of {@link #getMetricPoints()}.
+     * <p>
+     * It is computed on each request from all views, inlier points and inlier samples of the storage, which is only
+     * read, and nothing of this instance or of its adjuster changes. The stored cameras and points are taken as the
+     * optimum of an adjustment with the intrinsic parameters mode of the adjuster, so it is only accurate when they are
+     * close to it, which a final adjustment ensures. The residual variance is obtained from the stored state. The
+     * error of the baseline, or any other error of the scale, is not included.
+     *
+     * @param ids ids of the points. The id of a point that was joined into another one gives that other point. Ids can
+     *            be repeated, which repeats their covariances.
+     * @return a new matrix with the joint covariance.
+     * @throws NullPointerException           if ids or any of them are not provided.
+     * @throws LockedException                if the reconstruction is running.
+     * @throws IllegalArgumentException       if no id is provided or any of them is unknown.
+     * @throws NotAvailableException          if a point is an outlier or cannot be determined, or if the data is not
+     *                                        enough for the intrinsic parameters mode or the covariance cannot be
+     *                                        computed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public Matrix getPointsJointCovariance(final List<String> ids) throws LockedException, NotAvailableException {
+        Objects.requireNonNull(ids);
+        ids.forEach(Objects::requireNonNull);
+        if (running || processing) {
+            throw new LockedException();
+        }
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("at least one point is required");
+        }
+
+        final var guarded = reconstruction.getStorage();
+        final var pointIds = ids.stream().map(reconstruction::resolvePointId).toList();
+        if (guarded.getPoints(pointIds).stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("unknown point");
+        }
+
+        final var result = new StoredPointsCovariance(guarded, bundleAdjuster.getConfiguration(), isLimited(guarded))
+                .compute(pointIds);
+        result.multiplyByScalar(currentScale * currentScale);
+        return result;
     }
 
     /**
@@ -1378,9 +1427,20 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @throws ReconstructionStorageException if the storage fails.
      */
     private static BundleAdjuster createAdjuster(final ReconstructionStorage storage) {
-        return storage.getMaxPointsInMemory() == Integer.MAX_VALUE
-                && storage.getMaxSamplesInMemory() == Integer.MAX_VALUE
-                ? new InMemoryBundleAdjuster() : new TemporaryFileBundleAdjuster();
+        return isLimited(storage) ? new TemporaryFileBundleAdjuster() : new InMemoryBundleAdjuster();
+    }
+
+    /**
+     * Indicates whether a storage limits the data that it keeps in memory, in which case adjustments work by blocks.
+     *
+     * @param storage storage of the reconstruction.
+     * @return true if it limits the points or the samples that it keeps in memory.
+     * @throws NullPointerException           if storage is null.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private static boolean isLimited(final ReconstructionStorage storage) {
+        return storage.getMaxPointsInMemory() != Integer.MAX_VALUE
+                || storage.getMaxSamplesInMemory() != Integer.MAX_VALUE;
     }
 
     /**

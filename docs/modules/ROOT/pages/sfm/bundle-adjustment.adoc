@@ -338,7 +338,8 @@ its errors are `NaN`, it has 0 passes and every camera and point keeps its initi
 
 `adjust` throws `IllegalArgumentException` if there are fewer than 2 views (8 with `PER_VIEW`) or no points, a view id is
 repeated, a camera cannot be decomposed, a sample names an unknown view or has no finite coordinates, a weight is
-negative or not finite, a held view or point does not exist, skewness is refined without `SHARED`, or there are not more
+negative or not finite, a held view or point does not exist, skewness is refined without `SHARED`, the joint covariance
+is requested of an id that no point or several points have, or of a held point, or there are not more
 coordinates than parameters, counting only the cameras and points with enough samples to take part.
 `InMemoryBundleAdjusterInput` itself rejects null elements, a repeated point instance and a
 sample whose point is not one of the given points.
@@ -368,6 +369,43 @@ Covariances are relative to the references above: the reference camera has no un
 
 If the covariances cannot be computed, the solution is kept and `isCovarianceAvailable()` returns false.
 
+=== Joint covariance of points
+
+The covariances above are those of each point on its own. To obtain the standard deviation of a
+xref:sfm/uncertainty.adoc#_distances_between_points[distance between points], their correlation is needed too. Request it
+with `setJointCovariancePointIds`, giving the ids of the points (`ReconstructedPoint3D.getId()`) in the input:
+
+[source,java]
+----
+final var configuration = new BundleAdjusterConfiguration()
+        .setJointCovariancePointIds(List.of(firstId, secondId, thirdId));
+final var result = new InMemoryBundleAdjuster(configuration).adjust(input);
+final var jointCovariance = result.getJointCovariance(); // 9 x 9, or null
+----
+
+`getJointCovariance()` is a stem:[3N 	imes 3N] matrix, in the order of the requested ids
+(stem:[x_1, y_1, z_1, x_2, \dots]), in the units of the points and including the residual variance
+stem:[\hat\sigma^2]. Its diagonal blocks are the covariances of the points. Points are only correlated through the
+cameras, so with stem:[c] the *free* camera parameters (held ones are left out), stem:[\mathbf{C}_{ic}] the covariance of
+point stem:[i] with them and stem:[\mathbf{C}_{cc}] their covariance, the block of two different points is
+
+[stem]
+++++
+\mathbf{C}_{ij} = \mathbf{C}_{ic}\,\mathbf{C}_{cc}^{-1}\,\mathbf{C}_{cj}
+++++
+
+With no free camera parameter, for example when all cameras are held, those blocks are zero.
+
+* It does not need `covariancesKept`, and does not turn it on. Without it, cameras and points have no covariance,
+`isCovarianceAvailable()` returns false and the solution is the same as without the request.
+* Ids can be repeated, which repeats their blocks. An id that no point has, that several points have, or whose point is
+held, makes `adjust` throw `IllegalArgumentException`.
+* The result is `null` when nothing is requested, when the adjustment does not converge, when a requested point is
+undetermined, or when it cannot be computed. The solution is then kept.
+* Both `InMemoryBundleAdjuster` and `TemporaryFileBundleAdjuster` give it. By blocks, besides the memory below, they keep
+the covariances with the camera parameters of the requested points.
+* Callers implementing their own adjuster can create a `BundleAdjusterResult` with a joint covariance.
+
 === In a reconstruction
 
 `SparseReconstructor` and `KnownBaselineSparseReconstructor` give cameras and points a
@@ -380,6 +418,10 @@ point, and of points that become inliers, are computed again from their own samp
 Unchanged ones keep theirs.
 
 The covariance settings of the re-constructor still apply: a disabled kind stays `null`.
+
+Re-constructors ignore `jointCovariancePointIds`: they clear it in the configuration of the adjustments that they run, and
+leave yours as it was. Use their
+xref:sfm/uncertainty.adoc#_joint_covariance_from_a_re_constructor[`getPointsJointCovariance(ids)`] instead.
 
 == Configuration
 
@@ -448,6 +490,12 @@ All options are set on `BundleAdjusterConfiguration`, whose setters can be chain
 |`Set<Integer>`
 |empty
 |Positions in the input of the points held.
+
+|`jointCovariancePointIds`
+|`List<String>`
+|empty
+|Ids of the points whose <<_joint_covariance_of_points,joint covariance>> is requested. The list is copied, it can have
+repeated ids and it cannot be or contain `null`. Ignored by re-constructors.
 |===
 
 == Progress and cancellation
@@ -796,6 +844,10 @@ public class RobustBundleAdjustment {
 |`BundleAdjusterListener`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/BundleAdjusterListener.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/BundleAdjusterListener.html[Javadoc]
+
+|`ReconstructionDistanceEstimator`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionDistanceEstimator.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionDistanceEstimator.html[Javadoc]
 |===
 
 == References

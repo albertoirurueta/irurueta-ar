@@ -23,6 +23,7 @@ import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
 import com.irurueta.geometry.*;
+import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.MetricTransformation3DRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
@@ -38,6 +39,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.DoubleStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -103,6 +105,11 @@ class KnownBaselineSparseReconstructorTest {
     private static final int BLOCK_SIZE = 3;
     /** Size of the covariance of a camera whose intrinsic parameters are known. */
     private static final int POSE_COVARIANCE_SIZE = 6;
+
+    /** Number of points whose joint covariance is requested. */
+    private static final int JOINT_POINTS = 3;
+    /** Size of the joint covariance of those points. */
+    private static final int JOINT_SIZE = 9;
 
     /** Minimum number of views expected to be required by the reconstructor. */
     private static final int EXPECTED_MIN_NUMBER_OF_VIEWS = 2;
@@ -481,6 +488,95 @@ class KnownBaselineSparseReconstructorTest {
         for (var i = 0; i < points.size(); i++) {
             assertEquals(points.get(i).getCovariance(), uncertainPoints.get(i).getCovariance());
         }
+    }
+
+    /**
+     * Checks that the joint covariance of some points is scaled by the square of the baseline, is symmetric, and that
+     * requesting it changes neither cameras nor points.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenFinished_returnsScaledCovariance() throws Exception {
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).seed(COVARIANCE_SEED)
+                .noise(SEQUENCE_NOISE).build();
+        final var unit = reconstruct(scene, UNIT_BASELINE, 0.0, false);
+        final var doubled = reconstruct(scene, DOUBLED_BASELINE, 0.0, false);
+        final var ids = jointIds(doubled);
+        final var matrices = doubled.getMetricCameras().stream()
+                .map(camera -> new Matrix(camera.getCamera().getInternalMatrix())).toList();
+        final var coordinates = coordinates(doubled.getMetricPoints());
+
+        final var reference = unit.getPointsJointCovariance(ids);
+        final var covariance = doubled.getPointsJointCovariance(ids);
+
+        assertEquals(JOINT_SIZE, covariance.getRows());
+        assertEquals(JOINT_SIZE, covariance.getColumns());
+        for (var row = 0; row < JOINT_SIZE; row++) {
+            for (var column = 0; column < JOINT_SIZE; column++) {
+                assertEquals(covariance.getElementAt(row, column), covariance.getElementAt(column, row), 0.0);
+                final var expected = CENTRE_FACTOR * reference.getElementAt(row, column);
+                assertEquals(expected, covariance.getElementAt(row, column),
+                        COVARIANCE_RELATIVE_ERROR * Math.abs(expected));
+            }
+        }
+        assertEquals(matrices, doubled.getMetricCameras().stream()
+                .map(camera -> camera.getCamera().getInternalMatrix()).toList());
+        assertArrayEquals(coordinates, coordinates(doubled.getMetricPoints()), 0.0);
+    }
+
+    /**
+     * Checks that the joint covariance cannot be requested while the reconstruction runs, neither from a listener nor
+     * between two views.
+     */
+    @Test
+    void getPointsJointCovariance_whenRunning_throwsLockedException() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new KnownBaselineSparseReconstructor(
+                SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                        .setBaseline(UNIT_BASELINE), listener);
+        final var ids = List.<String>of();
+        doAnswer(invocation -> {
+            assertThrows(LockedException.class, () -> reconstructor.getPointsJointCovariance(ids));
+            return null;
+        }).when(listener).onSamplesAccepted(any(), anyInt(), any(), any());
+
+        assertTrue(reconstructor.processOneView());
+
+        assertThrows(LockedException.class, () -> reconstructor.getPointsJointCovariance(ids));
+        reconstructor.start();
+        assertTrue(reconstructor.isFinished());
+        verify(listener, atLeastOnce()).onSamplesAccepted(any(), anyInt(), any(), any());
+    }
+
+    /**
+     * Checks that an unknown point is rejected.
+     */
+    @Test
+    void getPointsJointCovariance_whenUnknownId_throwsIllegalArgumentException() {
+        final var reconstructor = reconstruct(
+                SequenceScene.builder().views(SEQUENCE_VIEWS).build(), UNIT_BASELINE, 0.0, false);
+        final var ids = List.of(reconstructor.getPointIds().getFirst(), "unknown");
+
+        assertThrows(IllegalArgumentException.class, () -> reconstructor.getPointsJointCovariance(ids));
+    }
+
+    /**
+     * Checks that an outlier point has no joint covariance.
+     */
+    @Test
+    void getPointsJointCovariance_whenNotComputable_throwsNotAvailableException() {
+        final var reconstructor = reconstruct(
+                SequenceScene.builder().views(SEQUENCE_VIEWS).build(), UNIT_BASELINE, 0.0, false);
+        final var ids = jointIds(reconstructor);
+        final var point = reconstructor.getMetricPoints(ids).getFirst();
+        point.setInlier(false);
+        reconstructor.getStorage().putPoints(List.of(point));
+
+        assertThrows(com.irurueta.geometry.NotAvailableException.class,
+                () -> reconstructor.getPointsJointCovariance(ids));
     }
 
     /**
@@ -9503,6 +9599,33 @@ class KnownBaselineSparseReconstructorTest {
 
         assertTrue(reconstructor.isFinished());
         return reconstructor;
+    }
+
+    /**
+     * Gets the ids of the first inlier points that have a covariance.
+     *
+     * @param reconstructor finished re-constructor.
+     * @return the ids.
+     */
+    private static List<String> jointIds(final KnownBaselineSparseReconstructor reconstructor) {
+        return reconstructor.getMetricPoints().stream()
+                .filter(point -> point.isInlier() && point.getCovariance() != null)
+                .map(ReconstructedPoint3D::getId)
+                .limit(JOINT_POINTS)
+                .toList();
+    }
+
+    /**
+     * Gets the coordinates of some points.
+     *
+     * @param points points.
+     * @return the inhomogeneous coordinates of all points, one after another.
+     */
+    private static double[] coordinates(final List<ReconstructedPoint3D> points) {
+        return points.stream()
+                .flatMapToDouble(point -> DoubleStream.of(point.getPoint().getInhomX(),
+                        point.getPoint().getInhomY(), point.getPoint().getInhomZ()))
+                .toArray();
     }
 
     /**

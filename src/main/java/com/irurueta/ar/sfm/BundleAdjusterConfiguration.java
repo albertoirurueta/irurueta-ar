@@ -18,6 +18,7 @@ package com.irurueta.ar.sfm;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 
 import java.io.Serializable;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -134,6 +135,11 @@ public final class BundleAdjusterConfiguration implements Serializable {
     private Set<Integer> heldPoints = Set.of();
 
     /**
+     * Ids of the points whose joint covariance is requested from the adjustment.
+     */
+    private List<String> jointCovariancePointIds = List.of();
+
+    /**
      * Creates a configuration with default values.
      *
      * @return configuration instance.
@@ -163,9 +169,10 @@ public final class BundleAdjusterConfiguration implements Serializable {
         result.outlierFactor = outlierFactor;
         result.maxOutlierRepetitions = maxOutlierRepetitions;
         result.covariancesKept = covariancesKept;
-        // held sets are unmodifiable, so they can be shared
+        // held sets and requested ids are unmodifiable, so they can be shared
         result.heldViewIds = heldViewIds;
         result.heldPoints = heldPoints;
+        result.jointCovariancePointIds = jointCovariancePointIds;
         return result;
     }
 
@@ -450,6 +457,37 @@ public final class BundleAdjusterConfiguration implements Serializable {
             throw new IllegalArgumentException("heldPoints must not be null nor contain null or negative elements");
         }
         this.heldPoints = Set.copyOf(heldPoints);
+        return this;
+    }
+
+    /**
+     * Gets ids of the points whose joint covariance is requested from the adjustment.
+     *
+     * @return unmodifiable list with ids of the points whose joint covariance is requested, in the order requested and
+     * with its repetitions, empty by default.
+     */
+    public List<String> getJointCovariancePointIds() {
+        return jointCovariancePointIds;
+    }
+
+    /**
+     * Sets ids of the points whose joint covariance is requested from the adjustment.
+     * The list is copied, and must not be {@code null} nor contain {@code null} elements. Its order is kept and ids can
+     * be repeated. An empty list requests nothing.
+     * <p>
+     * Covariances of cameras and points do not need to be kept (see {@link #setCovariancesKept(boolean)}) for the joint
+     * covariance to be computed. Reconstructors ignore this option in the adjustments they run; use their
+     * {@link BaseSparseReconstructor#getPointsJointCovariance(List)} method instead.
+     *
+     * @param jointCovariancePointIds ids of the points whose joint covariance is requested.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if the list is {@code null} or contains a {@code null} element.
+     */
+    public BundleAdjusterConfiguration setJointCovariancePointIds(final List<String> jointCovariancePointIds) {
+        if (jointCovariancePointIds == null || jointCovariancePointIds.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("jointCovariancePointIds must not be null nor contain null elements");
+        }
+        this.jointCovariancePointIds = List.copyOf(jointCovariancePointIds);
         return this;
     }
 }

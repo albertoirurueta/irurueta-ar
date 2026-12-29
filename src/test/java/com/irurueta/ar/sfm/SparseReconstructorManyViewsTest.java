@@ -46,6 +46,7 @@ import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -60,6 +61,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -362,6 +364,32 @@ class SparseReconstructorManyViewsTest {
     private static final double BASELINE_VARIANCE_TOLERANCE = 1e-9;
 
     /**
+     * Number of points whose joint covariance is requested.
+     */
+    private static final int JOINT_POINTS = 3;
+
+    /**
+     * Relative error allowed against the covariances stored by the final adjustment.
+     */
+    private static final double STORED_COVARIANCE_ERROR = 1e-2;
+
+    /**
+     * Relative error allowed between a limited and an unlimited storage.
+     */
+    private static final double LIMITED_ERROR = 1e-9;
+
+    /**
+     * Number of points kept in memory by a limited storage.
+     */
+    private static final int LIMITED_POINTS = 50;
+
+    /**
+     * Factor applied to a focal length to make the intrinsic parameters of a view differ.
+     */
+    private static final double FOCAL_FACTOR = 1.01;
+
+
+    /**
      * After ten views all cameras and points are kept in both stratums, with consecutive view ids.
      *
      * @param method method used to estimate the initial pair of cameras.
@@ -522,6 +550,233 @@ class SparseReconstructorManyViewsTest {
         assertEquals(oldest, reconstructor.getMetricPoints(List.of(joined)).getFirst().getId());
         assertEquals(oldest, reconstructor.getEuclideanPoints(List.of(joined)).getFirst().getId());
         assertEquals(LONG_TRACK, reconstructor.getPointSamples(joined).size());
+    }
+
+    /**
+     * After a final adjustment that keeps covariances, the diagonal blocks of the joint covariance are those of the
+     * points.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenFinallyAdjusted_matchesPointCovariances() throws Exception {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var reconstructor = new SparseReconstructor(
+                configuration(scene).setFinalAdjustmentEnabled(true), listener(scene));
+        reconstructor.getBundleAdjuster().getConfiguration().setCovariancesKept(true);
+        reconstructor.start();
+        final var ids = jointIds(reconstructor);
+
+        final var covariance = reconstructor.getPointsJointCovariance(ids);
+
+        final var points = reconstructor.getMetricPoints(ids);
+        for (var i = 0; i < ids.size(); i++) {
+            final var start = POINT_COVARIANCE_SIZE * i;
+            final var end = start + POINT_COVARIANCE_SIZE - 1;
+            assertMatrixEquals(points.get(i).getCovariance(), covariance.getSubmatrix(start, start, end, end),
+                    STORED_COVARIANCE_ERROR);
+        }
+    }
+
+    /**
+     * The joint covariance of the points of a cancelled reconstruction can be obtained.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenCancelled_returnsCovariance() throws Exception {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+        doAnswer(invocation -> {
+            if (reconstructor.getViewCount() >= COUNTED_VIEWS) {
+                reconstructor.cancel();
+            }
+            return null;
+        }).when(listener).onSamplesAccepted(any(), anyInt(), any(), any());
+        reconstructor.start();
+        verify(listener).onCancel(reconstructor);
+        final var ids = jointIds(reconstructor);
+
+        final var covariance = reconstructor.getPointsJointCovariance(ids);
+
+        assertEquals(POINT_COVARIANCE_SIZE * ids.size(), covariance.getRows());
+    }
+
+    /**
+     * The joint covariance of the points of a failed reconstruction can be obtained.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenFailed_returnsCovariance() throws Exception {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var listener = listener(scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+        doAnswer(invocation -> {
+            if (reconstructor.getViewCount() >= COUNTED_VIEWS) {
+                throw new IllegalStateException();
+            }
+            return null;
+        }).when(listener).onSamplesAccepted(any(), anyInt(), any(), any());
+        reconstructor.start();
+        verify(listener).onFail(reconstructor);
+        final var ids = jointIds(reconstructor);
+
+        final var covariance = reconstructor.getPointsJointCovariance(ids);
+
+        assertEquals(POINT_COVARIANCE_SIZE * ids.size(), covariance.getRows());
+    }
+
+    /**
+     * The id of a point that was joined into another one gives the covariance of that other point.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenPointWasJoined_givesRemainingPoint() throws Exception {
+        final var scene = SequenceScene.builder().views(VIEWS).viewsPerPoint(LONG_TRACK).build();
+        final var listener = listener(scene);
+        supplySplitTrack(listener, scene);
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener);
+        final var splitIds = new ArrayList<String>();
+        while (reconstructor.processOneView()) {
+            if (reconstructor.getViewCount() - 1 == CONFLICT_VIEW && splitIds.isEmpty()) {
+                splitIds.add(pointId(reconstructor, 0, SPLIT_POINT));
+                splitIds.add(reconstructor.getStorage()
+                        .getSample(SPLIT_VIEW, SPLIT_POINT + SECOND_TRACK_SUFFIX).getPointId());
+            }
+        }
+
+        final var joined = reconstructor.getPointsJointCovariance(List.of(splitIds.getLast()));
+
+        assertEquals(reconstructor.getPointsJointCovariance(List.of(splitIds.getFirst())), joined);
+    }
+
+    /**
+     * A repeated id repeats its covariance.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenIdRepeated_repeatsCovariance() throws Exception {
+        final var reconstructor = finished();
+        final var id = jointIds(reconstructor).getFirst();
+
+        final var covariance = reconstructor.getPointsJointCovariance(List.of(id, id));
+
+        final var last = 2 * POINT_COVARIANCE_SIZE - 1;
+        assertEquals(covariance.getSubmatrix(0, 0, POINT_COVARIANCE_SIZE - 1, POINT_COVARIANCE_SIZE - 1),
+                covariance.getSubmatrix(0, POINT_COVARIANCE_SIZE, POINT_COVARIANCE_SIZE - 1, last));
+        assertEquals(covariance.getSubmatrix(0, 0, POINT_COVARIANCE_SIZE - 1, POINT_COVARIANCE_SIZE - 1),
+                covariance.getSubmatrix(POINT_COVARIANCE_SIZE, POINT_COVARIANCE_SIZE, last, last));
+    }
+
+    /**
+     * At least one id is required.
+     */
+    @Test
+    void getPointsJointCovariance_whenNoIds_throwsIllegalArgumentException() {
+        final var reconstructor = finished();
+        final var ids = List.<String>of();
+
+        assertThrows(IllegalArgumentException.class, () -> reconstructor.getPointsJointCovariance(ids));
+    }
+
+    /**
+     * The list of ids and the ids are required.
+     */
+    @Test
+    void getPointsJointCovariance_whenNull_throwsNullPointerException() {
+        final var reconstructor = finished();
+        final var ids = Arrays.asList(jointIds(reconstructor).getFirst(), null);
+
+        assertThrows(NullPointerException.class, () -> reconstructor.getPointsJointCovariance(null));
+        assertThrows(NullPointerException.class, () -> reconstructor.getPointsJointCovariance(ids));
+    }
+
+    /**
+     * An outlier point has no covariance.
+     */
+    @Test
+    void getPointsJointCovariance_whenOutlier_throwsNotAvailableException() {
+        final var reconstructor = finished();
+        final var ids = jointIds(reconstructor);
+        final var point = reconstructor.getMetricPoints(ids).getFirst();
+        point.setInlier(false);
+        reconstructor.getStorage().putPoints(List.of(point));
+
+        assertThrows(NotAvailableException.class, () -> reconstructor.getPointsJointCovariance(ids));
+    }
+
+    /**
+     * With shared intrinsic parameters, views keep their own different ones.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenSharedIntrinsics_keepsThoseOfViews() throws Exception {
+        final var reconstructor = finished();
+        final var camera = reconstructor.getMetricCamera(SECOND_VIEW);
+        camera.getCamera().decompose();
+        final var intrinsics = new PinholeCameraIntrinsicParameters(camera.getCamera().getIntrinsicParameters());
+        intrinsics.setHorizontalFocalLength(FOCAL_FACTOR * intrinsics.getHorizontalFocalLength());
+        camera.getCamera().setIntrinsicParameters(intrinsics);
+        reconstructor.getStorage().putCamera(camera);
+        final var before = reconstructor.getMetricCameras().stream()
+                .map(estimated -> new Matrix(estimated.getCamera().getInternalMatrix())).toList();
+        reconstructor.getBundleAdjuster().getConfiguration()
+                .setIntrinsicsMode(BundleAdjusterIntrinsicsMode.SHARED);
+        final var ids = jointIds(reconstructor);
+
+        final var covariance = reconstructor.getPointsJointCovariance(ids);
+
+        assertEquals(POINT_COVARIANCE_SIZE * ids.size(), covariance.getRows());
+        assertEquals(before, reconstructor.getMetricCameras().stream()
+                .map(estimated -> estimated.getCamera().getInternalMatrix()).toList());
+    }
+
+    /**
+     * A storage limiting the data that it keeps in memory gives the same covariance as an unlimited one.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenLimitedStorage_returnsSameCovariance() throws Exception {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var storage = spy(new InMemoryReconstructionStorage());
+        final var reconstructor = new SparseReconstructor(
+                configuration(scene), listener(scene), storage, new InMemoryBundleAdjuster());
+        reconstructor.start();
+        final var ids = jointIds(reconstructor);
+        final var expected = reconstructor.getPointsJointCovariance(ids);
+        doReturn(LIMITED_POINTS).when(storage).getMaxPointsInMemory();
+
+        final var covariance = reconstructor.getPointsJointCovariance(ids);
+
+        assertMatrixEquals(expected, covariance, LIMITED_ERROR);
+        verify(storage, atLeastOnce()).getPoints(argThat(block -> block.size() == LIMITED_POINTS));
+    }
+
+    /**
+     * Views held and points requested by the configuration of the adjuster are ignored, and kept.
+     *
+     * @throws Exception if the covariance cannot be computed.
+     */
+    @Test
+    void getPointsJointCovariance_whenAdjusterConfiguredWithRequest_ignoresIt() throws Exception {
+        final var reconstructor = finished();
+        final var ids = jointIds(reconstructor);
+        final var expected = reconstructor.getPointsJointCovariance(ids);
+        final var configuration = reconstructor.getBundleAdjuster().getConfiguration()
+                .setHeldViewIds(Set.of(SECOND_VIEW, VIEWS - 1))
+                .setJointCovariancePointIds(List.of("unknown"));
+
+        final var covariance = reconstructor.getPointsJointCovariance(ids);
+
+        assertEquals(expected, covariance);
+        assertEquals(Set.of(SECOND_VIEW, VIEWS - 1), configuration.getHeldViewIds());
+        assertEquals(List.of("unknown"), configuration.getJointCovariancePointIds());
     }
 
     /**
@@ -1333,6 +1588,48 @@ class SparseReconstructorManyViewsTest {
                 consumer.accept(sample, projection.distanceTo(sample.getPoint()));
             }
         }
+    }
+
+    /**
+     * Reconstructs a noisy sequence.
+     *
+     * @return the finished re-constructor.
+     */
+    private static SparseReconstructor finished() {
+        final var scene = SequenceScene.builder().views(VIEWS).noise(NOISE).build();
+        final var reconstructor = new SparseReconstructor(configuration(scene), listener(scene));
+        reconstructor.start();
+        assertTrue(reconstructor.isFinished());
+        return reconstructor;
+    }
+
+    /**
+     * Gets the ids of the first inlier points that have a covariance.
+     *
+     * @param reconstructor a re-constructor.
+     * @return the ids.
+     */
+    private static List<String> jointIds(final SparseReconstructor reconstructor) {
+        return reconstructor.getMetricPoints().stream()
+                .filter(point -> point.isInlier() && point.getCovariance() != null)
+                .map(ReconstructedPoint3D::getId)
+                .limit(JOINT_POINTS)
+                .toList();
+    }
+
+    /**
+     * Checks that two matrices are equal up to an error relative to the largest element of the expected one.
+     *
+     * @param expected expected matrix.
+     * @param actual   actual matrix.
+     * @param error    relative error.
+     */
+    private static void assertMatrixEquals(final Matrix expected, final Matrix actual, final double error) {
+        var largest = 0.0;
+        for (final var value : expected.getBuffer()) {
+            largest = Math.max(largest, Math.abs(value));
+        }
+        assertArrayEquals(expected.getBuffer(), actual.getBuffer(), error * largest);
     }
 
     /**

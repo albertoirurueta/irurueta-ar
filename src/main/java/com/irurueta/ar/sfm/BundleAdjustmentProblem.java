@@ -158,6 +158,16 @@ final class BundleAdjustmentProblem {
     private final boolean[] heldPoints;
 
     /**
+     * Position of each point whose joint covariance is requested, by id. A point has no position until it is read.
+     */
+    private final Map<String, Integer> jointCovariancePositions = new HashMap<>();
+
+    /**
+     * Positions of the points whose joint covariance is requested, in the order requested.
+     */
+    private final int[] jointCovariancePoints;
+
+    /**
      * Initial inhomogeneous coordinates of all points.
      */
     private final InhomogeneousPoint3D[] initialPoints;
@@ -305,7 +315,9 @@ final class BundleAdjustmentProblem {
         samplePoints = new int[sampleCapacity];
         observations = new InhomogeneousPoint2D[sampleCapacity];
         weights = new double[sampleCapacity];
+        configuration.getJointCovariancePointIds().forEach(id -> jointCovariancePositions.put(id, null));
         readGroups();
+        jointCovariancePoints = findJointCovariancePoints();
 
         try {
             checkEnoughCoordinates();
@@ -359,6 +371,16 @@ final class BundleAdjustmentProblem {
      */
     int getNumberOfPoints() {
         return heldPoints.length;
+    }
+
+    /**
+     * Gets the points whose joint covariance is requested by the configuration.
+     *
+     * @return a new array with their positions, in the order requested, which is empty if nothing is requested. A
+     * position is repeated if its id is.
+     */
+    int[] getJointCovariancePoints() {
+        return jointCovariancePoints.clone();
     }
 
     /**
@@ -881,6 +903,29 @@ final class BundleAdjustmentProblem {
     }
 
     /**
+     * Gets the positions of the points whose joint covariance is requested, once all points have been read.
+     *
+     * @return the positions, in the order requested.
+     * @throws IllegalArgumentException if an id is unknown or its point is held.
+     */
+    private int[] findJointCovariancePoints() {
+        final var ids = configuration.getJointCovariancePointIds();
+        final var result = new int[ids.size()];
+        for (var i = 0; i < result.length; i++) {
+            final var id = ids.get(i);
+            final var position = jointCovariancePositions.get(id);
+            if (position == null) {
+                throw new IllegalArgumentException("unknown point of joint covariance: " + id);
+            }
+            if (heldPoints[position]) {
+                throw new IllegalArgumentException("joint covariance of a held point: " + id);
+            }
+            result[i] = position;
+        }
+        return result;
+    }
+
+    /**
      * Reads the points and samples of all groups for the first time.
      *
      * @throws IllegalArgumentException if a group, a point or a sample is not valid.
@@ -993,12 +1038,18 @@ final class BundleAdjustmentProblem {
      *
      * @param position position of the point.
      * @param source   input point.
-     * @throws IllegalArgumentException if it has no coordinates.
+     * @throws IllegalArgumentException if it has no coordinates, or a previous point has the same id and the joint
+     *                                  covariance of that id is requested.
      */
     private void readPoint(final int position, final ReconstructedPoint3D source) {
         final var point = source.getPoint();
         if (point == null) {
             throw new IllegalArgumentException("point " + position + " has no coordinates");
+        }
+
+        final var id = source.getId();
+        if (jointCovariancePositions.containsKey(id) && jointCovariancePositions.put(id, position) != null) {
+            throw new IllegalArgumentException("several points have the id of joint covariance: " + id);
         }
 
         sourcePoints[position - loadedFirstPoint] = source;
