@@ -91,14 +91,14 @@ mvn checkstyle:checkstyle@checkstyle-test
 
 `mvn checkstyle:checkstyle` checks `src/main/java` with `checkstyle.xml`.
 
-### Baselines (2026-12-28)
+### Baselines (2026-12-29)
 
 Changes should not make these worse:
 
-- Tests: 4739 run, 0 failures, 4 skipped (the opt-in benchmarks: 3 of `ErrorOptimizationCameraCalibratorBenchmarkTest`
+- Tests: 4875 run, 0 failures, 4 skipped (the opt-in benchmarks: 3 of `ErrorOptimizationCameraCalibratorBenchmarkTest`
   and 1 of `SparseReconstructionUncertaintyBenchmarkTest`).
-- Coverage: line 96.028% (14359/14953), branch 92.020% (4889/5313), the lowest of four runs of the same code (the
-  highest gave 96.148% and 92.208%). Randomised tests make it vary by a few tenths of a point between runs.
+- Coverage: line 96.326% (14707/15268), branch 91.994% (5079/5521), the lowest of the runs made (the highest gave
+  96.470% and 92.193%). Randomised tests make it vary by a few tenths of a point between runs.
 - Checkstyle (main and test), PMD, CPD and SpotBugs: 0 findings.
 
 ```bash
@@ -156,9 +156,9 @@ Keep this list in sync with `pom.xml` when a dependency is added, removed, upgra
 - `irurueta-geometry` 1.7.0-SNAPSHOT, compile: points, lines, planes, conics and quadrics (`Point2D`, `Point3D`,
   `Line2D`, `Plane`, `Conic`, `Quadric`), transformations and rotations (`ProjectiveTransformation2D`,
   `EuclideanTransformation3D`, `Rotation3D`, `Quaternion`), cameras (`PinholeCamera`,
-  `PinholeCameraIntrinsicParameters`), accuracy (`Accuracy3D`), estimators and robust estimators (`estimators`
-  package), refiners (`refiners` package) and lens distortion (`distortion` package: `BrownConradyDistortion`,
-  `KannalaBrandtDistortion`)
+  `PinholeCameraIntrinsicParameters`), accuracy (`Accuracy3D`), distance and path length uncertainty
+  (`DistanceUncertainty3D`), estimators and robust estimators (`estimators` package), refiners (`refiners` package)
+  and lens distortion (`distortion` package: `BrownConradyDistortion`, `KannalaBrandtDistortion`)
 - `irurueta-numerical` 1.9.0-SNAPSHOT, compile: robust estimation framework (`RANSACRobustEstimator`,
   `LMedSRobustEstimator`, `MSACRobustEstimator`, `PROSACRobustEstimator`, `PROMedSRobustEstimator`), fitters
   (`LevenbergMarquardtMultiDimensionFitter`, `BlockLevenbergMarquardtMultiDimensionFitter`,
