@@ -16,7 +16,11 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.Accuracy3D;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point3D;
 
 import java.io.Serializable;
 
@@ -29,6 +33,36 @@ public class EstimatedCamera implements Serializable {
      * Default quality score value.
      */
     public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Size of the covariance of the pose of a camera: 3 rotation increments and 3 coordinates of its centre.
+     */
+    private static final int POSE_SIZE = 6;
+
+    /**
+     * Size of the covariance of the pose and the intrinsic parameters of a camera.
+     */
+    private static final int FULL_SIZE = 11;
+
+    /**
+     * Position of the first coordinate of the centre in the covariance of a camera.
+     */
+    private static final int CENTRE_START = 3;
+
+    /**
+     * Position of the last coordinate of the centre in the covariance of a camera.
+     */
+    private static final int CENTRE_END = 5;
+
+    /**
+     * Number of rotation increments, which are the first parameters of the covariance of a camera.
+     */
+    private static final int ROTATION_PARAMETERS = 3;
+
+    /**
+     * Number of intrinsic parameters in the covariance of a camera.
+     */
+    private static final int INTRINSIC_PARAMETERS = FULL_SIZE - POSE_SIZE;
 
     /**
      * ID to identify this instance. This is useful in case that this data is
@@ -159,5 +193,119 @@ public class EstimatedCamera implements Serializable {
      */
     public void setCovariance(final Matrix covariance) {
         this.covariance = covariance;
+    }
+
+    /**
+     * Gets the accuracy of the centre of the camera, whose error ellipsoid contains the true centre with the provided
+     * confidence, ignoring any error of the scale of the reconstruction. This is the same as
+     * {@link #getCenterAccuracy(double, double)} with a relative scale error of zero.
+     *
+     * @param confidence confidence of the accuracy, greater than 0 and up to 1.
+     * @return accuracy of the centre, or null if there is no covariance, if the covariance of the centre has elements
+     * that are not finite or if it cannot be decomposed.
+     * @throws IllegalArgumentException if the confidence is not greater than 0 and up to 1 or is NaN.
+     * @throws IllegalStateException    if the covariance is neither 6 x 6 nor 11 x 11.
+     * @see BundleAdjusterResult
+     */
+    public Accuracy3D getCenterAccuracy(final double confidence) {
+        return getCenterAccuracy(confidence, 0.0);
+    }
+
+    /**
+     * Gets the accuracy of the centre of the camera, whose error ellipsoid contains the true centre with the provided
+     * confidence.
+     * <p>
+     * It is computed from rows and columns 3 to 5 of the covariance, in the order described in
+     * {@link BundleAdjusterResult}. A relative error {@code e} of the scale of the reconstruction, such as the one
+     * returned by {@link KnownBaselineSparseReconstructor#getRelativeScaleError()}, adds {@code e^2 X X'} to that
+     * covariance, where {@code X} are the inhomogeneous coordinates of the centre. The camera is not modified.
+     * <p>
+     * A semi-axis along which there is no uncertainty has length zero, as happens with all of them in the reference
+     * camera of a reconstruction, whose covariance of the pose is zero. A confidence of 1 gives an ellipsoid of
+     * infinite size only when the covariance of the centre has full rank: the semi-axes that have length zero at lower
+     * confidences are NaN, and so are all of them for a zero covariance.
+     *
+     * @param confidence         confidence of the accuracy, greater than 0 and up to 1.
+     * @param relativeScaleError relative error of the scale of the reconstruction, or 0 to ignore it.
+     * @return accuracy of the centre, or null if there is no covariance, if the covariance of the centre has elements
+     * that are not finite, if a non-zero scale error is given and there is no camera or its centre cannot be computed
+     * or is not finite, or if the covariance cannot be decomposed.
+     * @throws IllegalArgumentException if the confidence is not greater than 0 and up to 1 or is NaN, or if the scale
+     *                                  error is negative, NaN or infinite.
+     * @throws IllegalStateException    if the covariance is neither 6 x 6 nor 11 x 11.
+     */
+    public Accuracy3D getCenterAccuracy(final double confidence, final double relativeScaleError) {
+        // without a covariance only the arguments are checked, which is done before checking the state of this camera
+        CovarianceAccuracy.accuracy(null, confidence, relativeScaleError, null);
+        checkCovarianceSize();
+        final var centreCovariance = covariance == null ? null
+                : covariance.getSubmatrix(CENTRE_START, CENTRE_START, CENTRE_END, CENTRE_END);
+        final var centre = relativeScaleError > 0.0 ? computeCentre() : null;
+        return CovarianceAccuracy.accuracy(centreCovariance, confidence, relativeScaleError, centre);
+    }
+
+    /**
+     * Gets the standard deviations of the rotation increments of the camera, in radians. These are rotations around
+     * the x, y and z axes of the camera frame, as described in {@link BundleAdjusterResult}. A value of 0 means that
+     * the parameter was fixed.
+     *
+     * @return the 3 standard deviations, or null if there is no covariance or if the variances of the rotation are not
+     * finite.
+     * @throws IllegalStateException if the covariance is neither 6 x 6 nor 11 x 11.
+     */
+    public double[] getRotationStandardDeviations() {
+        checkCovarianceSize();
+        return covariance == null ? null
+                : CovarianceAccuracy.standardDeviations(covariance, 0, ROTATION_PARAMETERS);
+    }
+
+    /**
+     * Gets the standard deviations of the intrinsic parameters of the camera, in this order: horizontal focal length,
+     * vertical focal length, horizontal principal point, vertical principal point and skewness, as described in
+     * {@link BundleAdjusterResult}. A value of 0 means that the parameter was fixed.
+     *
+     * @return the 5 standard deviations, or null if there is no covariance, if the covariance only contains the pose of
+     * the camera (6 x 6) or if the variances of the intrinsic parameters are not finite.
+     * @throws IllegalStateException if the covariance is neither 6 x 6 nor 11 x 11.
+     */
+    public double[] getIntrinsicParametersStandardDeviations() {
+        checkCovarianceSize();
+        return covariance == null || covariance.getRows() == POSE_SIZE ? null
+                : CovarianceAccuracy.standardDeviations(covariance, POSE_SIZE, INTRINSIC_PARAMETERS);
+    }
+
+    /**
+     * Checks that the covariance, if there is one, has the size of the covariance of a camera.
+     *
+     * @throws IllegalStateException if the covariance is neither 6 x 6 nor 11 x 11.
+     */
+    private void checkCovarianceSize() {
+        if (covariance == null) {
+            return;
+        }
+
+        final var rows = covariance.getRows();
+        if (rows != covariance.getColumns() || (rows != POSE_SIZE && rows != FULL_SIZE)) {
+            throw new IllegalStateException("covariance must be 6 x 6 or 11 x 11");
+        }
+    }
+
+    /**
+     * Computes the centre of the camera without modifying it.
+     *
+     * @return centre of the camera, or null if there is no camera or its centre cannot be computed.
+     */
+    private Point3D computeCentre() {
+        if (camera == null) {
+            return null;
+        }
+
+        try {
+            // computing the centre normalizes the camera matrix, hence a copy is used
+            return camera.isCameraCenterAvailable() ? camera.getCameraCenter()
+                    : new PinholeCamera(camera).computeCameraCenterSVD();
+        } catch (final NotAvailableException | CameraException e) {
+            return null;
+        }
     }
 }

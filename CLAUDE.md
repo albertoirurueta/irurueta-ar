@@ -95,10 +95,10 @@ mvn checkstyle:checkstyle@checkstyle-test
 
 Changes should not make these worse:
 
-- Tests: 4663 run, 0 failures, 4 skipped (the opt-in benchmarks: 3 of `ErrorOptimizationCameraCalibratorBenchmarkTest`
+- Tests: 4739 run, 0 failures, 4 skipped (the opt-in benchmarks: 3 of `ErrorOptimizationCameraCalibratorBenchmarkTest`
   and 1 of `SparseReconstructionUncertaintyBenchmarkTest`).
-- Coverage: line 96.035% (14289/14879), branch 91.843% (4830/5259), the lowest of three runs of the same code (the
-  highest gave 96.129% and 91.995%). Randomised tests make it vary by a few tenths of a point between runs.
+- Coverage: line 96.028% (14359/14953), branch 92.020% (4889/5313), the lowest of four runs of the same code (the
+  highest gave 96.148% and 92.208%). Randomised tests make it vary by a few tenths of a point between runs.
 - Checkstyle (main and test), PMD, CPD and SpotBugs: 0 findings.
 
 ```bash
@@ -156,8 +156,8 @@ Keep this list in sync with `pom.xml` when a dependency is added, removed, upgra
 - `irurueta-geometry` 1.7.0-SNAPSHOT, compile: points, lines, planes, conics and quadrics (`Point2D`, `Point3D`,
   `Line2D`, `Plane`, `Conic`, `Quadric`), transformations and rotations (`ProjectiveTransformation2D`,
   `EuclideanTransformation3D`, `Rotation3D`, `Quaternion`), cameras (`PinholeCamera`,
-  `PinholeCameraIntrinsicParameters`), estimators and robust estimators (`estimators` package), refiners
-  (`refiners` package) and lens distortion (`distortion` package: `BrownConradyDistortion`,
+  `PinholeCameraIntrinsicParameters`), accuracy (`Accuracy3D`), estimators and robust estimators (`estimators`
+  package), refiners (`refiners` package) and lens distortion (`distortion` package: `BrownConradyDistortion`,
   `KannalaBrandtDistortion`)
 - `irurueta-numerical` 1.9.0-SNAPSHOT, compile: robust estimation framework (`RANSACRobustEstimator`,
   `LMedSRobustEstimator`, `MSACRobustEstimator`, `PROSACRobustEstimator`, `PROMedSRobustEstimator`), fitters

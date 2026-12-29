@@ -17,6 +17,7 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.Accuracy3D;
 import com.irurueta.geometry.Point3D;
 
 import java.io.Serializable;
@@ -30,6 +31,11 @@ public class ReconstructedPoint3D implements Serializable {
      * Default quality score value.
      */
     public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Number of rows and columns of the covariance of a point, one for each inhomogeneous coordinate.
+     */
+    private static final int COVARIANCE_SIZE = 3;
 
     /**
      * ID to identify this instance. This is useful in case that this data is
@@ -165,6 +171,58 @@ public class ReconstructedPoint3D implements Serializable {
      */
     public void setCovariance(final Matrix covariance) {
         this.covariance = covariance;
+    }
+
+    /**
+     * Gets the accuracy of this point from its covariance, ignoring any error of the scale of the reconstruction.
+     * <p>
+     * This is the same as calling {@link #getAccuracy(double, double)} with a relative scale error of 0.
+     *
+     * @param confidence probability of the ellipsoid of the accuracy to contain the true position of the point, greater
+     *                   than 0 and up to 1.
+     * @return accuracy of this point, or null if there is no covariance, if it has elements that are not finite or if it
+     * cannot be decomposed.
+     * @throws IllegalArgumentException if the confidence is not greater than 0 and up to 1 or is NaN.
+     * @throws IllegalStateException    if the covariance is not 3 x 3.
+     */
+    public Accuracy3D getAccuracy(final double confidence) {
+        return getAccuracy(confidence, 0.0);
+    }
+
+    /**
+     * Gets the accuracy of this point from its covariance and the relative error of the scale of the reconstruction.
+     * <p>
+     * The ellipsoid of the accuracy, once moved to this point, contains the true position of the point with a probability
+     * equal to the confidence, assuming that the error of the point is Gaussian. {@link Accuracy3D#toEllipsoid()} gives
+     * it centered at the origin of coordinates. A confidence of 1 gives an ellipsoid
+     * with infinite semi-axes when the covariance has full rank. When it does not, the semi-axes of the directions
+     * without uncertainty are NaN at that confidence, and all of them are NaN when the covariance is zero.
+     * <p>
+     * The covariance does not include the error of the scale of the reconstruction, which
+     * {@link KnownBaselineSparseReconstructor#getRelativeScaleError()} provides. A relative error {@code e} of the
+     * scale moves the point along the line that joins it with the origin of the reconstruction, so {@code e^2 X X'} is
+     * added to the covariance, where {@code X} are the inhomogeneous coordinates of the point.
+     * <p>
+     * A new result is computed on each call, and the covariance of this point is not modified.
+     *
+     * @param confidence         probability of the ellipsoid of the accuracy to contain the true position of the point,
+     *                           greater than 0 and up to 1.
+     * @param relativeScaleError relative error of the scale of the reconstruction, or 0 to ignore it.
+     * @return accuracy of this point, or null if there is no covariance, if it has elements that are not finite, if a
+     * non-zero scale error is given and the coordinates of this point are missing or not finite, or if the covariance
+     * cannot be decomposed.
+     * @throws IllegalArgumentException if the confidence is not greater than 0 and up to 1 or is NaN, or if the scale
+     *                                  error is negative, NaN or infinite.
+     * @throws IllegalStateException    if the covariance is not 3 x 3.
+     */
+    public Accuracy3D getAccuracy(final double confidence, final double relativeScaleError) {
+        // without a covariance only the arguments are checked, which is done before checking the state of this point
+        CovarianceAccuracy.accuracy(null, confidence, relativeScaleError, null);
+        if (covariance != null
+                && (covariance.getRows() != COVARIANCE_SIZE || covariance.getColumns() != COVARIANCE_SIZE)) {
+            throw new IllegalStateException("covariance must be 3 x 3");
+        }
+        return CovarianceAccuracy.accuracy(covariance, confidence, relativeScaleError, point);
     }
 
     /**
