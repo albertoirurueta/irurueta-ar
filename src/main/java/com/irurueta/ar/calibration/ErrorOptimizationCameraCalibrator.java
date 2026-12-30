@@ -51,6 +51,11 @@ import java.util.List;
  * by the solver). The re-projection error reported by the calibrator is the mean distance, so in rare cases it can be
  * slightly higher after the fit. Use {@link #isFitConverged()} to know whether the fit converged.
  * <p>
+ * A converged fit may have no covariance. It is obtained from the system without damping at the solution, which is
+ * singular when the data does not determine all the parameters well enough. In that case the fit is continued
+ * without covariance from the parameters it reached, so it is still reported as converged, and {@link #getCovariance()}
+ * is null.
+ * <p>
  * Each marker only depends on the common parameters (intrinsic and distortion parameters) and on the pose of its own
  * view, so the fit eliminates the views with the Schur complement. The cost of each iteration grows linearly with the
  * number of views, and no matrix having the size of all the parameters is built. Each coordinate of a marker is fitted
@@ -64,7 +69,8 @@ import java.util.List;
  * estimated, scaled by the noise variance found in the residuals of the fitted markers. It is a square matrix whose
  * rows and columns correspond to the horizontal focal length, vertical focal length, horizontal principal point,
  * vertical principal point, skewness and distortion parameters. Rows and columns of parameters that are fixed are zero.
- * It is null when the last fit does not provide it (e.g. it does not converge) or its parameters are discarded. Without
+ * It is null when the last fit does not provide it (e.g. it does not converge or the system without damping is singular)
+ * or its parameters are discarded. Without
  * radial distortion estimation, it is the 5 x 5 covariance described at {@link CameraCalibrator#getCovariance()}.
  * <p>
  * This class is based on technique described at:
@@ -150,6 +156,14 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * parameters.
      */
     private static final double UNEVALUABLE_RESIDUAL = 1e6;
+
+    /**
+     * Minimum step used to estimate the derivatives of the function being fitted. The step is otherwise relative to the
+     * value of the parameter, so for a parameter that is almost zero (such as the initial distortion coefficients of a
+     * view set whose homographies absorb the distortion) it underflows and the derivative is exactly zero, which makes
+     * the first system of the fit singular.
+     */
+    private static final double MIN_DERIVATIVE_STEP = 1e-8;
 
     /**
      * Number of robust standard deviations of the re-projection error above which a marker is considered an
@@ -397,11 +411,17 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * robust estimators, the caller may calibrate again. A calibrator with a seed set always gives the same result for
      * the same data, so to try again, set another seed, or null, with {@link #setSeed(Long)} before calibrating.
      * <p>
-     * The fit converges much less often with harder data. With a QR pattern (4 markers per view, a QR code 0.4 m wide,
-     * 20 views, 0.5 px of noise) it converged in 67 of 100 calibrations, and the others stopped at a singular reduced
-     * system of the common parameters. With 20 to 29 random views of the circles pattern taken from very far and
-     * without noise, it converged in 11 of 100. The others stopped at a singular system (of one of the views or of the
-     * reduced system of the common parameters), except one calibration that failed before the fit.
+     * With harder data, it converged in 97 of 100 calibrations with a QR pattern (4 markers per view, a QR code 0.4 m
+     * wide, 20 views, 0.5 px of noise), and in 99 of 100 with 20 to 29 random views of the circles pattern taken from
+     * very far and without noise (the other calibration failed before the fit). In 62 of those 99 the system giving the
+     * covariance was singular, so {@link #getCovariance()} was null. Such scenes do not determine the focal length
+     * well: a converged fit does not imply an accurate one.
+     * <p>
+     * Previously, those two scenes converged in 66 and 11 of 100 calibrations, because of two limitations of the fit.
+     * The derivatives were estimated with a step relative to the value of each parameter only, so the derivatives of
+     * almost null parameters (such as the initial distortion coefficients when the homographies absorb the distortion)
+     * were exactly zero and the first system was singular. And a converged fit was reported as failed when only the
+     * system solved to obtain its covariance was singular.
      * <p>
      * The fit is not run, and this method returns false, when there are not more marker coordinates (2 per marker) than
      * parameters, e.g. with a QR pattern seen in only 2 views and the default settings.
@@ -730,6 +750,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * fails (e.g. there are not more samples than parameters), the reason is kept in {@link #getFitFailureMessage()}.
      * <p>
      * The covariance of the common parameters is kept when the fitter provides it and the fitted parameters are kept.
+     * It is not provided when the system without damping, solved to obtain it, is singular: the fit is then continued
+     * without covariance from the parameters it reached.
      *
      * @param evaluator                   evaluator of the function to be fitted.
      * @param x                           ideal markers, having one marker on each row.
@@ -765,7 +787,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         var converged = true;
         final var fitStart = System.nanoTime();
         try {
-            fitter.fit();
+            runFitter(fitter);
             fitTimeNanos += System.nanoTime() - fitStart;
         } catch (final FittingException e) {
             fitTimeNanos += System.nanoTime() - fitStart;
@@ -794,6 +816,31 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         }
 
         return converged;
+    }
+
+    /**
+     * Runs the fitter. The system without damping that the solver solves after converging, only to obtain the
+     * covariance, can be singular although the fit converged. Hence, when a fit computing the covariance stops for a
+     * reason other than the iteration limit, it is continued without covariance from the parameters it reached, which
+     * are the best ones found because the solver only accepts steps lowering the error. A fit that had converged then
+     * converges again in a few passes, so that it is not reported as failed.
+     *
+     * @param fitter fitter to be run.
+     * @throws FittingException                         if fitting fails.
+     * @throws com.irurueta.numerical.NotReadyException if the fitter is not ready.
+     */
+    private void runFitter(final BlockLevenbergMarquardtMultiDimensionFitter fitter)
+            throws FittingException, com.irurueta.numerical.NotReadyException {
+        try {
+            fitter.fit();
+        } catch (final FittingException e) {
+            // a fit stopped by the iteration limit does one pass more than that limit
+            if (!fitter.isCovarianceEnabled() || fitPasses > levenbergMarquardtMaxIters) {
+                throw e;
+            }
+            fitter.setCovarianceEnabled(false);
+            fitter.fit();
+        }
     }
 
     /**
@@ -994,7 +1041,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
                         public int getNumberOfVariables() {
                             return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;
                         }
-                    });
+                    }, JacobianEstimator.EPS, MIN_DERIVATIVE_STEP);
 
             // Function being fitted has as input data 2D points (having
             // horizontal and vertical inhomogeneous coordinates)
@@ -1185,6 +1232,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         fitter.setItmax(levenbergMarquardtMaxIters);
         // the covariance is scaled with the noise variance of the fitted markers instead
         fitter.setCovarianceAdjusted(false);
+        // otherwise the solver solves once more without damping after converging only to obtain it
+        fitter.setCovarianceEnabled(isCovarianceKept());
         // the solver compares chi square divided by (samples - parameters) with its tolerance. There are as many
         // samples as coordinates, instead of as markers, so that value is about that many times smaller for the same
         // data, and the tolerance is reduced accordingly to keep its meaning

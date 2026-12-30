@@ -33,9 +33,7 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
   fitted to all inlier markers and homographies instead of being those of a minimal subset, and
   `AlternatingCameraCalibrator` polishes its result when distortion is estimated. In a simulation of 10 views with 0.5 px
   of noise the standard deviation of the focal length went from 25 to 72 px to 1.25 to 1.9 px. On distant noiseless
-  circle views `ErrorOptimizationCameraCalibrator` converges less often (11 instead of 36 of 100, median focal length
-  error from 3.4% to 10.4%; the cause is inferred, not isolated, and tracked in
-  https://github.com/albertoirurueta/irurueta-ar/issues/94[#94])
+  circle views the median focal length error of `ErrorOptimizationCameraCalibrator` went from 3.4% to 10.4%
   (https://github.com/albertoirurueta/irurueta-ar/issues/89[#89]).
 * ✨ `SparseReconstructor` and `KnownBaselineSparseReconstructor` give every inlier point and every camera a
   xref:sfm/uncertainty.adoc[covariance], with or without bundle adjustment, with new settings
@@ -53,6 +51,13 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 * 💥 *Breaking:* when a scale is applied, camera covariances are no longer multiplied by the squared scale as a whole:
   only the centre block is, the blocks that relate it to the rest are multiplied by the scale, and rotation and intrinsic
   blocks do not change (https://github.com/albertoirurueta/irurueta-ar/issues/88[#88]).
+* 🐛 `ErrorOptimizationCameraCalibrator` converges much more often with harder data: in 99 instead of 11 of 100
+  simulations of distant noiseless circle views, and in 97 instead of 66 with a noisy QR pattern. The derivatives of
+  almost null distortion coefficients were exactly zero, and a converged fit whose covariance could not be computed was
+  reported as failed; such a fit now has a null covariance. The median focal length error of the distant views stays at
+  10.4%. Calibrations of this kind of data with many views take noticeably longer, because their fits now run. See
+  xref:calibration/camera-calibration.adoc#_non_convergence[Non-convergence]
+  (https://github.com/albertoirurueta/irurueta-ar/issues/94[#94]).
 * 🐛 `KruppaDualImageOfAbsoluteConicEstimator` with a known aspect ratio (the default) now returns the actual focal
   length. It returned a wrong one for about half of the scenes, and for most of them with focal lengths of hundreds of
   pixels or more. Results of the methods that use the dual image of the absolute conic differ from those of earlier

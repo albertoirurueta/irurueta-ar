@@ -56,6 +56,48 @@ class CameraCalibratorTest {
     private static final double FOCAL_LENGTH_TOLERANCE = 5.0;
 
     /**
+     * Checks that by default the homography of each view is the least squares fit of its markers.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void setHomographyFitted_whenDefault_keepsFittedHomographies() throws Exception {
+        final var simulation = new CalibrationSimulation(SEED, VIEWS, NOISE);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setEstimateRadialDistortion(false);
+        calibrator.setSeed(SEED);
+
+        calibrator.calibrate();
+
+        for (var i = 0; i < VIEWS; i++) {
+            assertSame(calibrator.getHomographyFits().get(i).getHomography(),
+                    simulation.samples.get(i).getHomography());
+        }
+    }
+
+    /**
+     * Checks that the homography of the robust estimator is kept when the fit of the homographies is disabled.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void setHomographyFitted_whenFalse_keepsRobustHomographies() throws Exception {
+        final var simulation = new CalibrationSimulation(SEED, VIEWS, NOISE);
+        final var calibrator = simulation.createCalibrator();
+        calibrator.setEstimateRadialDistortion(false);
+        calibrator.setSeed(SEED);
+        calibrator.setHomographyFitted(false);
+
+        calibrator.calibrate();
+
+        for (var i = 0; i < VIEWS; i++) {
+            assertNotNull(simulation.samples.get(i).getHomography());
+            assertNotSame(calibrator.getHomographyFits().get(i).getHomography(),
+                    simulation.samples.get(i).getHomography());
+        }
+    }
+
+    /**
      * Checks the error optimization calibrator created without data.
      */
     @Test

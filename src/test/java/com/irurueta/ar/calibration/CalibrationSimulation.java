@@ -18,6 +18,7 @@ package com.irurueta.ar.calibration;
 import com.irurueta.geometry.*;
 import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
+import com.irurueta.statistics.UniformRandomizer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -79,6 +80,47 @@ class CalibrationSimulation {
     private static final double IAC_ESTIMATOR_THRESHOLD = 1e-6;
 
     /**
+     * Minimum focal length of the camera of the distant scene.
+     */
+    private static final double MIN_DISTANT_FOCAL_LENGTH = 3.0;
+
+    /**
+     * Maximum focal length of the camera of the distant scene.
+     */
+    private static final double MAX_DISTANT_FOCAL_LENGTH = 10.0;
+
+    /**
+     * Maximum absolute value of the distortion coefficients drawn for the distant scene. The second one is squared
+     * afterwards, keeping its sign.
+     */
+    private static final double MAX_DISTANT_DISTORTION = 1e-3;
+
+    /**
+     * Minimum number of views of the distant scene.
+     */
+    private static final int MIN_DISTANT_VIEWS = 20;
+
+    /**
+     * Maximum number of views of the distant scene (exclusive).
+     */
+    private static final int MAX_DISTANT_VIEWS = 30;
+
+    /**
+     * Maximum rotation angle, in degrees, of each axis in the distant scene.
+     */
+    private static final double MAX_DISTANT_ANGLE_DEGREES = 10.0;
+
+    /**
+     * Minimum value of each coordinate of the camera centre in the distant scene.
+     */
+    private static final double MIN_DISTANT_CENTER = -50.0;
+
+    /**
+     * Maximum value of each coordinate of the camera centre in the distant scene.
+     */
+    private static final double MAX_DISTANT_CENTER = -10.0;
+
+    /**
      * Pattern observed by all the views.
      */
     final Pattern2D pattern;
@@ -87,6 +129,11 @@ class CalibrationSimulation {
      * Noisy samples, one per view.
      */
     final List<CameraCalibratorSample> samples = new ArrayList<>();
+
+    /**
+     * Horizontal (and vertical) focal length of the simulated camera, in pixels.
+     */
+    final double focalLength;
 
     /**
      * Intrinsic parameters of the calibrator right before fitting.
@@ -122,6 +169,7 @@ class CalibrationSimulation {
     CalibrationSimulation(final long seed, final int numViews, final double noiseStd, final Pattern2D pattern)
             throws Exception {
         this.pattern = pattern;
+        focalLength = FOCAL_LENGTH;
         final var random = new Random(seed);
         final var intrinsic = new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, FOCAL_LENGTH,
                 PRINCIPAL_POINT_X, PRINCIPAL_POINT_Y, 0.0);
@@ -168,6 +216,7 @@ class CalibrationSimulation {
     CalibrationSimulation(final long seed, final int numViews, final double noiseStd, final double aspectRatio,
                           final double k1, final double k2) throws Exception {
         pattern = Pattern2D.create(Pattern2DType.CIRCLES);
+        focalLength = FOCAL_LENGTH;
         final var poseRandom = new Random(ACCEPTANCE_POSE_SEED);
         final var noiseRandom = new Random(seed);
         final var intrinsic = new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, aspectRatio * FOCAL_LENGTH,
@@ -205,6 +254,57 @@ class CalibrationSimulation {
             }
             samples.add(new CameraCalibratorSample(noisy));
         }
+    }
+
+    /**
+     * Creates the empty simulation of a scene built by a factory method.
+     *
+     * @param pattern     pattern observed by all the views.
+     * @param focalLength focal length of the simulated camera.
+     */
+    private CalibrationSimulation(final Pattern2D pattern, final double focalLength) {
+        this.pattern = pattern;
+        this.focalLength = focalLength;
+    }
+
+    /**
+     * Creates the simulation of the circles pattern seen from very far without noise (issue #94): 20 to 29 views with
+     * rotations of up to 10 degrees, camera centres having each coordinate between -50 and -10, a focal length between
+     * 3 and 10, the principal point at the origin and a slight radial distortion.
+     *
+     * @param seed seed of the random generator, so that the simulation is reproducible.
+     * @return a simulation.
+     * @throws Exception if the simulation cannot be built.
+     */
+    static CalibrationSimulation distant(final long seed) throws Exception {
+        // the order in which values are drawn determines the scene of each seed
+        final var randomizer = new UniformRandomizer(new Random(seed));
+        final var focalLength = randomizer.nextDouble(MIN_DISTANT_FOCAL_LENGTH, MAX_DISTANT_FOCAL_LENGTH);
+        final var intrinsic = new PinholeCameraIntrinsicParameters(focalLength, focalLength, 0.0, 0.0, 0.0);
+        final var k1 = randomizer.nextDouble(-MAX_DISTANT_DISTORTION, MAX_DISTANT_DISTORTION);
+        var k2 = randomizer.nextDouble(-MAX_DISTANT_DISTORTION, MAX_DISTANT_DISTORTION);
+        k2 = Math.signum(k2) * k2 * k2;
+        final var distortion = new RadialDistortion(k1, k2);
+        distortion.setIntrinsic(intrinsic);
+
+        final var simulation = new CalibrationSimulation(Pattern2D.create(Pattern2DType.CIRCLES), focalLength);
+        final var points3D = new ArrayList<Point3D>();
+        for (final var marker : simulation.pattern.getIdealPoints()) {
+            points3D.add(new HomogeneousPoint3D(marker.getInhomX(), marker.getInhomY(), 0.0, 1.0));
+        }
+
+        final var numViews = randomizer.nextInt(MIN_DISTANT_VIEWS, MAX_DISTANT_VIEWS);
+        for (var v = 0; v < numViews; v++) {
+            final var rotation = new MatrixRotation3D(randomDistantAngle(randomizer), randomDistantAngle(randomizer),
+                    randomDistantAngle(randomizer));
+            final var center = new double[Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH];
+            randomizer.fill(center, MIN_DISTANT_CENTER, MAX_DISTANT_CENTER);
+            final var camera = new PinholeCamera(intrinsic, rotation, new InhomogeneousPoint3D(center));
+            camera.normalize();
+
+            simulation.samples.add(new CameraCalibratorSample(distortion.distort(camera.project(points3D))));
+        }
+        return simulation;
     }
 
     /**
@@ -246,6 +346,34 @@ class CalibrationSimulation {
         calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
         calibrator.setIACEstimatorThreshold(IAC_ESTIMATOR_THRESHOLD);
         return calibrator;
+    }
+
+    /**
+     * Creates a calibrator for the distant scene, with the default constraints.
+     *
+     * @param seed seed of the robust estimators.
+     * @return configured calibrator.
+     * @throws Exception if the calibrator cannot be configured.
+     */
+    ErrorOptimizationCameraCalibrator createDistantCalibrator(final long seed) throws Exception {
+        final var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
+        calibrator.setEstimateRadialDistortion(true);
+        calibrator.setHomographyMethod(RobustEstimatorMethod.LMEDS);
+        calibrator.setImageOfAbsoluteConicMethod(RobustEstimatorMethod.PROSAC);
+        calibrator.setDistortionMethod(RobustEstimatorMethod.PROSAC);
+        calibrator.setIACEstimatorThreshold(IAC_ESTIMATOR_THRESHOLD);
+        calibrator.setSeed(seed);
+        return calibrator;
+    }
+
+    /**
+     * Picks a rotation angle of the distant scene.
+     *
+     * @param randomizer random generator of the scene.
+     * @return angle in radians.
+     */
+    private static double randomDistantAngle(final UniformRandomizer randomizer) {
+        return Math.toRadians(randomizer.nextDouble(-MAX_DISTANT_ANGLE_DEGREES, MAX_DISTANT_ANGLE_DEGREES));
     }
 
     /**
