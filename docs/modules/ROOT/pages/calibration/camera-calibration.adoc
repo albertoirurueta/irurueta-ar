@@ -335,7 +335,7 @@ With harder data:
 
 |QR pattern (4 markers per view, a QR code 0.4 m wide), 20 views, 0.5 px of noise |97 of 100 |0
 |Circles pattern seen from very far, without noise (random cameras like the ones of the unit tests), 20 to 29 views
-|99 of 100 |62
+|99 of 100 |61
 |===
 
 The distant calibration that did not converge failed before the fit. A converged fit does not imply an accurate one: the
@@ -367,10 +367,10 @@ homographies and refinement of the image of the absolute conic), before and afte
 |Configuration |Converged, before |Converged, after |Failed before the fit |Converged without covariance, after
 |Median focal error, before |Median focal error, after
 
-|Both fits (the calibrator) |11 |99 |1 |62 |10.45% |10.44%
-|Homography fit disabled |53 |97 |3 |34 |23.37% |23.24%
+|Both fits (the calibrator) |11 |99 |1 |61 |10.45% |10.44%
+|Homography fit disabled |53 |97 |3 |33 |23.37% |23.24%
 |Conic refinement disabled |3 |99 |1 |67 |0.66% |0.69%
-|Both disabled |36 |97 |3 |50 |3.44% |3.44%
+|Both disabled |36 |97 |3 |51 |3.44% |3.48%
 |===
 
 NOTE: The focal length error of the distant views remains. It comes from the refinement of the image of the absolute

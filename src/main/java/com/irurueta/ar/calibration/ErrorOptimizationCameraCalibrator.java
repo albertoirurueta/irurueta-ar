@@ -413,7 +413,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * <p>
      * With harder data, it converged in 97 of 100 calibrations with a QR pattern (4 markers per view, a QR code 0.4 m
      * wide, 20 views, 0.5 px of noise), and in 99 of 100 with 20 to 29 random views of the circles pattern taken from
-     * very far and without noise (the other calibration failed before the fit). In 62 of those 99 the system giving the
+     * very far and without noise (the other calibration failed before the fit). In 61 of those 99 the system giving the
      * covariance was singular, so {@link #getCovariance()} was null. Such scenes do not determine the focal length
      * well: a converged fit does not imply an accurate one.
      * <p>

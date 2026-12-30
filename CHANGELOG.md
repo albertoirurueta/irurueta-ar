@@ -224,7 +224,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   only, so those of almost null parameters were exactly zero and the first system of the fit was singular; a minimum
   step is now used. And a converged fit was reported as failed when only the system solved to obtain its covariance was
   singular; the fit is now continued without covariance, so `isFitConverged()` is true and `getCovariance()` is null. In
-  100 simulations of each kind, convergence went from 11 to 99 on distant noiseless circle views (62 of them without
+  100 simulations of each kind, convergence went from 11 to 99 on distant noiseless circle views (61 of them without
   covariance) and from 66 to 97 with a noisy QR pattern. The median focal length error of the distant views stays at
   10.4%: it comes from the refinement of the image of the absolute conic, not from the fit. Fits that used to stop at
   their first system now run, so calibrations of this kind of data with many views take noticeably longer.
