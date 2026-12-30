@@ -25,6 +25,7 @@ import java.util.BitSet;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
@@ -449,6 +450,25 @@ class MatchedSamplesTest {
 
         assertSame(array, samples.getSamples());
         assertEquals(NEW_QUALITY_SCORE, samples.getQualityScore(), 0.0);
+    }
+
+    /**
+     * Checks that the state is kept when a nested object of the other instance cannot be copied.
+     */
+    @Test
+    void copyFrom_whenNestedCopyFails_keepsState() {
+        final var samples = filledSamples();
+        final var array = samples.getSamples();
+        final var point = samples.getReconstructedPoint();
+        final var other = filledSamples();
+        final var colorData = mock(PointColorData.class);
+        when(colorData.copy()).thenThrow(IllegalArgumentException.class);
+        other.getReconstructedPoint().setColorData(colorData);
+
+        assertThrows(IllegalArgumentException.class, () -> samples.copyFrom(other));
+
+        assertSame(array, samples.getSamples());
+        assertSame(point, samples.getReconstructedPoint());
     }
 
     /**

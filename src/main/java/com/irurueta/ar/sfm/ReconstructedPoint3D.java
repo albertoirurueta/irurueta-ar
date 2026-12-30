@@ -324,11 +324,16 @@ public class ReconstructedPoint3D implements Serializable, Copyable<Reconstructe
             return;
         }
 
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+        final var pointCopy = other.point == null ? null : other.point.copy();
+        final var covarianceCopy = other.covariance == null ? null : new Matrix(other.covariance);
+        final var colorDataCopy = other.colorData == null ? null : other.colorData.copy();
+
         id = other.id;
-        point = other.point == null ? null : other.point.copy();
+        point = pointCopy;
         inlier = other.inlier;
         qualityScore = other.qualityScore;
-        covariance = other.covariance == null ? null : new Matrix(other.covariance);
-        colorData = other.colorData == null ? null : other.colorData.copy();
+        covariance = covarianceCopy;
+        colorData = colorDataCopy;
     }
 }

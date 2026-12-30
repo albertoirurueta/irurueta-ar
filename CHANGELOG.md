@@ -120,11 +120,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Breaking:** a literal `null` passed to a constructor of `CameraCalibratorSample`, `FundamentalMatrix` or
   `EssentialMatrix`, which now also have a copy constructor, is ambiguous and needs a cast, for example
   `new FundamentalMatrix((Matrix) null)` (#81).
-- Serialized objects of earlier versions can no longer be read for `FundamentalMatrix`, `EssentialMatrix`,
-  `QRPattern2D`, `CirclesPattern2D`, `Sample2D`, `MatchedSamples`, `EstimatedFundamentalMatrix`,
-  `BundleAdjusterConfiguration`, `TemporaryFileReconstructionStorageConfiguration` and the configurations of the sparse
-  re-constructors, nor for objects containing them, because their default `serialVersionUID` has changed. The same
-  happens to a subclass of `PointColorData` that does not declare a `serialVersionUID` once it adds `copy()` (#81).
+- A subclass of `PointColorData` that does not declare a `serialVersionUID` can no longer read objects serialized
+  before it added `copy()`. The classes of this library keep the `serialVersionUID` they had, so objects serialized by
+  earlier versions can still be read (#81).
 - Both camera calibrators now also estimate the pose of each view (`CameraCalibratorSample.getCamera()`,
   `getRotation()` and `getCameraCenter()`) when radial distortion estimation is disabled (#51).
 - `AlternatingCameraCalibrator`: when distortion is estimated and the polishing does not converge or is not run, the

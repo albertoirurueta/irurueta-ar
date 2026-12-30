@@ -22,6 +22,7 @@ import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.estimators.ProjectiveTransformation2DRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -169,6 +170,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * This is only used when planar scenes are allowed.
      */
     public static final boolean DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_RESIDUALS = true;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -1209051401230342323L;
 
     /**
      * Method to use for non-robust fundamental matrix estimation.

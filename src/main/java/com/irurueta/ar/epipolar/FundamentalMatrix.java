@@ -32,6 +32,7 @@ import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Transformation2D;
 import com.irurueta.geometry.estimators.NotReadyException;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -59,6 +60,12 @@ public class FundamentalMatrix implements Serializable, Copyable<FundamentalMatr
      * Rank of fundamental matrix.
      */
     public static final int FUNDAMENTAL_MATRIX_RANK = 2;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -8122485870924516759L;
 
     /**
      * Column of a camera matrix containing its translation.
@@ -618,10 +625,15 @@ public class FundamentalMatrix implements Serializable, Copyable<FundamentalMatr
             return;
         }
 
-        internalMatrix = other.internalMatrix != null ? new Matrix(other.internalMatrix) : null;
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+        final var internalMatrixCopy = other.internalMatrix != null ? new Matrix(other.internalMatrix) : null;
+        final var leftEpipoleCopy = other.leftEpipole != null ? other.leftEpipole.copy() : null;
+        final var rightEpipoleCopy = other.rightEpipole != null ? other.rightEpipole.copy() : null;
+
+        internalMatrix = internalMatrixCopy;
         normalized = other.normalized;
-        leftEpipole = other.leftEpipole != null ? other.leftEpipole.copy() : null;
-        rightEpipole = other.rightEpipole != null ? other.rightEpipole.copy() : null;
+        leftEpipole = leftEpipoleCopy;
+        rightEpipole = rightEpipoleCopy;
     }
 
     /**

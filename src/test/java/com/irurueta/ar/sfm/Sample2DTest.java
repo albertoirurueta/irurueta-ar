@@ -29,6 +29,7 @@ import java.io.IOException;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
@@ -362,6 +363,23 @@ class Sample2DTest {
 
         assertThrows(IllegalArgumentException.class, () -> s.copyFrom(other));
         assertSameState(filledSample(), s);
+    }
+
+    /**
+     * Checks that the state is kept when a nested object of the other sample cannot be copied.
+     */
+    @Test
+    void copyFrom_whenNestedCopyFails_keepsState() {
+        final var s = filledSample();
+        final var point = s.getPoint();
+        final var other = new Sample2D();
+        final var colorData = mock(PointColorData.class);
+        when(colorData.copy()).thenThrow(IllegalArgumentException.class);
+        other.setColorData(colorData);
+
+        assertThrows(IllegalArgumentException.class, () -> s.copyFrom(other));
+        assertSameState(filledSample(), s);
+        assertSame(point, s.getPoint());
     }
 
     /**

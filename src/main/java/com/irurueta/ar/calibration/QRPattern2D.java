@@ -18,6 +18,7 @@ package com.irurueta.ar.calibration;
 import com.irurueta.geometry.InhomogeneousPoint2D;
 import com.irurueta.geometry.Point2D;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,6 +79,12 @@ public class QRPattern2D extends Pattern2D implements Serializable {
      */
     // 1.1 cm
     public static final double DEFAULT_QR_CODE_HEIGHT = 1.1e-2;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -3255882544702135263L;
 
     /**
      * QR code width expressed in meters.

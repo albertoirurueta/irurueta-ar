@@ -17,6 +17,7 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.geometry.Copyable;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.BitSet;
 
@@ -39,6 +40,12 @@ public class MatchedSamples implements Serializable, Copyable<MatchedSamples> {
      * Default quality score value.
      */
     public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 5357347608804301156L;
 
     /**
      * 2D matched samples on different views.
@@ -261,6 +268,7 @@ public class MatchedSamples implements Serializable, Copyable<MatchedSamples> {
             return;
         }
 
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
         final var copier = new SampleCopier();
         Sample2D[] samplesCopy = null;
         if (other.samples != null) {
@@ -271,9 +279,11 @@ public class MatchedSamples implements Serializable, Copyable<MatchedSamples> {
             }
         }
 
+        final var reconstructedPointCopy = copier.copy(other.reconstructedPoint);
+
         samples = samplesCopy;
         viewIds = other.viewIds == null ? null : other.viewIds.clone();
-        reconstructedPoint = copier.copy(other.reconstructedPoint);
+        reconstructedPoint = reconstructedPointCopy;
         qualityScore = other.qualityScore;
         inliers = other.inliers == null ? null : (BitSet) other.inliers.clone();
     }

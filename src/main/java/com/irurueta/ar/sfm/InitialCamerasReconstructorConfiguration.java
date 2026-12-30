@@ -18,6 +18,8 @@ package com.irurueta.ar.sfm;
 import com.irurueta.ar.epipolar.CorrectorType;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 
+import java.io.Serial;
+
 /**
  * Base class containing the configuration shared by sparse re-constructors that estimate initial cameras:
  * initial cameras estimation and initial intrinsic parameters.
@@ -64,6 +66,12 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * methods.
      */
     public static final boolean DEFAULT_INITIAL_CAMERAS_MARK_VALID_TRIANGULATED_POINTS = true;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 3094308435936388864L;
 
     /**
      * Method to use for initial cameras' estimation.
@@ -129,7 +137,8 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      */
     protected InitialCamerasReconstructorConfiguration(final T other) {
         super(other);
-        copyState(other);
+        final InitialCamerasReconstructorConfiguration<T> source = other;
+        copyState(other, copyOf(source.initialIntrinsic1), copyOf(source.initialIntrinsic2));
     }
 
     /**
@@ -339,8 +348,24 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      */
     @Override
     public void copyFrom(final T other) {
+        // nested copies are built before the state of the parent class changes, so that a failure leaves this
+        // instance unmodified
+        final InitialCamerasReconstructorConfiguration<T> source = other;
+        final var intrinsic1Copy = copyOf(source.initialIntrinsic1);
+        final var intrinsic2Copy = copyOf(source.initialIntrinsic2);
+
         super.copyFrom(other);
-        copyState(other);
+        copyState(other, intrinsic1Copy, intrinsic2Copy);
+    }
+
+    /**
+     * Copies intrinsic parameters.
+     *
+     * @param value value to copy, which can be null.
+     * @return a new instance with the same values, or null if there is none.
+     */
+    private static PinholeCameraIntrinsicParameters copyOf(final PinholeCameraIntrinsicParameters value) {
+        return value != null ? value.copy() : null;
     }
 
     /**
@@ -348,8 +373,11 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * by the parent class.
      *
      * @param other configuration to copy from.
+     * @param intrinsic1Copy copy of the intrinsic parameters of the first camera of the other configuration.
+     * @param intrinsic2Copy copy of the intrinsic parameters of the second camera of the other configuration.
      */
-    private void copyState(final T other) {
+    private void copyState(final T other, final PinholeCameraIntrinsicParameters intrinsic1Copy,
+                           final PinholeCameraIntrinsicParameters intrinsic2Copy) {
         if (other == this) {
             return;
         }
@@ -362,7 +390,7 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
         principalPointY = source.principalPointY;
         initialCamerasCorrectorType = source.initialCamerasCorrectorType;
         initialCamerasMarkValidTriangulatedPoints = source.initialCamerasMarkValidTriangulatedPoints;
-        initialIntrinsic1 = source.initialIntrinsic1 != null ? source.initialIntrinsic1.copy() : null;
-        initialIntrinsic2 = source.initialIntrinsic2 != null ? source.initialIntrinsic2.copy() : null;
+        initialIntrinsic1 = intrinsic1Copy;
+        initialIntrinsic2 = intrinsic2Copy;
     }
 }

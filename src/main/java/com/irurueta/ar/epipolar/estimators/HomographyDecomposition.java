@@ -191,7 +191,10 @@ public class HomographyDecomposition implements Copyable<HomographyDecomposition
             return;
         }
 
-        transformation = other.transformation != null ? other.transformation.copy() : null;
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+        final var transformationCopy = other.transformation != null ? other.transformation.copy() : null;
+
+        transformation = transformationCopy;
         planeNormal = other.planeNormal != null ? other.planeNormal.clone() : null;
         planeDistance = other.planeDistance;
     }

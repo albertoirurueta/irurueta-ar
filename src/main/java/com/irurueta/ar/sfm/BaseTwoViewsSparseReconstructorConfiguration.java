@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.sfm;
 
+import java.io.Serial;
+
 /**
  * Base class containing configuration for a two view sparse re-constructor.
  *
@@ -23,6 +25,12 @@ package com.irurueta.ar.sfm;
 public abstract class BaseTwoViewsSparseReconstructorConfiguration<
         T extends BaseTwoViewsSparseReconstructorConfiguration<T>>
         extends InitialCamerasReconstructorConfiguration<T> {
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 4223584169451773064L;
 
     /**
      * Constructor.

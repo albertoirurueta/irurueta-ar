@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.sfm;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -22,6 +23,12 @@ import java.io.Serializable;
  */
 public class TwoViewsSparseReconstructorConfiguration extends
         BaseTwoViewsSparseReconstructorConfiguration<TwoViewsSparseReconstructorConfiguration> implements Serializable {
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -7238888637903895320L;
 
     /**
      * Constructor.

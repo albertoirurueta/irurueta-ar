@@ -22,6 +22,8 @@ import com.irurueta.geometry.estimators.PROSACEPnPPointCorrespondencePinholeCame
 import com.irurueta.geometry.estimators.PinholeCameraRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
+import java.io.Serial;
+
 /**
  * Base class containing configuration for a sparse re-constructor supporting multiple views.
  *
@@ -273,6 +275,12 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * Default value indicating that no final bundle adjustment is run once there are no more views.
      */
     public static final boolean DEFAULT_FINAL_ADJUSTMENT_ENABLED = false;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -6342708750518706796L;
 
     /**
      * Minimum number of views of a local bundle adjustment.
@@ -545,7 +553,9 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      */
     protected BaseSparseReconstructorConfiguration(final T other) {
         super(other);
-        copyState(other);
+        final BaseSparseReconstructorConfiguration<T> source = other;
+        copyState(other, copyOf(source.additionalCamerasIntrinsics),
+                copyOf(source.additionalCamerasSuggestedPrincipalPointValue));
     }
 
     /**
@@ -1608,8 +1618,34 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      */
     @Override
     public void copyFrom(final T other) {
+        // nested copies are built before the state of the parent classes changes, so that a failure leaves this
+        // instance unmodified
+        final BaseSparseReconstructorConfiguration<T> source = other;
+        final var intrinsicsCopy = copyOf(source.additionalCamerasIntrinsics);
+        final var principalPointCopy = copyOf(source.additionalCamerasSuggestedPrincipalPointValue);
+
         super.copyFrom(other);
-        copyState(other);
+        copyState(other, intrinsicsCopy, principalPointCopy);
+    }
+
+    /**
+     * Copies intrinsic parameters.
+     *
+     * @param value value to copy, which can be null.
+     * @return a new instance with the same values, or null if there is none.
+     */
+    private static PinholeCameraIntrinsicParameters copyOf(final PinholeCameraIntrinsicParameters value) {
+        return value != null ? value.copy() : null;
+    }
+
+    /**
+     * Copies a point.
+     *
+     * @param value value to copy, which can be null.
+     * @return a new instance with the same values, or null if there is none.
+     */
+    private static InhomogeneousPoint2D copyOf(final InhomogeneousPoint2D value) {
+        return value != null ? value.copy() : null;
     }
 
     /**
@@ -1617,8 +1653,11 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * by the parent class.
      *
      * @param other configuration to copy from.
+     * @param intrinsicsCopy     copy of the intrinsic parameters of additional cameras of the other configuration.
+     * @param principalPointCopy copy of the suggested principal point of the other configuration.
      */
-    private void copyState(final T other) {
+    private void copyState(final T other, final PinholeCameraIntrinsicParameters intrinsicsCopy,
+                           final InhomogeneousPoint2D principalPointCopy) {
         if (other == this) {
             return;
         }
@@ -1627,8 +1666,7 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
         final BaseSparseReconstructorConfiguration<T> source = other;
         useDAQForAdditionalCamerasIntrinsics = source.useDAQForAdditionalCamerasIntrinsics;
         useDIACForAdditionalCamerasIntrinsics = source.useDIACForAdditionalCamerasIntrinsics;
-        additionalCamerasIntrinsics = source.additionalCamerasIntrinsics != null
-                ? source.additionalCamerasIntrinsics.copy() : null;
+        additionalCamerasIntrinsics = intrinsicsCopy;
         additionalCamerasSkewness = source.additionalCamerasSkewness;
         additionalCamerasHorizontalPrincipalPoint = source.additionalCamerasHorizontalPrincipalPoint;
         additionalCamerasVerticalPrincipalPoint = source.additionalCamerasVerticalPrincipalPoint;
@@ -1661,8 +1699,7 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
         additionalCamerasSuggestAspectRatioEnabled = source.additionalCamerasSuggestAspectRatioEnabled;
         additionalCamerasSuggestedAspectRatioValue = source.additionalCamerasSuggestedAspectRatioValue;
         additionalCamerasSuggestPrincipalPointEnabled = source.additionalCamerasSuggestPrincipalPointEnabled;
-        additionalCamerasSuggestedPrincipalPointValue = source.additionalCamerasSuggestedPrincipalPointValue != null
-                ? source.additionalCamerasSuggestedPrincipalPointValue.copy() : null;
+        additionalCamerasSuggestedPrincipalPointValue = principalPointCopy;
         useHomogeneousPointTriangulator = source.useHomogeneousPointTriangulator;
         robustPointTriangulatorMethod = source.robustPointTriangulatorMethod;
         pointTriangulatorConfidence = source.pointTriangulatorConfidence;

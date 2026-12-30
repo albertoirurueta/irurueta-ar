@@ -21,6 +21,7 @@ import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.algebra.Utils;
 import com.irurueta.geometry.*;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -40,6 +41,12 @@ public class EssentialMatrix extends FundamentalMatrix implements Serializable {
      * equal.
      */
     public static final double DEFAULT_SINGULAR_VALUES_THRESHOLD = 1e-8;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 8303328603694701845L;
 
     /**
      * First possible rotation obtained from the essential matrix.
@@ -792,8 +799,28 @@ public class EssentialMatrix extends FundamentalMatrix implements Serializable {
      */
     @Override
     public void copyFrom(final FundamentalMatrix other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        // every nested copy is built before the state of the parent class changes, so that a failure leaves this
+        // instance unmodified
+        final var source = (EssentialMatrix) other;
+        final var rotation1Copy = source.rotation1 != null ? source.rotation1.copy() : null;
+        final var rotation2Copy = source.rotation2 != null ? source.rotation2.copy() : null;
+        final var translation1Copy = source.translation1 != null ? source.translation1.copy() : null;
+        final var translation2Copy = source.translation2 != null ? source.translation2.copy() : null;
+
         super.copyFrom(other);
-        copyEssentialState((EssentialMatrix) other);
+
+        rotation1 = rotation1Copy;
+        rotation2 = rotation2Copy;
+        translation1 = translation1Copy;
+        translation2 = translation2Copy;
+        possibleRotationsAndTranslationsAvailable = source.possibleRotationsAndTranslationsAvailable;
     }
 
     /**
@@ -803,10 +830,6 @@ public class EssentialMatrix extends FundamentalMatrix implements Serializable {
      * @throws NullPointerException if provided instance is null.
      */
     private void copyEssentialState(final EssentialMatrix other) {
-        if (other == this) {
-            return;
-        }
-
         rotation1 = other.rotation1 != null ? other.rotation1.copy() : null;
         rotation2 = other.rotation2 != null ? other.rotation2.copy() : null;
         translation1 = other.translation1 != null ? other.translation1.copy() : null;

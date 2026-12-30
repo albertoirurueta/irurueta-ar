@@ -16,6 +16,7 @@
 package com.irurueta.ar.sfm;
 
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -23,6 +24,12 @@ import java.io.Serializable;
  */
 public class SparseReconstructorConfiguration extends
         BaseSparseReconstructorConfiguration<SparseReconstructorConfiguration> implements Serializable {
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -4011713423029593887L;
 
     /**
      * Constructor.

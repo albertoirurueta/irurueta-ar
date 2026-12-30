@@ -19,6 +19,7 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.Point2D;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -34,6 +35,12 @@ public class Sample2D implements Serializable, Copyable<Sample2D> {
      * Default quality score value.
      */
     public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 2404714206163262870L;
 
     /**
      * ID to identify this instance. This is useful in case that this data is
@@ -368,13 +375,19 @@ public class Sample2D implements Serializable, Copyable<Sample2D> {
             return;
         }
 
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+        final var pointCopy = other.point == null ? null : other.point.copy();
+        final var reconstructedPointCopy = other.reconstructedPoint == null ? null : other.reconstructedPoint.copy();
+        final var covarianceCopy = other.covariance == null ? null : new Matrix(other.covariance);
+        final var colorDataCopy = other.colorData == null ? null : other.colorData.copy();
+
         id = other.id;
         viewId = other.viewId;
-        point = other.point == null ? null : other.point.copy();
-        reconstructedPoint = other.reconstructedPoint == null ? null : other.reconstructedPoint.copy();
+        point = pointCopy;
+        reconstructedPoint = reconstructedPointCopy;
         qualityScore = other.qualityScore;
-        covariance = other.covariance == null ? null : new Matrix(other.covariance);
-        colorData = other.colorData == null ? null : other.colorData.copy();
+        covariance = covarianceCopy;
+        colorData = colorDataCopy;
         pointId = other.pointId;
         inlier = other.inlier;
     }

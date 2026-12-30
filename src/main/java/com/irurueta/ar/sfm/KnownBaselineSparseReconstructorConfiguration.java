@@ -16,6 +16,7 @@
 
 package com.irurueta.ar.sfm;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -37,6 +38,12 @@ public class KnownBaselineSparseReconstructorConfiguration extends
      * the baseline is taken as exact.
      */
     public static final double DEFAULT_BASELINE_STANDARD_DEVIATION = 0.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 727660525442103053L;
 
     /**
      * Camera baseline (expressed in a unit of distance such as meters).

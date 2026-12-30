@@ -19,6 +19,7 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.geometry.Copyable;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -40,6 +41,12 @@ public class EstimatedFundamentalMatrix implements Serializable, Copyable<Estima
      * Default quality score value.
      */
     public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 3638803471151720071L;
 
     /**
      * ID to identify this instance. This is useful in case that this data is
@@ -349,15 +356,22 @@ public class EstimatedFundamentalMatrix implements Serializable, Copyable<Estima
             return;
         }
 
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
         final var copier = new SampleCopier();
+        final var fundamentalMatrixCopy = other.fundamentalMatrix == null ? null : other.fundamentalMatrix.copy();
+        final var covarianceCopy = other.covariance == null ? null : new Matrix(other.covariance);
+        final var inliersCopy = other.inliers == null ? null : (BitSet) other.inliers.clone();
+        final var leftSamplesCopy = copySamples(other.leftSamples, copier);
+        final var rightSamplesCopy = copySamples(other.rightSamples, copier);
+
         id = other.id;
-        fundamentalMatrix = other.fundamentalMatrix == null ? null : other.fundamentalMatrix.copy();
+        fundamentalMatrix = fundamentalMatrixCopy;
         qualityScore = other.qualityScore;
-        covariance = other.covariance == null ? null : new Matrix(other.covariance);
+        covariance = covarianceCopy;
         viewId1 = other.viewId1;
         viewId2 = other.viewId2;
-        inliers = other.inliers == null ? null : (BitSet) other.inliers.clone();
-        leftSamples = copySamples(other.leftSamples, copier);
-        rightSamples = copySamples(other.rightSamples, copier);
+        inliers = inliersCopy;
+        leftSamples = leftSamplesCopy;
+        rightSamples = rightSamplesCopy;
     }
 }

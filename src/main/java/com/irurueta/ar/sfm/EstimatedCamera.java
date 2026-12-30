@@ -388,10 +388,14 @@ public class EstimatedCamera implements Serializable, Copyable<EstimatedCamera> 
             return;
         }
 
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+        final var cameraCopy = other.camera == null ? null : other.camera.copy();
+        final var covarianceCopy = other.covariance == null ? null : new Matrix(other.covariance);
+
         id = other.id;
         viewId = other.viewId;
-        camera = other.camera == null ? null : other.camera.copy();
+        camera = cameraCopy;
         qualityScore = other.qualityScore;
-        covariance = other.covariance == null ? null : new Matrix(other.covariance);
+        covariance = covarianceCopy;
     }
 }

@@ -18,6 +18,7 @@ package com.irurueta.ar.sfm;
 import com.irurueta.geometry.Copyable;
 
 import java.io.File;
+import java.io.Serial;
 import java.io.Serializable;
 import java.nio.file.Path;
 
@@ -59,6 +60,12 @@ public final class TemporaryFileReconstructionStorageConfiguration
      * Default value of the maximum number of samples kept in memory when they are kept in temporary files.
      */
     public static final int DEFAULT_MAX_SAMPLES_IN_MEMORY = 10_000;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -5368886576651245786L;
 
     /**
      * Whether cameras are kept in temporary files.

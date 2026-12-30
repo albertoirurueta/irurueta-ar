@@ -39,6 +39,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
@@ -641,6 +642,31 @@ class EstimatedFundamentalMatrixTest {
 
         assertSame(samples, efm.getLeftSamples());
         assertEquals(FILLED_ID, efm.getId());
+    }
+
+    /**
+     * Checks that the state is kept when a nested object of the other instance cannot be copied.
+     *
+     * @throws Exception never.
+     */
+    @Test
+    void copyFrom_whenNestedCopyFails_keepsState() throws Exception {
+        final var efm = filledInstance();
+        final var fundamentalMatrix = efm.getFundamentalMatrix();
+        final var samples = efm.getLeftSamples();
+        final var other = filledInstance();
+        other.setId(null);
+        final var colorData = mock(PointColorData.class);
+        when(colorData.copy()).thenThrow(IllegalArgumentException.class);
+        final var sample = new Sample2D();
+        sample.setColorData(colorData);
+        other.setRightSamples(List.of(sample));
+
+        assertThrows(IllegalArgumentException.class, () -> efm.copyFrom(other));
+
+        assertEquals(FILLED_ID, efm.getId());
+        assertSame(fundamentalMatrix, efm.getFundamentalMatrix());
+        assertSame(samples, efm.getLeftSamples());
     }
 
     /**

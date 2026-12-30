@@ -18,6 +18,7 @@ package com.irurueta.ar.sfm;
 import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.List;
 import java.util.Objects;
@@ -73,6 +74,12 @@ public final class BundleAdjusterConfiguration implements Serializable, Copyable
      * Default value of whether covariances of cameras and points are computed and kept.
      */
     public static final boolean DEFAULT_COVARIANCES_KEPT = false;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 6332780052689405287L;
 
     /**
      * Maximum number of iterations of an adjustment.
@@ -531,12 +538,15 @@ public final class BundleAdjusterConfiguration implements Serializable, Copyable
         if (other == this) {
             return;
         }
+        // the nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+        final var initialIntrinsicsCopy = other.initialIntrinsics != null ? other.initialIntrinsics.copy() : null;
+
         maxIterations = other.maxIterations;
         convergenceTolerance = other.convergenceTolerance;
         qualityScoresUsed = other.qualityScoresUsed;
         intrinsicsMode = other.intrinsicsMode;
         skewnessRefined = other.skewnessRefined;
-        initialIntrinsics = other.initialIntrinsics != null ? other.initialIntrinsics.copy() : null;
+        initialIntrinsics = initialIntrinsicsCopy;
         outliersIgnored = other.outliersIgnored;
         outlierFactor = other.outlierFactor;
         maxOutlierRepetitions = other.maxOutlierRepetitions;

@@ -17,6 +17,8 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.ar.epipolar.CorrectorType;
 
+import java.io.Serial;
+
 /**
  * Base class containing configuration for a paired view based sparse re-constructor.
  *
@@ -73,6 +75,12 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
      * either DAQ (Dual Absolute Quadric) or DIAC (Dual Image of Absolute Conic) methods.
      */
     public static final boolean DEFAULT_KNOWN_INTRINSIC_PARAMETERS = false;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 2900651770384625856L;
 
     /**
      * Method to use for paired cameras' estimation.

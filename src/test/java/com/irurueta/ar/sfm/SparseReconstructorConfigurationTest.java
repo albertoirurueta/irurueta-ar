@@ -29,6 +29,7 @@ import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /** Tests for {@link SparseReconstructorConfiguration}. */
@@ -2473,6 +2474,28 @@ class SparseReconstructorConfigurationTest {
         assertThrows(IllegalArgumentException.class, () -> cfg.copyFrom(other));
         final var expected = createWithNonDefaultValues();
         ReconstructorConfigurationCopyHelper.assertSameState(expected, cfg);
+    }
+
+    /**
+     * Checks that no field of any class of the hierarchy changes when a nested object of the other configuration cannot
+     * be copied.
+     *
+     * @throws IllegalAccessException never.
+     */
+    @Test
+    void copyFrom_whenNestedCopyFails_keepsState() throws IllegalAccessException {
+        final var configuration = createWithNonDefaultValues();
+        final var expected = createWithNonDefaultValues();
+        final var intrinsics = configuration.getInitialIntrinsic1();
+        final var other = new SparseReconstructorConfiguration();
+        final var principalPoint = mock(InhomogeneousPoint2D.class);
+        when(principalPoint.copy()).thenThrow(IllegalArgumentException.class);
+        other.setAdditionalCamerasSuggestedPrincipalPointValue(principalPoint);
+
+        assertThrows(IllegalArgumentException.class, () -> configuration.copyFrom(other));
+
+        ReconstructorConfigurationCopyHelper.assertSameState(expected, configuration);
+        assertSame(intrinsics, configuration.getInitialIntrinsic1());
     }
 
     /**

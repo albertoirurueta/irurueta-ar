@@ -18,6 +18,7 @@ package com.irurueta.ar.calibration;
 import com.irurueta.geometry.InhomogeneousPoint2D;
 import com.irurueta.geometry.Point2D;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,6 +58,12 @@ public class CirclesPattern2D extends Pattern2D implements Serializable {
      * Minimum number of rows.
      */
     public static final int MIN_ROWS = 2;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 2486333907476867166L;
 
 
     /**

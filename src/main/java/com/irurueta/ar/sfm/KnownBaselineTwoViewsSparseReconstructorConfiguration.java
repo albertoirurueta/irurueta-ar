@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.sfm;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -32,6 +33,12 @@ public class KnownBaselineTwoViewsSparseReconstructorConfiguration extends
      * provided.
      */
     public static final double DEFAULT_BASELINE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -2050001000750505441L;
 
     /**
      * Camera baseline (expressed in a unit of distance such as meters).

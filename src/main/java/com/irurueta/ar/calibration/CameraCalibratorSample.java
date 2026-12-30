@@ -639,15 +639,26 @@ public class CameraCalibratorSample implements Copyable<CameraCalibratorSample> 
             return;
         }
 
-        pattern = other.pattern == null ? null : other.pattern.copy();
-        sampledMarkers = copyMarkers(other.sampledMarkers);
-        undistortedMarkers = copyMarkers(other.undistortedMarkers);
-        sampledMarkersQualityScores = other.sampledMarkersQualityScores == null
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+        final var patternCopy = other.pattern == null ? null : other.pattern.copy();
+        final var sampledMarkersCopy = copyMarkers(other.sampledMarkers);
+        final var undistortedMarkersCopy = copyMarkers(other.undistortedMarkers);
+        final var qualityScoresCopy = other.sampledMarkersQualityScores == null
                 ? null : other.sampledMarkersQualityScores.clone();
-        homography = other.homography == null ? null : other.homography.copy();
-        rotation = other.rotation == null ? null : other.rotation.copy();
-        cameraCenter = other.cameraCenter == null ? null : other.cameraCenter.copy();
-        camera = other.camera == null ? null : other.camera.copy();
-        distortedCamera = other.distortedCamera == null ? null : other.distortedCamera.copy();
+        final var homographyCopy = other.homography == null ? null : other.homography.copy();
+        final var rotationCopy = other.rotation == null ? null : other.rotation.copy();
+        final var cameraCenterCopy = other.cameraCenter == null ? null : other.cameraCenter.copy();
+        final var cameraCopy = other.camera == null ? null : other.camera.copy();
+        final var distortedCameraCopy = other.distortedCamera == null ? null : other.distortedCamera.copy();
+
+        pattern = patternCopy;
+        sampledMarkers = sampledMarkersCopy;
+        undistortedMarkers = undistortedMarkersCopy;
+        sampledMarkersQualityScores = qualityScoresCopy;
+        homography = homographyCopy;
+        rotation = rotationCopy;
+        cameraCenter = cameraCenterCopy;
+        camera = cameraCopy;
+        distortedCamera = distortedCameraCopy;
     }
 }

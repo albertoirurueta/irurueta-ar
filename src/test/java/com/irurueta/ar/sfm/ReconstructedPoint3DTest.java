@@ -33,6 +33,7 @@ import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
@@ -658,6 +659,25 @@ class ReconstructedPoint3DTest {
 
         assertThrows(IllegalArgumentException.class, () -> rp.copyFrom(other));
         assertSameState(filledPoint(), rp);
+    }
+
+    /**
+     * Checks that the state is kept when a nested object of the other point cannot be copied.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenNestedCopyFails_keepsState() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var point = rp.getPoint();
+        final var other = new ReconstructedPoint3D();
+        final var colorData = mock(PointColorData.class);
+        when(colorData.copy()).thenThrow(IllegalArgumentException.class);
+        other.setColorData(colorData);
+
+        assertThrows(IllegalArgumentException.class, () -> rp.copyFrom(other));
+        assertSameState(filledPoint(), rp);
+        assertSame(point, rp.getPoint());
     }
 
     /**

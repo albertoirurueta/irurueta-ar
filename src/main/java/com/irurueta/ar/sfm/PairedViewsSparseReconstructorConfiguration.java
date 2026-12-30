@@ -16,6 +16,7 @@
 
 package com.irurueta.ar.sfm;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -25,6 +26,12 @@ import java.io.Serializable;
 public class PairedViewsSparseReconstructorConfiguration extends
         BasePairedViewsSparseReconstructorConfiguration<PairedViewsSparseReconstructorConfiguration> implements
         Serializable {
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 7662067265408590749L;
 
     /**
      * Constructor.
