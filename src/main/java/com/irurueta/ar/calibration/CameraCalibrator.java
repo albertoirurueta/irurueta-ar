@@ -29,6 +29,7 @@ import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.ProjectiveTransformation2D;
 import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.distortion.DistortedPinholeCamera;
 import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.geometry.estimators.*;
 import com.irurueta.numerical.NumericalException;
@@ -311,6 +312,12 @@ public abstract class CameraCalibrator {
     private List<BitSet> homographyInliers;
 
     /**
+     * Estimated camera of the calibrated device followed by the radial distortion of the lens in normalised
+     * coordinates. It is only set once a calibration succeeds.
+     */
+    private DistortedPinholeCamera estimatedDistortedCamera;
+
+    /**
      * Constructor.
      */
     protected CameraCalibrator() {
@@ -526,6 +533,22 @@ public abstract class CameraCalibrator {
      */
     public RadialDistortion getDistortion() {
         return distortion;
+    }
+
+    /**
+     * Returns the estimated camera of the calibrated device followed by the radial distortion of the lens, which is
+     * expressed in normalised coordinates. Its linear camera has the estimated intrinsic parameters, an identity
+     * rotation and is centred at the origin, so that it projects points expressed in the coordinates of the device
+     * into distorted pixels. When radial distortion is not estimated, all distortion coefficients are zero.
+     * <p>
+     * It is null before calibrating, while calibrating and after a calibration that fails. It is kept when a call to
+     * calibrate is rejected because this instance is locked or not ready. Each call returns a new independent
+     * instance, so changing it does not change the results of the calibration.
+     *
+     * @return a copy of the distorted camera of the device, or null.
+     */
+    public DistortedPinholeCamera getEstimatedDistortedCamera() {
+        return estimatedDistortedCamera != null ? estimatedDistortedCamera.copy() : null;
     }
 
     /**
@@ -1405,14 +1428,9 @@ public abstract class CameraCalibrator {
                 var homography = sample.estimateHomography(homographyEstimator, idealPatternMarkers);
                 sampledPatternMarkers = sample.getUndistortedMarkers() != null
                         ? sample.getUndistortedMarkers() : sample.getSampledMarkers();
-                var inliers = robustHomographyInliers(sampledPatternMarkers);
-                var fit = HomographyFit.fit(homography, idealPatternMarkers, sampledPatternMarkers, inliers,
-                        HOMOGRAPHY_FIT_ITERATIONS);
-                for (var i = 0; i < HOMOGRAPHY_SELECTIONS && fit != null; i++) {
-                    inliers = selectMarkers(fit.getHomography(), idealPatternMarkers, sampledPatternMarkers);
-                    fit = HomographyFit.fit(fit.getHomography(), idealPatternMarkers, sampledPatternMarkers, inliers,
-                            HOMOGRAPHY_FIT_ITERATIONS);
-                }
+                final var selection = fitAndSelectMarkers(homography, idealPatternMarkers, sampledPatternMarkers,
+                        robustHomographyInliers(sampledPatternMarkers));
+                final var fit = selection.fit();
                 // a homography obtained from the minimum number of markers is exact and already the least squares one.
                 // It is kept, since the fit of the distortion is sensitive to the rounding errors of the fit
                 if (homographyFitted && fit != null
@@ -1420,7 +1438,7 @@ public abstract class CameraCalibrator {
                     homography = fit.getHomography();
                 }
                 homographyFits.set(index, fit);
-                homographyInliers.set(index, inliers);
+                homographyInliers.set(index, selection.inliers());
                 fits.add(fit);
                 sample.setHomography(homography);
                 homographies.add(homography);
@@ -1614,6 +1632,34 @@ public abstract class CameraCalibrator {
     }
 
     /**
+     * Indicates whether the homography of each view is replaced by its least squares fit.
+     *
+     * @return true if homographies are fitted, false if the ones of the robust estimator are kept.
+     */
+    boolean isHomographyFitted() {
+        return homographyFitted;
+    }
+
+    /**
+     * Sets the estimated camera of the calibrated device followed by the radial distortion of the lens.
+     *
+     * @param estimatedDistortedCamera distorted camera of the device, or null.
+     */
+    void setEstimatedDistortedCamera(final DistortedPinholeCamera estimatedDistortedCamera) {
+        this.estimatedDistortedCamera = estimatedDistortedCamera;
+    }
+
+    /**
+     * Sets to null the distorted camera of the device and the ones of all the samples.
+     */
+    void clearDistortedCameras() {
+        estimatedDistortedCamera = null;
+        for (final var sample : samples) {
+            sample.setDistortedCamera(null);
+        }
+    }
+
+    /**
      * Gets the least squares fit of the homography of each sample made by the last estimation of the intrinsic
      * parameters.
      *
@@ -1632,6 +1678,29 @@ public abstract class CameraCalibrator {
      */
     List<BitSet> getHomographyInliers() {
         return homographyInliers;
+    }
+
+    /**
+     * Fits a homography by least squares to the inlier markers of a view, and then selects the markers close to the
+     * fitted homography and fits it again, {@code HOMOGRAPHY_SELECTIONS} times.
+     *
+     * @param homography          initial homography. It is not modified.
+     * @param idealPatternMarkers ideal pattern markers.
+     * @param markers             markers of the view.
+     * @param inliers             initial inliers, or null to use all the markers.
+     * @return the last fit, which is null if it is not determined, and the markers used by it.
+     */
+    HomographySelection fitAndSelectMarkers(
+            final Transformation2D homography, final List<Point2D> idealPatternMarkers, final List<Point2D> markers,
+            final BitSet inliers) {
+        var selected = inliers;
+        var fit = HomographyFit.fit(homography, idealPatternMarkers, markers, selected, HOMOGRAPHY_FIT_ITERATIONS);
+        for (var i = 0; i < HOMOGRAPHY_SELECTIONS && fit != null; i++) {
+            selected = selectMarkers(fit.getHomography(), idealPatternMarkers, markers);
+            fit = HomographyFit.fit(fit.getHomography(), idealPatternMarkers, markers, selected,
+                    HOMOGRAPHY_FIT_ITERATIONS);
+        }
+        return new HomographySelection(fit, selected);
     }
 
     /**
@@ -1871,5 +1940,14 @@ public abstract class CameraCalibrator {
             }
         }
         this.imageOfAbsoluteConicMethod = newImageOfAbsoluteConicMethod;
+    }
+
+    /**
+     * Least squares fit of the homography of a view, along with the markers used by it.
+     *
+     * @param fit     the fit, or null if it is not determined.
+     * @param inliers markers used by the fit, or null if all of them are used.
+     */
+    record HomographySelection(HomographyFit fit, BitSet inliers) {
     }
 }

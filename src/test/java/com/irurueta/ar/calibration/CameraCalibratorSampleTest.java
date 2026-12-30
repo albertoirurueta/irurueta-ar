@@ -19,6 +19,8 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.Utils;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.*;
+import com.irurueta.geometry.distortion.DistortedPinholeCamera;
+import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformation2DRobustEstimator;
@@ -34,6 +36,16 @@ import static org.junit.jupiter.api.Assertions.*;
  * Tests for {@link CameraCalibratorSample}.
  */
 class CameraCalibratorSampleTest {
+
+    /**
+     * First distortion coefficient of the distorted camera used by the tests.
+     */
+    private static final double FIRST_COEFFICIENT = -0.2;
+
+    /**
+     * Second distortion coefficient of the distorted camera used by the tests.
+     */
+    private static final double SECOND_COEFFICIENT = 0.05;
 
     /**
      * Minimum value of random parameters.
@@ -735,6 +747,37 @@ class CameraCalibratorSampleTest {
         avgCenterError /= TIMES;
         assertEquals(0.0, avgProjectionError, ULTRA_LARGE_ABSOLUTE_ERROR);
         assertEquals(0.0, avgCenterError, ULTRA_LARGE_ABSOLUTE_ERROR);
+    }
+
+    /**
+     * Checks that a sample has no distorted camera before being calibrated.
+     */
+    @Test
+    void getDistortedCamera_whenNotCalibrated_returnsNull() {
+        final var sample = new CameraCalibratorSample();
+
+        assertNull(sample.getDistortedCamera());
+    }
+
+    /**
+     * Checks that a copy of the distorted camera that has been set is returned on each call.
+     *
+     * @throws Exception if cameras cannot be compared.
+     */
+    @Test
+    void getDistortedCamera_whenSet_returnsEquivalentNewInstance() throws Exception {
+        final var sample = new CameraCalibratorSample();
+        final var coefficients = new double[]{FIRST_COEFFICIENT, SECOND_COEFFICIENT};
+        final var distortedCamera = new DistortedPinholeCamera(new PinholeCamera(), new RadialDistortion(coefficients));
+
+        sample.setDistortedCamera(distortedCamera);
+        final var result = sample.getDistortedCamera();
+
+        assertNotSame(distortedCamera, result);
+        assertNotSame(result, sample.getDistortedCamera());
+        assertNotSame(distortedCamera.getCamera(), result.getCamera());
+        assertEquals(distortedCamera.getCamera().getInternalMatrix(), result.getCamera().getInternalMatrix());
+        assertArrayEquals(coefficients, ((RadialDistortion) result.getDistortion()).getKParams(), 0.0);
     }
 
     /**

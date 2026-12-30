@@ -69,9 +69,20 @@ least squares fits over all of them (undistort the markers, fit each homography,
 fit the distortion) until the parameters stop changing.
 
 The polishing starts from no distortion and runs at most `getMaxPolishingIterations()` iterations (1000 by default;
-in the simulations it needed about 100). `isPolishingConverged()` tells whether it converged. When it does not converge,
-or a step fails, the result of the robust iterations is kept and there is no covariance. Patterns of 4 markers are not
-polished, because nothing is left to estimate the noise from.
+in the simulations it needed about 100). `isPolishingConverged()` tells whether it converged. Patterns of 4 markers are
+not polished, because nothing is left to estimate the noise from.
+
+When the polishing does not converge, is not run, or a step fails, there is no covariance, and the intrinsic and
+distortion parameters of the robust iterations are kept. The results of each view are then computed again, so that they
+match those final parameters (https://github.com/albertoirurueta/irurueta-ar/issues/51[#51]):
+
+* The sampled markers are undistorted with the final distortion.
+* The homography is fitted by least squares to the inlier markers, which are selected again with the rule of
+  xref:#_fit_to_all_inlier_homographies[Fit to all inlier homographies]. Patterns of 4 markers use the exact homography.
+* The camera pose is obtained from that homography and the final intrinsic parameters.
+
+A view whose homography or pose cannot be computed is left without them. `getEstimatedImageOfAbsoluteConic()` gives the
+conic of the returned intrinsic parameters.
 
 == Joint refinement with `ErrorOptimizationCameraCalibrator`
 
@@ -99,6 +110,133 @@ var calibrator = new ErrorOptimizationCameraCalibrator(pattern, samples);
 calibrator.calibrate();
 boolean converged = calibrator.isFitConverged(); // false: initial or best-so-far parameters were kept
 ----
+
+== Distorted pinhole cameras
+
+Both calibrators also give their results as `com.irurueta.geometry.distortion.DistortedPinholeCamera` instances of
+`irurueta-geometry`: a pinhole camera followed by the lens distortion, which projects 3D points straight into distorted
+pixels (https://github.com/albertoirurueta/irurueta-ar/issues/51[#51]):
+
+[cols="2,3",options="header"]
+|===
+|Method |Camera
+
+|`CameraCalibrator.getEstimatedDistortedCamera()`
+|The calibrated device: the estimated intrinsic parameters, an identity rotation and the center at the origin, so it
+projects points expressed in the coordinates of the device.
+
+|`CameraCalibratorSample.getDistortedCamera()`
+|One view: the estimated intrinsic parameters with the rotation and center of that view, respect to the plane of the
+pattern. It projects the 3D points of that plane, whose third coordinate is zero.
+|===
+
+The distortion of these cameras is a `RadialDistortion` in _normalised_ coordinates, whereas the one returned by
+`getDistortion()` works on pixels. The coefficients are the same, and so are the projected pixels. When distortion
+estimation is disabled, `getDistortion()` is null and all the coefficients of the cameras are zero.
+
+Each call returns a new independent instance, so changing it does not change the results of the calibration. Both
+getters return null:
+
+* Before `calibrate()`, and while it runs until `CameraCalibratorListener.onCalibrateEnd` is called.
+* After a calibration that throws. A call rejected with `LockedException` or `NotReadyException` keeps the previous
+  cameras.
+
+The camera of a view is also null when its homography cannot be estimated, or when its pose cannot be computed with
+distortion estimation disabled or in the final step of an `AlternatingCameraCalibrator` whose polishing has not
+converged.
+
+The poses of the views (`getCamera()`, `getRotation()` and `getCameraCenter()` of the sample) are now estimated with
+distortion estimation disabled too.
+
+=== Projecting and undistorting a point
+
+[source,java]
+----
+var calibrator = CameraCalibrator.create(pattern, samples);
+calibrator.calibrate();
+
+DistortedPinholeCamera device = calibrator.getEstimatedDistortedCamera();
+
+// a 3D point in the coordinates of the device, 1 unit in front of it
+Point2D pixel = device.project(new InhomogeneousPoint3D(0.1, -0.05, 1.0)); // distorted pixel
+Point2D ideal = device.undistort(pixel);      // pixel without lens distortion
+Point3D onRay = device.backProject(pixel);    // a point of the ray of light of the pixel
+
+// the camera of a view projects the points of the pattern plane into the pixels of that picture
+DistortedPinholeCamera view = samples.getFirst().getDistortedCamera(); // null when the view has no pose
+if (view != null) {
+    Point2D marker = pattern.getIdealPoints().getFirst();
+    Point2D expected = view.project(new InhomogeneousPoint3D(marker.getInhomX(), marker.getInhomY(), 0.0));
+}
+----
+
+`undistort` and `backProject` are iterative, with the default iterations and tolerance of `RadialDistortion`.
+
+=== Projection equations
+
+A point stem:[\mathbf{X}] is expressed in the coordinates of a camera of rotation stem:[\mathbf{R}] and center
+stem:[\mathbf{C}], and then normalised by its depth:
+
+[stem]
+++++
+\mathbf{X}_c = \mathbf{R}\left(\mathbf{X} - \mathbf{C}\right), \qquad
+x = \frac{X_c}{Z_c}, \quad y = \frac{Y_c}{Z_c}
+++++
+
+For the camera of the device, stem:[\mathbf{R} = \mathbf{I}] and stem:[\mathbf{C} = \mathbf{0}]. Radial distortion with
+stem:[k] coefficients stem:[k_i] is applied to these normalised coordinates:
+
+[stem]
+++++
+r^2 = x^2 + y^2, \qquad
+x_d = x \left(1 + \sum_{i=1}^{k} k_i\, r^{2i}\right), \qquad
+y_d = y \left(1 + \sum_{i=1}^{k} k_i\, r^{2i}\right)
+++++
+
+Finally, the intrinsic parameters (focal lengths stem:[f_x], stem:[f_y], skewness stem:[s] and principal point
+stem:[(c_x, c_y)]) give the distorted pixel stem:[(u, v)]:
+
+[stem]
+++++
+u = f_x x_d + s\, y_d + c_x, \qquad v = f_y y_d + c_y
+++++
+
+=== Classes
+
+[mermaid]
+....
+classDiagram
+    class CameraCalibrator {
+        &lt;&lt;abstract&gt;&gt;
+        +calibrate()
+        +getEstimatedIntrinsicParameters() PinholeCameraIntrinsicParameters
+        +getDistortion() RadialDistortion
+        +getEstimatedDistortedCamera() DistortedPinholeCamera
+    }
+    class AlternatingCameraCalibrator {
+        +isPolishingConverged() boolean
+    }
+    class ErrorOptimizationCameraCalibrator {
+        +isFitConverged() boolean
+    }
+    class CameraCalibratorSample {
+        +getHomography() Transformation2D
+        +getCamera() PinholeCamera
+        +getDistortedCamera() DistortedPinholeCamera
+    }
+    class DistortedPinholeCamera {
+        +getCamera() PinholeCamera
+        +getDistortion() Distortion
+        +project(Point3D) Point2D
+        +undistort(Point2D) Point2D
+        +backProject(Point2D) Point3D
+    }
+    CameraCalibrator <|-- AlternatingCameraCalibrator
+    CameraCalibrator <|-- ErrorOptimizationCameraCalibrator
+    CameraCalibrator o-- "1..*" CameraCalibratorSample : samples
+    CameraCalibrator ..> DistortedPinholeCamera : copy of device camera
+    CameraCalibratorSample ..> DistortedPinholeCamera : copy of view camera
+....
 
 == Covariance of the estimated parameters
 
@@ -432,6 +570,7 @@ calibrator.calibrate();
 
 PinholeCameraIntrinsicParameters intrinsics = calibrator.getEstimatedIntrinsicParameters();
 RadialDistortion distortion = calibrator.getDistortion();
+DistortedPinholeCamera camera = calibrator.getEstimatedDistortedCamera(); // intrinsics and distortion together
 ----
 
 == Key classes
@@ -452,6 +591,10 @@ RadialDistortion distortion = calibrator.getDistortion();
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/calibration/CameraCalibrator.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/calibration/CameraCalibrator.html[Javadoc]
 
+|`CameraCalibratorSample`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/calibration/CameraCalibratorSample.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/calibration/CameraCalibratorSample.html[Javadoc]
+
 |`AlternatingCameraCalibrator`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/calibration/AlternatingCameraCalibrator.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/calibration/AlternatingCameraCalibrator.html[Javadoc]
@@ -463,6 +606,10 @@ RadialDistortion distortion = calibrator.getDistortion();
 |`RadialDistortion`
 |https://github.com/albertoirurueta/irurueta-geometry/blob/develop/src/main/java/com/irurueta/geometry/distortion/RadialDistortion.java[Source (irurueta-geometry)]
 |https://albertoirurueta.github.io/irurueta-geometry/mvn-site/apidocs/com/irurueta/geometry/distortion/RadialDistortion.html[Javadoc (irurueta-geometry)]
+
+|`DistortedPinholeCamera`
+|https://github.com/albertoirurueta/irurueta-geometry/blob/develop/src/main/java/com/irurueta/geometry/distortion/DistortedPinholeCamera.java[Source (irurueta-geometry)]
+|https://albertoirurueta.github.io/irurueta-geometry/mvn-site/apidocs/com/irurueta/geometry/distortion/DistortedPinholeCamera.html[Javadoc (irurueta-geometry)]
 |===
 
 == References

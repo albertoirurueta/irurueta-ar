@@ -2215,21 +2215,21 @@ class ErrorOptimizationCameraCalibratorTest {
             // check radial distortion
             assertNull(calibrator.getDistortion());
 
-            // check camera poses were not estimated (because distortion was not
-            // estimated)
+            // check camera poses were estimated, although distortion was not
+            // estimated
             var estimatedCams = 0;
             for (var i = 0; i < numSamples; i++) {
                 if (samples.get(i).getHomography() != null) {
-                    assertNull(samples.get(i).getCamera());
-                    assertNull(samples.get(i).getCameraCenter());
-                    assertNull(samples.get(i).getRotation());
+                    assertNotNull(samples.get(i).getCamera());
+                    assertNotNull(samples.get(i).getCameraCenter());
+                    assertNotNull(samples.get(i).getRotation());
                     if (samples.get(i).getCamera() != null) {
                         estimatedCams++;
                     }
                 }
             }
 
-            assertEquals(0, estimatedCams);
+            assertTrue(estimatedCams > 0);
         }
 
         final var endTime = System.currentTimeMillis();
@@ -2437,21 +2437,21 @@ class ErrorOptimizationCameraCalibratorTest {
             // check radial distortion
             assertNull(calibrator.getDistortion());
 
-            // check camera poses were not estimated (because distortion was not
-            // estimated)
+            // check camera poses were estimated, although distortion was not
+            // estimated
             var estimatedCams = 0;
             for (var i = 0; i < numSamples; i++) {
                 if (samples.get(i).getHomography() != null) {
-                    assertNull(samples.get(i).getCamera());
-                    assertNull(samples.get(i).getCameraCenter());
-                    assertNull(samples.get(i).getRotation());
+                    assertNotNull(samples.get(i).getCamera());
+                    assertNotNull(samples.get(i).getCameraCenter());
+                    assertNotNull(samples.get(i).getRotation());
                     if (samples.get(i).getCamera() != null) {
                         estimatedCams++;
                     }
                 }
             }
 
-            assertEquals(0, estimatedCams);
+            assertTrue(estimatedCams > 0);
         }
 
         final var endTime = System.currentTimeMillis();

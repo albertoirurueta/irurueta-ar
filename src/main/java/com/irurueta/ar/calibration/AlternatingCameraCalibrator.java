@@ -49,8 +49,12 @@ import java.util.List;
  * Each of those iterations uses random minimal subsets of the data. For that reason, when radial distortion is
  * estimated, the result is polished afterwards: the markers and views found to be inliers are frozen, and the same
  * alternation is repeated from no distortion using least squares solutions over all of them, until the intrinsic and
- * distortion parameters stop changing (see {@link #isPolishingConverged()}). If the polishing fails or does not
- * converge, the result of the robust iterations is kept.
+ * distortion parameters stop changing (see {@link #isPolishingConverged()}). If the polishing is not done, fails or does not
+ * converge, the intrinsic and distortion parameters of the robust iterations are kept, and the results of each view
+ * (homography and camera pose) are computed again to match them: each homography is fitted by least squares to the
+ * inlier markers of the view undistorted with the final distortion (views with 4 markers use the exact homography),
+ * and each pose is obtained from it and the final intrinsic parameters. A view whose homography or pose cannot be
+ * computed is left without them.
  * <p>
  * The covariance returned by {@link #getCovariance()} when radial distortion is estimated is the one of the polished
  * parameters, obtained by propagating the noise of the markers, estimated from their residuals, through the point where
@@ -294,7 +298,8 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
 
     /**
      * Sets maximum number of iterations of the polishing of the result, which is done when radial distortion is
-     * estimated.
+     * estimated. If the polishing does not converge within them, the intrinsic and distortion parameters of the
+     * robust iterations are kept, and the results of each view are computed again to match them.
      *
      * @param maxPolishingIterations maximum number of polishing iterations.
      * @throws LockedException          if this instance is locked.
@@ -313,7 +318,8 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
 
     /**
      * Indicates whether the polishing of the last calibration converged, in which case the estimated parameters are
-     * the polished ones.
+     * the polished ones. Otherwise, the intrinsic and distortion parameters are the ones of the robust iterations,
+     * and the results of each view are computed again to match them.
      *
      * @return true if the polishing converged, false if radial distortion was not estimated, if the polishing failed
      * or did not converge, if it could not be done because there are not enough markers to estimate their noise, or
@@ -348,6 +354,7 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
         }
 
         locked = true;
+        clearDistortedCameras();
 
         homographyQualityScoresRequired = (distortionEstimator.getMethod() == RobustEstimatorMethod.PROSAC
                 || distortionEstimator.getMethod() == RobustEstimatorMethod.PROMEDS);
@@ -369,6 +376,7 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
             var bestError = Double.MAX_VALUE;
             PinholeCameraIntrinsicParameters bestIntrinsic = null;
             RadialDistortion bestDistortion = null;
+            ImageOfAbsoluteConic bestIac = null;
 
             // iterate until error converges
             var iter = 0;
@@ -379,6 +387,7 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
                 estimateIntrinsicParameters(idealFallbackPatternMarkers);
 
                 if (!estimateRadialDistortion) {
+                    computePoses();
                     break;
                 }
 
@@ -391,6 +400,7 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
                     bestError = currentError;
                     bestIntrinsic = intrinsic;
                     bestDistortion = distortion;
+                    bestIac = iac;
                 }
 
                 errorDiff = Math.abs(previousError - currentError);
@@ -402,6 +412,7 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
 
             if (bestIntrinsic != null) {
                 intrinsic = bestIntrinsic;
+                iac = bestIac;
             }
             if (bestDistortion != null) {
                 distortion = bestDistortion;
@@ -411,7 +422,12 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
                 // the covariance obtained while estimating the intrinsic parameters ignores the distortion
                 covariance = null;
                 polish(idealFallbackPatternMarkers);
+                if (!polishingConverged) {
+                    refreshViews(idealFallbackPatternMarkers);
+                }
             }
+
+            publishDistortedCameras();
 
             if (listener != null) {
                 listener.onCalibrateEnd(this);
@@ -561,7 +577,9 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
     /**
      * Polishes the estimated intrinsic and distortion parameters, keeping the selection of markers and views made by
      * the robust iterations. If the polishing converges, the results of this instance and of its samples are replaced
-     * by the polished ones, and the covariance is computed when it must be kept. Otherwise, nothing is changed.
+     * by the polished ones, and the covariance is computed when it must be kept. Otherwise, nothing is changed: the
+     * intrinsic and distortion parameters of the robust iterations are kept, and the view results must then be
+     * computed again to match them.
      *
      * @param idealFallbackPatternMarkers ideal pattern markers used by samples not having a pattern.
      * @throws CalibrationException if the camera pose of a sample cannot be computed.
@@ -591,7 +609,7 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
                 converged = state;
             }
         } catch (final GeometryException | NumericalException | ImageOfAbsoluteConicEstimatorException e) {
-            // the result of the robust iterations is kept
+            // the intrinsic and distortion parameters of the robust iterations are kept
             polishingConverged = false;
         }
 
@@ -730,6 +748,84 @@ public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrato
             }
             sample.setUndistortedMarkers(undistortedMarkers);
             sample.computeCameraPose(intrinsic);
+        }
+    }
+
+    /**
+     * Computes again the homography and camera pose of every sample having a homography, so that they match the final
+     * intrinsic parameters and radial distortion. It is used when the polishing does not replace them. Samples whose
+     * homography or pose cannot be computed are left without them.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers used by samples not having a pattern.
+     */
+    private void refreshViews(final List<Point2D> idealFallbackPatternMarkers) {
+        for (var s = 0; s < samples.size(); s++) {
+            final var sample = samples.get(s);
+            if (sample.getHomography() == null) {
+                continue;
+            }
+
+            if (!refreshHomography(s, idealMarkersOf(sample, idealFallbackPatternMarkers))
+                    || !computePoseIfPossible(sample)) {
+                sample.setHomography(null);
+                sample.setRotation(null);
+                sample.setCameraCenter(null);
+                sample.setCamera(null);
+            }
+        }
+    }
+
+    /**
+     * Computes again the homography of a sample from its markers undistorted with the final distortion. Markers that
+     * cannot be undistorted are kept as sampled, and are not used by the fit.
+     *
+     * @param index        position of the sample, which must have a homography.
+     * @param idealMarkers ideal pattern markers of the sample.
+     * @return true if the homography was computed, false otherwise.
+     */
+    private boolean refreshHomography(final int index, final List<Point2D> idealMarkers) {
+        final var sample = samples.get(index);
+        final var sampledMarkers = sample.getSampledMarkers();
+        final var undistortedMarkers = new ArrayList<Point2D>(sampledMarkers.size());
+        final var fitMarkers = new ArrayList<Point2D>(sampledMarkers.size());
+        for (final var sampledMarker : sampledMarkers) {
+            final var undistorted = new InhomogeneousPoint2D();
+            try {
+                distortion.undistort(sampledMarker, undistorted, UNDISTORT_ITERATIONS, UNDISTORT_TOLERANCE);
+                undistortedMarkers.add(undistorted);
+                fitMarkers.add(undistorted);
+            } catch (final DistortionException e) {
+                undistortedMarkers.add(sampledMarker);
+                // a point that is not finite is never used by the fit
+                fitMarkers.add(new InhomogeneousPoint2D(Double.NaN, Double.NaN));
+            }
+        }
+        sample.setUndistortedMarkers(undistortedMarkers);
+
+        try {
+            var homography = sample.getHomography();
+            final HomographySelection selection;
+            if (sampledMarkers.size() > CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {
+                selection = fitAndSelectMarkers(
+                        homography, idealMarkers, fitMarkers, getHomographyInliers().get(index));
+                if (selection.fit() == null) {
+                    return false;
+                }
+                if (isHomographyFitted()) {
+                    homography = selection.fit().getHomography();
+                }
+            } else {
+                // the homography of the minimum number of markers is exact and no robust estimator is run
+                homography = sample.estimateHomography(homographyEstimator, idealMarkers);
+                selection = fitAndSelectMarkers(homography, idealMarkers, fitMarkers, null);
+            }
+
+            getHomographyFits().set(index, selection.fit());
+            getHomographyInliers().set(index, selection.inliers());
+            sample.setHomography(homography);
+            return true;
+        } catch (final NumericalException | GeometryException e) {
+            return false;
         }
     }
 

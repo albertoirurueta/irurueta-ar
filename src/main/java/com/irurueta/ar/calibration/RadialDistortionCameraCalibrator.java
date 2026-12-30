@@ -15,7 +15,12 @@
  */
 package com.irurueta.ar.calibration;
 
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.MatrixRotation3D;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.distortion.DistortedPinholeCamera;
 import com.irurueta.geometry.distortion.DistortionException;
 import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.geometry.distortion.estimators.LMedSRadialDistortionRobustEstimator;
@@ -372,6 +377,59 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
     }
 
     /**
+     * Computes the camera pose of a sample having a homography, using the estimated intrinsic parameters. If it
+     * cannot be computed, the rotation, center and camera of the sample are set to null.
+     *
+     * @param sample sample whose pose is computed. It must have a homography.
+     * @return true if the pose was computed, false otherwise.
+     */
+    boolean computePoseIfPossible(final CameraCalibratorSample sample) {
+        try {
+            sample.computeCameraPose(intrinsic);
+            return true;
+        } catch (final CalibrationException e) {
+            // an override might fail before clearing the previous pose
+            sample.setRotation(null);
+            sample.setCameraCenter(null);
+            sample.setCamera(null);
+            return false;
+        }
+    }
+
+    /**
+     * Computes the camera pose of every sample having a homography. It is used when radial distortion is not
+     * estimated, since otherwise poses are computed while estimating it. Samples whose pose cannot be computed are
+     * left without it.
+     */
+    void computePoses() {
+        for (final var sample : samples) {
+            if (sample.getHomography() != null) {
+                computePoseIfPossible(sample);
+            }
+        }
+    }
+
+    /**
+     * Builds the distorted cameras of the calibrated device and of every sample having a homography and a camera, from
+     * the estimated intrinsic parameters, radial distortion and cameras. It must be called once all of them are final.
+     */
+    void publishDistortedCameras() {
+        final var coefficients = distortion != null
+                ? distortion.getKParams() : new double[distortionEstimator.getNumKParams()];
+
+        final var deviceCamera = new PinholeCamera(new PinholeCameraIntrinsicParameters(intrinsic),
+                new MatrixRotation3D(), new InhomogeneousPoint3D());
+        setEstimatedDistortedCamera(createDistortedCamera(deviceCamera, coefficients));
+
+        for (final var sample : samples) {
+            // a sample that lost its homography can keep the pose of an earlier iteration, which is not a result
+            final var camera = sample.getHomography() != null ? sample.getCamera() : null;
+            sample.setDistortedCamera(camera != null
+                    ? createDistortedCamera(new PinholeCamera(camera), coefficients) : null);
+        }
+    }
+
+    /**
      * Distorts a point, if possible. Distortion cannot be computed for points that are not finite, such as the pattern
      * markers that an inaccurate homography or camera transforms into points at infinity. A few of them are expected
      * when samples contain outliers, so they must be skipped instead of making the calibration fail.
@@ -500,5 +558,18 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
         }
 
         return qualityScores;
+    }
+
+    /**
+     * Creates a distorted camera. The distortion keeps its default focal lengths, skew and center, so that it is
+     * expressed in normalised coordinates, and it has its own copy of the coefficients.
+     *
+     * @param camera       linear camera, which is owned by the returned instance.
+     * @param coefficients radial distortion coefficients.
+     * @return a distorted camera.
+     */
+    private static DistortedPinholeCamera createDistortedCamera(
+            final PinholeCamera camera, final double[] coefficients) {
+        return new DistortedPinholeCamera(camera, new RadialDistortion(coefficients.clone()));
     }
 }

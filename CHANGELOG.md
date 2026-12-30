@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added `CameraCalibrator.getEstimatedDistortedCamera()` and `CameraCalibratorSample.getDistortedCamera()`, which give
+  the calibrated device and each view as a `DistortedPinholeCamera`, with the radial distortion in normalised
+  coordinates (all coefficients zero when distortion is not estimated). The camera of the device has an identity rotation
+  and is centred at the origin. Both are null until a calibration succeeds, the camera of a view is also null when its
+  pose cannot be computed, and each call returns a new independent instance (#51).
 - Added `ReconstructionDistanceEstimator`, which gives the distance between two reconstructed points, or the length of a
   path through several of them, with its variance and standard deviation (`ReconstructionDistance`), treating the points
   as independent, correlated or whichever is possible (`ReconstructionDistanceCorrelationMode`), optionally with the
@@ -97,6 +102,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Both camera calibrators now also estimate the pose of each view (`CameraCalibratorSample.getCamera()`,
+  `getRotation()` and `getCameraCenter()`) when radial distortion estimation is disabled (#51).
+- `AlternatingCameraCalibrator`: when distortion is estimated and the polishing does not converge or is not run, the
+  homography and pose of each view are now computed again, and `getEstimatedImageOfAbsoluteConic()` now gives the conic
+  of the returned intrinsic parameters, so that all of them match the final intrinsic and distortion parameters. A view
+  whose homography or pose cannot be computed is left without them (#51).
 - **Breaking:** the results of both camera calibrators differ from those of earlier versions. Each homography of a
   pattern with more than 4 markers is now fitted by least squares to its inlier markers, the image of the absolute conic
   is fitted to all inlier homographies instead of being that of a minimal subset, and `AlternatingCameraCalibrator`

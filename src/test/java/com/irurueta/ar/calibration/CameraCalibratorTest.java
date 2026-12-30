@@ -15,18 +15,26 @@
  */
 package com.irurueta.ar.calibration;
 
+import com.irurueta.geometry.*;
+import com.irurueta.geometry.distortion.DistortedPinholeCamera;
+import com.irurueta.geometry.distortion.RadialDistortion;
 import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Tests for the factory methods of {@link CameraCalibrator}.
+ * Tests for the factory methods and the common behaviour of {@link CameraCalibrator}.
  */
 class CameraCalibratorTest {
 
@@ -54,6 +62,36 @@ class CameraCalibratorTest {
      * Maximum error of the focal length, in pixels, when the conic is fitted to all the homographies.
      */
     private static final double FOCAL_LENGTH_TOLERANCE = 5.0;
+
+    /**
+     * Maximum difference, in pixels, between two ways of projecting the same point.
+     */
+    private static final double PROJECTION_TOLERANCE = 1e-6;
+
+    /**
+     * Maximum difference between values that must be equal up to rounding errors.
+     */
+    private static final double ABSOLUTE_ERROR = 1e-10;
+
+    /**
+     * Number of radial distortion coefficients used to check that any number of them is supported.
+     */
+    private static final int THREE_COEFFICIENTS = 3;
+
+    /**
+     * Number of callbacks of a calibrator listener.
+     */
+    private static final int LISTENER_CALLBACKS = 7;
+
+    /**
+     * Change applied to values of the returned instances to check that they are independent.
+     */
+    private static final double CHANGE = 1.0;
+
+    /**
+     * Horizontal and vertical coordinates, at unit depth, of the points projected with the camera of the device.
+     */
+    private static final double[] DEVICE_POINT_COORDINATES = {-0.3, -0.1, 0.0, 0.2, 0.35};
 
     /**
      * Checks that by default the homography of each view is the least squares fit of its markers.
@@ -478,6 +516,338 @@ class CameraCalibratorTest {
     }
 
     /**
+     * Checks that the camera of the device projects points as the estimated intrinsic parameters and distortion do.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getEstimatedDistortedCamera_whenDistortionEstimated_projectsAsExistingResults(
+            final CameraCalibratorMethod method) throws Exception {
+        final var calibrator = createDistortedCalibrator(method, createDistortedSimulation());
+
+        calibrator.calibrate();
+
+        assertDeviceCamera(calibrator);
+    }
+
+    /**
+     * Checks that the camera of each view projects the pattern markers as the estimated camera of the view and the
+     * estimated distortion do.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getDistortedCamera_whenDistortionEstimated_projectsAsExistingResults(final CameraCalibratorMethod method)
+            throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var calibrator = createDistortedCalibrator(method, simulation);
+
+        calibrator.calibrate();
+
+        assertViewCameras(calibrator);
+    }
+
+    /**
+     * Checks that the distortion of every camera is expressed in normalised coordinates.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getEstimatedDistortedCamera_whenDistortionEstimated_hasNormalisedDistortion(
+            final CameraCalibratorMethod method) throws Exception {
+        final var calibrator = createDistortedCalibrator(method, createDistortedSimulation());
+
+        calibrator.calibrate();
+
+        assertNormalisedDistortions(calibrator, calibrator.getDistortion().getKParams());
+    }
+
+    /**
+     * Checks that cameras are also right when three radial distortion coefficients are estimated.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getEstimatedDistortedCamera_whenThreeCoefficients_projectsAsExistingResults(
+            final CameraCalibratorMethod method) throws Exception {
+        final var calibrator = createDistortedCalibrator(method, createDistortedSimulation());
+        getRadialDistortionCalibrator(calibrator).getDistortionEstimator().setNumKParams(THREE_COEFFICIENTS);
+
+        calibrator.calibrate();
+
+        assertEquals(THREE_COEFFICIENTS, calibrator.getDistortion().getKParams().length);
+        assertNormalisedDistortions(calibrator, calibrator.getDistortion().getKParams());
+        assertDeviceCamera(calibrator);
+        assertViewCameras(calibrator);
+    }
+
+    /**
+     * Checks that cameras have no distortion and views have a pose when distortion is not estimated.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getEstimatedDistortedCamera_whenDistortionDisabled_hasZeroDistortion(final CameraCalibratorMethod method)
+            throws Exception {
+        final var calibrator = createDistortedCalibrator(method, createDistortedSimulation());
+        calibrator.setEstimateRadialDistortion(false);
+
+        calibrator.calibrate();
+
+        assertNull(calibrator.getDistortion());
+        final var numCoefficients = getRadialDistortionCalibrator(calibrator).getDistortionEstimator().getNumKParams();
+        assertNormalisedDistortions(calibrator, new double[numCoefficients]);
+        assertDeviceCamera(calibrator);
+        assertViewCameras(calibrator);
+    }
+
+    /**
+     * Checks that a view whose pose cannot be computed has no camera, even when the failing computation leaves a
+     * partial result, while the remaining views and the device have one.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getDistortedCamera_whenPoseCannotBeComputed_returnsNull(final CameraCalibratorMethod method)
+            throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var failing = new CameraCalibratorSample(simulation.samples.getFirst().getSampledMarkers()) {
+            /**
+             * Fails after computing the pose.
+             */
+            @Override
+            protected void computeCameraPose(final PinholeCameraIntrinsicParameters intrinsic)
+                    throws CalibrationException {
+                super.computeCameraPose(intrinsic);
+                throw new CalibrationException();
+            }
+        };
+        simulation.samples.set(0, failing);
+        final var calibrator = createDistortedCalibrator(method, simulation);
+        calibrator.setEstimateRadialDistortion(false);
+
+        calibrator.calibrate();
+
+        assertNotNull(failing.getHomography());
+        assertNull(failing.getRotation());
+        assertNull(failing.getCameraCenter());
+        assertNull(failing.getCamera());
+        assertNull(failing.getDistortedCamera());
+        assertNotNull(calibrator.getEstimatedDistortedCamera());
+        for (var i = 1; i < VIEWS; i++) {
+            assertNotNull(simulation.samples.get(i).getDistortedCamera());
+        }
+    }
+
+    /**
+     * Checks that there are no cameras before calibrating.
+     *
+     * @param method calibration method.
+     * @throws Exception if the simulation cannot be built.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getEstimatedDistortedCamera_whenNotCalibrated_returnsNull(final CameraCalibratorMethod method)
+            throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var calibrator = createDistortedCalibrator(method, simulation);
+
+        assertNoDistortedCameras(calibrator);
+    }
+
+    /**
+     * Checks that a view without homography has no camera.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getDistortedCamera_whenViewHasNoHomography_returnsNull(final CameraCalibratorMethod method)
+            throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var collinear = new ArrayList<Point2D>();
+        for (final var marker : simulation.samples.getFirst().getSampledMarkers()) {
+            collinear.add(new InhomogeneousPoint2D(marker.getInhomX(), 0.0));
+        }
+        final var degenerate = new CameraCalibratorSample(collinear);
+        simulation.samples.add(degenerate);
+        final var calibrator = createDistortedCalibrator(method, simulation);
+
+        calibrator.calibrate();
+
+        assertNull(degenerate.getHomography());
+        assertNull(degenerate.getDistortedCamera());
+        assertNotNull(calibrator.getEstimatedDistortedCamera());
+        assertNotNull(simulation.samples.getFirst().getDistortedCamera());
+    }
+
+    /**
+     * Checks that the cameras of a previous calibration are removed when a calibration fails.
+     *
+     * @param method calibration method.
+     * @throws Exception if the first calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getEstimatedDistortedCamera_whenCalibrationFails_returnsNull(final CameraCalibratorMethod method)
+            throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var failing = new AtomicBoolean();
+        final var calibrator = configure(createFailingCalibrator(method, simulation, failing));
+        calibrator.calibrate();
+        assertNotNull(calibrator.getEstimatedDistortedCamera());
+        failing.set(true);
+
+        assertThrows(CalibrationException.class, calibrator::calibrate);
+
+        assertNoDistortedCameras(calibrator);
+    }
+
+    /**
+     * Checks that cameras are kept when a calibration is rejected because the calibrator is not ready.
+     *
+     * @param method calibration method.
+     * @throws Exception if the first calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void calibrate_whenNotReady_keepsDistortedCameras(final CameraCalibratorMethod method) throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var calibrator = createDistortedCalibrator(method, simulation);
+        calibrator.calibrate();
+        final var expected = calibrator.getEstimatedDistortedCamera();
+        calibrator.setPattern(null);
+
+        assertThrows(NotReadyException.class, calibrator::calibrate);
+
+        assertEquals(expected.getCamera().getInternalMatrix(),
+                calibrator.getEstimatedDistortedCamera().getCamera().getInternalMatrix());
+        for (final var sample : simulation.samples) {
+            assertNotNull(sample.getDistortedCamera());
+        }
+    }
+
+    /**
+     * Checks that a calibration rejected because another one is in progress does not change the cameras, either when
+     * the running one starts or when it has already published them.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void calibrate_whenLocked_keepsDistortedCameras(final CameraCalibratorMethod method) throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var calibrator = createDistortedCalibrator(method, simulation);
+        final var listener = mock(CameraCalibratorListener.class);
+        doAnswer(invocation -> {
+            assertThrows(LockedException.class, calibrator::calibrate);
+            assertNoDistortedCameras(calibrator);
+            return null;
+        }).when(listener).onCalibrateStart(calibrator);
+        doAnswer(invocation -> {
+            assertThrows(LockedException.class, calibrator::calibrate);
+            assertDeviceCamera(calibrator);
+            assertViewCameras(calibrator);
+            return null;
+        }).when(listener).onCalibrateEnd(calibrator);
+        calibrator.setListener(listener);
+
+        calibrator.calibrate();
+
+        verify(listener).onCalibrateStart(calibrator);
+        verify(listener).onCalibrateEnd(calibrator);
+        assertNotNull(calibrator.getEstimatedDistortedCamera());
+    }
+
+    /**
+     * Checks that the cameras of a previous calibration are removed when a new one starts, and that the new ones are
+     * only available once it ends.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void calibrate_whenCalibratedTwice_publishesCamerasAtTheEnd(final CameraCalibratorMethod method)
+            throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var calibrator = createDistortedCalibrator(method, simulation);
+        calibrator.setProgressDelta(CameraCalibrator.MIN_PROGRESS_DELTA);
+        calibrator.calibrate();
+
+        final var notified = new HashSet<String>();
+        final var listener = mock(CameraCalibratorListener.class, invocation -> {
+            final var callback = invocation.getMethod().getName();
+            notified.add(callback);
+            if ("onCalibrateEnd".equals(callback)) {
+                assertDeviceCamera(calibrator);
+                assertViewCameras(calibrator);
+            } else {
+                assertNoDistortedCameras(calibrator);
+            }
+            return null;
+        });
+        calibrator.setListener(listener);
+
+        calibrator.calibrate();
+
+        assertEquals(LISTENER_CALLBACKS, notified.size());
+        verify(listener).onCalibrateEnd(calibrator);
+    }
+
+    /**
+     * Checks that changing the returned cameras or the existing results does not change the cameras.
+     *
+     * @param method calibration method.
+     * @throws Exception if the calibration fails.
+     */
+    @ParameterizedTest
+    @EnumSource(CameraCalibratorMethod.class)
+    void getEstimatedDistortedCamera_whenReturnedInstancesChange_keepsResults(final CameraCalibratorMethod method)
+            throws Exception {
+        final var simulation = createDistortedSimulation();
+        final var calibrator = createDistortedCalibrator(method, simulation);
+        calibrator.calibrate();
+        final var sample = simulation.samples.getFirst();
+        final var expectedDevice = calibrator.getEstimatedDistortedCamera();
+        final var expectedView = sample.getDistortedCamera();
+        final var intrinsicMatrix = calibrator.getEstimatedIntrinsicParameters().getInternalMatrix();
+        final var viewMatrix = sample.getCamera().getInternalMatrix();
+        final var coefficients = calibrator.getDistortion().getKParams().clone();
+
+        change(calibrator.getEstimatedDistortedCamera());
+        change(sample.getDistortedCamera());
+
+        assertSameCamera(expectedDevice, calibrator.getEstimatedDistortedCamera());
+        assertSameCamera(expectedView, sample.getDistortedCamera());
+        assertEquals(intrinsicMatrix, calibrator.getEstimatedIntrinsicParameters().getInternalMatrix());
+        assertEquals(viewMatrix, sample.getCamera().getInternalMatrix());
+        assertArrayEquals(coefficients, calibrator.getDistortion().getKParams(), 0.0);
+
+        calibrator.getEstimatedIntrinsicParameters().setHorizontalFocalLength(
+                CalibrationSimulation.FOCAL_LENGTH + CHANGE);
+        calibrator.getDistortion().getKParams()[0] += CHANGE;
+        sample.getCamera().setCameraCenter(new InhomogeneousPoint3D(CHANGE, CHANGE, CHANGE));
+
+        assertSameCamera(expectedDevice, calibrator.getEstimatedDistortedCamera());
+        assertSameCamera(expectedView, sample.getDistortedCamera());
+    }
+
+    /**
      * Creates the simulation of the acceptance tests without distortion.
      *
      * @return the simulation.
@@ -501,6 +871,227 @@ class CameraCalibratorTest {
         calibrator.setPrincipalPointAtOrigin(false);
         calibrator.setSeed(SEED);
         return calibrator;
+    }
+
+    /**
+     * Creates the simulation of the acceptance tests with distortion.
+     *
+     * @return the simulation.
+     * @throws Exception if the simulation cannot be built.
+     */
+    private static CalibrationSimulation createDistortedSimulation() throws Exception {
+        return new CalibrationSimulation(SEED, VIEWS, NOISE, 1.0, CalibrationSimulation.K1, CalibrationSimulation.K2);
+    }
+
+    /**
+     * Creates a seeded calibrator of a simulation that estimates distortion.
+     *
+     * @param method     calibration method.
+     * @param simulation simulation to be calibrated.
+     * @return the calibrator.
+     * @throws LockedException never, since the calibrator is not locked.
+     */
+    private static CameraCalibrator createDistortedCalibrator(
+            final CameraCalibratorMethod method, final CalibrationSimulation simulation) throws LockedException {
+        return configure(CameraCalibrator.create(simulation.pattern, simulation.samples, method));
+    }
+
+    /**
+     * Configures a calibrator of the simulations with distortion.
+     *
+     * @param calibrator calibrator to be configured.
+     * @return the calibrator.
+     * @throws LockedException never, since the calibrator is not locked.
+     */
+    private static CameraCalibrator configure(final CameraCalibrator calibrator) throws LockedException {
+        calibrator.setPrincipalPointAtOrigin(false);
+        calibrator.setSeed(SEED);
+        return calibrator;
+    }
+
+    /**
+     * Creates a calibrator that fails after estimating radial distortion when requested.
+     *
+     * @param method     calibration method.
+     * @param simulation simulation to be calibrated.
+     * @param failing    true to make the calibration fail.
+     * @return the calibrator.
+     */
+    private static CameraCalibrator createFailingCalibrator(
+            final CameraCalibratorMethod method, final CalibrationSimulation simulation,
+            final AtomicBoolean failing) {
+        if (method == CameraCalibratorMethod.ERROR_OPTIMIZATION) {
+            return new ErrorOptimizationCameraCalibrator(simulation.pattern, simulation.samples) {
+                /**
+                 * Fails after estimating the distortion, when requested.
+                 */
+                @Override
+                protected double estimateRadialDistortion(final List<Point2D> idealFallbackPatternMarkers)
+                        throws CalibrationException {
+                    final var result = super.estimateRadialDistortion(idealFallbackPatternMarkers);
+                    if (failing.get()) {
+                        throw new CalibrationException();
+                    }
+                    return result;
+                }
+            };
+        }
+        return new AlternatingCameraCalibrator(simulation.pattern, simulation.samples) {
+            /**
+             * Fails after estimating the distortion, when requested.
+             */
+            @Override
+            protected double estimateRadialDistortion(final List<Point2D> idealFallbackPatternMarkers)
+                    throws CalibrationException {
+                final var result = super.estimateRadialDistortion(idealFallbackPatternMarkers);
+                if (failing.get()) {
+                    throw new CalibrationException();
+                }
+                return result;
+            }
+        };
+    }
+
+    /**
+     * Gets a calibrator as one estimating radial distortion.
+     *
+     * @param calibrator calibrator.
+     * @return the calibrator.
+     */
+    private static RadialDistortionCameraCalibrator getRadialDistortionCalibrator(final CameraCalibrator calibrator) {
+        return (RadialDistortionCameraCalibrator) calibrator;
+    }
+
+    /**
+     * Checks that the camera of the device has the estimated intrinsic parameters, is at the origin without rotation
+     * and projects points as those parameters and the estimated distortion do.
+     *
+     * @param calibrator calibrator that has been run.
+     * @throws Exception if points cannot be projected.
+     */
+    private static void assertDeviceCamera(final CameraCalibrator calibrator) throws Exception {
+        final var distortedCamera = calibrator.getEstimatedDistortedCamera();
+        final var intrinsic = calibrator.getEstimatedIntrinsicParameters();
+        final var linearCamera = new PinholeCamera(intrinsic, new MatrixRotation3D(), new InhomogeneousPoint3D());
+
+        for (final var x : DEVICE_POINT_COORDINATES) {
+            for (final var y : DEVICE_POINT_COORDINATES) {
+                assertSameProjection(linearCamera, calibrator.getDistortion(), distortedCamera,
+                        new InhomogeneousPoint3D(x, y, 1.0));
+            }
+        }
+
+        final var camera = distortedCamera.getCamera();
+        camera.decompose();
+        assertTrue(intrinsic.getInternalMatrix().equals(
+                camera.getIntrinsicParameters().getInternalMatrix(), PROJECTION_TOLERANCE));
+        assertTrue(camera.getCameraRotation().asInhomogeneousMatrix().equals(
+                new MatrixRotation3D().asInhomogeneousMatrix(), ABSOLUTE_ERROR));
+        assertTrue(camera.getCameraCenter().equals(new InhomogeneousPoint3D(), ABSOLUTE_ERROR));
+    }
+
+    /**
+     * Checks that the camera of each view projects the pattern markers as the estimated camera of the view and the
+     * estimated distortion do.
+     *
+     * @param calibrator calibrator that has been run.
+     * @throws Exception if points cannot be projected.
+     */
+    private static void assertViewCameras(final CameraCalibrator calibrator) throws Exception {
+        for (final var sample : calibrator.getSamples()) {
+            final var distortedCamera = sample.getDistortedCamera();
+            for (final var marker : calibrator.getPattern().getIdealPoints()) {
+                assertSameProjection(sample.getCamera(), calibrator.getDistortion(), distortedCamera,
+                        new InhomogeneousPoint3D(marker.getInhomX(), marker.getInhomY(), 0.0));
+            }
+        }
+    }
+
+    /**
+     * Checks that a distorted camera projects a point as a linear camera followed by a distortion in pixels.
+     *
+     * @param linearCamera    camera without distortion.
+     * @param distortion      distortion in pixels, or null if there is none.
+     * @param distortedCamera camera to be checked.
+     * @param point           point to be projected.
+     * @throws Exception if the point cannot be projected.
+     */
+    private static void assertSameProjection(
+            final PinholeCamera linearCamera, final RadialDistortion distortion,
+            final DistortedPinholeCamera distortedCamera, final Point3D point) throws Exception {
+        final var projected = linearCamera.project(point);
+        final var expected = distortion != null ? distortion.distort(projected) : projected;
+
+        assertEquals(0.0, expected.distanceTo(distortedCamera.project(point)), PROJECTION_TOLERANCE);
+    }
+
+    /**
+     * Checks that the distortion of the camera of the device and of every view is in normalised coordinates and has
+     * the expected coefficients.
+     *
+     * @param calibrator   calibrator that has been run.
+     * @param coefficients expected coefficients.
+     */
+    private static void assertNormalisedDistortions(
+            final CameraCalibrator calibrator, final double[] coefficients) {
+        final var cameras = new ArrayList<DistortedPinholeCamera>();
+        cameras.add(calibrator.getEstimatedDistortedCamera());
+        for (final var sample : calibrator.getSamples()) {
+            cameras.add(sample.getDistortedCamera());
+        }
+
+        for (final var camera : cameras) {
+            final var distortion = (RadialDistortion) camera.getDistortion();
+            assertArrayEquals(coefficients, distortion.getKParams(), 0.0);
+            assertNull(distortion.getCenter());
+            assertEquals(RadialDistortion.DEFAULT_FOCAL_LENGTH, distortion.getHorizontalFocalLength(), 0.0);
+            assertEquals(RadialDistortion.DEFAULT_FOCAL_LENGTH, distortion.getVerticalFocalLength(), 0.0);
+            assertEquals(RadialDistortion.DEFAULT_SKEW, distortion.getSkew(), 0.0);
+        }
+    }
+
+    /**
+     * Checks that neither the calibrator nor any of its samples has a distorted camera.
+     *
+     * @param calibrator calibrator to be checked.
+     */
+    private static void assertNoDistortedCameras(final CameraCalibrator calibrator) {
+        assertNull(calibrator.getEstimatedDistortedCamera());
+        for (final var sample : calibrator.getSamples()) {
+            assertNull(sample.getDistortedCamera());
+        }
+    }
+
+    /**
+     * Changes the focal length, rotation and center of the linear camera of a distorted camera, and the first
+     * coefficient of its distortion.
+     *
+     * @param distortedCamera camera to be changed.
+     * @throws Exception if the camera cannot be changed.
+     */
+    private static void change(final DistortedPinholeCamera distortedCamera) throws Exception {
+        final var camera = distortedCamera.getCamera();
+        camera.decompose();
+        final var intrinsic = camera.getIntrinsicParameters();
+        intrinsic.setHorizontalFocalLength(intrinsic.getHorizontalFocalLength() + CHANGE);
+        camera.setIntrinsicParameters(intrinsic);
+        camera.setCameraRotation(new MatrixRotation3D(CHANGE, CHANGE, CHANGE));
+        camera.setCameraCenter(new InhomogeneousPoint3D(CHANGE, CHANGE, CHANGE));
+        ((RadialDistortion) distortedCamera.getDistortion()).getKParams()[0] += CHANGE;
+    }
+
+    /**
+     * Checks that two distorted cameras have the same linear camera and distortion coefficients.
+     *
+     * @param expected expected camera.
+     * @param actual   camera to be checked.
+     */
+    private static void assertSameCamera(
+            final DistortedPinholeCamera expected, final DistortedPinholeCamera actual) {
+        assertNotSame(expected, actual);
+        assertEquals(expected.getCamera().getInternalMatrix(), actual.getCamera().getInternalMatrix());
+        assertArrayEquals(((RadialDistortion) expected.getDistortion()).getKParams(),
+                ((RadialDistortion) actual.getDistortion()).getKParams(), 0.0);
     }
 
     /**

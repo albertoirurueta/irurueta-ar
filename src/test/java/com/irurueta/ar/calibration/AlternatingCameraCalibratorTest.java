@@ -25,9 +25,11 @@ import com.irurueta.geometry.estimators.LMedSPointCorrespondenceProjectiveTransf
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
@@ -205,6 +207,26 @@ class AlternatingCameraCalibratorTest {
 
     /** One half. */
     private static final double HALF = 0.5;
+
+    /**
+     * Maximum difference allowed between view results and the ones obtained from the final parameters.
+     */
+    private static final double FINAL_PARAMETERS_ERROR = 1e-6;
+
+    /**
+     * Number of iterations of the least squares fit of the homography of a view.
+     */
+    private static final int REFIT_ITERATIONS = 10;
+
+    /**
+     * Maximum number of iterations to undo the distortion of a marker before fitting a homography.
+     */
+    private static final int REFIT_UNDISTORT_ITERATIONS = 200;
+
+    /**
+     * Tolerance to undo the distortion of a marker before fitting a homography.
+     */
+    private static final double REFIT_UNDISTORT_TOLERANCE = 1e-14;
 
     /** Listener notified by the calibrators under test. */
     @Mock
@@ -1501,21 +1523,21 @@ class AlternatingCameraCalibratorTest {
             // check radial distortion
             assertNull(calibrator.getDistortion());
 
-            // check camera poses were not estimated (because distortion was not
-            // estimated)
+            // check camera poses were estimated, although distortion was not
+            // estimated
             var estimatedCams = 0;
             for (var i = 0; i < numSamples; i++) {
                 if (samples.get(i).getHomography() != null) {
-                    assertNull(samples.get(i).getCamera());
-                    assertNull(samples.get(i).getCameraCenter());
-                    assertNull(samples.get(i).getRotation());
+                    assertNotNull(samples.get(i).getCamera());
+                    assertNotNull(samples.get(i).getCameraCenter());
+                    assertNotNull(samples.get(i).getRotation());
                     if (samples.get(i).getCamera() != null) {
                         estimatedCams++;
                     }
                 }
             }
 
-            assertEquals(0, estimatedCams);
+            assertTrue(estimatedCams > 0);
         }
 
         final var endTime = System.currentTimeMillis();
@@ -1737,21 +1759,21 @@ class AlternatingCameraCalibratorTest {
             // check radial distortion
             assertNull(calibrator.getDistortion());
 
-            // check camera poses were not estimated (because distortion was not
-            // estimated)
+            // check camera poses were estimated, although distortion was not
+            // estimated
             var estimatedCams = 0;
             for (var i = 0; i < numSamples; i++) {
                 if (samples.get(i).getHomography() != null) {
-                    assertNull(samples.get(i).getCamera());
-                    assertNull(samples.get(i).getCameraCenter());
-                    assertNull(samples.get(i).getRotation());
+                    assertNotNull(samples.get(i).getCamera());
+                    assertNotNull(samples.get(i).getCameraCenter());
+                    assertNotNull(samples.get(i).getRotation());
                     if (samples.get(i).getCamera() != null) {
                         estimatedCams++;
                     }
                 }
             }
 
-            assertEquals(0, estimatedCams);
+            assertTrue(estimatedCams > 0);
 
             numValid++;
         }
@@ -3691,6 +3713,130 @@ class AlternatingCameraCalibratorTest {
     }
 
     /**
+     * Checks that the view results and the conic match the final parameters when the polishing does not converge.
+     */
+    @Test
+    void calibrate_whenPolishingDoesNotConverge_matchesViewResultsToFinalParameters() throws Exception {
+        final var simulation = createAcceptanceSimulation(0, 1.0, CalibrationSimulation.K1,
+                CalibrationSimulation.K2);
+        final var calibrator = createAcceptanceCalibrator(simulation);
+        calibrator.setMaxPolishingIterations(AlternatingCameraCalibrator.MIN_MAX_POLISHING_ITERATIONS);
+
+        calibrator.calibrate();
+
+        assertFalse(calibrator.isPolishingConverged());
+        assertViewResultsMatchFinalParameters(calibrator, simulation);
+    }
+
+    /**
+     * Checks that the view results and the conic match the final parameters when the polishing is not run because
+     * patterns only have 4 markers.
+     */
+    @Test
+    void calibrate_whenPolishingNotRun_matchesViewResultsToFinalParameters() throws Exception {
+        final var simulation = new CalibrationSimulation(SEED, ACCEPTANCE_VIEWS, 0.0,
+                Pattern2D.create(Pattern2DType.QR));
+        final var calibrator = new AlternatingCameraCalibrator(simulation.pattern, simulation.samples);
+        calibrator.setPrincipalPointAtOrigin(false);
+        calibrator.setSeed(ESTIMATOR_SEED);
+
+        calibrator.calibrate();
+
+        assertFalse(calibrator.isPolishingConverged());
+        assertViewResultsMatchFinalParameters(calibrator, simulation);
+    }
+
+    /**
+     * Checks that a view whose pose cannot be computed after the polishing does not converge is left without
+     * homography and cameras, while the calibration succeeds and the remaining views keep theirs.
+     */
+    @Test
+    void calibrate_whenPoseFailsAfterPolishingDoesNotConverge_leavesViewWithoutResults() throws Exception {
+        final var simulation = createAcceptanceSimulation(0, 1.0, CalibrationSimulation.K1,
+                CalibrationSimulation.K2);
+        final var failing = new CameraCalibratorSample(simulation.samples.getFirst().getSampledMarkers()) {
+            /**
+             * Indicates whether the pose has already been computed.
+             */
+            private boolean computed;
+
+            /**
+             * Computes the pose the first time it is called, and fails afterwards.
+             */
+            @Override
+            protected void computeCameraPose(final PinholeCameraIntrinsicParameters intrinsic)
+                    throws CalibrationException {
+                if (computed) {
+                    throw new CalibrationException();
+                }
+                computed = true;
+                super.computeCameraPose(intrinsic);
+            }
+        };
+        simulation.samples.set(0, failing);
+        final var calibrator = createAcceptanceCalibrator(simulation);
+        calibrator.setMaxIterations(AlternatingCameraCalibrator.MIN_MAX_ITERATIONS);
+        calibrator.setMaxPolishingIterations(AlternatingCameraCalibrator.MIN_MAX_POLISHING_ITERATIONS);
+
+        calibrator.calibrate();
+
+        assertFalse(calibrator.isPolishingConverged());
+        assertNull(failing.getHomography());
+        assertNull(failing.getRotation());
+        assertNull(failing.getCameraCenter());
+        assertNull(failing.getCamera());
+        assertNull(failing.getDistortedCamera());
+        for (var i = 1; i < ACCEPTANCE_VIEWS; i++) {
+            final var sample = simulation.samples.get(i);
+            assertNotNull(sample.getCamera());
+            assertNotNull(sample.getDistortedCamera());
+        }
+    }
+
+    /**
+     * Checks that a view whose homography is estimated in the first robust iteration but not in the following ones has
+     * no distorted camera, although it keeps the pose of that first iteration.
+     */
+    @Test
+    void calibrate_whenHomographyFailsAfterFirstIteration_leavesViewWithoutDistortedCamera() throws Exception {
+        final var simulation = createAcceptanceSimulation(0, 1.0, CalibrationSimulation.K1,
+                CalibrationSimulation.K2);
+        final var failing = new CameraCalibratorSample(simulation.samples.getFirst().getSampledMarkers()) {
+            /**
+             * Indicates whether the homography has already been estimated.
+             */
+            private boolean estimated;
+
+            /**
+             * Estimates the homography the first time it is called, and fails afterwards.
+             */
+            @Override
+            protected Transformation2D estimateHomography(
+                    final PointCorrespondenceProjectiveTransformation2DRobustEstimator estimator,
+                    final List<Point2D> idealPatternMarkers) throws LockedException, NotReadyException,
+                    RobustEstimatorException, CoincidentPointsException {
+                if (estimated) {
+                    throw new NotReadyException();
+                }
+                estimated = true;
+                return super.estimateHomography(estimator, idealPatternMarkers);
+            }
+        };
+        simulation.samples.set(0, failing);
+        final var calibrator = createAcceptanceCalibrator(simulation);
+
+        calibrator.calibrate();
+
+        assertNull(failing.getHomography());
+        assertNotNull(failing.getCamera());
+        assertNull(failing.getDistortedCamera());
+        assertNotNull(calibrator.getEstimatedDistortedCamera());
+        for (var i = 1; i < ACCEPTANCE_VIEWS; i++) {
+            assertNotNull(simulation.samples.get(i).getDistortedCamera());
+        }
+    }
+
+    /**
      * Checks that seeded calibrations of the same data give the same polished result and covariance.
      */
     @Test
@@ -3901,6 +4047,92 @@ class AlternatingCameraCalibratorTest {
         calibrator.setPrincipalPointAtOrigin(false);
         calibrator.setSeed(ESTIMATOR_SEED);
         return calibrator;
+    }
+
+    /**
+     * Asserts that the conic, and the homography and camera of every view, correspond to the estimated intrinsic
+     * parameters and radial distortion.
+     *
+     * @param calibrator calibrator that has been run.
+     * @param simulation data that has been calibrated.
+     * @throws Exception if the expected results cannot be computed.
+     */
+    private static void assertViewResultsMatchFinalParameters(
+            final AlternatingCameraCalibrator calibrator, final CalibrationSimulation simulation) throws Exception {
+        final var intrinsic = calibrator.getEstimatedIntrinsicParameters();
+        assertSameIntrinsicParameters(intrinsic,
+                calibrator.getEstimatedImageOfAbsoluteConic().getIntrinsicParameters());
+
+        final var distortion = calibrator.getDistortion();
+        final var ideal = simulation.pattern.getIdealPoints();
+        final var samples = calibrator.getSamples();
+        for (var s = 0; s < samples.size(); s++) {
+            final var sample = samples.get(s);
+            assertNotNull(sample.getCamera());
+            assertSameIntrinsicParameters(intrinsic, sample.getCamera().getIntrinsicParameters());
+
+            final var poseEstimator = new CameraPoseEstimator();
+            poseEstimator.estimate(intrinsic, sample.getHomography());
+            assertSameUpToScale(poseEstimator.getCamera().getInternalMatrix(), sample.getCamera().getInternalMatrix());
+
+            final var undistorted = new ArrayList<Point2D>();
+            for (final var marker : sample.getSampledMarkers()) {
+                final var point = new InhomogeneousPoint2D();
+                distortion.undistort(marker, point, REFIT_UNDISTORT_ITERATIONS, REFIT_UNDISTORT_TOLERANCE);
+                undistorted.add(point);
+            }
+            final var fit = HomographyFit.fit(sample.getHomography(), ideal, undistorted,
+                    calibrator.getHomographyInliers().get(s), REFIT_ITERATIONS);
+            assertNotNull(fit);
+
+            final var expected = fit.getHomography().transformPointsAndReturnNew(ideal);
+            final var actual = sample.getHomography().transformPointsAndReturnNew(ideal);
+            for (var i = 0; i < ideal.size(); i++) {
+                assertEquals(0.0, expected.get(i).distanceTo(actual.get(i)), FINAL_PARAMETERS_ERROR);
+            }
+        }
+    }
+
+    /**
+     * Asserts that two sets of intrinsic parameters are equal up to the error allowed for view results.
+     *
+     * @param expected expected intrinsic parameters.
+     * @param actual   actual intrinsic parameters.
+     */
+    private static void assertSameIntrinsicParameters(
+            final PinholeCameraIntrinsicParameters expected, final PinholeCameraIntrinsicParameters actual) {
+        assertEquals(expected.getHorizontalFocalLength(), actual.getHorizontalFocalLength(), FINAL_PARAMETERS_ERROR);
+        assertEquals(expected.getVerticalFocalLength(), actual.getVerticalFocalLength(), FINAL_PARAMETERS_ERROR);
+        assertEquals(expected.getSkewness(), actual.getSkewness(), FINAL_PARAMETERS_ERROR);
+        assertEquals(expected.getHorizontalPrincipalPoint(), actual.getHorizontalPrincipalPoint(),
+                FINAL_PARAMETERS_ERROR);
+        assertEquals(expected.getVerticalPrincipalPoint(), actual.getVerticalPrincipalPoint(),
+                FINAL_PARAMETERS_ERROR);
+    }
+
+    /**
+     * Asserts that two camera matrices are equal up to scale.
+     *
+     * @param expected expected matrix.
+     * @param actual   actual matrix.
+     */
+    private static void assertSameUpToScale(final Matrix expected, final Matrix actual) {
+        final var expectedValues = expected.getBuffer();
+        final var actualValues = actual.getBuffer();
+        var product = 0.0;
+        var expectedNorm = 0.0;
+        var actualNorm = 0.0;
+        for (var i = 0; i < expectedValues.length; i++) {
+            product += expectedValues[i] * actualValues[i];
+            expectedNorm += expectedValues[i] * expectedValues[i];
+            actualNorm += actualValues[i] * actualValues[i];
+        }
+        final var expectedScale = Math.sqrt(expectedNorm);
+        // the sign of the matrix of a camera is arbitrary
+        final var actualScale = Math.copySign(Math.sqrt(actualNorm), product);
+        for (var i = 0; i < expectedValues.length; i++) {
+            assertEquals(expectedValues[i] / expectedScale, actualValues[i] / actualScale, FINAL_PARAMETERS_ERROR);
+        }
     }
 
     /**

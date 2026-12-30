@@ -6,6 +6,19 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Both camera calibrators give the calibrated device and each view as a
+  xref:calibration/camera-calibration.adoc#_distorted_pinhole_cameras[`DistortedPinholeCamera`], with the radial
+  distortion in normalised coordinates (`CameraCalibrator.getEstimatedDistortedCamera()`,
+  `CameraCalibratorSample.getDistortedCamera()`) (https://github.com/albertoirurueta/irurueta-ar/issues/51[#51]).
+* 🔧 Both camera calibrators now also estimate the pose of each view (`getCamera()`, `getRotation()` and
+  `getCameraCenter()` of `CameraCalibratorSample`) when radial distortion estimation is disabled
+  (https://github.com/albertoirurueta/irurueta-ar/issues/51[#51]).
+* 🔧 When distortion is estimated and the
+  xref:calibration/camera-calibration.adoc#_polishing_phase_of_alternatingcameracalibrator[polishing] of
+  `AlternatingCameraCalibrator` does not converge or is not run, the homography and pose of each view are computed again,
+  and `getEstimatedImageOfAbsoluteConic()` gives the conic of the returned intrinsic parameters, so that all of them
+  match the final intrinsic and distortion parameters. A view whose homography or pose cannot be computed is left
+  without them (https://github.com/albertoirurueta/irurueta-ar/issues/51[#51]).
 * ✨ `ReconstructionDistanceEstimator` gives the
   xref:sfm/uncertainty.adoc#_distances_between_points[distance between two reconstructed points, or the length of a path]
   through several of them, with its standard deviation, treating the points as correlated or independent
