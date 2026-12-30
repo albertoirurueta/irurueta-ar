@@ -410,8 +410,8 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
     }
 
     /**
-     * Builds the distorted cameras of the calibrated device and of every sample having a camera, from the estimated
-     * intrinsic parameters, radial distortion and cameras. It must be called once all of them are final.
+     * Builds the distorted cameras of the calibrated device and of every sample having a homography and a camera, from
+     * the estimated intrinsic parameters, radial distortion and cameras. It must be called once all of them are final.
      */
     void publishDistortedCameras() {
         final var coefficients = distortion != null
@@ -422,7 +422,8 @@ abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
         setEstimatedDistortedCamera(createDistortedCamera(deviceCamera, coefficients));
 
         for (final var sample : samples) {
-            final var camera = sample.getCamera();
+            // a sample that lost its homography can keep the pose of an earlier iteration, which is not a result
+            final var camera = sample.getHomography() != null ? sample.getCamera() : null;
             sample.setDistortedCamera(camera != null
                     ? createDistortedCamera(new PinholeCamera(camera), coefficients) : null);
         }

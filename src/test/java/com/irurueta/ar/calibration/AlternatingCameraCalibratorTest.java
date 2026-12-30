@@ -25,9 +25,11 @@ import com.irurueta.geometry.estimators.LMedSPointCorrespondenceProjectiveTransf
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.GaussianRandomizer;
 import com.irurueta.statistics.UniformRandomizer;
@@ -3788,6 +3790,49 @@ class AlternatingCameraCalibratorTest {
             final var sample = simulation.samples.get(i);
             assertNotNull(sample.getCamera());
             assertNotNull(sample.getDistortedCamera());
+        }
+    }
+
+    /**
+     * Checks that a view whose homography is estimated in the first robust iteration but not in the following ones has
+     * no distorted camera, although it keeps the pose of that first iteration.
+     */
+    @Test
+    void calibrate_whenHomographyFailsAfterFirstIteration_leavesViewWithoutDistortedCamera() throws Exception {
+        final var simulation = createAcceptanceSimulation(0, 1.0, CalibrationSimulation.K1,
+                CalibrationSimulation.K2);
+        final var failing = new CameraCalibratorSample(simulation.samples.getFirst().getSampledMarkers()) {
+            /**
+             * Indicates whether the homography has already been estimated.
+             */
+            private boolean estimated;
+
+            /**
+             * Estimates the homography the first time it is called, and fails afterwards.
+             */
+            @Override
+            protected Transformation2D estimateHomography(
+                    final PointCorrespondenceProjectiveTransformation2DRobustEstimator estimator,
+                    final List<Point2D> idealPatternMarkers) throws LockedException, NotReadyException,
+                    RobustEstimatorException, CoincidentPointsException {
+                if (estimated) {
+                    throw new NotReadyException();
+                }
+                estimated = true;
+                return super.estimateHomography(estimator, idealPatternMarkers);
+            }
+        };
+        simulation.samples.set(0, failing);
+        final var calibrator = createAcceptanceCalibrator(simulation);
+
+        calibrator.calibrate();
+
+        assertNull(failing.getHomography());
+        assertNotNull(failing.getCamera());
+        assertNull(failing.getDistortedCamera());
+        assertNotNull(calibrator.getEstimatedDistortedCamera());
+        for (var i = 1; i < ACCEPTANCE_VIEWS; i++) {
+            assertNotNull(simulation.samples.get(i).getDistortedCamera());
         }
     }
 
