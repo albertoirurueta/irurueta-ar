@@ -32,10 +32,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.ToDoubleFunction;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 
 /**
  * Measures the time, the convergence and the effect of the Levenberg-Marquardt settings of
- * {@link ErrorOptimizationCameraCalibrator}. It only runs on request, because it takes a long time:
+ * {@link ErrorOptimizationCameraCalibrator}, and the convergence on harder scenes. It only runs on request, because it takes a long time:
  * <pre>mvn test -Dtest=ErrorOptimizationCameraCalibratorBenchmarkTest -Dbenchmark=true</pre>
  * Results are logged and written as Markdown tables to {@code target/benchmark/error-optimization-calibrator.md}.
  * Nothing is asserted, numbers are meant to be read (and pasted into the documentation).
@@ -130,6 +131,26 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
      * Execution order of the defaults grid, which runs last.
      */
     private static final int DEFAULTS_GRID_ORDER = 3;
+
+    /**
+     * Execution order of the measurement of the distant scene.
+     */
+    private static final int DISTANT_ORDER = 4;
+
+    /**
+     * Execution order of the measurement of the QR scene.
+     */
+    private static final int QR_ORDER = 5;
+
+    /**
+     * Width and height of the QR code of the QR scene.
+     */
+    private static final double QR_CODE_SIZE = 0.4;
+
+    /**
+     * Number of views of the QR scene.
+     */
+    private static final int QR_VIEWS = 20;
 
     /**
      * Markdown document being built.
@@ -343,6 +364,127 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
     }
 
     /**
+     * Measures the convergence on the circles pattern seen from very far without noise (issue #94), with and without
+     * each one of the two fits of the initial estimate: the least squares fit of the homographies and the refinement
+     * of the image of absolute conic.
+     *
+     * @throws Exception if a simulation cannot be built.
+     */
+    @Test
+    @Order(DISTANT_ORDER)
+    void calibrate_whenViewsAreDistant_recordsConvergencePerConfiguration() throws Exception {
+        final var rows = new ArrayList<String[]>();
+        rows.add(distantRow("all", true, true));
+        rows.add(distantRow("homography fit disabled", false, true));
+        rows.add(distantRow("conic refinement disabled", true, false));
+        rows.add(distantRow("both disabled", false, false));
+
+        table("Distant scene (circles pattern, no noise, 20-29 views, simulation and estimator seeds 0-"
+                + (NON_CONVERGENCE_RUNS - 1) + ")", convergenceHeader(), rows);
+    }
+
+    /**
+     * Measures the convergence with a QR pattern, which has only 4 markers per view.
+     *
+     * @throws Exception if a simulation cannot be built.
+     */
+    @Test
+    @Order(QR_ORDER)
+    void calibrate_whenPatternIsQr_recordsConvergence() throws Exception {
+        final var runs = IntStream.range(0, NON_CONVERGENCE_RUNS).parallel().mapToObj(seed -> {
+            try {
+                final var pattern = new QRPattern2D();
+                pattern.setCodeWidth(QR_CODE_SIZE);
+                pattern.setCodeHeight(QR_CODE_SIZE);
+                final var sim = new CalibrationSimulation(seed, QR_VIEWS, NOISE, pattern);
+                final var calibrator = sim.createCalibrator();
+                calibrator.setSeed((long) seed);
+                return convergence(calibrator, sim.focalLength);
+            } catch (final Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }).toList();
+
+        table("QR scene (4 markers per view, a QR code " + QR_CODE_SIZE + " m wide, " + QR_VIEWS + " views, "
+                        + NOISE + " px noise, simulation and estimator seeds 0-" + (NON_CONVERGENCE_RUNS - 1) + ")",
+                convergenceHeader(), List.<String[]>of(convergenceRow("all", runs)));
+    }
+
+    /**
+     * Measures one configuration of the distant scene.
+     *
+     * @param configuration    name of the configuration.
+     * @param homographyFitted whether the homographies are replaced by their least squares fit.
+     * @param conicRefined     whether the image of absolute conic is refined.
+     * @return cells of the row.
+     */
+    private static String[] distantRow(final String configuration, final boolean homographyFitted,
+                                       final boolean conicRefined) {
+        final var runs = IntStream.range(0, NON_CONVERGENCE_RUNS).parallel().mapToObj(seed -> {
+            try {
+                final var sim = CalibrationSimulation.distant(seed);
+                final var calibrator = sim.createDistantCalibrator(seed);
+                calibrator.setHomographyFitted(homographyFitted);
+                calibrator.getIACEstimator().setResultRefined(conicRefined);
+                return convergence(calibrator, sim.focalLength);
+            } catch (final Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }).toList();
+        return convergenceRow(configuration, runs);
+    }
+
+    /**
+     * Calibrates and collects the figures of the convergence tables.
+     *
+     * @param calibrator  calibrator to run.
+     * @param focalLength focal length of the simulated camera.
+     * @return outcome of the calibration.
+     * @throws Exception if the calibration cannot be run.
+     */
+    private static Run convergence(final ErrorOptimizationCameraCalibrator calibrator, final double focalLength)
+            throws Exception {
+        final var result = new Run();
+        try {
+            calibrator.calibrate();
+        } catch (final CalibrationException e) {
+            result.failed = true;
+            return result;
+        }
+        result.converged = calibrator.isFitConverged();
+        result.withoutCovariance = result.converged && calibrator.getCovariance() == null;
+        result.focalError = 100.0
+                * Math.abs(calibrator.getEstimatedIntrinsicParameters().getHorizontalFocalLength() - focalLength)
+                / focalLength;
+        return result;
+    }
+
+    /**
+     * Gets the header of the convergence tables.
+     *
+     * @return column names.
+     */
+    private static String[] convergenceHeader() {
+        return new String[]{"configuration", "converged", "calibration failed (before the fit)",
+                "converged without covariance", "median f err (%)"};
+    }
+
+    /**
+     * Builds a row of a convergence table.
+     *
+     * @param configuration name of the configuration.
+     * @param runs          outcomes of the calibrations.
+     * @return cells of the row.
+     */
+    private static String[] convergenceRow(final String configuration, final List<Run> runs) {
+        final var completed = runs.stream().filter(run -> !run.failed).toList();
+        return new String[]{configuration, String.valueOf(completed.stream().filter(run -> run.converged).count()),
+                String.valueOf(runs.size() - completed.size()),
+                String.valueOf(completed.stream().filter(run -> run.withoutCovariance).count()),
+                f(median(completed, run -> run.focalError), 3)};
+    }
+
+    /**
      * Builds the row of the time table for one calibration.
      *
      * @param views number of views.
@@ -525,6 +667,11 @@ class ErrorOptimizationCameraCalibratorBenchmarkTest {
          * Whether the fit converged.
          */
         boolean converged;
+
+        /**
+         * Whether the fit converged but no covariance was obtained.
+         */
+        boolean withoutCovariance;
 
         /**
          * Total calibration time, in milliseconds.

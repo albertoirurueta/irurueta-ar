@@ -293,6 +293,12 @@ public abstract class CameraCalibrator {
     private volatile boolean covarianceKept = DEFAULT_KEEP_COVARIANCE;
 
     /**
+     * Indicates whether the homography of the robust estimator is replaced by its least squares fit. It is only set to
+     * false for measurements.
+     */
+    private volatile boolean homographyFitted = true;
+
+    /**
      * Least squares fit of the homography of each sample made by the last estimation of the intrinsic parameters. It
      * has one element per sample, which is null when the sample has no homography or the fit is not determined.
      */
@@ -530,7 +536,10 @@ public abstract class CameraCalibrator {
      * (5 + d) x (5 + d) matrix with d distortion parameters.
      * <p>
      * It is null before calibrating, when it is not kept, and when it cannot be computed, e.g. when patterns only
-     * have 4 markers, so that the noise of the markers cannot be estimated.
+     * have 4 markers, so that the noise of the markers cannot be estimated. With an
+     * {@link ErrorOptimizationCameraCalibrator} estimating radial distortion, it is also null when the fit converges but
+     * the system giving the covariance is singular, because the data does not determine the parameters well enough, or
+     * when the fit had to be continued without covariance after a singular system.
      *
      * @return covariance of the estimated parameters, or null.
      */
@@ -1406,7 +1415,8 @@ public abstract class CameraCalibrator {
                 }
                 // a homography obtained from the minimum number of markers is exact and already the least squares one.
                 // It is kept, since the fit of the distortion is sensitive to the rounding errors of the fit
-                if (fit != null && sampledPatternMarkers.size() > CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {
+                if (homographyFitted && fit != null
+                        && sampledPatternMarkers.size() > CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {
                     homography = fit.getHomography();
                 }
                 homographyFits.set(index, fit);
@@ -1590,6 +1600,17 @@ public abstract class CameraCalibrator {
             Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,
                     "Could not set IAC estimator listener", e);
         }
+    }
+
+    /**
+     * Specifies whether the homography of each sample having more than the minimum number of markers is replaced by its
+     * least squares fit, which is done by default. When false, the homography of the robust estimator is kept. It is
+     * only intended for measurements.
+     *
+     * @param homographyFitted true to replace the homography by its fit, false otherwise.
+     */
+    void setHomographyFitted(final boolean homographyFitted) {
+        this.homographyFitted = homographyFitted;
     }
 
     /**

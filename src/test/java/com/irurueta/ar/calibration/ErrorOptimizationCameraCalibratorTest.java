@@ -51,6 +51,7 @@ import java.util.Random;
 import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -106,6 +107,36 @@ class ErrorOptimizationCameraCalibratorTest {
     private static final long ESTIMATOR_SEED = 4L;
 
     /**
+     * Seed of a distant simulation whose system without damping, solved to get the covariance, is singular.
+     */
+    private static final long SINGULAR_COVARIANCE_SEED = 4L;
+
+    /**
+     * Number of distant simulations whose convergence is counted.
+     */
+    private static final int DISTANT_RUNS = 100;
+
+    /**
+     * Minimum number of distant simulations that must converge.
+     */
+    private static final long MIN_DISTANT_CONVERGED = 90L;
+
+    /**
+     * Value of a distortion coefficient that is almost zero.
+     */
+    private static final double ALMOST_ZERO_DISTORTION = 1e-20;
+
+    /**
+     * Position of the first distortion coefficient among the common parameters.
+     */
+    private static final int FIRST_DISTORTION_POSITION = 5;
+
+    /**
+     * Iteration limit of the fit that must not be repeated.
+     */
+    private static final int LIMITED_ITERS = 2;
+
+    /**
      * Tolerance to compare values that must match almost exactly.
      */
     private static final double ABSOLUTE_ERROR = 5e-6;
@@ -120,12 +151,11 @@ class ErrorOptimizationCameraCalibratorTest {
      * <p>
      * The solver eliminates the views with the Schur complement, so the cost of a pass grows about linearly with
      * the number of views and these tests can use 100-500 of them, {@link #TIMES} times each, without limiting the
-     * iterations of the fit. The class takes about half a minute with them, the same as with 20-30 views.
+     * iterations of the fit.
      * <p>
-     * The random cameras of the calibrations with distortion see the pattern from far away, so their fits often
-     * stop early at a singular system and keep the initial estimate. These tests therefore do
-     * not measure the time of a long fit, which is done by
-     * {@link ErrorOptimizationCameraCalibratorBenchmarkTest}.
+     * The random cameras of the calibrations with distortion see the pattern from far away. Their fits used to stop
+     * early at a singular system (issue #94); now they run until they converge or reach the iteration limit, which
+     * takes most of the time of this class. Times are measured by {@link ErrorOptimizationCameraCalibratorBenchmarkTest}.
      */
     private static final int MIN_NUM_SAMPLES = 100;
 
@@ -4124,6 +4154,33 @@ class ErrorOptimizationCameraCalibratorTest {
     }
 
     /**
+     * Checks that almost null distortion coefficients, for which a step relative to their value underflows, still
+     * have derivatives.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void evaluate_whenDistortionIsAlmostZero_returnsNonZeroDerivatives() throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        Arrays.fill(calibrator.distortion.getKParams(), ALMOST_ZERO_DISTORTION);
+        final var idealMarkers = createIdealMarkers();
+        calibrator.setIndexToView(new int[idealMarkers.size()]);
+        final var evaluator = calibrator.createEvaluator(calibrator.samples.size(),
+                new Matrix(idealMarkers.size(), COORDINATES));
+        final var params = evaluator.createInitialParametersArray().clone();
+        final var marker = idealMarkers.getLast();
+        final var commonDerivatives = new double[COMMON_PARAMS];
+
+        evaluator.evaluate(0, 0, new double[]{marker.getInhomX(), marker.getInhomY()},
+                Arrays.copyOf(params, COMMON_PARAMS),
+                Arrays.copyOfRange(params, COMMON_PARAMS, COMMON_PARAMS + VIEW_PARAMS), commonDerivatives,
+                new double[VIEW_PARAMS]);
+
+        assertNotEquals(0.0, commonDerivatives[FIRST_DISTORTION_POSITION]);
+        assertNotEquals(0.0, commonDerivatives[FIRST_DISTORTION_POSITION + 1]);
+    }
+
+    /**
      * Checks the jacobian of the evaluator against central differences over all parameters.
      *
      * @throws Exception if the calibration fails.
@@ -4501,6 +4558,45 @@ class ErrorOptimizationCameraCalibratorTest {
     }
 
     /**
+     * Checks that a fit stopped by the iteration limit is not repeated without covariance.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void fit_whenIterationLimitIsReached_doesNotRepeatFit() throws Exception {
+        final var calibrator = createCalibratorWithViews();
+        final var numViews = calibrator.samples.size();
+        final var idealMarkers = createIdealMarkers();
+        final var markersPerView = idealMarkers.size();
+        final var numPoints = numViews * markersPerView;
+
+        final var indexToView = new int[numPoints];
+        final var x = new Matrix(numPoints, COORDINATES);
+        final var y = new Matrix(numPoints, COORDINATES);
+        for (var i = 0; i < numPoints; i++) {
+            indexToView[i] = i / markersPerView;
+            final var marker = idealMarkers.get(i % markersPerView);
+            x.setElementAt(i, 0, marker.getInhomX());
+            x.setElementAt(i, 1, marker.getInhomY());
+            final var sampled = calibrator.samples.get(indexToView[i]).getSampledMarkers().get(i % markersPerView);
+            y.setElementAt(i, 0, sampled.getInhomX());
+            y.setElementAt(i, 1, sampled.getInhomY());
+        }
+        calibrator.setIndexToView(indexToView);
+        calibrator.intrinsic.setHorizontalFocalLength(
+                FOCAL_INCREASE * calibrator.intrinsic.getHorizontalFocalLength());
+        calibrator.setLevenbergMarquardtMaxIters(LIMITED_ITERS);
+        calibrator.setLevenbergMarquardtTolerance(UNREACHABLE_TOLERANCE);
+
+        final var converged = calibrator.fit(calibrator.createEvaluator(numViews, y), x, y, idealMarkers);
+
+        assertFalse(converged);
+        assertNotNull(calibrator.getFitFailureMessage());
+        // one pass for the initial parameters and one per iteration
+        assertEquals(LIMITED_ITERS + 1, calibrator.getFitPasses());
+    }
+
+    /**
      * Checks that a fit with a lower sum of squares is kept even if its mean distance is higher.
      *
      * @throws Exception if the calibration fails.
@@ -4842,6 +4938,99 @@ class ErrorOptimizationCameraCalibratorTest {
         assertFalse(progressDuringFit.isEmpty());
         assertTrue(Collections.max(progresses) > 2.0f / 3.0f);
         assertTrue(Collections.max(progresses) <= 1.0f);
+    }
+
+    /**
+     * Checks that a converged fit whose system without damping is singular is reported as converged, without
+     * covariance.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenUndampedSystemIsSingular_convergesWithoutCovariance() throws Exception {
+        final var calibrator = createSingularCovarianceCalibrator();
+
+        calibrator.calibrate();
+
+        assertTrue(calibrator.isFitConverged());
+        assertNull(calibrator.getCovariance());
+        assertNull(calibrator.getFitFailureMessage());
+    }
+
+    /**
+     * Checks that the same data also converges when the covariance is not kept, and that the fit is then run only once.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenUndampedSystemIsSingularAndCovarianceIsNotKept_convergesInOneFit() throws Exception {
+        final var repeated = createSingularCovarianceCalibrator();
+        repeated.calibrate();
+        final var calibrator = createSingularCovarianceCalibrator();
+        calibrator.setCovarianceKept(false);
+
+        calibrator.calibrate();
+
+        assertTrue(calibrator.isFitConverged());
+        assertNull(calibrator.getFitFailureMessage());
+        assertTrue(calibrator.getFitPasses() < repeated.getFitPasses());
+    }
+
+    /**
+     * Checks that progress never decreases when the fit is repeated without covariance.
+     *
+     * @throws Exception if the calibration fails.
+     */
+    @Test
+    void calibrate_whenFitIsRepeated_reportsNonDecreasingProgress() throws Exception {
+        final var calibrator = createSingularCovarianceCalibrator();
+        calibrator.setProgressDelta(SMALL_PROGRESS_DELTA);
+        final var progresses = new ArrayList<Float>();
+        doAnswer(invocation -> {
+            progresses.add(invocation.<Float>getArgument(1));
+            return null;
+        }).when(listener).onCalibrateProgressChange(any(), anyFloat());
+        calibrator.setListener(listener);
+
+        calibrator.calibrate();
+
+        assertFalse(progresses.isEmpty());
+        for (var i = 1; i < progresses.size(); i++) {
+            assertTrue(progresses.get(i) >= progresses.get(i - 1));
+        }
+    }
+
+    /**
+     * Checks that the circles pattern seen from very far without noise converges in most simulations (issue #94).
+     */
+    @Test
+    void calibrate_whenViewsAreDistant_convergesInMostSimulations() {
+        // sequential, because the coverage agent makes a parallel stream slower than this
+        final var converged = IntStream.range(0, DISTANT_RUNS).filter(seed -> {
+            try {
+                final var calibrator = CalibrationSimulation.distant(seed).createDistantCalibrator(seed);
+                calibrator.calibrate();
+                return calibrator.isFitConverged();
+            } catch (final CalibrationException e) {
+                // a robust estimator fails before the fit
+                return false;
+            } catch (final Exception e) {
+                throw new IllegalStateException(e);
+            }
+        }).count();
+
+        assertTrue(converged >= MIN_DISTANT_CONVERGED, "converged " + converged);
+    }
+
+    /**
+     * Creates the calibrator of a distant simulation whose system without damping is singular.
+     *
+     * @return configured calibrator.
+     * @throws Exception if the calibrator cannot be built.
+     */
+    private static ErrorOptimizationCameraCalibrator createSingularCovarianceCalibrator() throws Exception {
+        return CalibrationSimulation.distant(SINGULAR_COVARIANCE_SEED)
+                .createDistantCalibrator(SINGULAR_COVARIANCE_SEED);
     }
 
     /**

@@ -100,10 +100,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Breaking:** the results of both camera calibrators differ from those of earlier versions. Each homography of a
   pattern with more than 4 markers is now fitted by least squares to its inlier markers, the image of the absolute conic
   is fitted to all inlier homographies instead of being that of a minimal subset, and `AlternatingCameraCalibrator`
-  polishes its result when distortion is estimated. On distant noiseless circle views
-  `ErrorOptimizationCameraCalibrator` converges less often (11 instead of 36 of 100 simulations, median focal length
-  error from 3.4% to 10.4%); the likely cause is the fit to all inliers, inferred and not isolated,
-  which is tracked in #94 (#89).
+  polishes its result when distortion is estimated. On distant noiseless circle views the median focal length error of
+  `ErrorOptimizationCameraCalibrator` went from 3.4% to 10.4%, and it converged in 11 instead of 36 of 100 simulations,
+  which is fixed by #94 (see "Fixed") (#89).
 - Breaking: additional cameras of `SparseReconstructor` and `KnownBaselineSparseReconstructor` have the covariance
   layout of `BundleAdjusterResult`, 6 x 6 with EPnP and no suggested values and 11 x 11 otherwise, instead of the one of
   their robust estimator. `additionalCamerasCovarianceKept` now applies to every additional camera, refined or not, and
@@ -219,6 +218,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed the low convergence rate of `ErrorOptimizationCameraCalibrator` with harder data (#94). The accurate
+  homographies of #89 absorb a slight distortion, so the initial distortion coefficients are almost zero, which exposed
+  two defects of the calibrator. The derivatives were estimated with a step relative to the value of each parameter
+  only, so those of almost null parameters were exactly zero and the first system of the fit was singular; a minimum
+  step is now used. And a converged fit was reported as failed when only the system solved to obtain its covariance was
+  singular; the fit is now continued without covariance, so `isFitConverged()` is true and `getCovariance()` is null. In
+  100 simulations of each kind, convergence went from 11 to 99 on distant noiseless circle views (61 of them without
+  covariance) and from 66 to 97 with a noisy QR pattern. The median focal length error of the distant views stays at
+  10.4%: it comes from the refinement of the image of the absolute conic, not from the fit. Fits that used to stop at
+  their first system now run, so calibrations of this kind of data with many views take noticeably longer.
 - Fixed `KruppaDualImageOfAbsoluteConicEstimator` with a known aspect ratio (the default), which returned a wrong focal
   length for about half of the scenes, and failed or returned a wrong one for most of them with focal lengths of
   hundreds of pixels or more. It took the first valid root of a single equation; it now takes the one that best
