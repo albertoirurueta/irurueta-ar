@@ -107,6 +107,264 @@ class FundamentalMatrixTest {
     /** Factor used to average the two principal axes. */
     private static final double AVERAGE_FACTOR = 0.5;
 
+    /** Value written into copies to check that they are independent. */
+    private static final double MODIFIED_VALUE = 7.0;
+
+    /**
+     * Checks that the copy constructor creates an equal instance.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopy_copiesState() throws Exception {
+        final var source = createCompleteFundamentalMatrix();
+
+        final var result = new FundamentalMatrix(source);
+
+        assertNotSame(source, result);
+        assertTrue(result.areEpipolesAvailable());
+        assertTrue(result.isNormalized());
+        assertSameState(source, result);
+    }
+
+    /**
+     * Checks that a matrix without epipoles is copied without them.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopyWithoutEpipoles_keepsEpipolesUnavailable() throws Exception {
+        final var source = new FundamentalMatrix(createRankTwoMatrix());
+
+        final var result = new FundamentalMatrix(source);
+
+        assertFalse(result.areEpipolesAvailable());
+        assertFalse(result.isNormalized());
+        assertSameState(source, result);
+    }
+
+    /**
+     * Checks that null fields stay null when copying.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopyOfEmptyInstance_keepsNullFields() throws Exception {
+        final var result = new FundamentalMatrix(new FundamentalMatrix());
+
+        assertNull(result.internalMatrix);
+        assertNull(result.leftEpipole);
+        assertNull(result.rightEpipole);
+        assertFalse(result.isNormalized());
+    }
+
+    /**
+     * Checks that changing a copy does not change the original instance.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopy_doesNotShareNestedObjects() throws Exception {
+        final var source = createCompleteFundamentalMatrix();
+        final var expected = new FundamentalMatrix(source);
+
+        final var result = new FundamentalMatrix(source);
+
+        assertNotSame(source.internalMatrix, result.internalMatrix);
+        assertNotSame(source.getLeftEpipole(), result.getLeftEpipole());
+        assertNotSame(source.getRightEpipole(), result.getRightEpipole());
+
+        result.internalMatrix.setElementAt(0, 0, MODIFIED_VALUE);
+        ((HomogeneousPoint2D) result.getLeftEpipole()).setCoordinates(MODIFIED_VALUE, MODIFIED_VALUE,
+                MODIFIED_VALUE);
+        ((HomogeneousPoint2D) result.getRightEpipole()).setCoordinates(MODIFIED_VALUE, MODIFIED_VALUE,
+                MODIFIED_VALUE);
+
+        assertSameState(expected, source);
+    }
+
+    /**
+     * Checks that a null instance cannot be copied.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() throws Exception {
+        assertThrows(NullPointerException.class, () -> new FundamentalMatrix((FundamentalMatrix) null));
+    }
+
+    /**
+     * Checks that the copy constructor rejects an instance of another class.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopyOfEssentialMatrix_throwsIllegalArgumentException() throws Exception {
+        final var source = new EssentialMatrix();
+
+        assertThrows(IllegalArgumentException.class, () -> new FundamentalMatrix(source));
+    }
+
+    /**
+     * Checks that copy returns another equal instance of the same class.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copy_whenComplete_returnsEqualInstance() throws Exception {
+        final var source = createCompleteFundamentalMatrix();
+
+        final var result = source.copy();
+
+        assertNotSame(source, result);
+        assertNotSame(source.internalMatrix, result.internalMatrix);
+        assertNotSame(source.getLeftEpipole(), result.getLeftEpipole());
+        assertNotSame(source.getRightEpipole(), result.getRightEpipole());
+        assertSameState(source, result);
+    }
+
+    /**
+     * Checks that copyFrom replaces the whole state and the nested objects.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenDestinationHasState_replacesStateWithoutModifyingPreviousObjects() throws Exception {
+        final var source = createCompleteFundamentalMatrix();
+        final var result = createCompleteFundamentalMatrix();
+        final var previous = result.copy();
+        final var previousMatrix = result.internalMatrix;
+        final var previousLeftEpipole = result.getLeftEpipole();
+        final var previousRightEpipole = result.getRightEpipole();
+
+        result.copyFrom(source);
+
+        assertSameState(source, result);
+        assertNotSame(source.internalMatrix, result.internalMatrix);
+        assertNotSame(source.getLeftEpipole(), result.getLeftEpipole());
+        assertNotSame(source.getRightEpipole(), result.getRightEpipole());
+        assertEquals(previous.internalMatrix, previousMatrix);
+        assertSamePoint(previous.getLeftEpipole(), previousLeftEpipole);
+        assertSamePoint(previous.getRightEpipole(), previousRightEpipole);
+    }
+
+    /**
+     * Checks that copyTo replaces the whole state and the nested objects.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyTo_whenDestinationHasState_replacesStateWithoutModifyingPreviousObjects() throws Exception {
+        final var source = createCompleteFundamentalMatrix();
+        final var result = createCompleteFundamentalMatrix();
+        final var previous = result.copy();
+        final var previousMatrix = result.internalMatrix;
+        final var previousLeftEpipole = result.getLeftEpipole();
+        final var previousRightEpipole = result.getRightEpipole();
+
+        source.copyTo(result);
+
+        assertSameState(source, result);
+        assertNotSame(source.internalMatrix, result.internalMatrix);
+        assertNotSame(source.getLeftEpipole(), result.getLeftEpipole());
+        assertNotSame(source.getRightEpipole(), result.getRightEpipole());
+        assertEquals(previous.internalMatrix, previousMatrix);
+        assertSamePoint(previous.getLeftEpipole(), previousLeftEpipole);
+        assertSamePoint(previous.getRightEpipole(), previousRightEpipole);
+    }
+
+    /**
+     * Checks that copying an empty instance clears the destination.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenSourceIsEmpty_clearsState() throws Exception {
+        final var result = createCompleteFundamentalMatrix();
+
+        result.copyFrom(new FundamentalMatrix());
+
+        assertNull(result.internalMatrix);
+        assertNull(result.leftEpipole);
+        assertNull(result.rightEpipole);
+        assertFalse(result.isNormalized());
+    }
+
+    /**
+     * Checks that copying an instance into itself has no effect.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsState() throws Exception {
+        final var instance = createCompleteFundamentalMatrix();
+        final var matrix = instance.internalMatrix;
+        final var leftEpipole = instance.getLeftEpipole();
+        final var rightEpipole = instance.getRightEpipole();
+
+        instance.copyFrom(instance);
+
+        assertSame(matrix, instance.internalMatrix);
+        assertSame(leftEpipole, instance.getLeftEpipole());
+        assertSame(rightEpipole, instance.getRightEpipole());
+    }
+
+    /**
+     * Checks that a null source is rejected.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() throws Exception {
+        final var instance = new FundamentalMatrix();
+
+        assertThrows(NullPointerException.class, () -> instance.copyFrom(null));
+    }
+
+    /**
+     * Checks that a null destination is rejected.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyTo_whenNull_throwsNullPointerException() throws Exception {
+        final var instance = new FundamentalMatrix();
+
+        assertThrows(NullPointerException.class, () -> instance.copyTo(null));
+    }
+
+    /**
+     * Checks that copyFrom rejects an essential matrix as source and keeps the state.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenSourceIsEssentialMatrix_throwsIllegalArgumentException() throws Exception {
+        final var source = new EssentialMatrix();
+        final var result = createCompleteFundamentalMatrix();
+        final var expected = result.copy();
+
+        assertThrows(IllegalArgumentException.class, () -> result.copyFrom(source));
+
+        assertSameState(expected, result);
+    }
+
+    /**
+     * Checks that copyTo rejects an essential matrix as source and keeps the state.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyTo_whenSourceIsEssentialMatrix_throwsIllegalArgumentException() throws Exception {
+        final var source = new EssentialMatrix();
+        final var result = createCompleteFundamentalMatrix();
+        final var expected = result.copy();
+
+        assertThrows(IllegalArgumentException.class, () -> source.copyTo(result));
+
+        assertSameState(expected, result);
+    }
+
     /**
      * Checks that an empty instance has no internal matrix.
      */
@@ -1381,5 +1639,47 @@ class FundamentalMatrixTest {
                 projectedPoints2, RobustEstimatorMethod.LMEDS);
 
         return homographyEstimator.estimate();
+    }
+
+    /**
+     * Creates a normalized fundamental matrix with computed epipoles.
+     *
+     * @return a fundamental matrix with all of its state set.
+     * @throws Exception if the matrix cannot be created.
+     */
+    private static FundamentalMatrix createCompleteFundamentalMatrix() throws Exception {
+        final var result = new FundamentalMatrix(createRankTwoMatrix());
+        result.computeEpipoles();
+        return result;
+    }
+
+    /**
+     * Checks that both instances have exactly the same fundamental matrix state.
+     *
+     * @param expected expected state.
+     * @param actual   actual state.
+     */
+    private static void assertSameState(final FundamentalMatrix expected, final FundamentalMatrix actual) {
+        assertEquals(expected.getClass(), actual.getClass());
+        assertEquals(expected.internalMatrix, actual.internalMatrix);
+        assertEquals(expected.normalized, actual.normalized);
+        assertSamePoint(expected.leftEpipole, actual.leftEpipole);
+        assertSamePoint(expected.rightEpipole, actual.rightEpipole);
+    }
+
+    /**
+     * Checks that both points are either null or have exactly the same class and coordinates.
+     *
+     * @param expected expected point.
+     * @param actual   actual point.
+     */
+    private static void assertSamePoint(final Point2D expected, final Point2D actual) {
+        if (expected == null) {
+            assertNull(actual);
+            return;
+        }
+
+        assertEquals(expected.getClass(), actual.getClass());
+        assertArrayEquals(expected.asArray(), actual.asArray());
     }
 }

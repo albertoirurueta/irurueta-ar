@@ -536,6 +536,19 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
     }
 
     /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected BaseSparseReconstructorConfiguration(final T other) {
+        super(other);
+        copyState(other);
+    }
+
+    /**
      * Indicates that additional cameras intrinsics are estimated using the Dual Absolute
      * Quadric (DAQ).
      *
@@ -1582,5 +1595,81 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
         finalAdjustmentEnabled = newFinalAdjustmentEnabled;
         //noinspection unchecked
         return (T) this;
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final T other) {
+        super.copyFrom(other);
+        copyState(other);
+    }
+
+    /**
+     * Copies the fields declared by this class. The class of the provided configuration must have already been checked
+     * by the parent class.
+     *
+     * @param other configuration to copy from.
+     */
+    private void copyState(final T other) {
+        if (other == this) {
+            return;
+        }
+
+        // a supertype reference is needed because private fields are not accessible through a type variable
+        final BaseSparseReconstructorConfiguration<T> source = other;
+        useDAQForAdditionalCamerasIntrinsics = source.useDAQForAdditionalCamerasIntrinsics;
+        useDIACForAdditionalCamerasIntrinsics = source.useDIACForAdditionalCamerasIntrinsics;
+        additionalCamerasIntrinsics = source.additionalCamerasIntrinsics != null
+                ? source.additionalCamerasIntrinsics.copy() : null;
+        additionalCamerasSkewness = source.additionalCamerasSkewness;
+        additionalCamerasHorizontalPrincipalPoint = source.additionalCamerasHorizontalPrincipalPoint;
+        additionalCamerasVerticalPrincipalPoint = source.additionalCamerasVerticalPrincipalPoint;
+        additionalCamerasAspectRatio = source.additionalCamerasAspectRatio;
+        useEPnPForAdditionalCamerasEstimation = source.useEPnPForAdditionalCamerasEstimation;
+        useUPnPForAdditionalCamerasEstimation = source.useUPnPForAdditionalCamerasEstimation;
+        additionalCamerasRobustEstimationMethod = source.additionalCamerasRobustEstimationMethod;
+        additionalCamerasAllowPlanarConfiguration = source.additionalCamerasAllowPlanarConfiguration;
+        additionalCamerasAllowNullspaceDimension2 = source.additionalCamerasAllowNullspaceDimension2;
+        additionalCamerasAllowNullspaceDimension3 = source.additionalCamerasAllowNullspaceDimension3;
+        additionalCamerasPlanarThreshold = source.additionalCamerasPlanarThreshold;
+        refineAdditionalCameras = source.refineAdditionalCameras;
+        keepCovarianceAdditionalCameras = source.keepCovarianceAdditionalCameras;
+        keepCovariancePoints = source.keepCovariancePoints;
+        keepCovarianceInitialCameras = source.keepCovarianceInitialCameras;
+        additionalCamerasUseFastRefinement = source.additionalCamerasUseFastRefinement;
+        additionalCamerasConfidence = source.additionalCamerasConfidence;
+        additionalCamerasMaxIterations = source.additionalCamerasMaxIterations;
+        additionalCamerasThreshold = source.additionalCamerasThreshold;
+        additionalCamerasComputeAndKeepInliers = source.additionalCamerasComputeAndKeepInliers;
+        additionalCamerasComputeAndKeepResiduals = source.additionalCamerasComputeAndKeepResiduals;
+        additionalCamerasSuggestSkewnessValueEnabled = source.additionalCamerasSuggestSkewnessValueEnabled;
+        additionalCamerasSuggestedSkewnessValue = source.additionalCamerasSuggestedSkewnessValue;
+        additionalCamerasSuggestHorizontalFocalLengthEnabled =
+                source.additionalCamerasSuggestHorizontalFocalLengthEnabled;
+        additionalCamerasSuggestedHorizontalFocalLengthValue =
+                source.additionalCamerasSuggestedHorizontalFocalLengthValue;
+        additionalCamerasSuggestVerticalFocalLengthEnabled = source.additionalCamerasSuggestVerticalFocalLengthEnabled;
+        additionalCamerasSuggestedVerticalFocalLengthValue = source.additionalCamerasSuggestedVerticalFocalLengthValue;
+        additionalCamerasSuggestAspectRatioEnabled = source.additionalCamerasSuggestAspectRatioEnabled;
+        additionalCamerasSuggestedAspectRatioValue = source.additionalCamerasSuggestedAspectRatioValue;
+        additionalCamerasSuggestPrincipalPointEnabled = source.additionalCamerasSuggestPrincipalPointEnabled;
+        additionalCamerasSuggestedPrincipalPointValue = source.additionalCamerasSuggestedPrincipalPointValue != null
+                ? source.additionalCamerasSuggestedPrincipalPointValue.copy() : null;
+        useHomogeneousPointTriangulator = source.useHomogeneousPointTriangulator;
+        robustPointTriangulatorMethod = source.robustPointTriangulatorMethod;
+        pointTriangulatorConfidence = source.pointTriangulatorConfidence;
+        pointTriangulatorMaxIterations = source.pointTriangulatorMaxIterations;
+        pointTriangulatorThreshold = source.pointTriangulatorThreshold;
+        localAdjustmentEnabled = source.localAdjustmentEnabled;
+        localAdjustmentViews = source.localAdjustmentViews;
+        finalAdjustmentEnabled = source.finalAdjustmentEnabled;
     }
 }

@@ -15,12 +15,13 @@
  */
 package com.irurueta.ar.epipolar.estimators;
 
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.EuclideanTransformation3D;
 
 /**
  * Contains decomposition data of an homography.
  */
-public class HomographyDecomposition {
+public class HomographyDecomposition implements Copyable<HomographyDecomposition> {
 
     /**
      * Length of plane normal vector.
@@ -64,6 +65,18 @@ public class HomographyDecomposition {
         setPlaneNormal(planeNormal);
         this.transformation = transformation;
         this.planeDistance = planeDistance;
+    }
+
+    /**
+     * Copy constructor.
+     * Creates a deep copy of provided decomposition.
+     *
+     * @param other decomposition to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created.
+     */
+    public HomographyDecomposition(final HomographyDecomposition other) {
+        copyState(other);
     }
 
     /**
@@ -124,5 +137,62 @@ public class HomographyDecomposition {
      */
     public void setPlaneDistance(final double planeDistance) {
         this.planeDistance = planeDistance;
+    }
+
+    /**
+     * Creates a deep copy of this decomposition.
+     *
+     * @return a new instance with a deep copy of the state of this instance.
+     */
+    @Override
+    public HomographyDecomposition copy() {
+        return new HomographyDecomposition(this);
+    }
+
+    /**
+     * Replaces the whole state of this instance with a deep copy of the state of provided decomposition.
+     *
+     * @param other decomposition to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance (this instance is
+     *                                  left unmodified).
+     */
+    @Override
+    public void copyFrom(final HomographyDecomposition other) {
+        copyState(other);
+    }
+
+    /**
+     * Copies the state of this instance into provided decomposition.
+     *
+     * @param result decomposition where the copy is stored.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance ({@code result} is
+     *                                  left unmodified).
+     */
+    @Override
+    public void copyTo(final HomographyDecomposition result) {
+        result.copyFrom(this);
+    }
+
+    /**
+     * Deep copies the state of provided decomposition into this instance. It is shared by the copy constructor and
+     * {@link #copyFrom(HomographyDecomposition)}, so that the constructor does not call an overridable method.
+     *
+     * @param other decomposition to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    private void copyState(final HomographyDecomposition other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        transformation = other.transformation != null ? other.transformation.copy() : null;
+        planeNormal = other.planeNormal != null ? other.planeNormal.clone() : null;
+        planeDistance = other.planeDistance;
     }
 }

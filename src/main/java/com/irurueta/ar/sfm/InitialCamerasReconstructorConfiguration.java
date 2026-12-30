@@ -120,6 +120,19 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
     }
 
     /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected InitialCamerasReconstructorConfiguration(final T other) {
+        super(other);
+        copyState(other);
+    }
+
+    /**
      * Gets method to use for initial cameras' estimation.
      *
      * @return method to use for initial cameras' estimation.
@@ -313,5 +326,43 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
         this.initialIntrinsic2 = newInitialIntrinsic2;
         //noinspection unchecked
         return (T) this;
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final T other) {
+        super.copyFrom(other);
+        copyState(other);
+    }
+
+    /**
+     * Copies the fields declared by this class. The class of the provided configuration must have already been checked
+     * by the parent class.
+     *
+     * @param other configuration to copy from.
+     */
+    private void copyState(final T other) {
+        if (other == this) {
+            return;
+        }
+
+        // a supertype reference is needed because private fields are not accessible through a type variable
+        final InitialCamerasReconstructorConfiguration<T> source = other;
+        initialCamerasEstimatorMethod = source.initialCamerasEstimatorMethod;
+        initialCamerasAspectRatio = source.initialCamerasAspectRatio;
+        principalPointX = source.principalPointX;
+        principalPointY = source.principalPointY;
+        initialCamerasCorrectorType = source.initialCamerasCorrectorType;
+        initialCamerasMarkValidTriangulatedPoints = source.initialCamerasMarkValidTriangulatedPoints;
+        initialIntrinsic1 = source.initialIntrinsic1 != null ? source.initialIntrinsic1.copy() : null;
+        initialIntrinsic2 = source.initialIntrinsic2 != null ? source.initialIntrinsic2.copy() : null;
     }
 }

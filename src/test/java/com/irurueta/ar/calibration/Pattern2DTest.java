@@ -15,9 +15,11 @@
  */
 package com.irurueta.ar.calibration;
 
+import com.irurueta.geometry.Copyable;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Tests for {@link Pattern2D}.
@@ -44,5 +46,38 @@ class Pattern2DTest {
 
         assertEquals(Pattern2DType.CIRCLES, pattern.getType());
         assertInstanceOf(CirclesPattern2D.class, pattern);
+    }
+
+    /**
+     * Checks that patterns are copyable.
+     */
+    @Test
+    void create_whenAnyType_returnsCopyablePattern() {
+        for (final var type : Pattern2DType.values()) {
+            assertInstanceOf(Copyable.class, Pattern2D.create(type));
+        }
+    }
+
+    /**
+     * Checks that copying to another pattern makes the result copy from this one.
+     */
+    @Test
+    void copyTo_whenResultProvided_callsCopyFromOnResult() {
+        final var pattern = mock(Pattern2D.class, CALLS_REAL_METHODS);
+        final var result = mock(Pattern2D.class);
+
+        pattern.copyTo(result);
+
+        verify(result).copyFrom(pattern);
+    }
+
+    /**
+     * Checks that copying to a null pattern is rejected.
+     */
+    @Test
+    void copyTo_whenResultIsNull_throwsNullPointerException() {
+        final var pattern = mock(Pattern2D.class, CALLS_REAL_METHODS);
+
+        assertThrows(NullPointerException.class, () -> pattern.copyTo(null));
     }
 }

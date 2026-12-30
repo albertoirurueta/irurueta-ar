@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 
 import java.io.Serializable;
@@ -25,7 +26,7 @@ import java.util.Set;
 /**
  * Contains configuration of a bundle adjustment of cameras and 3D points.
  */
-public final class BundleAdjusterConfiguration implements Serializable {
+public final class BundleAdjusterConfiguration implements Serializable, Copyable<BundleAdjusterConfiguration> {
 
     /**
      * Default value of maximum number of iterations of an adjustment.
@@ -141,6 +142,23 @@ public final class BundleAdjusterConfiguration implements Serializable {
 
     /**
      * Creates a configuration with default values.
+     */
+    public BundleAdjusterConfiguration() {
+    }
+
+    /**
+     * Creates a configuration copying every option of another one, as done by
+     * {@link #copyFrom(BundleAdjusterConfiguration)}.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    public BundleAdjusterConfiguration(final BundleAdjusterConfiguration other) {
+        copyState(other);
+    }
+
+    /**
+     * Creates a configuration with default values.
      *
      * @return configuration instance.
      */
@@ -149,31 +167,42 @@ public final class BundleAdjusterConfiguration implements Serializable {
     }
 
     /**
-     * Creates a copy of this configuration having every option with the same value.
+     * Creates a deep copy of this configuration having every option with the same value.
      * <p>
-     * Changing options of either instance does not affect the other one. Initial intrinsic parameters are kept by
-     * reference, as done by {@link #setInitialIntrinsics(PinholeCameraIntrinsicParameters)}, hence both instances share
-     * them.
+     * Changing either instance does not affect the other one. Initial intrinsic parameters are copied, while the
+     * unmodifiable sets of held views and points and the list of requested ids are shared.
      *
      * @return a new configuration with the same options.
      */
+    @Override
     public BundleAdjusterConfiguration copy() {
-        final var result = new BundleAdjusterConfiguration();
-        result.maxIterations = maxIterations;
-        result.convergenceTolerance = convergenceTolerance;
-        result.qualityScoresUsed = qualityScoresUsed;
-        result.intrinsicsMode = intrinsicsMode;
-        result.skewnessRefined = skewnessRefined;
-        result.initialIntrinsics = initialIntrinsics;
-        result.outliersIgnored = outliersIgnored;
-        result.outlierFactor = outlierFactor;
-        result.maxOutlierRepetitions = maxOutlierRepetitions;
-        result.covariancesKept = covariancesKept;
-        // held sets and requested ids are unmodifiable, so they can be shared
-        result.heldViewIds = heldViewIds;
-        result.heldPoints = heldPoints;
-        result.jointCovariancePointIds = jointCovariancePointIds;
-        return result;
+        return new BundleAdjusterConfiguration(this);
+    }
+
+    /**
+     * Copies every option of provided configuration into this instance, replacing its whole state.
+     * <p>
+     * Initial intrinsic parameters are replaced by a copy of those of the other configuration, while its
+     * unmodifiable sets of held views and points and its list of requested ids are shared.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    @Override
+    public void copyFrom(final BundleAdjusterConfiguration other) {
+        copyState(other);
+    }
+
+    /**
+     * Copies every option of this instance into provided configuration, as done by
+     * {@link #copyFrom(BundleAdjusterConfiguration)}.
+     *
+     * @param result configuration to copy into.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    @Override
+    public void copyTo(final BundleAdjusterConfiguration result) {
+        result.copyFrom(this);
     }
 
     /**
@@ -489,5 +518,32 @@ public final class BundleAdjusterConfiguration implements Serializable {
         }
         this.jointCovariancePointIds = List.copyOf(jointCovariancePointIds);
         return this;
+    }
+
+    /**
+     * Copies every option of provided configuration into this instance. Copying a configuration into itself has no
+     * effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    private void copyState(final BundleAdjusterConfiguration other) {
+        if (other == this) {
+            return;
+        }
+        maxIterations = other.maxIterations;
+        convergenceTolerance = other.convergenceTolerance;
+        qualityScoresUsed = other.qualityScoresUsed;
+        intrinsicsMode = other.intrinsicsMode;
+        skewnessRefined = other.skewnessRefined;
+        initialIntrinsics = other.initialIntrinsics != null ? other.initialIntrinsics.copy() : null;
+        outliersIgnored = other.outliersIgnored;
+        outlierFactor = other.outlierFactor;
+        maxOutlierRepetitions = other.maxOutlierRepetitions;
+        covariancesKept = other.covariancesKept;
+        // held sets and requested ids are unmodifiable, so they can be shared
+        heldViewIds = other.heldViewIds;
+        heldPoints = other.heldPoints;
+        jointCovariancePointIds = other.jointCovariancePointIds;
     }
 }

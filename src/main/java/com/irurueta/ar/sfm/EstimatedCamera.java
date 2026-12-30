@@ -18,6 +18,7 @@ package com.irurueta.ar.sfm;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.Accuracy3D;
 import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.NotAvailableException;
 import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.Point3D;
@@ -26,8 +27,12 @@ import java.io.Serializable;
 
 /**
  * Contains data of estimated camera.
+ * <p>
+ * Instances can be copied. Copies are deep, so that they do not share the camera nor the covariance with the original
+ * instance. A subclass having its own state must override {@link #copy()} and {@link #copyFrom(EstimatedCamera)},
+ * calling {@code super.copyFrom(other)} in the latter.
  */
-public class EstimatedCamera implements Serializable {
+public class EstimatedCamera implements Serializable, Copyable<EstimatedCamera> {
 
     /**
      * Default quality score value.
@@ -98,6 +103,23 @@ public class EstimatedCamera implements Serializable {
      * estimation.
      */
     private Matrix covariance;
+
+    /**
+     * Creates an instance having default values.
+     */
+    public EstimatedCamera() {
+    }
+
+    /**
+     * Creates a deep copy of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created.
+     */
+    public EstimatedCamera(final EstimatedCamera other) {
+        copyState(other);
+    }
 
     /**
      * Gets id to identify this instance. This is useful in case that this data
@@ -281,6 +303,41 @@ public class EstimatedCamera implements Serializable {
     }
 
     /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance having the same state.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method.
+     */
+    @Override
+    public EstimatedCamera copy() {
+        return new EstimatedCamera(this);
+    }
+
+    /**
+     * Replaces the state of this instance with a deep copy of the state of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    @Override
+    public void copyFrom(final EstimatedCamera other) {
+        copyState(other);
+    }
+
+    /**
+     * Replaces the state of the provided instance with a deep copy of the state of this instance.
+     *
+     * @param result instance to copy to.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance.
+     */
+    @Override
+    public void copyTo(final EstimatedCamera result) {
+        result.copyFrom(this);
+    }
+
+    /**
      * Checks that the covariance, if there is one, has the size of the covariance of a camera.
      *
      * @throws IllegalStateException if the covariance is neither 6 x 6 nor 11 x 11.
@@ -313,5 +370,28 @@ public class EstimatedCamera implements Serializable {
         } catch (final NotAvailableException | CameraException e) {
             return null;
         }
+    }
+
+    /**
+     * Replaces the state defined by this class with a deep copy of the state of the provided instance. It is private so
+     * that the copy constructor does not call any overridable method.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    private void copyState(final EstimatedCamera other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        id = other.id;
+        viewId = other.viewId;
+        camera = other.camera == null ? null : other.camera.copy();
+        qualityScore = other.qualityScore;
+        covariance = other.covariance == null ? null : new Matrix(other.covariance);
     }
 }

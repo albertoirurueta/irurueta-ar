@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.geometry.Copyable;
+
 import java.io.Serializable;
 import java.util.BitSet;
 
@@ -25,8 +27,13 @@ import java.util.BitSet;
  * {@link Sample2D#getId()}, which is unique in its view. A reconstructed point is identified by
  * {@link ReconstructedPoint3D#getId()}. Sparse re-constructors keep samples, cameras and points themselves, so a match
  * only needs those ids for earlier samples and points, along with the sample of the new view.
+ * <p>
+ * Instances can be copied. Copies are deep, so that they do not share the samples, the reconstructed points, the view ids
+ * nor the inliers with the original instance. Samples and points that are shared within the original instance are copied
+ * only once, so that they are also shared within the copy. A subclass having its own state must override
+ * {@link #copy()} and {@link #copyFrom(MatchedSamples)}, calling {@code super.copyFrom(other)} in the latter.
  */
-public class MatchedSamples implements Serializable {
+public class MatchedSamples implements Serializable, Copyable<MatchedSamples> {
 
     /**
      * Default quality score value.
@@ -63,6 +70,25 @@ public class MatchedSamples implements Serializable {
      * on.
      */
     private BitSet inliers;
+
+    /**
+     * Creates an instance having default values.
+     */
+    public MatchedSamples() {
+        // fields keep their default values
+    }
+
+    /**
+     * Creates a deep copy of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created, or if
+     *                                  any of its nested objects cannot be copied.
+     */
+    public MatchedSamples(final MatchedSamples other) {
+        copyState(other);
+    }
 
     /**
      * Gets 2D matched samples on different views containing matched points.
@@ -177,5 +203,78 @@ public class MatchedSamples implements Serializable {
      */
     public void setInliers(final BitSet inliers) {
         this.inliers = inliers;
+    }
+
+    /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance having the same state.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method, or if
+     *                                  any of its nested objects cannot be copied.
+     */
+    @Override
+    public MatchedSamples copy() {
+        return new MatchedSamples(this);
+    }
+
+    /**
+     * Replaces the state of this instance with a deep copy of the state of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance, or if any of its
+     *                                  nested objects cannot be copied.
+     */
+    @Override
+    public void copyFrom(final MatchedSamples other) {
+        copyState(other);
+    }
+
+    /**
+     * Replaces the state of the provided instance with a deep copy of the state of this instance.
+     *
+     * @param result instance to copy to.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance, or if any of the
+     *                                  nested objects of this instance cannot be copied.
+     */
+    @Override
+    public void copyTo(final MatchedSamples result) {
+        result.copyFrom(this);
+    }
+
+    /**
+     * Replaces the state defined by this class with a deep copy of the state of the provided instance. It is private so
+     * that the copy constructor does not call any overridable method. Fields are assigned directly, because
+     * {@link #setReconstructedPoint(ReconstructedPoint3D)} would replace the points of the samples.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance, or if any of its
+     *                                  nested objects cannot be copied.
+     */
+    private void copyState(final MatchedSamples other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        final var copier = new SampleCopier();
+        Sample2D[] samplesCopy = null;
+        if (other.samples != null) {
+            // cloning keeps the runtime type of the array
+            samplesCopy = other.samples.clone();
+            for (var i = 0; i < samplesCopy.length; i++) {
+                samplesCopy[i] = copier.copy(samplesCopy[i]);
+            }
+        }
+
+        samples = samplesCopy;
+        viewIds = other.viewIds == null ? null : other.viewIds.clone();
+        reconstructedPoint = copier.copy(other.reconstructedPoint);
+        qualityScore = other.qualityScore;
+        inliers = other.inliers == null ? null : (BitSet) other.inliers.clone();
     }
 }

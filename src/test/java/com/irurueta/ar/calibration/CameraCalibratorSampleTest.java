@@ -27,10 +27,14 @@ import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformat
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
 /**
  * Tests for {@link CameraCalibratorSample}.
@@ -119,6 +123,41 @@ class CameraCalibratorSampleTest {
      * Number of rows and columns of a rotation matrix.
      */
     private static final int ROTATION_SIZE = 3;
+
+    /**
+     * Horizontal coordinate of the first marker of a filled sample.
+     */
+    private static final double MARKER_X = 1.5;
+
+    /**
+     * Vertical coordinate of the first marker of a filled sample.
+     */
+    private static final double MARKER_Y = -2.5;
+
+    /**
+     * Value used to modify a copied value.
+     */
+    private static final double MODIFIED_VALUE = 7.0;
+
+    /**
+     * Quality score of the first marker of a filled sample.
+     */
+    private static final double QUALITY_SCORE = 0.5;
+
+    /**
+     * Roll angle of the rotation of a filled sample, in radians.
+     */
+    private static final double ROLL_ANGLE = 0.3;
+
+    /**
+     * Number of columns of the pattern of a filled sample.
+     */
+    private static final int PATTERN_COLS = 3;
+
+    /**
+     * Focal length of the camera of a filled sample.
+     */
+    private static final double FOCAL_LENGTH = 2.0;
 
     /**
      * Checks the values of an empty sample.
@@ -778,6 +817,322 @@ class CameraCalibratorSampleTest {
         assertNotSame(distortedCamera.getCamera(), result.getCamera());
         assertEquals(distortedCamera.getCamera().getInternalMatrix(), result.getCamera().getInternalMatrix());
         assertArrayEquals(coefficients, ((RadialDistortion) result.getDistortion()).getKParams(), 0.0);
+    }
+
+    /**
+     * Checks that the copy constructor creates a deep copy having the same state.
+     *
+     * @throws Exception if the sample cannot be created.
+     */
+    @Test
+    void constructor_whenCopy_createsDeepCopy() throws Exception {
+        final var sample = createFilledSample();
+
+        final var result = new CameraCalibratorSample(sample);
+
+        assertDeepCopy(sample, result);
+    }
+
+    /**
+     * Checks that copying an empty sample keeps null values.
+     */
+    @Test
+    void constructor_whenCopyOfEmptySample_keepsNullValues() {
+        final var result = new CameraCalibratorSample(new CameraCalibratorSample());
+
+        assertNull(result.getPattern());
+        assertNull(result.getSampledMarkers());
+        assertNull(result.getSampledMarkersQualityScores());
+        assertNull(result.getDistortedCamera());
+        assertNoEstimations(result);
+    }
+
+    /**
+     * Checks that null markers are kept in copied lists.
+     */
+    @Test
+    void constructor_whenCopyOfNullMarkers_keepsNullElements() {
+        final var sample = new CameraCalibratorSample();
+        final var markers = createMarkers();
+        markers.set(0, null);
+        sample.setSampledMarkers(markers);
+        sample.setUndistortedMarkers(markers);
+
+        final var result = new CameraCalibratorSample(sample);
+
+        assertEquals(NUM_MARKERS, result.getSampledMarkers().size());
+        assertNull(result.getSampledMarkers().getFirst());
+        assertEquals(NUM_MARKERS, result.getUndistortedMarkers().size());
+        assertNull(result.getUndistortedMarkers().getFirst());
+    }
+
+    /**
+     * Checks that a null sample cannot be copied.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() {
+        assertThrows(NullPointerException.class,
+                () -> new CameraCalibratorSample((CameraCalibratorSample) null));
+    }
+
+    /**
+     * Checks that copy creates a deep copy having the same state.
+     *
+     * @throws Exception if the sample cannot be created.
+     */
+    @Test
+    void copy_whenFilled_returnsDeepCopy() throws Exception {
+        final var sample = createFilledSample();
+
+        final var result = sample.copy();
+
+        assertDeepCopy(sample, result);
+    }
+
+    /**
+     * Checks that modifying nested objects of a copy does not change the original sample.
+     *
+     * @throws Exception if the sample cannot be created.
+     */
+    @Test
+    void copy_whenCopyIsModified_doesNotChangeOriginal() throws Exception {
+        final var sample = createFilledSample();
+        final var result = sample.copy();
+
+        ((CirclesPattern2D) result.getPattern()).setCols(PATTERN_COLS + 1);
+        result.getSampledMarkers().getFirst().setInhomogeneousCoordinates(MODIFIED_VALUE, MODIFIED_VALUE);
+        result.getUndistortedMarkers().getFirst().setInhomogeneousCoordinates(MODIFIED_VALUE, MODIFIED_VALUE);
+        result.getSampledMarkersQualityScores()[0] = MODIFIED_VALUE;
+        ((ProjectiveTransformation2D) result.getHomography()).setTranslation(MODIFIED_VALUE, MODIFIED_VALUE);
+        result.getRotation().setAxisAndRotation(1.0, 0.0, 0.0, MODIFIED_VALUE);
+        result.getCameraCenter().setInhomogeneousCoordinates(0.0, 0.0, 0.0);
+        result.getCamera().setInternalMatrix(new PinholeCamera().getInternalMatrix());
+
+        final var expected = createFilledSample();
+        assertEquals(PATTERN_COLS, ((CirclesPattern2D) sample.getPattern()).getCols());
+        assertEquals(MARKER_X, sample.getSampledMarkers().getFirst().getInhomX(), 0.0);
+        assertEquals(MARKER_X, sample.getUndistortedMarkers().getFirst().getInhomX(), 0.0);
+        assertEquals(QUALITY_SCORE, sample.getSampledMarkersQualityScores()[0], 0.0);
+        assertEquals(((ProjectiveTransformation2D) expected.getHomography()).asMatrix(),
+                ((ProjectiveTransformation2D) sample.getHomography()).asMatrix());
+        assertEquals(expected.getRotation().asInhomogeneousMatrix(), sample.getRotation().asInhomogeneousMatrix());
+        assertEquals(0.0, expected.getCameraCenter().distanceTo(sample.getCameraCenter()), 0.0);
+        assertEquals(expected.getCamera().getInternalMatrix(), sample.getCamera().getInternalMatrix());
+    }
+
+    /**
+     * Checks that the whole state is replaced, without writing into the previous nested objects.
+     *
+     * @throws Exception if the sample cannot be created.
+     */
+    @Test
+    void copyFrom_whenFilled_replacesState() throws Exception {
+        final var sample = createFilledSample();
+        final var previousMarker = Point2D.create();
+        final var previousMarkers = createMarkers();
+        previousMarkers.set(0, previousMarker);
+        final var previousPattern = new CirclesPattern2D();
+        final var result = new CameraCalibratorSample(previousPattern, previousMarkers);
+
+        result.copyFrom(sample);
+
+        assertDeepCopy(sample, result);
+        assertNotSame(previousPattern, result.getPattern());
+        assertNotSame(previousMarkers, result.getSampledMarkers());
+        assertEquals(CirclesPattern2D.DEFAULT_COLS, previousPattern.getCols());
+        assertSame(previousMarker, previousMarkers.getFirst());
+    }
+
+    /**
+     * Checks that copying from an empty sample clears all values.
+     *
+     * @throws Exception if the sample cannot be created.
+     */
+    @Test
+    void copyFrom_whenEmptySource_clearsState() throws Exception {
+        final var result = createFilledSample();
+
+        result.copyFrom(new CameraCalibratorSample());
+
+        assertNull(result.getPattern());
+        assertNull(result.getSampledMarkers());
+        assertNull(result.getSampledMarkersQualityScores());
+        assertNull(result.getDistortedCamera());
+        assertNoEstimations(result);
+    }
+
+    /**
+     * Checks that a null sample cannot be copied from.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() {
+        final var sample = new CameraCalibratorSample();
+
+        assertThrows(NullPointerException.class, () -> sample.copyFrom(null));
+    }
+
+    /**
+     * Checks that copying a sample from itself keeps its state.
+     *
+     * @throws Exception if the sample cannot be created.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsState() throws Exception {
+        final var sample = createFilledSample();
+        final var pattern = sample.getPattern();
+        final var markers = sample.getSampledMarkers();
+        final var camera = sample.getCamera();
+
+        sample.copyFrom(sample);
+
+        assertSame(pattern, sample.getPattern());
+        assertSame(markers, sample.getSampledMarkers());
+        assertSame(camera, sample.getCamera());
+    }
+
+    /**
+     * Checks that an instance of another class cannot be copied from, keeping the state.
+     */
+    @Test
+    void copyFrom_whenOtherClass_throwsIllegalArgumentException() {
+        final var markers = createMarkers();
+        final var sample = new CameraCalibratorSample(markers);
+        final var other = mock(CameraCalibratorSample.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+
+        assertThrows(IllegalArgumentException.class, () -> sample.copyFrom(other));
+
+        assertSame(markers, sample.getSampledMarkers());
+    }
+
+    /**
+     * Checks that the state is copied into the provided sample.
+     *
+     * @throws Exception if the sample cannot be created.
+     */
+    @Test
+    void copyTo_whenFilled_replacesResultState() throws Exception {
+        final var sample = createFilledSample();
+        final var result = new CameraCalibratorSample();
+
+        sample.copyTo(result);
+
+        assertDeepCopy(sample, result);
+    }
+
+    /**
+     * Creates a sample having all of its fields set.
+     *
+     * @return a filled sample.
+     * @throws Exception if the sample cannot be created.
+     */
+    private static CameraCalibratorSample createFilledSample() throws Exception {
+        final var pattern = new CirclesPattern2D();
+        pattern.setCols(PATTERN_COLS);
+        final var sample = new CameraCalibratorSample(pattern, createDistinctMarkers(), createScores());
+        sample.setUndistortedMarkers(createDistinctMarkers());
+        final var homography = new ProjectiveTransformation2D();
+        homography.setTranslation(MARKER_X, MARKER_Y);
+        sample.setHomography(homography);
+        sample.setRotation(new MatrixRotation3D(ROLL_ANGLE, 0.0, 0.0));
+        sample.setCameraCenter(new InhomogeneousPoint3D(MARKER_X, MARKER_Y, MODIFIED_VALUE));
+        sample.setCamera(createCamera());
+        sample.setDistortedCamera(new DistortedPinholeCamera(createCamera(),
+                new RadialDistortion(new double[]{FIRST_COEFFICIENT, SECOND_COEFFICIENT})));
+        return sample;
+    }
+
+    /**
+     * Creates a camera having non default parameters.
+     *
+     * @return a camera.
+     */
+    private static PinholeCamera createCamera() {
+        return new PinholeCamera(new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, FOCAL_LENGTH, MARKER_X,
+                MARKER_Y, 0.0), new MatrixRotation3D(ROLL_ANGLE, 0.0, 0.0),
+                new InhomogeneousPoint3D(MARKER_X, MARKER_Y, MODIFIED_VALUE));
+    }
+
+    /**
+     * Creates markers at distinct positions.
+     *
+     * @return list of markers.
+     */
+    private static List<Point2D> createDistinctMarkers() {
+        final var markers = new ArrayList<Point2D>();
+        for (var i = 0; i < NUM_MARKERS; i++) {
+            markers.add(new InhomogeneousPoint2D(MARKER_X + i, MARKER_Y - i));
+        }
+        return markers;
+    }
+
+    /**
+     * Creates quality scores having a non default first value.
+     *
+     * @return quality scores.
+     */
+    private static double[] createScores() {
+        final var scores = new double[NUM_MARKERS];
+        scores[0] = QUALITY_SCORE;
+        return scores;
+    }
+
+    /**
+     * Checks that two lists of markers have equal points in other instances.
+     *
+     * @param expected expected markers.
+     * @param actual   actual markers.
+     */
+    private static void assertEqualMarkers(final List<Point2D> expected, final List<Point2D> actual) {
+        assertNotSame(expected, actual);
+        assertEquals(expected.size(), actual.size());
+        for (var i = 0; i < expected.size(); i++) {
+            assertNotSame(expected.get(i), actual.get(i));
+            assertEquals(expected.get(i).getInhomX(), actual.get(i).getInhomX(), 0.0);
+            assertEquals(expected.get(i).getInhomY(), actual.get(i).getInhomY(), 0.0);
+        }
+    }
+
+    /**
+     * Checks that a filled sample has been deeply copied into another one.
+     *
+     * @param expected original sample.
+     * @param actual   copied sample.
+     * @throws Exception if values cannot be compared.
+     */
+    private static void assertDeepCopy(final CameraCalibratorSample expected, final CameraCalibratorSample actual)
+            throws Exception {
+        assertNotSame(expected, actual);
+        assertSame(expected.getClass(), actual.getClass());
+
+        assertNotSame(expected.getPattern(), actual.getPattern());
+        assertSame(CirclesPattern2D.class, actual.getPattern().getClass());
+        assertEquals(PATTERN_COLS, ((CirclesPattern2D) actual.getPattern()).getCols());
+
+        assertEqualMarkers(expected.getSampledMarkers(), actual.getSampledMarkers());
+        assertEqualMarkers(expected.getUndistortedMarkers(), actual.getUndistortedMarkers());
+
+        assertNotSame(expected.getSampledMarkersQualityScores(), actual.getSampledMarkersQualityScores());
+        assertArrayEquals(expected.getSampledMarkersQualityScores(), actual.getSampledMarkersQualityScores(), 0.0);
+
+        assertNotSame(expected.getHomography(), actual.getHomography());
+        assertEquals(((ProjectiveTransformation2D) expected.getHomography()).asMatrix(),
+                ((ProjectiveTransformation2D) actual.getHomography()).asMatrix());
+
+        assertNotSame(expected.getRotation(), actual.getRotation());
+        assertEquals(expected.getRotation().asInhomogeneousMatrix(), actual.getRotation().asInhomogeneousMatrix());
+
+        assertNotSame(expected.getCameraCenter(), actual.getCameraCenter());
+        assertEquals(0.0, expected.getCameraCenter().distanceTo(actual.getCameraCenter()), 0.0);
+
+        assertNotSame(expected.getCamera(), actual.getCamera());
+        assertEquals(expected.getCamera().getInternalMatrix(), actual.getCamera().getInternalMatrix());
+
+        final var expectedDistorted = expected.getDistortedCamera();
+        final var actualDistorted = actual.getDistortedCamera();
+        assertEquals(expectedDistorted.getCamera().getInternalMatrix(),
+                actualDistorted.getCamera().getInternalMatrix());
+        assertArrayEquals(((RadialDistortion) expectedDistorted.getDistortion()).getKParams(),
+                ((RadialDistortion) actualDistorted.getDistortion()).getKParams(), 0.0);
     }
 
     /**

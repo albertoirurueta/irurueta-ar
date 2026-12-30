@@ -16,6 +16,7 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.ar.SerializationHelper;
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -38,6 +40,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Tests for {@link BundleAdjusterConfiguration}.
  */
 class BundleAdjusterConfigurationTest {
+
+    /**
+     * Value assigned to the skewness of the initial intrinsics.
+     */
+    private static final double SKEWNESS = 0.5;
+
+    /**
+     * Value assigned to the principal point of the initial intrinsics.
+     */
+    private static final double PRINCIPAL_POINT = 320.0;
 
     /**
      * Value assigned to the maximum number of iterations.
@@ -168,7 +180,8 @@ class BundleAdjusterConfigurationTest {
         assertTrue(copy.isQualityScoresUsed());
         assertEquals(BundleAdjusterIntrinsicsMode.PER_VIEW, copy.getIntrinsicsMode());
         assertTrue(copy.isSkewnessRefined());
-        assertSame(intrinsics, copy.getInitialIntrinsics());
+        assertNotSame(intrinsics, copy.getInitialIntrinsics());
+        assertIntrinsicsEquals(intrinsics, copy.getInitialIntrinsics());
         assertTrue(copy.isOutliersIgnored());
         assertEquals(NEW_OUTLIER_FACTOR, copy.getOutlierFactor(), 0.0);
         assertEquals(NEW_MAX_OUTLIER_REPETITIONS, copy.getMaxOutlierRepetitions());
@@ -195,6 +208,135 @@ class BundleAdjusterConfigurationTest {
         assertEquals(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID), configuration.getHeldViewIds());
         assertEquals(Set.of(FIRST_POINT, SECOND_POINT), configuration.getHeldPoints());
         assertEquals(REQUESTED_POINT_IDS, configuration.getJointCovariancePointIds());
+    }
+
+    /**
+     * A configuration is copyable.
+     */
+    @Test
+    void constructor_whenCalled_isCopyable() {
+        assertInstanceOf(Copyable.class, new BundleAdjusterConfiguration());
+    }
+
+    /**
+     * The copy constructor creates a configuration having every option with the same value.
+     */
+    @Test
+    void constructor_whenCopy_copiesEveryOption() {
+        final var configuration = newNonDefaultConfiguration().setInitialIntrinsics(newIntrinsics());
+
+        final var copy = new BundleAdjusterConfiguration(configuration);
+
+        assertOptionsEquals(configuration, copy);
+        assertNotSame(configuration.getInitialIntrinsics(), copy.getInitialIntrinsics());
+    }
+
+    /**
+     * The copy constructor keeps unset initial intrinsics unset.
+     */
+    @Test
+    void constructor_whenCopyWithoutIntrinsics_keepsNullIntrinsics() {
+        final var copy = new BundleAdjusterConfiguration(new BundleAdjusterConfiguration());
+
+        assertNull(copy.getInitialIntrinsics());
+    }
+
+    /**
+     * The copy constructor rejects {@code null}.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsException() {
+        assertThrows(NullPointerException.class, () -> new BundleAdjusterConfiguration(null));
+    }
+
+    /**
+     * Changing the intrinsic parameters of a copy does not change those of the original configuration.
+     */
+    @Test
+    void copy_whenCopyIntrinsicsAreModified_keepsOriginalIntrinsics() {
+        final var configuration = new BundleAdjusterConfiguration().setInitialIntrinsics(newIntrinsics());
+        final var copy = configuration.copy();
+
+        copy.getInitialIntrinsics().setSkewness(0.0);
+
+        assertEquals(SKEWNESS, configuration.getInitialIntrinsics().getSkewness(), 0.0);
+    }
+
+    /**
+     * Copying from another configuration replaces every option and the intrinsic parameters instance.
+     */
+    @Test
+    void copyFrom_whenOtherHasOptions_replacesWholeState() {
+        final var other = newNonDefaultConfiguration().setInitialIntrinsics(newIntrinsics());
+        final var previous = new PinholeCameraIntrinsicParameters();
+        final var configuration = new BundleAdjusterConfiguration().setInitialIntrinsics(previous);
+
+        configuration.copyFrom(other);
+
+        assertOptionsEquals(other, configuration);
+        assertNotSame(other.getInitialIntrinsics(), configuration.getInitialIntrinsics());
+        assertNotSame(previous, configuration.getInitialIntrinsics());
+        assertEquals(0.0, previous.getSkewness(), 0.0);
+    }
+
+    /**
+     * Copying from a configuration with default values removes the previous intrinsic parameters.
+     */
+    @Test
+    void copyFrom_whenOtherHasNoIntrinsics_removesIntrinsics() {
+        final var configuration = new BundleAdjusterConfiguration().setInitialIntrinsics(newIntrinsics());
+
+        configuration.copyFrom(new BundleAdjusterConfiguration());
+
+        assertNull(configuration.getInitialIntrinsics());
+    }
+
+    /**
+     * Copying a configuration into itself keeps its state.
+     */
+    @Test
+    void copyFrom_whenSelf_keepsState() {
+        final var intrinsics = newIntrinsics();
+        final var configuration = newNonDefaultConfiguration().setInitialIntrinsics(intrinsics);
+
+        configuration.copyFrom(configuration);
+
+        assertSame(intrinsics, configuration.getInitialIntrinsics());
+        assertEquals(NEW_MAX_ITERATIONS, configuration.getMaxIterations());
+    }
+
+    /**
+     * Copying from {@code null} is rejected.
+     */
+    @Test
+    void copyFrom_whenNull_throwsException() {
+        final var configuration = new BundleAdjusterConfiguration();
+
+        assertThrows(NullPointerException.class, () -> configuration.copyFrom(null));
+    }
+
+    /**
+     * Copying into another configuration replaces its whole state.
+     */
+    @Test
+    void copyTo_whenResultProvided_copiesEveryOption() {
+        final var configuration = newNonDefaultConfiguration().setInitialIntrinsics(newIntrinsics());
+        final var result = new BundleAdjusterConfiguration();
+
+        configuration.copyTo(result);
+
+        assertOptionsEquals(configuration, result);
+        assertNotSame(configuration.getInitialIntrinsics(), result.getInitialIntrinsics());
+    }
+
+    /**
+     * Copying into {@code null} is rejected.
+     */
+    @Test
+    void copyTo_whenNull_throwsException() {
+        final var configuration = new BundleAdjusterConfiguration();
+
+        assertThrows(NullPointerException.class, () -> configuration.copyTo(null));
     }
 
     /**
@@ -728,5 +870,53 @@ class BundleAdjusterConfigurationTest {
                 .setHeldViewIds(Set.of(FIRST_VIEW_ID, SECOND_VIEW_ID))
                 .setHeldPoints(Set.of(FIRST_POINT, SECOND_POINT))
                 .setJointCovariancePointIds(REQUESTED_POINT_IDS);
+    }
+
+    /**
+     * Creates intrinsic parameters with non default values.
+     *
+     * @return new intrinsic parameters.
+     */
+    private static PinholeCameraIntrinsicParameters newIntrinsics() {
+        return new PinholeCameraIntrinsicParameters(FOCAL_LENGTH, FOCAL_LENGTH, PRINCIPAL_POINT, PRINCIPAL_POINT,
+                SKEWNESS);
+    }
+
+    /**
+     * Checks that two sets of intrinsic parameters have the same values.
+     *
+     * @param expected expected intrinsic parameters.
+     * @param actual   actual intrinsic parameters.
+     */
+    private static void assertIntrinsicsEquals(final PinholeCameraIntrinsicParameters expected,
+                                               final PinholeCameraIntrinsicParameters actual) {
+        assertEquals(expected.getHorizontalFocalLength(), actual.getHorizontalFocalLength(), 0.0);
+        assertEquals(expected.getVerticalFocalLength(), actual.getVerticalFocalLength(), 0.0);
+        assertEquals(expected.getHorizontalPrincipalPoint(), actual.getHorizontalPrincipalPoint(), 0.0);
+        assertEquals(expected.getVerticalPrincipalPoint(), actual.getVerticalPrincipalPoint(), 0.0);
+        assertEquals(expected.getSkewness(), actual.getSkewness(), 0.0);
+    }
+
+    /**
+     * Checks that two configurations have the same options.
+     *
+     * @param expected expected configuration.
+     * @param actual   actual configuration.
+     */
+    private static void assertOptionsEquals(final BundleAdjusterConfiguration expected,
+                                            final BundleAdjusterConfiguration actual) {
+        assertEquals(expected.getMaxIterations(), actual.getMaxIterations());
+        assertEquals(expected.getConvergenceTolerance(), actual.getConvergenceTolerance(), 0.0);
+        assertEquals(expected.isQualityScoresUsed(), actual.isQualityScoresUsed());
+        assertEquals(expected.getIntrinsicsMode(), actual.getIntrinsicsMode());
+        assertEquals(expected.isSkewnessRefined(), actual.isSkewnessRefined());
+        assertIntrinsicsEquals(expected.getInitialIntrinsics(), actual.getInitialIntrinsics());
+        assertEquals(expected.isOutliersIgnored(), actual.isOutliersIgnored());
+        assertEquals(expected.getOutlierFactor(), actual.getOutlierFactor(), 0.0);
+        assertEquals(expected.getMaxOutlierRepetitions(), actual.getMaxOutlierRepetitions());
+        assertEquals(expected.isCovariancesKept(), actual.isCovariancesKept());
+        assertEquals(expected.getHeldViewIds(), actual.getHeldViewIds());
+        assertEquals(expected.getHeldPoints(), actual.getHeldPoints());
+        assertEquals(expected.getJointCovariancePointIds(), actual.getJointCovariancePointIds());
     }
 }

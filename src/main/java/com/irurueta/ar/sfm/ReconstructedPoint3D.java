@@ -18,14 +18,19 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.geometry.Accuracy3D;
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.Point3D;
 
 import java.io.Serializable;
 
 /**
  * Contains data of a reconstructed 3D point.
+ * <p>
+ * Instances can be copied. Copies are deep, so that they do not share the point, the covariance nor the color data with
+ * the original instance. A subclass having its own state must override {@link #copy()} and
+ * {@link #copyFrom(ReconstructedPoint3D)}, calling {@code super.copyFrom(other)} in the latter.
  */
-public class ReconstructedPoint3D implements Serializable {
+public class ReconstructedPoint3D implements Serializable, Copyable<ReconstructedPoint3D> {
 
     /**
      * Default quality score value.
@@ -77,6 +82,23 @@ public class ReconstructedPoint3D implements Serializable {
      * Color data of reconstructed point (i.e. RGB or YUV values), if available.
      */
     private PointColorData colorData;
+
+    /**
+     * Creates an instance having default values.
+     */
+    public ReconstructedPoint3D() {
+    }
+
+    /**
+     * Creates a deep copy of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created.
+     */
+    public ReconstructedPoint3D(final ReconstructedPoint3D other) {
+        copyState(other);
+    }
 
     /**
      * Gets id to identify this instance. This is useful in case that this data
@@ -249,5 +271,64 @@ public class ReconstructedPoint3D implements Serializable {
      */
     public void setColorData(final PointColorData colorData) {
         this.colorData = colorData;
+    }
+
+    /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance having the same state.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method.
+     */
+    @Override
+    public ReconstructedPoint3D copy() {
+        return new ReconstructedPoint3D(this);
+    }
+
+    /**
+     * Replaces the state of this instance with a deep copy of the state of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    @Override
+    public void copyFrom(final ReconstructedPoint3D other) {
+        copyState(other);
+    }
+
+    /**
+     * Replaces the state of the provided instance with a deep copy of the state of this instance.
+     *
+     * @param result instance to copy to.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance.
+     */
+    @Override
+    public void copyTo(final ReconstructedPoint3D result) {
+        result.copyFrom(this);
+    }
+
+    /**
+     * Replaces the state defined by this class with a deep copy of the state of the provided instance. It is private so
+     * that the copy constructor does not call any overridable method.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    private void copyState(final ReconstructedPoint3D other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        id = other.id;
+        point = other.point == null ? null : other.point.copy();
+        inlier = other.inlier;
+        qualityScore = other.qualityScore;
+        covariance = other.covariance == null ? null : new Matrix(other.covariance);
+        colorData = other.colorData == null ? null : other.colorData.copy();
     }
 }

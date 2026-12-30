@@ -295,7 +295,7 @@ final class SparseReconstruction {
         }
 
         final var pointIds = candidate.resolution().pointIds();
-        final var samples = candidate.joinedSamples().values().stream().map(Sample2D::new).toList();
+        final var samples = candidate.joinedSamples().values().stream().map(Sample2D::shallowCopyWithoutPoint).toList();
         final var cameras = cameras(samples, new HashMap<>());
         final var coordinates = pointEstimation.triangulate(samples, cameras);
         if (pointIds.isEmpty() && coordinates == null) {
@@ -375,7 +375,8 @@ final class SparseReconstruction {
                 continue;
             }
 
-            final var samples = List.of(new Sample2D(previous), new Sample2D(current));
+            final var samples = List.of(Sample2D.shallowCopyWithoutPoint(previous),
+                    Sample2D.shallowCopyWithoutPoint(current));
             point.setId(nextPointId());
             final var inlier = pointEstimation.classify(point.getPoint(), samples,
                     List.of(previousCamera.getCamera(), currentCamera.getCamera()));
@@ -543,7 +544,7 @@ final class SparseReconstruction {
      */
     private boolean reclassify(final ReconstructedPoint3D point, final List<Sample2D> storedSamples,
                                final Map<Integer, PinholeCamera> cameraCache) {
-        final var samples = storedSamples.stream().map(Sample2D::new).toList();
+        final var samples = storedSamples.stream().map(Sample2D::shallowCopyWithoutPoint).toList();
         final var previousMarks = samples.stream().map(Sample2D::isInlier).toList();
         final var inlier = pointEstimation.classify(point.getPoint(), samples, cameras(samples, cameraCache));
         final var marks = samples.stream().map(Sample2D::isInlier).toList();
@@ -919,7 +920,7 @@ final class SparseReconstruction {
      * @return a copy of the sample on the view, belonging to no point and being an inlier.
      */
     private static Sample2D createViewSample(final Sample2D sample, final int viewId) {
-        final var result = new Sample2D(sample);
+        final var result = Sample2D.shallowCopyWithoutPoint(sample);
         result.setViewId(viewId);
         result.setPointId(null);
         result.setInlier(true);

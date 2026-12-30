@@ -17,6 +17,7 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.HomogeneousPoint3D;
 import com.irurueta.geometry.InhomogeneousPoint2D;
@@ -29,6 +30,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.tools.ToolProvider;
+import java.io.File;
 import java.io.IOException;
 import java.io.Serial;
 import java.net.URL;
@@ -395,9 +397,16 @@ class ReconstructionCodecTest {
                 + " extends com.irurueta.ar.sfm.PointColorData {\n"
                 + "public void average(com.irurueta.ar.sfm.PointColorData other,\n"
                 + "com.irurueta.ar.sfm.PointColorData result) { }\n"
+                + "public com.irurueta.ar.sfm.PointColorData copy() {\n"
+                + "var result = new " + EXTERNAL_CLASS_NAME + "();\n"
+                + "result.copyFrom(this);\n"
+                + "return result;\n"
+                + "}\n"
                 + "}\n");
+        // the superclass implements an interface of geometry, so the compiler needs both libraries
         final var classPath = Path.of(PointColorData.class.getProtectionDomain().getCodeSource().getLocation()
-                .getPath()).toString();
+                .getPath()) + File.pathSeparator
+                + Path.of(Copyable.class.getProtectionDomain().getCodeSource().getLocation().getPath());
         final var compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler);
         assertEquals(0, compiler.run(null, null, null, "-classpath", classPath, "-d", directory.toString(),
@@ -498,6 +507,13 @@ class ReconstructionCodecTest {
         public void average(final PointColorData other, final PointColorData result) {
             // averaging is not exercised by these tests
         }
+
+        @Override
+        public CustomColorData copy() {
+            final var result = new CustomColorData();
+            result.copyFrom(this);
+            return result;
+        }
     }
 
     /**
@@ -515,5 +531,12 @@ class ReconstructionCodecTest {
          * Value that cannot be serialized.
          */
         private final Object value = new Object();
+
+        @Override
+        public NotSerializableColorData copy() {
+            final var result = new NotSerializableColorData();
+            result.copyFrom(this);
+            return result;
+        }
     }
 }

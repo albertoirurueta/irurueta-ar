@@ -128,6 +128,19 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
     }
 
     /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected BasePairedViewsSparseReconstructorConfiguration(final T other) {
+        super(other);
+        copyState(other);
+    }
+
+    /**
      * Gets method to use for paired cameras' estimation.
      *
      * @return method to use for paired cameras' estimation.
@@ -306,5 +319,42 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
         knownIntrinsicParameters = intrinsicParametersKnown;
         //noinspection unchecked
         return (T) this;
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final T other) {
+        super.copyFrom(other);
+        copyState(other);
+    }
+
+    /**
+     * Copies the fields declared by this class. The class of the provided configuration must have already been checked
+     * by the parent class.
+     *
+     * @param other configuration to copy from.
+     */
+    private void copyState(final T other) {
+        if (other == this) {
+            return;
+        }
+
+        // a supertype reference is needed because private fields are not accessible through a type variable
+        final BasePairedViewsSparseReconstructorConfiguration<T> source = other;
+        pairedCamerasEstimatorMethod = source.pairedCamerasEstimatorMethod;
+        pairedCamerasAspectRatio = source.pairedCamerasAspectRatio;
+        principalPointX = source.principalPointX;
+        principalPointY = source.principalPointY;
+        pairedCamerasCorrectorType = source.pairedCamerasCorrectorType;
+        pairedCamerasMarkValidTriangulatedPoints = source.pairedCamerasMarkValidTriangulatedPoints;
+        knownIntrinsicParameters = source.knownIntrinsicParameters;
     }
 }

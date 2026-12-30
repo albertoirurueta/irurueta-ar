@@ -19,6 +19,7 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.SerializationHelper;
 import com.irurueta.geometry.Accuracy3D;
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.InvalidRotationMatrixException;
 import com.irurueta.geometry.MatrixRotation3D;
@@ -28,12 +29,15 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockMakers;
 
 import java.io.IOException;
 import java.io.ObjectStreamClass;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.withSettings;
 
 /**
  * Tests {@link EstimatedCamera}.
@@ -139,6 +143,13 @@ class EstimatedCameraTest {
     private static final double MATRIX_SCALE = 7.0;
     /** Tolerance of the comparisons. */
     private static final double TOLERANCE = 1e-9;
+
+    /** Identifier of the copied instance. */
+    private static final String COPIED_ID = "copied";
+    /** View identifier of the copied instance. */
+    private static final int COPIED_VIEW_ID = 3;
+    /** Value written to check that copies do not share data. */
+    private static final double CHANGED_VALUE = 123.0;
 
     /**
      * Checks the values of a newly created instance.
@@ -649,6 +660,271 @@ class EstimatedCameraTest {
         ec.setCovariance(new Matrix(POSE_SIZE - 1, POSE_SIZE - 1));
 
         assertThrows(IllegalStateException.class, ec::getIntrinsicParametersStandardDeviations);
+    }
+
+    /**
+     * Checks that instances are copyable.
+     */
+    @Test
+    void constructor_whenNoArguments_createsCopyableInstance() {
+        assertInstanceOf(Copyable.class, new EstimatedCamera());
+    }
+
+    /**
+     * Checks that the copy constructor copies every value into another instance.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void constructor_whenCopy_copiesAllValues() throws WrongSizeException {
+        final var ec = filledCamera();
+
+        final var result = new EstimatedCamera(ec);
+
+        assertNotSame(ec, result);
+        assertSameState(ec, result);
+    }
+
+    /**
+     * Checks that the copy constructor keeps null values.
+     */
+    @Test
+    void constructor_whenCopyOfDefaultInstance_keepsNullValues() {
+        final var result = new EstimatedCamera(new EstimatedCamera());
+
+        assertDefaultState(result);
+    }
+
+    /**
+     * Checks that the copy constructor rejects a null instance.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() {
+        assertThrows(NullPointerException.class, () -> new EstimatedCamera(null));
+    }
+
+    /**
+     * Checks that the copy constructor rejects an instance of a subclass.
+     */
+    @Test
+    void constructor_whenCopyOfAnotherClass_throwsIllegalArgumentException() {
+        final var other = mock(EstimatedCamera.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+
+        assertThrows(IllegalArgumentException.class, () -> new EstimatedCamera(other));
+    }
+
+    /**
+     * Checks that a copy has the same class and values as the original instance.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copy_whenAllValuesSet_returnsEqualInstance() throws WrongSizeException {
+        final var ec = filledCamera();
+
+        final var result = ec.copy();
+
+        assertNotSame(ec, result);
+        assertSame(ec.getClass(), result.getClass());
+        assertSameState(ec, result);
+    }
+
+    /**
+     * Checks that a copy of a default instance keeps null values.
+     */
+    @Test
+    void copy_whenDefaultInstance_keepsNullValues() {
+        final var result = new EstimatedCamera().copy();
+
+        assertDefaultState(result);
+    }
+
+    /**
+     * Checks that changing the camera of a copy does not change the original one.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copy_whenCameraOfCopyChanged_keepsOriginalCamera() throws WrongSizeException {
+        final var ec = filledCamera();
+        final var expected = ec.getCamera().getInternalMatrix();
+
+        final var result = ec.copy();
+        result.getCamera().setInternalMatrix(new Matrix(PinholeCamera.PINHOLE_CAMERA_MATRIX_ROWS,
+                PinholeCamera.PINHOLE_CAMERA_MATRIX_COLS));
+
+        assertNotSame(ec.getCamera(), result.getCamera());
+        assertEquals(expected, ec.getCamera().getInternalMatrix());
+    }
+
+    /**
+     * Checks that changing the covariance of a copy does not change the original one.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copy_whenCovarianceOfCopyChanged_keepsOriginalCovariance() throws WrongSizeException {
+        final var ec = filledCamera();
+
+        final var result = ec.copy();
+        result.getCovariance().setElementAt(0, 0, CHANGED_VALUE);
+
+        assertNotSame(ec.getCovariance(), result.getCovariance());
+        assertEquals(covariance(POSE_SIZE), ec.getCovariance());
+    }
+
+    /**
+     * Checks that all values are replaced, without writing into the previous nested objects.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenAllValuesSet_replacesState() throws WrongSizeException {
+        final var source = filledCamera();
+        final var previousCamera = new PinholeCamera();
+        final var previousCameraMatrix = previousCamera.getInternalMatrix();
+        final var previousCovariance = covariance(FULL_SIZE);
+        final var ec = new EstimatedCamera();
+        ec.setCamera(previousCamera);
+        ec.setCovariance(previousCovariance);
+
+        ec.copyFrom(source);
+
+        assertSameState(source, ec);
+        assertNotSame(source.getCamera(), ec.getCamera());
+        assertNotSame(source.getCovariance(), ec.getCovariance());
+        assertNotSame(previousCamera, ec.getCamera());
+        assertEquals(previousCameraMatrix, previousCamera.getInternalMatrix());
+        assertEquals(covariance(FULL_SIZE), previousCovariance);
+    }
+
+    /**
+     * Checks that copying from a default instance clears all values.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenDefaultInstance_clearsState() throws WrongSizeException {
+        final var ec = filledCamera();
+
+        ec.copyFrom(new EstimatedCamera());
+
+        assertDefaultState(ec);
+    }
+
+    /**
+     * Checks that a null instance is rejected.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() {
+        final var ec = new EstimatedCamera();
+
+        assertThrows(NullPointerException.class, () -> ec.copyFrom(null));
+    }
+
+    /**
+     * Checks that copying an instance into itself keeps its state.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsState() throws WrongSizeException {
+        final var ec = filledCamera();
+        final var camera = ec.getCamera();
+        final var covariance = ec.getCovariance();
+
+        ec.copyFrom(ec);
+
+        assertEquals(COPIED_ID, ec.getId());
+        assertEquals(COPIED_VIEW_ID, ec.getViewId());
+        assertEquals(NEW_QUALITY_SCORE, ec.getQualityScore(), 0.0);
+        assertSame(camera, ec.getCamera());
+        assertSame(covariance, ec.getCovariance());
+    }
+
+    /**
+     * Checks that an instance of another class is rejected, keeping the state.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenAnotherClass_throwsIllegalArgumentException() throws WrongSizeException {
+        final var ec = filledCamera();
+        final var other = mock(EstimatedCamera.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+
+        assertThrows(IllegalArgumentException.class, () -> ec.copyFrom(other));
+
+        assertSameState(filledCamera(), ec);
+    }
+
+    /**
+     * Checks that all values are copied into the provided instance.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyTo_whenAllValuesSet_copiesState() throws WrongSizeException {
+        final var ec = filledCamera();
+        final var result = new EstimatedCamera();
+
+        ec.copyTo(result);
+
+        assertSameState(ec, result);
+        assertNotSame(ec.getCamera(), result.getCamera());
+        assertNotSame(ec.getCovariance(), result.getCovariance());
+    }
+
+    /**
+     * Checks that a null result is rejected.
+     */
+    @Test
+    void copyTo_whenNull_throwsNullPointerException() {
+        final var ec = new EstimatedCamera();
+
+        assertThrows(NullPointerException.class, () -> ec.copyTo(null));
+    }
+
+    /**
+     * Creates an estimated camera having all of its values set.
+     *
+     * @return the estimated camera.
+     * @throws WrongSizeException never.
+     */
+    private static EstimatedCamera filledCamera() throws WrongSizeException {
+        final var result = new EstimatedCamera();
+        result.setId(COPIED_ID);
+        result.setViewId(COPIED_VIEW_ID);
+        result.setCamera(new PinholeCamera());
+        result.setQualityScore(NEW_QUALITY_SCORE);
+        result.setCovariance(covariance(POSE_SIZE));
+        return result;
+    }
+
+    /**
+     * Checks that two estimated cameras having a camera and a covariance have the same values.
+     *
+     * @param expected instance providing the expected values.
+     * @param actual   instance to check.
+     */
+    private static void assertSameState(final EstimatedCamera expected, final EstimatedCamera actual) {
+        assertEquals(expected.getId(), actual.getId());
+        assertEquals(expected.getViewId(), actual.getViewId());
+        assertEquals(expected.getCamera().getInternalMatrix(), actual.getCamera().getInternalMatrix());
+        assertEquals(expected.getQualityScore(), actual.getQualityScore(), 0.0);
+        assertEquals(expected.getCovariance(), actual.getCovariance());
+    }
+
+    /**
+     * Checks that an estimated camera has default values.
+     *
+     * @param actual instance to check.
+     */
+    private static void assertDefaultState(final EstimatedCamera actual) {
+        assertNull(actual.getId());
+        assertEquals(0, actual.getViewId());
+        assertNull(actual.getCamera());
+        assertEquals(EstimatedCamera.DEFAULT_QUALITY_SCORE, actual.getQualityScore(), 0.0);
+        assertNull(actual.getCovariance());
     }
 
     /**

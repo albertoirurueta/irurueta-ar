@@ -29,4 +29,16 @@ public abstract class BaseTwoViewsSparseReconstructorConfiguration<
      */
     protected BaseTwoViewsSparseReconstructorConfiguration() {
     }
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected BaseTwoViewsSparseReconstructorConfiguration(final T other) {
+        super(other);
+    }
 }

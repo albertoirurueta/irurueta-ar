@@ -99,6 +99,250 @@ class EssentialMatrixTest {
     /** Threshold too small to accept different singular values. */
     private static final double SMALL_THRESHOLD = 0.2;
 
+    /** Value written into copies to check that they are independent. */
+    private static final double MODIFIED_VALUE = 7.0;
+
+    /**
+     * Checks that the copy constructor creates an equal instance with other nested objects.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopy_copiesState() throws Exception {
+        final var source = createCompleteEssentialMatrix();
+
+        final var result = new EssentialMatrix(source);
+
+        assertNotSame(source, result);
+        assertTrue(result.areEpipolesAvailable());
+        assertTrue(result.arePossibleRotationsAndTranslationsAvailable());
+        assertSameState(source, result);
+        assertNotSame(source.getLeftEpipole(), result.getLeftEpipole());
+        assertNotSame(source.getRightEpipole(), result.getRightEpipole());
+        assertNotSame(source.getFirstPossibleRotation(), result.getFirstPossibleRotation());
+        assertNotSame(source.getSecondPossibleRotation(), result.getSecondPossibleRotation());
+        assertNotSame(source.getFirstPossibleTranslation(), result.getFirstPossibleTranslation());
+        assertNotSame(source.getSecondPossibleTranslation(), result.getSecondPossibleTranslation());
+    }
+
+    /**
+     * Checks that values not yet computed stay unavailable.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopyWithoutComputedValues_keepsThemUnavailable() throws Exception {
+        final var source = new EssentialMatrix(createEssentialInternalMatrix());
+
+        final var result = new EssentialMatrix(source);
+
+        assertFalse(result.areEpipolesAvailable());
+        assertFalse(result.arePossibleRotationsAndTranslationsAvailable());
+        assertSameState(source, result);
+    }
+
+    /**
+     * Checks that an empty instance can be copied.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopyOfEmptyInstance_keepsStateUnavailable() throws Exception {
+        final var result = new EssentialMatrix(new EssentialMatrix());
+
+        assertFalse(result.isInternalMatrixAvailable());
+        assertFalse(result.areEpipolesAvailable());
+        assertFalse(result.arePossibleRotationsAndTranslationsAvailable());
+    }
+
+    /**
+     * Checks that changing a copy does not change the original instance.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopy_doesNotShareNestedObjects() throws Exception {
+        final var source = createCompleteEssentialMatrix();
+        final var expected = new EssentialMatrix(source);
+
+        final var result = new EssentialMatrix(source);
+
+        result.getFirstPossibleRotation().copyFrom(new MatrixRotation3D());
+        result.getSecondPossibleRotation().copyFrom(new MatrixRotation3D());
+        ((HomogeneousPoint2D) result.getFirstPossibleTranslation()).setCoordinates(MODIFIED_VALUE, MODIFIED_VALUE,
+                MODIFIED_VALUE);
+        ((HomogeneousPoint2D) result.getSecondPossibleTranslation()).setCoordinates(MODIFIED_VALUE,
+                MODIFIED_VALUE, MODIFIED_VALUE);
+        ((HomogeneousPoint2D) result.getLeftEpipole()).setCoordinates(MODIFIED_VALUE, MODIFIED_VALUE,
+                MODIFIED_VALUE);
+
+        assertSameState(expected, source);
+    }
+
+    /**
+     * Checks that a null instance cannot be copied.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() throws Exception {
+        assertThrows(NullPointerException.class, () -> new EssentialMatrix((EssentialMatrix) null));
+    }
+
+    /**
+     * Checks that copy returns another equal instance of the same class.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copy_whenComplete_returnsEqualInstance() throws Exception {
+        final var source = createCompleteEssentialMatrix();
+
+        final var result = source.copy();
+
+        assertNotSame(source, result);
+        assertSameState(source, result);
+        assertNotSame(source.getLeftEpipole(), result.getLeftEpipole());
+        assertNotSame(source.getRightEpipole(), result.getRightEpipole());
+        assertNotSame(source.getFirstPossibleRotation(), result.getFirstPossibleRotation());
+        assertNotSame(source.getSecondPossibleRotation(), result.getSecondPossibleRotation());
+        assertNotSame(source.getFirstPossibleTranslation(), result.getFirstPossibleTranslation());
+        assertNotSame(source.getSecondPossibleTranslation(), result.getSecondPossibleTranslation());
+    }
+
+    /**
+     * Checks that copyFrom replaces the whole state and the nested objects.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenDestinationHasState_replacesStateWithoutModifyingPreviousObjects() throws Exception {
+        final var source = createCompleteEssentialMatrix();
+        final var result = createCompleteEssentialMatrix();
+        final var previousRotation = result.getFirstPossibleRotation();
+        final var expectedPreviousRotation = previousRotation.copy();
+        final var previousTranslation = result.getFirstPossibleTranslation();
+        final var expectedPreviousTranslation = previousTranslation.copy();
+
+        result.copyFrom(source);
+
+        assertSameState(source, result);
+        assertNotSame(source.getLeftEpipole(), result.getLeftEpipole());
+        assertNotSame(source.getRightEpipole(), result.getRightEpipole());
+        assertNotSame(source.getFirstPossibleRotation(), result.getFirstPossibleRotation());
+        assertNotSame(source.getSecondPossibleRotation(), result.getSecondPossibleRotation());
+        assertNotSame(source.getFirstPossibleTranslation(), result.getFirstPossibleTranslation());
+        assertNotSame(source.getSecondPossibleTranslation(), result.getSecondPossibleTranslation());
+        assertSameRotation(expectedPreviousRotation, previousRotation);
+        assertSamePoint(expectedPreviousTranslation, previousTranslation);
+    }
+
+    /**
+     * Checks that copyTo replaces the whole state and the nested objects.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyTo_whenDestinationHasState_replacesStateWithoutModifyingPreviousObjects() throws Exception {
+        final var source = createCompleteEssentialMatrix();
+        final var result = createCompleteEssentialMatrix();
+        final var previousRotation = result.getFirstPossibleRotation();
+        final var expectedPreviousRotation = previousRotation.copy();
+        final var previousTranslation = result.getFirstPossibleTranslation();
+        final var expectedPreviousTranslation = previousTranslation.copy();
+
+        source.copyTo(result);
+
+        assertSameState(source, result);
+        assertNotSame(source.getLeftEpipole(), result.getLeftEpipole());
+        assertNotSame(source.getRightEpipole(), result.getRightEpipole());
+        assertNotSame(source.getFirstPossibleRotation(), result.getFirstPossibleRotation());
+        assertNotSame(source.getSecondPossibleRotation(), result.getSecondPossibleRotation());
+        assertNotSame(source.getFirstPossibleTranslation(), result.getFirstPossibleTranslation());
+        assertNotSame(source.getSecondPossibleTranslation(), result.getSecondPossibleTranslation());
+        assertSameRotation(expectedPreviousRotation, previousRotation);
+        assertSamePoint(expectedPreviousTranslation, previousTranslation);
+    }
+
+    /**
+     * Checks that copying an empty instance clears the destination.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenSourceIsEmpty_clearsState() throws Exception {
+        final var result = createCompleteEssentialMatrix();
+
+        result.copyFrom(new EssentialMatrix());
+
+        assertFalse(result.isInternalMatrixAvailable());
+        assertFalse(result.areEpipolesAvailable());
+        assertFalse(result.arePossibleRotationsAndTranslationsAvailable());
+    }
+
+    /**
+     * Checks that copying an instance into itself has no effect.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsState() throws Exception {
+        final var instance = createCompleteEssentialMatrix();
+        final var rotation = instance.getFirstPossibleRotation();
+        final var translation = instance.getFirstPossibleTranslation();
+        final var epipole = instance.getLeftEpipole();
+
+        instance.copyFrom(instance);
+
+        assertSame(rotation, instance.getFirstPossibleRotation());
+        assertSame(translation, instance.getFirstPossibleTranslation());
+        assertSame(epipole, instance.getLeftEpipole());
+    }
+
+    /**
+     * Checks that a null source is rejected.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() throws Exception {
+        final var instance = new EssentialMatrix();
+
+        assertThrows(NullPointerException.class, () -> instance.copyFrom(null));
+    }
+
+    /**
+     * Checks that copyFrom rejects a fundamental matrix as source and keeps the state.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyFrom_whenSourceIsFundamentalMatrix_throwsIllegalArgumentException() throws Exception {
+        final var source = new FundamentalMatrix();
+        final var result = createCompleteEssentialMatrix();
+        final var expected = result.copy();
+
+        assertThrows(IllegalArgumentException.class, () -> result.copyFrom(source));
+
+        assertSameState(expected, result);
+    }
+
+    /**
+     * Checks that copyTo rejects a fundamental matrix as source and keeps the state.
+     *
+     * @throws Exception if the instances cannot be created.
+     */
+    @Test
+    void copyTo_whenSourceIsFundamentalMatrix_throwsIllegalArgumentException() throws Exception {
+        final var source = new FundamentalMatrix();
+        final var result = createCompleteEssentialMatrix();
+        final var expected = result.copy();
+
+        assertThrows(IllegalArgumentException.class, () -> source.copyTo(result));
+
+        assertSameState(expected, result);
+    }
+
     /**
      * Checks that an empty instance has no internal matrix.
      */
@@ -1833,5 +2077,75 @@ class EssentialMatrixTest {
         final var verticalPrincipalPoint = randomizer.nextDouble(MIN_PRINCIPAL_POINT, MAX_PRINCIPAL_POINT);
         return new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,
                 horizontalPrincipalPoint, verticalPrincipalPoint, skewness);
+    }
+
+    /**
+     * Creates a normalized essential matrix with computed epipoles, rotations and translations.
+     *
+     * @return an essential matrix with all of its state set.
+     * @throws Exception if the matrix cannot be created.
+     */
+    private static EssentialMatrix createCompleteEssentialMatrix() throws Exception {
+        final var result = new EssentialMatrix(createEssentialInternalMatrix());
+        result.computeEpipoles();
+        result.computePossibleRotationAndTranslations();
+        return result;
+    }
+
+    /**
+     * Checks that both instances have exactly the same essential matrix state.
+     *
+     * @param expected expected state.
+     * @param actual   actual state.
+     * @throws Exception if the state cannot be retrieved.
+     */
+    private static void assertSameState(final EssentialMatrix expected, final EssentialMatrix actual)
+            throws Exception {
+        assertEquals(expected.getClass(), actual.getClass());
+        assertEquals(expected.isInternalMatrixAvailable(), actual.isInternalMatrixAvailable());
+        if (expected.isInternalMatrixAvailable()) {
+            assertEquals(expected.getInternalMatrix(), actual.getInternalMatrix());
+        }
+        assertEquals(expected.isNormalized(), actual.isNormalized());
+        assertEquals(expected.areEpipolesAvailable(), actual.areEpipolesAvailable());
+        if (expected.areEpipolesAvailable()) {
+            assertSamePoint(expected.getLeftEpipole(), actual.getLeftEpipole());
+            assertSamePoint(expected.getRightEpipole(), actual.getRightEpipole());
+        }
+        assertEquals(expected.arePossibleRotationsAndTranslationsAvailable(),
+                actual.arePossibleRotationsAndTranslationsAvailable());
+        if (expected.arePossibleRotationsAndTranslationsAvailable()) {
+            assertSameRotation(expected.getFirstPossibleRotation(), actual.getFirstPossibleRotation());
+            assertSameRotation(expected.getSecondPossibleRotation(), actual.getSecondPossibleRotation());
+            assertSamePoint(expected.getFirstPossibleTranslation(), actual.getFirstPossibleTranslation());
+            assertSamePoint(expected.getSecondPossibleTranslation(), actual.getSecondPossibleTranslation());
+        }
+    }
+
+    /**
+     * Checks that both rotations have exactly the same class and values.
+     *
+     * @param expected expected rotation.
+     * @param actual   actual rotation.
+     */
+    private static void assertSameRotation(final Rotation3D expected, final Rotation3D actual) {
+        assertEquals(expected.getClass(), actual.getClass());
+        assertEquals(expected.asInhomogeneousMatrix(), actual.asInhomogeneousMatrix());
+    }
+
+    /**
+     * Checks that both points are either null or have exactly the same class and coordinates.
+     *
+     * @param expected expected point.
+     * @param actual   actual point.
+     */
+    private static void assertSamePoint(final Point2D expected, final Point2D actual) {
+        if (expected == null) {
+            assertNull(actual);
+            return;
+        }
+
+        assertEquals(expected.getClass(), actual.getClass());
+        assertArrayEquals(expected.asArray(), actual.asArray());
     }
 }

@@ -6,6 +6,18 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ The entities containing data, including the configurations, have copy constructors and implement `Copyable`, to
+  xref:sfm/structure-from-motion.adoc#_copying_entities[make deep copies] of them
+  (https://github.com/albertoirurueta/irurueta-ar/issues/81[#81]).
+* 💥 *Breaking:* subclasses of `PointColorData` and `Pattern2D` must implement the copy methods, and a literal `null`
+  passed to a constructor of `CameraCalibratorSample`, `FundamentalMatrix` or `EssentialMatrix` needs a cast
+  (https://github.com/albertoirurueta/irurueta-ar/issues/81[#81]).
+* 🔧 `BundleAdjusterConfiguration.copy()` also copies the initial intrinsic parameters instead of sharing them
+  (https://github.com/albertoirurueta/irurueta-ar/issues/81[#81]).
+* 💥 *Breaking:* objects serialized with earlier versions can no longer be read for `FundamentalMatrix`,
+  `EssentialMatrix`, `QRPattern2D`, `CirclesPattern2D`, `Sample2D`, `MatchedSamples`, `EstimatedFundamentalMatrix` and
+  the configuration classes, nor for objects containing them
+  (https://github.com/albertoirurueta/irurueta-ar/issues/81[#81]).
 * ✨ Both camera calibrators give the calibrated device and each view as a
   xref:calibration/camera-calibration.adoc#_distorted_pinhole_cameras[`DistortedPinholeCamera`], with the radial
   distortion in normalised coordinates (`CameraCalibrator.getEstimatedDistortedCamera()`,

@@ -1678,7 +1678,7 @@ class SparseReconstructorManyViewsTest {
             }
             if (viewId == REPEATED_ID_VIEW && !repeated[0]) {
                 repeated[0] = true;
-                final var copy = new Sample2D(samples.getFirst());
+                final var copy = Sample2D.shallowCopyWithoutPoint(samples.getFirst());
                 samples.add(copy);
             }
             return null;
@@ -1726,7 +1726,7 @@ class SparseReconstructorManyViewsTest {
             matches.add(match(List.of(
                     named(SPLIT_VIEW - 1, String.valueOf(SECOND_KEPT_POINT)),
                     named(SPLIT_VIEW, String.valueOf(FIRST_KEPT_POINT)),
-                    new Sample2D(samples.getLast()))));
+                    Sample2D.shallowCopyWithoutPoint(samples.getLast()))));
         }
         if (point == UNKNOWN_POINT && viewId == CONFLICT_VIEW) {
             matches.add(match(List.of(named(SPLIT_VIEW, UNKNOWN_SAMPLE_ID), samples.getLast())));

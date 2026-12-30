@@ -100,6 +100,18 @@ public class QRPattern2D extends Pattern2D implements Serializable {
     }
 
     /**
+     * Copy constructor.
+     *
+     * @param other pattern to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same
+     *                                  concrete class as the created pattern.
+     */
+    public QRPattern2D(final QRPattern2D other) {
+        copyState(other);
+    }
+
+    /**
      * Returns QR code width expressed in meters.
      * This value is used to obtain a reference physical measure.
      *
@@ -231,5 +243,53 @@ public class QRPattern2D extends Pattern2D implements Serializable {
     @Override
     public Pattern2DType getType() {
         return Pattern2DType.QR;
+    }
+
+    /**
+     * Creates a deep copy of this pattern.
+     *
+     * @return a new instance of the same concrete class, with the same state.
+     */
+    @Override
+    public QRPattern2D copy() {
+        return new QRPattern2D(this);
+    }
+
+    /**
+     * Replaces the whole state of this pattern with a deep copy of the state of
+     * provided pattern.
+     *
+     * @param other pattern to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same
+     *                                  concrete class as this pattern.
+     */
+    @Override
+    public void copyFrom(final Pattern2D other) {
+        copyState(other);
+    }
+
+    /**
+     * Copies the state of provided pattern into this one. It is shared by the
+     * copy constructor and {@link #copyFrom(Pattern2D)}, so that the constructor
+     * does not call an overridable method.
+     *
+     * @param other pattern to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same
+     *                                  concrete class as this pattern.
+     */
+    private void copyState(final Pattern2D other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+
+        if (other == this) {
+            return;
+        }
+
+        final var source = (QRPattern2D) other;
+        codeWidth = source.codeWidth;
+        codeHeight = source.codeHeight;
     }
 }

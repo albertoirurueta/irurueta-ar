@@ -22,6 +22,7 @@ import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.algebra.Utils;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.geometry.CoordinatesType;
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.GeometryException;
 import com.irurueta.geometry.HomogeneousPoint2D;
 import com.irurueta.geometry.Line2D;
@@ -38,9 +39,12 @@ import java.io.Serializable;
  * Epipoles are the projections of the opposite camera against the other.
  * By means of point correspondences it is possible to estimate the fundamental
  * matrix, which can later be used to estimate the associated pair of cameras.
+ * <p>
+ * Instances can be deeply copied. A subclass adding state must provide its own copy constructor and override both
+ * {@link #copy()} and {@link #copyFrom(FundamentalMatrix)}, which must call {@code super.copyFrom(other)}.
  */
 @SuppressWarnings("DuplicatedCode")
-public class FundamentalMatrix implements Serializable {
+public class FundamentalMatrix implements Serializable, Copyable<FundamentalMatrix> {
     /**
      * Number of rows of fundamental matrix.
      */
@@ -128,6 +132,17 @@ public class FundamentalMatrix implements Serializable {
     public FundamentalMatrix(final Transformation2D homography, final Point2D rightEpipole)
             throws InvalidFundamentalMatrixException {
         internalSetFromHomography(homography, rightEpipole);
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of provided instance. Nothing is normalized or recomputed.
+     *
+     * @param other instance to be copied.
+     * @throws NullPointerException     if provided instance is null.
+     * @throws IllegalArgumentException if provided instance is not of the same class as the instance being created.
+     */
+    public FundamentalMatrix(final FundamentalMatrix other) {
+        copyState(other);
     }
 
     /**
@@ -550,6 +565,63 @@ public class FundamentalMatrix implements Serializable {
             throws InvalidFundamentalMatrixException, NotReadyException {
         generateCamerasInArbitraryProjectiveSpace(leftCamera, rightCamera, 0.0,
                 0.0, 0.0, 1.0);
+    }
+
+    /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance of the same class with the same state.
+     */
+    @Override
+    public FundamentalMatrix copy() {
+        return new FundamentalMatrix(this);
+    }
+
+    /**
+     * Replaces the whole state of this instance with a deep copy of the state of provided instance.
+     *
+     * @param other instance to be copied.
+     * @throws NullPointerException     if provided instance is null.
+     * @throws IllegalArgumentException if provided instance is not of the same class as this instance (this
+     *                                  instance is left unmodified).
+     */
+    @Override
+    public void copyFrom(final FundamentalMatrix other) {
+        copyState(other);
+    }
+
+    /**
+     * Copies the state of this instance into provided instance. It is equivalent to {@code result.copyFrom(this)}.
+     *
+     * @param result instance where the copy is stored.
+     * @throws NullPointerException     if provided instance is null.
+     * @throws IllegalArgumentException if provided instance is not of the same class as this instance (the
+     *                                  provided instance is left unmodified).
+     */
+    @Override
+    public void copyTo(final FundamentalMatrix result) {
+        result.copyFrom(this);
+    }
+
+    /**
+     * Copies the state defined in this class from provided instance.
+     *
+     * @param other instance to be copied.
+     * @throws NullPointerException     if provided instance is null.
+     * @throws IllegalArgumentException if provided instance is not of the same class as this instance.
+     */
+    private void copyState(final FundamentalMatrix other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        internalMatrix = other.internalMatrix != null ? new Matrix(other.internalMatrix) : null;
+        normalized = other.normalized;
+        leftEpipole = other.leftEpipole != null ? other.leftEpipole.copy() : null;
+        rightEpipole = other.rightEpipole != null ? other.rightEpipole.copy() : null;
     }
 
     /**

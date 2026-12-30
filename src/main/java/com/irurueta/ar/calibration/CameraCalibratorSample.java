@@ -25,14 +25,20 @@ import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformat
 import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Contains data obtained from a single picture using the camera.
  * Several samples can be used to calibrate the camera. The more samples are
  * used, typically the better the results.
+ * <p>
+ * Instances can be copied. Copies are deep, so that they do not share the pattern, markers, quality scores or any
+ * estimation with the original instance. A subclass having its own state must override {@link #copy()} and
+ * {@link #copyFrom(CameraCalibratorSample)}, calling {@code super.copyFrom(other)} in the latter.
  */
-public class CameraCalibratorSample {
+public class CameraCalibratorSample implements Copyable<CameraCalibratorSample> {
     /**
      * Minimum number of sampled markers that must be provided to estimate
      * an homography.
@@ -186,6 +192,17 @@ public class CameraCalibratorSample {
         this.pattern = pattern;
         setSampledMarkers(sampledMarkers);
         setSampledMarkersQualityScores(sampledMarkersQualityScores);
+    }
+
+    /**
+     * Creates a deep copy of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created.
+     */
+    public CameraCalibratorSample(final CameraCalibratorSample other) {
+        copyState(other);
     }
 
     /**
@@ -381,6 +398,41 @@ public class CameraCalibratorSample {
     }
 
     /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance having the same state.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method.
+     */
+    @Override
+    public CameraCalibratorSample copy() {
+        return new CameraCalibratorSample(this);
+    }
+
+    /**
+     * Replaces the state of this instance with a deep copy of the state of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    @Override
+    public void copyFrom(final CameraCalibratorSample other) {
+        copyState(other);
+    }
+
+    /**
+     * Replaces the state of the provided instance with a deep copy of the state of this instance.
+     *
+     * @param result instance to copy to.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance.
+     */
+    @Override
+    public void copyTo(final CameraCalibratorSample result) {
+        result.copyFrom(this);
+    }
+
+    /**
      * Contains the sampled markers of the pattern but accounting for the
      * distortion effect introduced by the camera lens, so that coordinates
      * are undistorted and follow a pure pinhole camera model.
@@ -554,5 +606,48 @@ public class CameraCalibratorSample {
      */
     void setDistortedCamera(final DistortedPinholeCamera distortedCamera) {
         this.distortedCamera = distortedCamera;
+    }
+
+    /**
+     * Creates a new list containing a copy of each of the provided markers.
+     *
+     * @param markers markers to be copied.
+     * @return a new list, keeping null elements, or null if no markers are provided.
+     */
+    private static List<Point2D> copyMarkers(final List<Point2D> markers) {
+        if (markers == null) {
+            return null;
+        }
+
+        return markers.stream().map(marker -> marker == null ? null : marker.copy())
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /**
+     * Replaces the state defined by this class with a deep copy of the state of the provided instance. It is private so
+     * that the copy constructor does not call any overridable method.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    private void copyState(final CameraCalibratorSample other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        pattern = other.pattern == null ? null : other.pattern.copy();
+        sampledMarkers = copyMarkers(other.sampledMarkers);
+        undistortedMarkers = copyMarkers(other.undistortedMarkers);
+        sampledMarkersQualityScores = other.sampledMarkersQualityScores == null
+                ? null : other.sampledMarkersQualityScores.clone();
+        homography = other.homography == null ? null : other.homography.copy();
+        rotation = other.rotation == null ? null : other.rotation.copy();
+        cameraCenter = other.cameraCenter == null ? null : other.cameraCenter.copy();
+        camera = other.camera == null ? null : other.camera.copy();
+        distortedCamera = other.distortedCamera == null ? null : other.distortedCamera.copy();
     }
 }

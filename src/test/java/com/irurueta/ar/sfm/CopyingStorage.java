@@ -136,6 +136,6 @@ final class CopyingStorage {
      * @return the copy, or null if the sample is null.
      */
     private static Sample2D copy(final Sample2D sample) {
-        return sample != null ? new Sample2D(sample) : null;
+        return sample != null ? Sample2D.shallowCopyWithoutPoint(sample) : null;
     }
 }

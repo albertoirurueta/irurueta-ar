@@ -783,7 +783,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         // matching is up to listener implementation
         final var requestedMatches = new ArrayList<MatchedSamples>();
         final var firstViewSamples = reconstruction.getStorage().getViewSamples(previousViewId);
-        final var previousSamples = firstViewSamples.stream().map(Sample2D::new)
+        final var previousSamples = firstViewSamples.stream().map(Sample2D::shallowCopyWithoutPoint)
                 .collect(Collectors.toCollection(ArrayList::new));
         //noinspection unchecked
         listener.onRequestMatches((R) this, previousSamples, previousViewTrackedSamples, currentViewTrackedSamples,
@@ -978,8 +978,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                                     .flatMap(List::stream))
                     .filter(sample -> sample.getViewId() == previousViewId)
                     .findFirst()
-                    .ifPresent(sample -> result.add(createPairMatch(validMatch.match(), new Sample2D(sample),
-                            resolution.newSample())));
+                    .ifPresent(sample -> result.add(createPairMatch(validMatch.match(),
+                            Sample2D.shallowCopyWithoutPoint(sample), resolution.newSample())));
         }
         return result;
     }
@@ -1003,7 +1003,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             final var previous = findSample(match, 0, previousSamples);
             final var current = findSample(match, 1, viewSamples);
             if (previous != null && current != null) {
-                result.add(createPairMatch(match, new Sample2D(previous), current));
+                result.add(createPairMatch(match, Sample2D.shallowCopyWithoutPoint(previous), current));
             }
         }
         return result;
@@ -1127,7 +1127,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      */
     private List<Sample2D> createStoredViewSamples(final int viewId) {
         final var samples = reconstruction.getStorage().getViewSamples(viewId).stream()
-                .map(Sample2D::new)
+                .map(Sample2D::shallowCopyWithoutPoint)
                 .collect(Collectors.toCollection(ArrayList::new));
         final var pointsById = byId(readPoints(
                 samples.stream().map(Sample2D::getPointId).filter(Objects::nonNull).distinct().toList()));
