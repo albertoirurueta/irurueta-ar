@@ -480,6 +480,7 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
         }
 
         locked = true;
+        clearDistortedCameras();
 
         homographyQualityScoresRequired = (distortionEstimator.getMethod() == RobustEstimatorMethod.PROSAC
                 || distortionEstimator.getMethod() == RobustEstimatorMethod.PROMEDS);
@@ -504,7 +505,11 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
             if (estimateRadialDistortion) {
                 // estimate radial distortion
                 estimateRadialDistortion(idealFallbackPatternMarkers);
+            } else {
+                computePoses();
             }
+
+            publishDistortedCameras();
 
             if (listener != null) {
                 listener.onCalibrateEnd(this);

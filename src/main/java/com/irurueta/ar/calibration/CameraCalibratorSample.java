@@ -18,6 +18,7 @@ package com.irurueta.ar.calibration;
 import com.irurueta.algebra.AlgebraException;
 import com.irurueta.ar.calibration.estimators.CameraPoseEstimator;
 import com.irurueta.geometry.*;
+import com.irurueta.geometry.distortion.DistortedPinholeCamera;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformation2DRobustEstimator;
@@ -101,6 +102,12 @@ public class CameraCalibratorSample {
      * taking into account any radial distortion introduced by the lens.
      */
     private PinholeCamera camera;
+
+    /**
+     * Estimated camera followed by the radial distortion of the lens in normalised coordinates. It is only set once a
+     * calibration succeeds.
+     */
+    private DistortedPinholeCamera distortedCamera;
 
     /**
      * Constructor.
@@ -325,7 +332,7 @@ public class CameraCalibratorSample {
      * Returns estimated camera rotation for this sample. This contains
      * the amount of rotation respect to the plane formed by the pattern
      * markers for the picture associated to this sample. This is obtained
-     * once the IAC of the camera is estimated.
+     * once the IAC of the camera is estimated, whether radial distortion is estimated or not.
      *
      * @return estimated camera rotation for this sample.
      */
@@ -336,7 +343,8 @@ public class CameraCalibratorSample {
     /**
      * Returns estimated camera center. This determines the amount of
      * translation of the camera respect to the plane formed by the pattern
-     * markers. This is obtained once the IAC of the camera is estimated.
+     * markers. This is obtained once the IAC of the camera is estimated, whether radial distortion is estimated
+     * or not.
      *
      * @return estimated camera center.
      */
@@ -349,12 +357,27 @@ public class CameraCalibratorSample {
      * account estimated intrinsic parameters and amount of rotation and
      * translation respect to the plane formed by the pattern markers, but
      * without taking into account any radial distortion introduced by the
-     * lens.
+     * lens. It is estimated whether radial distortion is estimated or not.
      *
      * @return estimated camera.
      */
     public PinholeCamera getCamera() {
         return camera;
+    }
+
+    /**
+     * Returns the estimated camera of this view followed by the radial distortion of the lens, which is expressed in
+     * normalised coordinates. It projects a 3D point of the pattern plane into a distorted pixel. When radial
+     * distortion is not estimated, all distortion coefficients are zero.
+     * <p>
+     * It is null before calibrating this sample, while calibrating, after a calibration that fails, and when the pose
+     * of this view cannot be estimated. Each call returns a new independent instance, so changing it does not change
+     * the results of the calibration.
+     *
+     * @return a copy of the distorted camera of this view, or null.
+     */
+    public DistortedPinholeCamera getDistortedCamera() {
+        return distortedCamera != null ? distortedCamera.copy() : null;
     }
 
     /**
@@ -522,5 +545,14 @@ public class CameraCalibratorSample {
         } catch (final AlgebraException | GeometryException e) {
             throw new CalibrationException(e);
         }
+    }
+
+    /**
+     * Sets the estimated camera of this view followed by the radial distortion of the lens.
+     *
+     * @param distortedCamera distorted camera of this view, or null.
+     */
+    void setDistortedCamera(final DistortedPinholeCamera distortedCamera) {
+        this.distortedCamera = distortedCamera;
     }
 }
