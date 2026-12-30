@@ -538,7 +538,8 @@ public abstract class CameraCalibrator {
      * It is null before calibrating, when it is not kept, and when it cannot be computed, e.g. when patterns only
      * have 4 markers, so that the noise of the markers cannot be estimated. With an
      * {@link ErrorOptimizationCameraCalibrator} estimating radial distortion, it is also null when the fit converges but
-     * the system giving the covariance is singular, because the data does not determine the parameters well enough.
+     * the system giving the covariance is singular, because the data does not determine the parameters well enough, or
+     * when the fit had to be continued without covariance after a singular system.
      *
      * @return covariance of the estimated parameters, or null.
      */

@@ -172,7 +172,8 @@ horizontal one and their covariance stem:[a] times it.
 * With distortion: in `ErrorOptimizationCameraCalibrator` when the fit gives none or its parameters are discarded.
   This includes a converged fit (`isFitConverged()` is true) whose system without damping, solved to obtain the
   covariance, is singular because the data does not determine all the parameters well enough (see
-  xref:#_non_convergence[Non-convergence]).
+  xref:#_non_convergence[Non-convergence]). It also includes a fit that converges after being continued because a
+  system solved before converging was singular.
 * With distortion: in `AlternatingCameraCalibrator` when the polishing does not converge, or when it converges but the
   covariance cannot be computed there (the polished parameters are still the result, and `isPolishingConverged()` is
   true).

@@ -54,7 +54,8 @@ import java.util.List;
  * A converged fit may have no covariance. It is obtained from the system without damping at the solution, which is
  * singular when the data does not determine all the parameters well enough. In that case the fit is continued
  * without covariance from the parameters it reached, so it is still reported as converged, and {@link #getCovariance()}
- * is null.
+ * is null. The same is done when a system solved before converging is singular, so the covariance is also null if the
+ * continued fit then converges.
  * <p>
  * Each marker only depends on the common parameters (intrinsic and distortion parameters) and on the pose of its own
  * view, so the fit eliminates the views with the Schur complement. The cost of each iteration grows linearly with the
@@ -751,7 +752,8 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * <p>
      * The covariance of the common parameters is kept when the fitter provides it and the fitted parameters are kept.
      * It is not provided when the system without damping, solved to obtain it, is singular: the fit is then continued
-     * without covariance from the parameters it reached.
+     * without covariance from the parameters it reached. Neither is it provided when the fit is continued because a
+     * system solved before converging was singular.
      *
      * @param evaluator                   evaluator of the function to be fitted.
      * @param x                           ideal markers, having one marker on each row.
@@ -824,6 +826,9 @@ public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCal
      * reason other than the iteration limit, it is continued without covariance from the parameters it reached, which
      * are the best ones found because the solver only accepts steps lowering the error. A fit that had converged then
      * converges again in a few passes, so that it is not reported as failed.
+     * <p>
+     * The cause of the failure is not known here, so a fit stopped by a singular system before converging is continued
+     * in the same way. If it then converges, it has no covariance either.
      *
      * @param fitter fitter to be run.
      * @throws FittingException                         if fitting fails.
