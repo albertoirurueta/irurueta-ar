@@ -16,19 +16,31 @@
 package com.irurueta.ar.sfm;
 
 import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.Point2D;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
  * Contains data of a 2D point sample on a given view.
+ * <p>
+ * Instances can be copied. Copies are deep, so that they do not share the point, the reconstructed point, the covariance
+ * nor the color data with the original instance. A subclass having its own state must override {@link #copy()} and
+ * {@link #copyFrom(Sample2D)}, calling {@code super.copyFrom(other)} in the latter.
  */
-public class Sample2D implements Serializable {
+public class Sample2D implements Serializable, Copyable<Sample2D> {
 
     /**
      * Default quality score value.
      */
     public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 2404714206163262870L;
 
     /**
      * ID to identify this instance. This is useful in case that this data is
@@ -94,20 +106,15 @@ public class Sample2D implements Serializable {
     }
 
     /**
-     * Creates a copy of another sample. Every field is copied except the reconstructed point, which is null in the
-     * copy. The copy is shallow: the point, covariance and color data instances are shared with the other sample.
+     * Creates a deep copy of the provided instance.
      *
-     * @param other sample to copy from.
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created, or if
+     *                                  any of its nested objects cannot be copied.
      */
-    Sample2D(final Sample2D other) {
-        id = other.id;
-        viewId = other.viewId;
-        point = other.point;
-        qualityScore = other.qualityScore;
-        covariance = other.covariance;
-        colorData = other.colorData;
-        pointId = other.pointId;
-        inlier = other.inlier;
+    public Sample2D(final Sample2D other) {
+        copyState(other);
     }
 
     /**
@@ -290,5 +297,98 @@ public class Sample2D implements Serializable {
      */
     public void setInlier(final boolean inlier) {
         this.inlier = inlier;
+    }
+
+    /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance having the same state.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method, or if
+     *                                  any of its nested objects cannot be copied.
+     */
+    @Override
+    public Sample2D copy() {
+        return new Sample2D(this);
+    }
+
+    /**
+     * Replaces the state of this instance with a deep copy of the state of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance, or if any of its
+     *                                  nested objects cannot be copied.
+     */
+    @Override
+    public void copyFrom(final Sample2D other) {
+        copyState(other);
+    }
+
+    /**
+     * Replaces the state of the provided instance with a deep copy of the state of this instance.
+     *
+     * @param result instance to copy to.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance, or if any of the
+     *                                  nested objects of this instance cannot be copied.
+     */
+    @Override
+    public void copyTo(final Sample2D result) {
+        result.copyFrom(this);
+    }
+
+    /**
+     * Creates a copy of another sample. Every field is copied except the reconstructed point, which is null in the
+     * copy. The copy is shallow: the point, covariance and color data instances are shared with the other sample.
+     *
+     * @param other sample to copy from.
+     * @return a new sample having the values of the other one, without reconstructed point.
+     * @throws NullPointerException if {@code other} is {@code null}.
+     */
+    static Sample2D shallowCopyWithoutPoint(final Sample2D other) {
+        final var result = new Sample2D();
+        result.id = other.id;
+        result.viewId = other.viewId;
+        result.point = other.point;
+        result.qualityScore = other.qualityScore;
+        result.covariance = other.covariance;
+        result.colorData = other.colorData;
+        result.pointId = other.pointId;
+        result.inlier = other.inlier;
+        return result;
+    }
+
+    /**
+     * Replaces the state defined by this class with a deep copy of the state of the provided instance. It is private so
+     * that the copy constructor does not call any overridable method.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance, or if any of its
+     *                                  nested objects cannot be copied.
+     */
+    private void copyState(final Sample2D other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+        final var pointCopy = other.point == null ? null : other.point.copy();
+        final var reconstructedPointCopy = other.reconstructedPoint == null ? null : other.reconstructedPoint.copy();
+        final var covarianceCopy = other.covariance == null ? null : new Matrix(other.covariance);
+        final var colorDataCopy = other.colorData == null ? null : other.colorData.copy();
+
+        id = other.id;
+        viewId = other.viewId;
+        point = pointCopy;
+        reconstructedPoint = reconstructedPointCopy;
+        qualityScore = other.qualityScore;
+        covariance = covarianceCopy;
+        colorData = colorDataCopy;
+        pointId = other.pointId;
+        inlier = other.inlier;
     }
 }

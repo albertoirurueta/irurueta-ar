@@ -18,6 +18,8 @@ package com.irurueta.ar.sfm;
 import com.irurueta.ar.epipolar.CorrectorType;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 
+import java.io.Serial;
+
 /**
  * Base class containing the configuration shared by sparse re-constructors that estimate initial cameras:
  * initial cameras estimation and initial intrinsic parameters.
@@ -64,6 +66,12 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * methods.
      */
     public static final boolean DEFAULT_INITIAL_CAMERAS_MARK_VALID_TRIANGULATED_POINTS = true;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 3094308435936388864L;
 
     /**
      * Method to use for initial cameras' estimation.
@@ -117,6 +125,20 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
      * Constructor.
      */
     protected InitialCamerasReconstructorConfiguration() {
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected InitialCamerasReconstructorConfiguration(final T other) {
+        super(other);
+        final InitialCamerasReconstructorConfiguration<T> source = other;
+        copyState(other, copyOf(source.initialIntrinsic1), copyOf(source.initialIntrinsic2));
     }
 
     /**
@@ -313,5 +335,62 @@ abstract class InitialCamerasReconstructorConfiguration<T extends InitialCameras
         this.initialIntrinsic2 = newInitialIntrinsic2;
         //noinspection unchecked
         return (T) this;
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final T other) {
+        // nested copies are built before the state of the parent class changes, so that a failure leaves this
+        // instance unmodified
+        final InitialCamerasReconstructorConfiguration<T> source = other;
+        final var intrinsic1Copy = copyOf(source.initialIntrinsic1);
+        final var intrinsic2Copy = copyOf(source.initialIntrinsic2);
+
+        super.copyFrom(other);
+        copyState(other, intrinsic1Copy, intrinsic2Copy);
+    }
+
+    /**
+     * Copies intrinsic parameters.
+     *
+     * @param value value to copy, which can be null.
+     * @return a new instance with the same values, or null if there is none.
+     */
+    private static PinholeCameraIntrinsicParameters copyOf(final PinholeCameraIntrinsicParameters value) {
+        return value != null ? value.copy() : null;
+    }
+
+    /**
+     * Copies the fields declared by this class. The class of the provided configuration must have already been checked
+     * by the parent class.
+     *
+     * @param other configuration to copy from.
+     * @param intrinsic1Copy copy of the intrinsic parameters of the first camera of the other configuration.
+     * @param intrinsic2Copy copy of the intrinsic parameters of the second camera of the other configuration.
+     */
+    private void copyState(final T other, final PinholeCameraIntrinsicParameters intrinsic1Copy,
+                           final PinholeCameraIntrinsicParameters intrinsic2Copy) {
+        if (other == this) {
+            return;
+        }
+
+        // a supertype reference is needed because private fields are not accessible through a type variable
+        final InitialCamerasReconstructorConfiguration<T> source = other;
+        initialCamerasEstimatorMethod = source.initialCamerasEstimatorMethod;
+        initialCamerasAspectRatio = source.initialCamerasAspectRatio;
+        principalPointX = source.principalPointX;
+        principalPointY = source.principalPointY;
+        initialCamerasCorrectorType = source.initialCamerasCorrectorType;
+        initialCamerasMarkValidTriangulatedPoints = source.initialCamerasMarkValidTriangulatedPoints;
+        initialIntrinsic1 = intrinsic1Copy;
+        initialIntrinsic2 = intrinsic2Copy;
     }
 }

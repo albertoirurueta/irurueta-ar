@@ -15,7 +15,10 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.geometry.Copyable;
+
 import java.io.File;
+import java.io.Serial;
 import java.io.Serializable;
 import java.nio.file.Path;
 
@@ -25,7 +28,8 @@ import java.nio.file.Path;
  * <p>
  * By default all data is kept in memory.
  */
-public final class TemporaryFileReconstructionStorageConfiguration implements Serializable {
+public final class TemporaryFileReconstructionStorageConfiguration
+        implements Serializable, Copyable<TemporaryFileReconstructionStorageConfiguration> {
 
     /**
      * Default value of whether cameras are kept in temporary files.
@@ -56,6 +60,12 @@ public final class TemporaryFileReconstructionStorageConfiguration implements Se
      * Default value of the maximum number of samples kept in memory when they are kept in temporary files.
      */
     public static final int DEFAULT_MAX_SAMPLES_IN_MEMORY = 10_000;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -5368886576651245786L;
 
     /**
      * Whether cameras are kept in temporary files.
@@ -95,6 +105,24 @@ public final class TemporaryFileReconstructionStorageConfiguration implements Se
 
     /**
      * Creates a configuration with default values.
+     */
+    public TemporaryFileReconstructionStorageConfiguration() {
+    }
+
+    /**
+     * Creates a configuration copying every option of another one, as done by
+     * {@link #copyFrom(TemporaryFileReconstructionStorageConfiguration)}.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    public TemporaryFileReconstructionStorageConfiguration(
+            final TemporaryFileReconstructionStorageConfiguration other) {
+        copyState(other);
+    }
+
+    /**
+     * Creates a configuration with default values.
      *
      * @return configuration instance.
      */
@@ -104,20 +132,38 @@ public final class TemporaryFileReconstructionStorageConfiguration implements Se
 
     /**
      * Creates a copy of this configuration having every option with the same value. Changing options of either instance
-     * does not affect the other one.
+     * does not affect the other one. The directory is immutable, so it is shared.
      *
      * @return a new configuration with the same options.
      */
+    @Override
     public TemporaryFileReconstructionStorageConfiguration copy() {
-        final var result = new TemporaryFileReconstructionStorageConfiguration();
-        result.camerasOnDisk = camerasOnDisk;
-        result.pointsOnDisk = pointsOnDisk;
-        result.samplesOnDisk = samplesOnDisk;
-        result.directory = directory;
-        result.maxCamerasInMemory = maxCamerasInMemory;
-        result.maxPointsInMemory = maxPointsInMemory;
-        result.maxSamplesInMemory = maxSamplesInMemory;
-        return result;
+        return new TemporaryFileReconstructionStorageConfiguration(this);
+    }
+
+    /**
+     * Copies every option of provided configuration into this instance, replacing its whole state.
+     * <p>
+     * The directory is immutable, so it is shared with the other configuration.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    @Override
+    public void copyFrom(final TemporaryFileReconstructionStorageConfiguration other) {
+        copyState(other);
+    }
+
+    /**
+     * Copies every option of this instance into provided configuration, as done by
+     * {@link #copyFrom(TemporaryFileReconstructionStorageConfiguration)}.
+     *
+     * @param result configuration to copy into.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    @Override
+    public void copyTo(final TemporaryFileReconstructionStorageConfiguration result) {
+        result.copyFrom(this);
     }
 
     /**
@@ -275,5 +321,25 @@ public final class TemporaryFileReconstructionStorageConfiguration implements Se
         }
         this.maxSamplesInMemory = maxSamplesInMemory;
         return this;
+    }
+
+    /**
+     * Copies every option of provided configuration into this instance. Copying a configuration into itself has no
+     * effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    private void copyState(final TemporaryFileReconstructionStorageConfiguration other) {
+        if (other == this) {
+            return;
+        }
+        camerasOnDisk = other.camerasOnDisk;
+        pointsOnDisk = other.pointsOnDisk;
+        samplesOnDisk = other.samplesOnDisk;
+        directory = other.directory;
+        maxCamerasInMemory = other.maxCamerasInMemory;
+        maxPointsInMemory = other.maxPointsInMemory;
+        maxSamplesInMemory = other.maxSamplesInMemory;
     }
 }

@@ -33,6 +33,21 @@ class CirclesPattern2DTest {
     private static final int GRID_SIZE = 3;
 
     /**
+     * Point separation set on copied patterns.
+     */
+    private static final double NEW_POINT_SEPARATION = 0.5;
+
+    /**
+     * Number of columns set on copied patterns.
+     */
+    private static final int NEW_COLS = 5;
+
+    /**
+     * Number of rows set on copied patterns.
+     */
+    private static final int NEW_ROWS = 6;
+
+    /**
      * Checks the default values of a new pattern.
      */
     @Test
@@ -198,5 +213,150 @@ class CirclesPattern2DTest {
         assertEquals(pattern1.getPointSeparation(), pattern2.getPointSeparation(), 0.0);
         assertEquals(pattern1.getCols(), pattern2.getCols());
         assertEquals(pattern1.getRows(), pattern2.getRows());
+    }
+
+    /**
+     * Checks that the copy constructor creates another pattern with the same values.
+     */
+    @Test
+    void constructor_whenCopy_copiesAllValues() {
+        final var pattern1 = new CirclesPattern2D();
+        pattern1.setPointSeparation(NEW_POINT_SEPARATION);
+        pattern1.setCols(NEW_COLS);
+        pattern1.setRows(NEW_ROWS);
+
+        final var pattern2 = new CirclesPattern2D(pattern1);
+
+        assertNotSame(pattern1, pattern2);
+        assertEquals(NEW_POINT_SEPARATION, pattern2.getPointSeparation(), 0.0);
+        assertEquals(NEW_COLS, pattern2.getCols());
+        assertEquals(NEW_ROWS, pattern2.getRows());
+    }
+
+    /**
+     * Checks that the copy constructor rejects a null pattern.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() {
+        assertThrows(NullPointerException.class, () -> new CirclesPattern2D(null));
+    }
+
+    /**
+     * Checks that a copy is another pattern of the same class with the same values.
+     */
+    @Test
+    void copy_whenNonDefaultValues_returnsEqualPatternOfSameClass() {
+        final var pattern1 = new CirclesPattern2D();
+        pattern1.setPointSeparation(NEW_POINT_SEPARATION);
+        pattern1.setCols(NEW_COLS);
+        pattern1.setRows(NEW_ROWS);
+
+        final var pattern2 = pattern1.copy();
+
+        assertNotSame(pattern1, pattern2);
+        assertEquals(pattern1.getClass(), pattern2.getClass());
+        assertEquals(NEW_POINT_SEPARATION, pattern2.getPointSeparation(), 0.0);
+        assertEquals(NEW_COLS, pattern2.getCols());
+        assertEquals(NEW_ROWS, pattern2.getRows());
+    }
+
+    /**
+     * Checks that modifying a copy does not modify the original pattern.
+     */
+    @Test
+    void copy_whenCopyIsModified_keepsOriginal() {
+        final var pattern1 = new CirclesPattern2D();
+        final var pattern2 = pattern1.copy();
+
+        pattern2.setPointSeparation(NEW_POINT_SEPARATION);
+        pattern2.setCols(NEW_COLS);
+        pattern2.setRows(NEW_ROWS);
+
+        assertEquals(CirclesPattern2D.DEFAULT_POINT_SEPARATION, pattern1.getPointSeparation(), 0.0);
+        assertEquals(CirclesPattern2D.DEFAULT_COLS, pattern1.getCols());
+        assertEquals(CirclesPattern2D.DEFAULT_ROWS, pattern1.getRows());
+    }
+
+    /**
+     * Checks that copying from another pattern replaces all values.
+     */
+    @Test
+    void copyFrom_whenSameClass_replacesAllValues() {
+        final var pattern1 = new CirclesPattern2D();
+        pattern1.setPointSeparation(NEW_POINT_SEPARATION);
+        pattern1.setCols(NEW_COLS);
+        pattern1.setRows(NEW_ROWS);
+
+        final var pattern2 = new CirclesPattern2D();
+
+        pattern2.copyFrom(pattern1);
+
+        assertEquals(NEW_POINT_SEPARATION, pattern2.getPointSeparation(), 0.0);
+        assertEquals(NEW_COLS, pattern2.getCols());
+        assertEquals(NEW_ROWS, pattern2.getRows());
+    }
+
+    /**
+     * Checks that copying a pattern into itself keeps its values.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsValues() {
+        final var pattern = new CirclesPattern2D();
+        pattern.setPointSeparation(NEW_POINT_SEPARATION);
+        pattern.setCols(NEW_COLS);
+        pattern.setRows(NEW_ROWS);
+
+        pattern.copyFrom(pattern);
+
+        assertEquals(NEW_POINT_SEPARATION, pattern.getPointSeparation(), 0.0);
+        assertEquals(NEW_COLS, pattern.getCols());
+        assertEquals(NEW_ROWS, pattern.getRows());
+    }
+
+    /**
+     * Checks that copying from a null pattern is rejected.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() {
+        final var pattern = new CirclesPattern2D();
+
+        assertThrows(NullPointerException.class, () -> pattern.copyFrom(null));
+    }
+
+    /**
+     * Checks that copying from a pattern of another class is rejected, keeping the values.
+     */
+    @Test
+    void copyFrom_whenOtherClass_throwsIllegalArgumentExceptionAndKeepsValues() {
+        final var pattern = new CirclesPattern2D();
+        pattern.setPointSeparation(NEW_POINT_SEPARATION);
+        pattern.setCols(NEW_COLS);
+        pattern.setRows(NEW_ROWS);
+        final var other = new QRPattern2D();
+
+        assertThrows(IllegalArgumentException.class, () -> pattern.copyFrom(other));
+
+        assertEquals(NEW_POINT_SEPARATION, pattern.getPointSeparation(), 0.0);
+        assertEquals(NEW_COLS, pattern.getCols());
+        assertEquals(NEW_ROWS, pattern.getRows());
+    }
+
+    /**
+     * Checks that copying to another pattern replaces all its values.
+     */
+    @Test
+    void copyTo_whenSameClass_replacesAllValuesOfResult() {
+        final var pattern1 = new CirclesPattern2D();
+        pattern1.setPointSeparation(NEW_POINT_SEPARATION);
+        pattern1.setCols(NEW_COLS);
+        pattern1.setRows(NEW_ROWS);
+
+        final var pattern2 = new CirclesPattern2D();
+
+        pattern1.copyTo(pattern2);
+
+        assertEquals(NEW_POINT_SEPARATION, pattern2.getPointSeparation(), 0.0);
+        assertEquals(NEW_COLS, pattern2.getCols());
+        assertEquals(NEW_ROWS, pattern2.getRows());
     }
 }

@@ -17,6 +17,8 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.ar.epipolar.CorrectorType;
 
+import java.io.Serial;
+
 /**
  * Base class containing configuration for a paired view based sparse re-constructor.
  *
@@ -75,6 +77,12 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
     public static final boolean DEFAULT_KNOWN_INTRINSIC_PARAMETERS = false;
 
     /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 2900651770384625856L;
+
+    /**
      * Method to use for paired cameras' estimation.
      */
     private InitialCamerasEstimatorMethod pairedCamerasEstimatorMethod = DEFAULT_PAIRED_CAMERAS_ESTIMATOR_METHOD;
@@ -125,6 +133,19 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
      * Constructor.
      */
     protected BasePairedViewsSparseReconstructorConfiguration() {
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected BasePairedViewsSparseReconstructorConfiguration(final T other) {
+        super(other);
+        copyState(other);
     }
 
     /**
@@ -306,5 +327,42 @@ public abstract class BasePairedViewsSparseReconstructorConfiguration<
         knownIntrinsicParameters = intrinsicParametersKnown;
         //noinspection unchecked
         return (T) this;
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final T other) {
+        super.copyFrom(other);
+        copyState(other);
+    }
+
+    /**
+     * Copies the fields declared by this class. The class of the provided configuration must have already been checked
+     * by the parent class.
+     *
+     * @param other configuration to copy from.
+     */
+    private void copyState(final T other) {
+        if (other == this) {
+            return;
+        }
+
+        // a supertype reference is needed because private fields are not accessible through a type variable
+        final BasePairedViewsSparseReconstructorConfiguration<T> source = other;
+        pairedCamerasEstimatorMethod = source.pairedCamerasEstimatorMethod;
+        pairedCamerasAspectRatio = source.pairedCamerasAspectRatio;
+        principalPointX = source.principalPointX;
+        principalPointY = source.principalPointY;
+        pairedCamerasCorrectorType = source.pairedCamerasCorrectorType;
+        pairedCamerasMarkValidTriangulatedPoints = source.pairedCamerasMarkValidTriangulatedPoints;
+        knownIntrinsicParameters = source.knownIntrinsicParameters;
     }
 }

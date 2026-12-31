@@ -21,6 +21,7 @@ import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.algebra.Utils;
 import com.irurueta.geometry.*;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -29,6 +30,9 @@ import java.io.Serializable;
  * parameters of the cameras associated to both views. That ways the relation
  * between their extrinsic parameters (rotation and translation) can be precisely
  * obtained.
+ * <p>
+ * Instances can be deeply copied. A subclass adding state must provide its own copy constructor and override both
+ * {@link #copy()} and {@link #copyFrom(FundamentalMatrix)}, which must call {@code super.copyFrom(other)}.
  */
 public class EssentialMatrix extends FundamentalMatrix implements Serializable {
 
@@ -37,6 +41,12 @@ public class EssentialMatrix extends FundamentalMatrix implements Serializable {
      * equal.
      */
     public static final double DEFAULT_SINGULAR_VALUES_THRESHOLD = 1e-8;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 8303328603694701845L;
 
     /**
      * First possible rotation obtained from the essential matrix.
@@ -218,6 +228,18 @@ public class EssentialMatrix extends FundamentalMatrix implements Serializable {
             final PinholeCameraIntrinsicParameters rightIntrinsicParameters)
             throws InvalidPairOfIntrinsicParametersException {
         setFromFundamentalMatrixAndIntrinsics(fundamentalMatrix, leftIntrinsicParameters, rightIntrinsicParameters);
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of provided instance. Nothing is normalized or recomputed.
+     *
+     * @param other instance to be copied.
+     * @throws NullPointerException     if provided instance is null.
+     * @throws IllegalArgumentException if provided instance is not of the same class as the instance being created.
+     */
+    public EssentialMatrix(final EssentialMatrix other) {
+        super(other);
+        copyEssentialState(other);
     }
 
     /**
@@ -755,5 +777,63 @@ public class EssentialMatrix extends FundamentalMatrix implements Serializable {
         }
 
         return translation2;
+    }
+
+    /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance of the same class with the same state.
+     */
+    @Override
+    public EssentialMatrix copy() {
+        return new EssentialMatrix(this);
+    }
+
+    /**
+     * Replaces the whole state of this instance with a deep copy of the state of provided instance.
+     *
+     * @param other instance to be copied, which must be an essential matrix.
+     * @throws NullPointerException     if provided instance is null.
+     * @throws IllegalArgumentException if provided instance is not of the same class as this instance (this
+     *                                  instance is left unmodified).
+     */
+    @Override
+    public void copyFrom(final FundamentalMatrix other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        // every nested copy is built before the state of the parent class changes, so that a failure leaves this
+        // instance unmodified
+        final var source = (EssentialMatrix) other;
+        final var rotation1Copy = source.rotation1 != null ? source.rotation1.copy() : null;
+        final var rotation2Copy = source.rotation2 != null ? source.rotation2.copy() : null;
+        final var translation1Copy = source.translation1 != null ? source.translation1.copy() : null;
+        final var translation2Copy = source.translation2 != null ? source.translation2.copy() : null;
+
+        super.copyFrom(other);
+
+        rotation1 = rotation1Copy;
+        rotation2 = rotation2Copy;
+        translation1 = translation1Copy;
+        translation2 = translation2Copy;
+        possibleRotationsAndTranslationsAvailable = source.possibleRotationsAndTranslationsAvailable;
+    }
+
+    /**
+     * Copies the state defined in this class from provided instance.
+     *
+     * @param other instance to be copied.
+     * @throws NullPointerException if provided instance is null.
+     */
+    private void copyEssentialState(final EssentialMatrix other) {
+        rotation1 = other.rotation1 != null ? other.rotation1.copy() : null;
+        rotation2 = other.rotation2 != null ? other.rotation2.copy() : null;
+        translation1 = other.translation1 != null ? other.translation1.copy() : null;
+        translation2 = other.translation2 != null ? other.translation2.copy() : null;
+        possibleRotationsAndTranslationsAvailable = other.possibleRotationsAndTranslationsAvailable;
     }
 }

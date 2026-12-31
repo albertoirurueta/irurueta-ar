@@ -839,6 +839,94 @@ sampling unseeded.
 configuration.setSeed(42L); // null (default) means unseeded sampling
 ----
 
+== Copying entities
+
+The entities containing data implement `com.irurueta.geometry.Copyable`, as those of `irurueta-geometry` do, so you can
+keep or change your own copy of what a re-constructor or an estimator gives you. In `com.irurueta.ar.sfm` these are
+`ReconstructedPoint3D`, `PointColorData`, `Sample2D`, `MatchedSamples`, `EstimatedCamera`,
+`EstimatedFundamentalMatrix` and the configuration classes. `FundamentalMatrix`, `EssentialMatrix`,
+`HomographyDecomposition`, the calibration patterns and `CameraCalibratorSample` implement it too.
+
+[cols="1,2",options="header"]
+|===
+|Operation |Result
+
+|Copy constructor, `copy()`
+|A new instance of the same class, with the same data.
+
+|`copyFrom(other)`
+|Replaces all the data of this instance with a copy of that of `other`.
+
+|`copyTo(result)`
+|The same as `result.copyFrom(this)`.
+|===
+
+* Copies are deep: changing the cameras, points, matrices or color data of a copy does not change the original.
+* Both instances must be of the same concrete class, otherwise `IllegalArgumentException` is thrown. For instance, a
+  `FundamentalMatrix` cannot be copied from an `EssentialMatrix`.
+* The samples of a `MatchedSamples` or an `EstimatedFundamentalMatrix` that share a reconstructed point also share a
+  single point in the copy.
+
+[source,java]
+----
+final var point = reconstructor.getEuclideanPoints().getFirst();
+final var copy = point.copy(); // or new ReconstructedPoint3D(point)
+copy.setInlier(false); // point does not change
+----
+
+=== Copying color data
+
+`PointColorData` is extended by you, so your subclass implements `copy()`. When it has data of its own, it also
+overrides `copyFrom`, calling `super.copyFrom(other)` first, which copies `id` and `qualityScore` and checks that both
+instances are of the same class. A subclass of `Pattern2D` implements both methods too.
+
+[source,java]
+----
+import com.irurueta.ar.sfm.PointColorData;
+
+import java.io.Serial;
+
+public final class GrayColorData extends PointColorData {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
+    private double gray;
+
+    public GrayColorData() {
+    }
+
+    public GrayColorData(final GrayColorData other) {
+        super(other); // id and quality score
+        gray = other.gray;
+    }
+
+    public double getGray() {
+        return gray;
+    }
+
+    public void setGray(final double gray) {
+        this.gray = gray;
+    }
+
+    @Override
+    public void average(final PointColorData other, final PointColorData result) {
+        ((GrayColorData) result).gray = (gray + ((GrayColorData) other).gray) / 2.0;
+    }
+
+    @Override
+    public GrayColorData copy() {
+        return new GrayColorData(this);
+    }
+
+    @Override
+    public void copyFrom(final PointColorData other) {
+        super.copyFrom(other); // checks the class
+        gray = ((GrayColorData) other).gray;
+    }
+}
+----
+
 == Two views example
 
 [source,java]

@@ -348,7 +348,7 @@ class StoredPointsCovarianceTest {
         cameras.forEach(storage::putCamera);
         storage.putPoints(points);
         storage.putSamples(samples.stream().map(sample -> {
-            final var copy = new Sample2D(sample);
+            final var copy = Sample2D.shallowCopyWithoutPoint(sample);
             copy.setPointId(sample.getReconstructedPoint().getId());
             return copy;
         }).toList());

@@ -836,5 +836,12 @@ abstract class BaseReconstructionStorageTest {
         public void average(final PointColorData other, final PointColorData result) {
             // colors are never averaged by a storage
         }
+
+        @Override
+        public ColorData copy() {
+            final var result = new ColorData();
+            result.copyFrom(this);
+            return result;
+        }
     }
 }

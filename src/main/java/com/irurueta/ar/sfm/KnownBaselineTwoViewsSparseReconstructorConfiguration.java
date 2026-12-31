@@ -15,6 +15,7 @@
  */
 package com.irurueta.ar.sfm;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -34,11 +35,37 @@ public class KnownBaselineTwoViewsSparseReconstructorConfiguration extends
     public static final double DEFAULT_BASELINE = 1.0;
 
     /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -2050001000750505441L;
+
+    /**
      * Camera baseline (expressed in a unit of distance such as meters).
      * Contains the real separation between camera centers so that the real
      * scale of cameras and reconstructed points can be retrieved.
      */
     private double baseline = DEFAULT_BASELINE;
+
+    /**
+     * Constructor.
+     */
+    public KnownBaselineTwoViewsSparseReconstructorConfiguration() {
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    public KnownBaselineTwoViewsSparseReconstructorConfiguration(
+            final KnownBaselineTwoViewsSparseReconstructorConfiguration other) {
+        super(other);
+        copyState(other);
+    }
 
     /**
      * Creates an instance of a two views sparse re-constructor configuration
@@ -72,5 +99,41 @@ public class KnownBaselineTwoViewsSparseReconstructorConfiguration extends
     public KnownBaselineTwoViewsSparseReconstructorConfiguration setBaseline(final double baseline) {
         this.baseline = baseline;
         return this;
+    }
+
+    /**
+     * Creates a deep copy of this configuration.
+     *
+     * @return a new instance having the same state as this one.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method.
+     */
+    @Override
+    public KnownBaselineTwoViewsSparseReconstructorConfiguration copy() {
+        return new KnownBaselineTwoViewsSparseReconstructorConfiguration(this);
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final KnownBaselineTwoViewsSparseReconstructorConfiguration other) {
+        super.copyFrom(other);
+        copyState(other);
+    }
+
+    /**
+     * Copies the fields declared by this class. The class of the provided configuration must have already been checked
+     * by the parent class.
+     *
+     * @param other configuration to copy from.
+     */
+    private void copyState(final KnownBaselineTwoViewsSparseReconstructorConfiguration other) {
+        baseline = other.baseline;
     }
 }

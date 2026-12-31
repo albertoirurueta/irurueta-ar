@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockMakers;
 
 import java.io.IOException;
 import java.io.ObjectStreamClass;
@@ -32,6 +33,7 @@ import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 /**
@@ -103,6 +105,15 @@ class ReconstructedPoint3DTest {
 
     /** Relative error allowed in the variances. */
     private static final double RELATIVE_TOLERANCE = 1e-9;
+
+    /** Identifier of the point being copied. */
+    private static final String COPIED_ID = "copied";
+
+    /** Identifier of the color data being copied. */
+    private static final String COLOR_ID = "color";
+
+    /** Identifier set to modify a copy or an instance being overwritten. */
+    private static final String OTHER_ID = "other";
 
     /**
      * Checks the values of a newly created instance.
@@ -410,6 +421,358 @@ class ReconstructedPoint3DTest {
     }
 
     /**
+     * Checks that the copy constructor copies every value.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void constructor_whenCopy_copiesAllValues() throws WrongSizeException {
+        final var rp = filledPoint();
+
+        final var result = new ReconstructedPoint3D(rp);
+
+        assertNotSame(rp, result);
+        assertSameState(rp, result);
+    }
+
+    /**
+     * Checks that the copy constructor does not share nested objects.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void constructor_whenCopy_doesNotShareNestedObjects() throws WrongSizeException {
+        final var rp = filledPoint();
+
+        final var result = new ReconstructedPoint3D(rp);
+
+        assertDifferentNestedObjects(rp, result);
+    }
+
+    /**
+     * Checks that the copy constructor keeps null values.
+     */
+    @Test
+    void constructor_whenCopyOfDefaultInstance_keepsNullValues() {
+        final var result = new ReconstructedPoint3D(new ReconstructedPoint3D());
+
+        assertDefaultState(result);
+    }
+
+    /**
+     * Checks that the copy constructor rejects a null instance.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() {
+        assertThrows(NullPointerException.class, () -> new ReconstructedPoint3D(null));
+    }
+
+    /**
+     * Checks that the copy constructor rejects an instance of a subclass.
+     */
+    @Test
+    void constructor_whenCopyOfAnotherClass_throwsIllegalArgumentException() {
+        final var other = mock(ReconstructedPoint3D.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+
+        assertThrows(IllegalArgumentException.class, () -> new ReconstructedPoint3D(other));
+    }
+
+    /**
+     * Checks that a copy has the same class and values as the original instance.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copy_whenAllValuesSet_returnsEqualInstance() throws WrongSizeException {
+        final var rp = filledPoint();
+
+        final var result = rp.copy();
+
+        assertNotSame(rp, result);
+        assertSame(rp.getClass(), result.getClass());
+        assertSameState(rp, result);
+    }
+
+    /**
+     * Checks that a copy of a default instance keeps null values.
+     */
+    @Test
+    void copy_whenDefaultInstance_keepsNullValues() {
+        final var result = new ReconstructedPoint3D().copy();
+
+        assertDefaultState(result);
+    }
+
+    /**
+     * Checks that a copy does not share nested objects.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copy_whenAllValuesSet_doesNotShareNestedObjects() throws WrongSizeException {
+        final var rp = filledPoint();
+
+        final var result = rp.copy();
+
+        assertDifferentNestedObjects(rp, result);
+    }
+
+    /**
+     * Checks that modifying the point of a copy keeps the original one.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copy_whenPointOfCopyIsModified_keepsOriginal() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var result = rp.copy();
+
+        result.getPoint().setInhomogeneousCoordinates(Z, Y, X);
+
+        assertEquals(new InhomogeneousPoint3D(X, Y, Z), rp.getPoint());
+    }
+
+    /**
+     * Checks that modifying the covariance of a copy keeps the original one.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copy_whenCovarianceOfCopyIsModified_keepsOriginal() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var result = rp.copy();
+
+        result.getCovariance().setElementAt(0, 0, VARIANCE_Z);
+
+        assertEquals(createDiagonalCovariance(), rp.getCovariance());
+    }
+
+    /**
+     * Checks that modifying the color data of a copy keeps the original one.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copy_whenColorDataOfCopyIsModified_keepsOriginal() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var result = rp.copy();
+
+        result.getColorData().setId(OTHER_ID);
+
+        assertEquals(COLOR_ID, rp.getColorData().getId());
+    }
+
+    /**
+     * Checks that all values are replaced when copying from another instance.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenAllValuesSet_replacesState() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var result = new ReconstructedPoint3D();
+
+        result.copyFrom(rp);
+
+        assertSameState(rp, result);
+        assertDifferentNestedObjects(rp, result);
+    }
+
+    /**
+     * Checks that copying from a default instance clears every value.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenDefaultInstance_clearsState() throws WrongSizeException {
+        final var result = filledPoint();
+
+        result.copyFrom(new ReconstructedPoint3D());
+
+        assertDefaultState(result);
+    }
+
+    /**
+     * Checks that nested objects are replaced rather than overwritten.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenNestedObjectsPresent_replacesThem() throws WrongSizeException {
+        final var result = filledPoint();
+        final var point = new InhomogeneousPoint3D(Z, Y, X);
+        final var covariance = new Matrix(3, 3);
+        final var colorData = new CustomPointColorData();
+        result.setPoint(point);
+        result.setCovariance(covariance);
+        result.setColorData(colorData);
+
+        result.copyFrom(filledPoint());
+
+        assertNotSame(point, result.getPoint());
+        assertEquals(new InhomogeneousPoint3D(Z, Y, X), point);
+        assertNotSame(covariance, result.getCovariance());
+        assertEquals(new Matrix(3, 3), covariance);
+        assertNotSame(colorData, result.getColorData());
+        assertNull(colorData.getId());
+    }
+
+    /**
+     * Checks that copying an instance from itself keeps its state.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsState() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var point = rp.getPoint();
+        final var covariance = rp.getCovariance();
+        final var colorData = rp.getColorData();
+
+        rp.copyFrom(rp);
+
+        assertEquals(COPIED_ID, rp.getId());
+        assertSame(point, rp.getPoint());
+        assertSame(covariance, rp.getCovariance());
+        assertSame(colorData, rp.getColorData());
+    }
+
+    /**
+     * Checks that copying from a null instance is rejected.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() {
+        final var rp = new ReconstructedPoint3D();
+
+        assertThrows(NullPointerException.class, () -> rp.copyFrom(null));
+    }
+
+    /**
+     * Checks that copying from an instance of a subclass is rejected and keeps the state.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenAnotherClass_throwsIllegalArgumentException() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var other = mock(ReconstructedPoint3D.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+
+        assertThrows(IllegalArgumentException.class, () -> rp.copyFrom(other));
+        assertSameState(filledPoint(), rp);
+    }
+
+    /**
+     * Checks that the state is kept when a nested object of the other point cannot be copied.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyFrom_whenNestedCopyFails_keepsState() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var point = rp.getPoint();
+        final var other = new ReconstructedPoint3D();
+        final var colorData = mock(PointColorData.class);
+        when(colorData.copy()).thenThrow(IllegalArgumentException.class);
+        other.setColorData(colorData);
+
+        assertThrows(IllegalArgumentException.class, () -> rp.copyFrom(other));
+        assertSameState(filledPoint(), rp);
+        assertSame(point, rp.getPoint());
+    }
+
+    /**
+     * Checks that all values are copied into the provided instance.
+     *
+     * @throws WrongSizeException never.
+     */
+    @Test
+    void copyTo_whenAllValuesSet_replacesStateOfResult() throws WrongSizeException {
+        final var rp = filledPoint();
+        final var result = new ReconstructedPoint3D();
+        result.setId(OTHER_ID);
+
+        rp.copyTo(result);
+
+        assertSameState(rp, result);
+        assertDifferentNestedObjects(rp, result);
+    }
+
+    /**
+     * Checks that a null result is rejected.
+     */
+    @Test
+    void copyTo_whenNull_throwsNullPointerException() {
+        final var rp = new ReconstructedPoint3D();
+
+        assertThrows(NullPointerException.class, () -> rp.copyTo(null));
+    }
+
+    /**
+     * Creates a point having all of its values set.
+     *
+     * @return the point.
+     * @throws WrongSizeException never.
+     */
+    private static ReconstructedPoint3D filledPoint() throws WrongSizeException {
+        final var colorData = new CustomPointColorData();
+        colorData.setId(COLOR_ID);
+        colorData.setQualityScore(NEW_QUALITY_SCORE);
+
+        final var result = new ReconstructedPoint3D();
+        result.setId(COPIED_ID);
+        result.setPoint(new InhomogeneousPoint3D(X, Y, Z));
+        result.setInlier(true);
+        result.setQualityScore(NEW_QUALITY_SCORE);
+        result.setCovariance(createDiagonalCovariance());
+        result.setColorData(colorData);
+        return result;
+    }
+
+    /**
+     * Checks that two points having all of their values set are equal.
+     *
+     * @param expected instance providing the expected values.
+     * @param actual   instance to check.
+     */
+    private static void assertSameState(final ReconstructedPoint3D expected, final ReconstructedPoint3D actual) {
+        assertEquals(expected.getId(), actual.getId());
+        assertEquals(expected.getPoint(), actual.getPoint());
+        assertEquals(expected.isInlier(), actual.isInlier());
+        assertEquals(expected.getQualityScore(), actual.getQualityScore(), 0.0);
+        assertEquals(expected.getCovariance(), actual.getCovariance());
+        assertSame(expected.getColorData().getClass(), actual.getColorData().getClass());
+        assertEquals(expected.getColorData().getId(), actual.getColorData().getId());
+        assertEquals(expected.getColorData().getQualityScore(), actual.getColorData().getQualityScore(), 0.0);
+    }
+
+    /**
+     * Checks that two points do not share any mutable nested object.
+     *
+     * @param first  first instance.
+     * @param second second instance.
+     */
+    private static void assertDifferentNestedObjects(final ReconstructedPoint3D first,
+                                                     final ReconstructedPoint3D second) {
+        assertNotSame(first.getPoint(), second.getPoint());
+        assertNotSame(first.getCovariance(), second.getCovariance());
+        assertNotSame(first.getColorData(), second.getColorData());
+    }
+
+    /**
+     * Checks that a point has default values.
+     *
+     * @param actual instance to check.
+     */
+    private static void assertDefaultState(final ReconstructedPoint3D actual) {
+        assertNull(actual.getId());
+        assertNull(actual.getPoint());
+        assertFalse(actual.isInlier());
+        assertEquals(ReconstructedPoint3D.DEFAULT_QUALITY_SCORE, actual.getQualityScore(), 0.0);
+        assertNull(actual.getCovariance());
+        assertNull(actual.getColorData());
+    }
+
+    /**
      * Creates a color data mock that runs the real constructor and concrete methods.
      *
      * @return a new color data mock.
@@ -458,6 +821,18 @@ class ReconstructedPoint3DTest {
         @Override
         public void average(final PointColorData other, final PointColorData result) {
             // no action needed
+        }
+
+        /**
+         * Creates a copy of this color data.
+         *
+         * @return a new instance containing the same data.
+         */
+        @Override
+        public CustomPointColorData copy() {
+            final var result = new CustomPointColorData();
+            result.copyFrom(this);
+            return result;
         }
     }
 }

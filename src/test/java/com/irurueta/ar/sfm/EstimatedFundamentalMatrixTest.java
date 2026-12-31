@@ -18,7 +18,10 @@ package com.irurueta.ar.sfm;
 import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.WrongSizeException;
 import com.irurueta.ar.SerializationHelper;
+import com.irurueta.ar.epipolar.EssentialMatrix;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.InvalidEssentialMatrixException;
+import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
 import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.MatrixRotation3D;
@@ -27,12 +30,17 @@ import com.irurueta.geometry.PinholeCamera;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 /**
  * Tests {@link EstimatedFundamentalMatrix}.
@@ -77,6 +85,21 @@ class EstimatedFundamentalMatrixTest {
     private static final double NEW_QUALITY_SCORE = 5.0;
     /** Quality score of the serialized instance. */
     private static final double SERIALIZED_QUALITY_SCORE = 0.2;
+
+    /** Identifier set on the filled instance. */
+    private static final String FILLED_ID = "estimated";
+    /** Identifier of the left sample of the filled instance. */
+    private static final String LEFT_ID = "left";
+    /** Identifier of the right sample of the filled instance. */
+    private static final String RIGHT_ID = "right";
+    /** Identifier set to modify a copy or a previous instance. */
+    private static final String OTHER_ID = "other";
+    /** Number of rows and columns of the covariance of a fundamental matrix. */
+    private static final int COVARIANCE_SIZE = 9;
+    /** Variance set to modify the covariance of a copy. */
+    private static final double OTHER_VARIANCE = 4.0;
+    /** Number of rows and columns of a fundamental matrix. */
+    private static final int MATRIX_SIZE = 3;
 
     /**
      * Checks the values of a newly created instance.
@@ -395,5 +418,383 @@ class EstimatedFundamentalMatrixTest {
         assertNotSame(efm1.getLeftSamples(), efm2.getLeftSamples());
         assertEquals(efm1.getRightSamples(), efm2.getRightSamples());
         assertNotSame(efm1.getRightSamples(), efm2.getRightSamples());
+    }
+
+    /**
+     * Checks that the copy constructor copies every value.
+     */
+    @Test
+    void constructor_whenCopy_copiesAllValues() throws Exception {
+        final var efm = filledInstance();
+
+        final var result = new EstimatedFundamentalMatrix(efm);
+
+        assertNotSame(efm, result);
+        assertSameState(efm, result);
+    }
+
+    /**
+     * Checks that the copy constructor does not share nested objects with the original instance.
+     */
+    @Test
+    void constructor_whenCopy_doesNotShareNestedObjects() throws Exception {
+        final var efm = filledInstance();
+
+        final var result = new EstimatedFundamentalMatrix(efm);
+
+        assertDifferentNestedObjects(efm, result);
+    }
+
+    /**
+     * Checks that modifying the nested objects of a copy does not change the original instance.
+     */
+    @Test
+    void constructor_whenCopyModified_keepsOriginal() throws Exception {
+        final var efm = filledInstance();
+
+        final var result = new EstimatedFundamentalMatrix(efm);
+        result.getCovariance().setElementAt(0, 0, OTHER_VARIANCE);
+        result.getInliers().clear();
+        result.getLeftSamples().getFirst().setId(OTHER_ID);
+        result.getLeftSamples().getFirst().getReconstructedPoint().setId(OTHER_ID);
+        result.getRightSamples().clear();
+
+        assertEquals(0.0, efm.getCovariance().getElementAt(0, 0), 0.0);
+        assertTrue(efm.getInliers().get(0));
+        assertEquals(LEFT_ID, efm.getLeftSamples().getFirst().getId());
+        assertNull(efm.getLeftSamples().getFirst().getReconstructedPoint().getId());
+        assertEquals(1, efm.getRightSamples().size());
+    }
+
+    /**
+     * Checks that a point shared by a left and a right sample is also shared in the copy.
+     */
+    @Test
+    void constructor_whenLeftAndRightSamplesShareAPoint_sharesTheCopiedPoint() throws Exception {
+        final var efm = filledInstance();
+
+        final var result = new EstimatedFundamentalMatrix(efm);
+
+        final var point = result.getLeftSamples().getFirst().getReconstructedPoint();
+        assertNotSame(efm.getLeftSamples().getFirst().getReconstructedPoint(), point);
+        assertSame(point, result.getRightSamples().getFirst().getReconstructedPoint());
+    }
+
+    /**
+     * Checks that a sample present in both lists is copied only once.
+     */
+    @Test
+    void constructor_whenSameSampleInBothLists_sharesTheCopiedSample() throws Exception {
+        final var efm = filledInstance();
+        efm.setRightSamples(efm.getLeftSamples());
+
+        final var result = new EstimatedFundamentalMatrix(efm);
+
+        assertNotSame(result.getLeftSamples(), result.getRightSamples());
+        assertSame(result.getLeftSamples().getFirst(), result.getRightSamples().getFirst());
+    }
+
+    /**
+     * Checks that null samples are kept in the copy.
+     */
+    @Test
+    void constructor_whenNullSample_keepsNullElement() {
+        final var efm = new EstimatedFundamentalMatrix();
+        final var samples = new ArrayList<Sample2D>();
+        samples.add(null);
+        efm.setLeftSamples(samples);
+
+        final var result = new EstimatedFundamentalMatrix(efm);
+
+        assertEquals(1, result.getLeftSamples().size());
+        assertNull(result.getLeftSamples().getFirst());
+        assertNull(result.getRightSamples());
+    }
+
+    /**
+     * Checks that an essential matrix is copied as an essential matrix.
+     */
+    @Test
+    void constructor_whenEssentialMatrix_copiesEssentialMatrix()
+            throws WrongSizeException, InvalidEssentialMatrixException {
+        final var efm = new EstimatedFundamentalMatrix();
+        efm.setFundamentalMatrix(new EssentialMatrix(rankTwoMatrix()));
+
+        final var result = new EstimatedFundamentalMatrix(efm);
+
+        assertEquals(EssentialMatrix.class, result.getFundamentalMatrix().getClass());
+        assertNotSame(efm.getFundamentalMatrix(), result.getFundamentalMatrix());
+    }
+
+    /**
+     * Checks that the copy constructor keeps null values.
+     */
+    @Test
+    void constructor_whenCopyOfDefaultInstance_keepsNullValues() {
+        final var result = new EstimatedFundamentalMatrix(new EstimatedFundamentalMatrix());
+
+        assertDefaultState(result);
+    }
+
+    /**
+     * Checks that the copy constructor rejects a null instance.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() {
+        assertThrows(NullPointerException.class, () -> new EstimatedFundamentalMatrix(null));
+    }
+
+    /**
+     * Checks that the copy constructor rejects an instance of a subclass.
+     */
+    @Test
+    void constructor_whenCopyOfAnotherClass_throwsIllegalArgumentException() {
+        final var other = mock(EstimatedFundamentalMatrix.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+
+        assertThrows(IllegalArgumentException.class, () -> new EstimatedFundamentalMatrix(other));
+    }
+
+    /**
+     * Checks that a copy is a deep copy of the same class having the same values.
+     */
+    @Test
+    void copy_whenAllValuesSet_returnsDeepCopy() throws Exception {
+        final var efm = filledInstance();
+
+        final var result = efm.copy();
+
+        assertEquals(EstimatedFundamentalMatrix.class, result.getClass());
+        assertNotSame(efm, result);
+        assertSameState(efm, result);
+        assertDifferentNestedObjects(efm, result);
+    }
+
+    /**
+     * Checks that the whole state is replaced and nested objects are not written into.
+     */
+    @Test
+    void copyFrom_whenAllValuesSet_replacesState() throws Exception {
+        final var efm = filledInstance();
+        final var result = filledInstance();
+        final var previousCovariance = result.getCovariance();
+        previousCovariance.setElementAt(0, 0, OTHER_VARIANCE);
+        final var previousSample = result.getLeftSamples().getFirst();
+        previousSample.setId(OTHER_ID);
+        result.setId(OTHER_ID);
+
+        result.copyFrom(efm);
+
+        assertSameState(efm, result);
+        assertDifferentNestedObjects(efm, result);
+        assertNotSame(previousCovariance, result.getCovariance());
+        assertNotSame(previousSample, result.getLeftSamples().getFirst());
+        assertEquals(OTHER_VARIANCE, previousCovariance.getElementAt(0, 0), 0.0);
+        assertEquals(OTHER_ID, previousSample.getId());
+    }
+
+    /**
+     * Checks that copying a default instance clears every value.
+     */
+    @Test
+    void copyFrom_whenDefaultInstance_clearsValues() throws Exception {
+        final var result = filledInstance();
+
+        result.copyFrom(new EstimatedFundamentalMatrix());
+
+        assertDefaultState(result);
+    }
+
+    /**
+     * Checks that a null instance cannot be copied.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() {
+        final var efm = new EstimatedFundamentalMatrix();
+
+        assertThrows(NullPointerException.class, () -> efm.copyFrom(null));
+    }
+
+    /**
+     * Checks that copying an instance into itself keeps its state.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsState() throws Exception {
+        final var efm = filledInstance();
+        final var samples = efm.getLeftSamples();
+        final var covariance = efm.getCovariance();
+
+        efm.copyFrom(efm);
+
+        assertSame(samples, efm.getLeftSamples());
+        assertSame(covariance, efm.getCovariance());
+    }
+
+    /**
+     * Checks that an instance of a subclass cannot be copied and the state is kept.
+     */
+    @Test
+    void copyFrom_whenAnotherClass_throwsIllegalArgumentExceptionAndKeepsState() throws Exception {
+        final var efm = filledInstance();
+        final var samples = efm.getLeftSamples();
+        final var other = mock(EstimatedFundamentalMatrix.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+
+        assertThrows(IllegalArgumentException.class, () -> efm.copyFrom(other));
+
+        assertSame(samples, efm.getLeftSamples());
+        assertEquals(FILLED_ID, efm.getId());
+    }
+
+    /**
+     * Checks that the state is kept when a nested object of the other instance cannot be copied.
+     *
+     * @throws Exception never.
+     */
+    @Test
+    void copyFrom_whenNestedCopyFails_keepsState() throws Exception {
+        final var efm = filledInstance();
+        final var fundamentalMatrix = efm.getFundamentalMatrix();
+        final var samples = efm.getLeftSamples();
+        final var other = filledInstance();
+        other.setId(null);
+        final var colorData = mock(PointColorData.class);
+        when(colorData.copy()).thenThrow(IllegalArgumentException.class);
+        final var sample = new Sample2D();
+        sample.setColorData(colorData);
+        other.setRightSamples(List.of(sample));
+
+        assertThrows(IllegalArgumentException.class, () -> efm.copyFrom(other));
+
+        assertEquals(FILLED_ID, efm.getId());
+        assertSame(fundamentalMatrix, efm.getFundamentalMatrix());
+        assertSame(samples, efm.getLeftSamples());
+    }
+
+    /**
+     * Checks that copying to another instance gives it a deep copy of the state.
+     */
+    @Test
+    void copyTo_whenAllValuesSet_copiesState() throws Exception {
+        final var efm = filledInstance();
+        final var result = new EstimatedFundamentalMatrix();
+
+        efm.copyTo(result);
+
+        assertSameState(efm, result);
+        assertDifferentNestedObjects(efm, result);
+    }
+
+    /**
+     * Checks that a null destination is rejected.
+     */
+    @Test
+    void copyTo_whenNull_throwsNullPointerException() {
+        final var efm = new EstimatedFundamentalMatrix();
+
+        assertThrows(NullPointerException.class, () -> efm.copyTo(null));
+    }
+
+    /**
+     * Creates a 3 x 3 matrix of rank 2 having two equal singular values, which is valid as fundamental and essential
+     * matrix.
+     *
+     * @return a new matrix.
+     * @throws WrongSizeException never.
+     */
+    private static Matrix rankTwoMatrix() throws WrongSizeException {
+        final var matrix = new Matrix(MATRIX_SIZE, MATRIX_SIZE);
+        matrix.setElementAt(0, 0, 1.0);
+        matrix.setElementAt(1, 1, 1.0);
+        return matrix;
+    }
+
+    /**
+     * Creates an instance having every value set, whose left and right samples share a reconstructed point.
+     *
+     * @return a new instance.
+     * @throws WrongSizeException                never.
+     * @throws InvalidFundamentalMatrixException never.
+     */
+    private static EstimatedFundamentalMatrix filledInstance()
+            throws WrongSizeException, InvalidFundamentalMatrixException {
+        final var efm = new EstimatedFundamentalMatrix();
+        efm.setId(FILLED_ID);
+        efm.setFundamentalMatrix(new FundamentalMatrix(rankTwoMatrix()));
+        efm.setQualityScore(NEW_QUALITY_SCORE);
+        efm.setCovariance(new Matrix(COVARIANCE_SIZE, COVARIANCE_SIZE));
+        efm.setViewId1(NEW_VIEW_ID1);
+        efm.setViewId2(NEW_VIEW_ID2);
+        final var inliers = new BitSet();
+        inliers.set(0);
+        efm.setInliers(inliers);
+
+        final var point = new ReconstructedPoint3D();
+        final var left = new Sample2D();
+        left.setId(LEFT_ID);
+        left.setReconstructedPoint(point);
+        final var right = new Sample2D();
+        right.setId(RIGHT_ID);
+        right.setReconstructedPoint(point);
+        efm.setLeftSamples(new ArrayList<>(List.of(left)));
+        efm.setRightSamples(new ArrayList<>(List.of(right)));
+        return efm;
+    }
+
+    /**
+     * Checks that two filled instances have the same values.
+     *
+     * @param expected instance having the expected values.
+     * @param actual   instance to check.
+     * @throws NotAvailableException never.
+     */
+    private static void assertSameState(final EstimatedFundamentalMatrix expected,
+                                        final EstimatedFundamentalMatrix actual) throws NotAvailableException {
+        assertEquals(expected.getId(), actual.getId());
+        assertEquals(expected.getFundamentalMatrix().getInternalMatrix(),
+                actual.getFundamentalMatrix().getInternalMatrix());
+        assertEquals(expected.getQualityScore(), actual.getQualityScore(), 0.0);
+        assertEquals(expected.getCovariance(), actual.getCovariance());
+        assertEquals(expected.getViewId1(), actual.getViewId1());
+        assertEquals(expected.getViewId2(), actual.getViewId2());
+        assertEquals(expected.getInliers(), actual.getInliers());
+        assertEquals(expected.getLeftSamples().size(), actual.getLeftSamples().size());
+        assertEquals(expected.getLeftSamples().getFirst().getId(), actual.getLeftSamples().getFirst().getId());
+        assertEquals(expected.getRightSamples().size(), actual.getRightSamples().size());
+        assertEquals(expected.getRightSamples().getFirst().getId(), actual.getRightSamples().getFirst().getId());
+    }
+
+    /**
+     * Checks that two filled instances do not share any nested object.
+     *
+     * @param first  first instance.
+     * @param second second instance.
+     */
+    private static void assertDifferentNestedObjects(final EstimatedFundamentalMatrix first,
+                                                     final EstimatedFundamentalMatrix second) {
+        assertNotSame(first.getFundamentalMatrix(), second.getFundamentalMatrix());
+        assertNotSame(first.getCovariance(), second.getCovariance());
+        assertNotSame(first.getInliers(), second.getInliers());
+        assertNotSame(first.getLeftSamples(), second.getLeftSamples());
+        assertNotSame(first.getRightSamples(), second.getRightSamples());
+        assertNotSame(first.getLeftSamples().getFirst(), second.getLeftSamples().getFirst());
+        assertNotSame(first.getRightSamples().getFirst(), second.getRightSamples().getFirst());
+        assertNotSame(first.getLeftSamples().getFirst().getReconstructedPoint(),
+                second.getLeftSamples().getFirst().getReconstructedPoint());
+    }
+
+    /**
+     * Checks that an instance has default values.
+     *
+     * @param efm instance to check.
+     */
+    private static void assertDefaultState(final EstimatedFundamentalMatrix efm) {
+        assertNull(efm.getId());
+        assertNull(efm.getFundamentalMatrix());
+        assertEquals(EstimatedFundamentalMatrix.DEFAULT_QUALITY_SCORE, efm.getQualityScore(), 0.0);
+        assertNull(efm.getCovariance());
+        assertEquals(0, efm.getViewId1());
+        assertEquals(0, efm.getViewId2());
+        assertNull(efm.getInliers());
+        assertNull(efm.getLeftSamples());
+        assertNull(efm.getRightSamples());
     }
 }

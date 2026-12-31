@@ -18,20 +18,25 @@ package com.irurueta.ar.sfm;
 import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod;
 import com.irurueta.ar.epipolar.estimators.FundamentalMatrixRobustEstimator;
 import com.irurueta.ar.epipolar.estimators.PROSACFundamentalMatrixRobustEstimator;
+import com.irurueta.geometry.Copyable;
 import com.irurueta.geometry.estimators.ProjectiveTransformation2DRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
  * Base class containing the configuration shared by all sparse re-constructors: fundamental matrix estimation,
  * scene type selection, planar homography estimation and seed of the robust estimators.
  * This class avoids duplicating those properties among the public configuration classes.
+ * <p>
+ * Configurations are {@link Copyable}. A subclass of a concrete configuration must override {@link #copy()}, and also
+ * {@link #copyFrom(CommonReconstructorConfiguration)} calling the parent method when it adds state.
  *
  * @param <T> an actual implementation of a configuration class.
  */
 abstract class CommonReconstructorConfiguration<T extends CommonReconstructorConfiguration<T>>
-        implements Serializable {
+        implements Serializable, Copyable<T> {
 
     /**
      * Default robust fundamental matrix estimator method.
@@ -165,6 +170,12 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * This is only used when planar scenes are allowed.
      */
     public static final boolean DEFAULT_PLANAR_HOMOGRAPHY_COMPUTE_AND_KEEP_RESIDUALS = true;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -1209051401230342323L;
 
     /**
      * Method to use for non-robust fundamental matrix estimation.
@@ -304,6 +315,18 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
      * Constructor.
      */
     protected CommonReconstructorConfiguration() {
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected CommonReconstructorConfiguration(final T other) {
+        copyState(other);
     }
 
     /**
@@ -827,5 +850,74 @@ abstract class CommonReconstructorConfiguration<T extends CommonReconstructorCon
         this.seed = newSeed;
         //noinspection unchecked
         return (T) this;
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final T other) {
+        copyState(other);
+    }
+
+    /**
+     * Copies the whole state of this instance into the provided configuration.
+     *
+     * @param result configuration where the state of this instance is copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyTo(final T result) {
+        //noinspection unchecked
+        result.copyFrom((T) this);
+    }
+
+    /**
+     * Checks the class of the provided configuration and copies the fields declared by this class.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    private void copyState(final T other) {
+        if (other.getClass() != getClass()) {
+            throw new IllegalArgumentException("Instances must be of the same class");
+        }
+        if (other == this) {
+            return;
+        }
+
+        // a supertype reference is needed because private fields are not accessible through a type variable
+        final CommonReconstructorConfiguration<T> source = other;
+        nonRobustFundamentalMatrixEstimatorMethod = source.nonRobustFundamentalMatrixEstimatorMethod;
+        robustFundamentalMatrixEstimatorMethod = source.robustFundamentalMatrixEstimatorMethod;
+        refineFundamentalMatrix = source.refineFundamentalMatrix;
+        keepFundamentalMatrixCovariance = source.keepFundamentalMatrixCovariance;
+        fundamentalMatrixConfidence = source.fundamentalMatrixConfidence;
+        fundamentalMatrixMaxIterations = source.fundamentalMatrixMaxIterations;
+        fundamentalMatrixThreshold = source.fundamentalMatrixThreshold;
+        fundamentalMatrixComputeAndKeepInliers = source.fundamentalMatrixComputeAndKeepInliers;
+        fundamentalMatrixComputeAndKeepResiduals = source.fundamentalMatrixComputeAndKeepResiduals;
+        daqUseHomogeneousPointTriangulator = source.daqUseHomogeneousPointTriangulator;
+        allowGeneralScene = source.allowGeneralScene;
+        allowPlanarScene = source.allowPlanarScene;
+        robustPlanarHomographyEstimatorMethod = source.robustPlanarHomographyEstimatorMethod;
+        refinePlanarHomography = source.refinePlanarHomography;
+        keepPlanarHomographyCovariance = source.keepPlanarHomographyCovariance;
+        planarHomographyConfidence = source.planarHomographyConfidence;
+        planarHomographyMaxIterations = source.planarHomographyMaxIterations;
+        planarHomographyThreshold = source.planarHomographyThreshold;
+        planarHomographyComputeAndKeepInliers = source.planarHomographyComputeAndKeepInliers;
+        planarHomographyComputeAndKeepResiduals = source.planarHomographyComputeAndKeepResiduals;
+        seed = source.seed;
     }
 }

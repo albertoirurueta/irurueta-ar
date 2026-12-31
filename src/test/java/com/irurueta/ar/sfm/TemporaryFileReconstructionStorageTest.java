@@ -1276,7 +1276,7 @@ class TemporaryFileReconstructionStorageTest extends BaseReconstructionStorageTe
         /**
          * Value of the color.
          */
-        private final int number;
+        private int number;
 
         /**
          * Constructor.
@@ -1298,6 +1298,29 @@ class TemporaryFileReconstructionStorageTest extends BaseReconstructionStorageTe
         @Override
         public void average(final PointColorData other, final PointColorData result) {
             // colors are never averaged by a storage
+        }
+
+        /**
+         * Creates a copy of this color.
+         *
+         * @return a new instance containing the same data.
+         */
+        @Override
+        public NumberedColorData copy() {
+            final var result = new NumberedColorData(number);
+            result.copyFrom(this);
+            return result;
+        }
+
+        /**
+         * Copies the data of another color into this one.
+         *
+         * @param other color to copy data from.
+         */
+        @Override
+        public void copyFrom(final PointColorData other) {
+            super.copyFrom(other);
+            number = ((NumberedColorData) other).number;
         }
     }
 
@@ -1391,6 +1414,18 @@ class TemporaryFileReconstructionStorageTest extends BaseReconstructionStorageTe
         @Override
         public void average(final PointColorData other, final PointColorData result) {
             // colors are never averaged by a storage
+        }
+
+        /**
+         * Creates a copy of this color data.
+         *
+         * @return a new instance containing the same data.
+         */
+        @Override
+        public NotSerializableColorData copy() {
+            final var result = new NotSerializableColorData();
+            result.copyFrom(this);
+            return result;
         }
     }
 }

@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added `com.irurueta.geometry.Copyable` (`copy()`, `copyFrom` and `copyTo`) and public copy constructors to the
+  entities containing data: `QRPattern2D` and `CirclesPattern2D` (through `Pattern2D`), `CameraCalibratorSample`,
+  `FundamentalMatrix`, `EssentialMatrix`, `HomographyDecomposition`, `ReconstructedPoint3D`, `Sample2D`,
+  `MatchedSamples`, `EstimatedCamera`, `EstimatedFundamentalMatrix`, `BundleAdjusterConfiguration`,
+  `TemporaryFileReconstructionStorageConfiguration` and the configurations of the sparse re-constructors.
+  `PointColorData` also implements the interface and has a `protected` copy constructor for its subclasses. Copies are
+  deep, and instances can only be copied from instances of the same concrete class, otherwise an
+  `IllegalArgumentException` is thrown (so `new FundamentalMatrix(essentialMatrix)` fails). A copy of
+  `MatchedSamples` or `EstimatedFundamentalMatrix` keeps the sharing of the original: samples sharing a reconstructed
+  point share a single copied point (#81).
 - Added `CameraCalibrator.getEstimatedDistortedCamera()` and `CameraCalibratorSample.getDistortedCamera()`, which give
   the calibrated device and each view as a `DistortedPinholeCamera`, with the radial distortion in normalised
   coordinates (all coefficients zero when distortion is not estimated). The camera of the device has an identity rotation
@@ -102,6 +112,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** subclasses of `PointColorData` must implement `copy()`, and override `copyFrom`, calling
+  `super.copyFrom(other)`, when they have state of their own. Subclasses of `Pattern2D` must implement `copy()` and
+  `copyFrom` (#81).
+- `BundleAdjusterConfiguration.copy()` now also copies the initial intrinsic parameters, instead of sharing them with
+  the original (#81).
+- **Breaking:** a literal `null` passed to a constructor of `CameraCalibratorSample`, `FundamentalMatrix` or
+  `EssentialMatrix`, which now also have a copy constructor, is ambiguous and needs a cast, for example
+  `new FundamentalMatrix((Matrix) null)` (#81).
+- A subclass of `PointColorData` that does not declare a `serialVersionUID` can no longer read objects serialized
+  before it added `copy()`. The classes of this library keep the `serialVersionUID` they had, so objects serialized by
+  earlier versions can still be read (#81).
 - Both camera calibrators now also estimate the pose of each view (`CameraCalibratorSample.getCamera()`,
   `getRotation()` and `getCameraCenter()`) when radial distortion estimation is disabled (#51).
 - `AlternatingCameraCalibrator`: when distortion is estimated and the polishing does not converge or is not run, the

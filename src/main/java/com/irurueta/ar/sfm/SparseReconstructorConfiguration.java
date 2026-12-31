@@ -16,6 +16,7 @@
 package com.irurueta.ar.sfm;
 
 
+import java.io.Serial;
 import java.io.Serializable;
 
 /**
@@ -25,11 +26,46 @@ public class SparseReconstructorConfiguration extends
         BaseSparseReconstructorConfiguration<SparseReconstructorConfiguration> implements Serializable {
 
     /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -4011713423029593887L;
+
+    /**
+     * Constructor.
+     */
+    public SparseReconstructorConfiguration() {
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    public SparseReconstructorConfiguration(final SparseReconstructorConfiguration other) {
+        super(other);
+    }
+
+    /**
      * Creates an instance of a sparse re-constructor configuration.
      *
      * @return configuration instance.
      */
     public static SparseReconstructorConfiguration make() {
         return new SparseReconstructorConfiguration();
+    }
+
+    /**
+     * Creates a deep copy of this configuration.
+     *
+     * @return a new instance having the same state as this one.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method.
+     */
+    @Override
+    public SparseReconstructorConfiguration copy() {
+        return new SparseReconstructorConfiguration(this);
     }
 }

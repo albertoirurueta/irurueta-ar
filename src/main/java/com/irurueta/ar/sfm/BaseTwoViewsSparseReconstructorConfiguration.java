@@ -15,6 +15,8 @@
  */
 package com.irurueta.ar.sfm;
 
+import java.io.Serial;
+
 /**
  * Base class containing configuration for a two view sparse re-constructor.
  *
@@ -25,8 +27,26 @@ public abstract class BaseTwoViewsSparseReconstructorConfiguration<
         extends InitialCamerasReconstructorConfiguration<T> {
 
     /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 4223584169451773064L;
+
+    /**
      * Constructor.
      */
     protected BaseTwoViewsSparseReconstructorConfiguration() {
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected BaseTwoViewsSparseReconstructorConfiguration(final T other) {
+        super(other);
     }
 }

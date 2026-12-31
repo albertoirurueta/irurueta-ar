@@ -22,6 +22,8 @@ import com.irurueta.geometry.estimators.PROSACEPnPPointCorrespondencePinholeCame
 import com.irurueta.geometry.estimators.PinholeCameraRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
+import java.io.Serial;
+
 /**
  * Base class containing configuration for a sparse re-constructor supporting multiple views.
  *
@@ -273,6 +275,12 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * Default value indicating that no final bundle adjustment is run once there are no more views.
      */
     public static final boolean DEFAULT_FINAL_ADJUSTMENT_ENABLED = false;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -6342708750518706796L;
 
     /**
      * Minimum number of views of a local bundle adjustment.
@@ -533,6 +541,21 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * Constructor.
      */
     protected BaseSparseReconstructorConfiguration() {
+    }
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    protected BaseSparseReconstructorConfiguration(final T other) {
+        super(other);
+        final BaseSparseReconstructorConfiguration<T> source = other;
+        copyState(other, copyOf(source.additionalCamerasIntrinsics),
+                copyOf(source.additionalCamerasSuggestedPrincipalPointValue));
     }
 
     /**
@@ -1582,5 +1605,108 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
         finalAdjustmentEnabled = newFinalAdjustmentEnabled;
         //noinspection unchecked
         return (T) this;
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final T other) {
+        // nested copies are built before the state of the parent classes changes, so that a failure leaves this
+        // instance unmodified
+        final BaseSparseReconstructorConfiguration<T> source = other;
+        final var intrinsicsCopy = copyOf(source.additionalCamerasIntrinsics);
+        final var principalPointCopy = copyOf(source.additionalCamerasSuggestedPrincipalPointValue);
+
+        super.copyFrom(other);
+        copyState(other, intrinsicsCopy, principalPointCopy);
+    }
+
+    /**
+     * Copies intrinsic parameters.
+     *
+     * @param value value to copy, which can be null.
+     * @return a new instance with the same values, or null if there is none.
+     */
+    private static PinholeCameraIntrinsicParameters copyOf(final PinholeCameraIntrinsicParameters value) {
+        return value != null ? value.copy() : null;
+    }
+
+    /**
+     * Copies a point.
+     *
+     * @param value value to copy, which can be null.
+     * @return a new instance with the same values, or null if there is none.
+     */
+    private static InhomogeneousPoint2D copyOf(final InhomogeneousPoint2D value) {
+        return value != null ? value.copy() : null;
+    }
+
+    /**
+     * Copies the fields declared by this class. The class of the provided configuration must have already been checked
+     * by the parent class.
+     *
+     * @param other configuration to copy from.
+     * @param intrinsicsCopy     copy of the intrinsic parameters of additional cameras of the other configuration.
+     * @param principalPointCopy copy of the suggested principal point of the other configuration.
+     */
+    private void copyState(final T other, final PinholeCameraIntrinsicParameters intrinsicsCopy,
+                           final InhomogeneousPoint2D principalPointCopy) {
+        if (other == this) {
+            return;
+        }
+
+        // a supertype reference is needed because private fields are not accessible through a type variable
+        final BaseSparseReconstructorConfiguration<T> source = other;
+        useDAQForAdditionalCamerasIntrinsics = source.useDAQForAdditionalCamerasIntrinsics;
+        useDIACForAdditionalCamerasIntrinsics = source.useDIACForAdditionalCamerasIntrinsics;
+        additionalCamerasIntrinsics = intrinsicsCopy;
+        additionalCamerasSkewness = source.additionalCamerasSkewness;
+        additionalCamerasHorizontalPrincipalPoint = source.additionalCamerasHorizontalPrincipalPoint;
+        additionalCamerasVerticalPrincipalPoint = source.additionalCamerasVerticalPrincipalPoint;
+        additionalCamerasAspectRatio = source.additionalCamerasAspectRatio;
+        useEPnPForAdditionalCamerasEstimation = source.useEPnPForAdditionalCamerasEstimation;
+        useUPnPForAdditionalCamerasEstimation = source.useUPnPForAdditionalCamerasEstimation;
+        additionalCamerasRobustEstimationMethod = source.additionalCamerasRobustEstimationMethod;
+        additionalCamerasAllowPlanarConfiguration = source.additionalCamerasAllowPlanarConfiguration;
+        additionalCamerasAllowNullspaceDimension2 = source.additionalCamerasAllowNullspaceDimension2;
+        additionalCamerasAllowNullspaceDimension3 = source.additionalCamerasAllowNullspaceDimension3;
+        additionalCamerasPlanarThreshold = source.additionalCamerasPlanarThreshold;
+        refineAdditionalCameras = source.refineAdditionalCameras;
+        keepCovarianceAdditionalCameras = source.keepCovarianceAdditionalCameras;
+        keepCovariancePoints = source.keepCovariancePoints;
+        keepCovarianceInitialCameras = source.keepCovarianceInitialCameras;
+        additionalCamerasUseFastRefinement = source.additionalCamerasUseFastRefinement;
+        additionalCamerasConfidence = source.additionalCamerasConfidence;
+        additionalCamerasMaxIterations = source.additionalCamerasMaxIterations;
+        additionalCamerasThreshold = source.additionalCamerasThreshold;
+        additionalCamerasComputeAndKeepInliers = source.additionalCamerasComputeAndKeepInliers;
+        additionalCamerasComputeAndKeepResiduals = source.additionalCamerasComputeAndKeepResiduals;
+        additionalCamerasSuggestSkewnessValueEnabled = source.additionalCamerasSuggestSkewnessValueEnabled;
+        additionalCamerasSuggestedSkewnessValue = source.additionalCamerasSuggestedSkewnessValue;
+        additionalCamerasSuggestHorizontalFocalLengthEnabled =
+                source.additionalCamerasSuggestHorizontalFocalLengthEnabled;
+        additionalCamerasSuggestedHorizontalFocalLengthValue =
+                source.additionalCamerasSuggestedHorizontalFocalLengthValue;
+        additionalCamerasSuggestVerticalFocalLengthEnabled = source.additionalCamerasSuggestVerticalFocalLengthEnabled;
+        additionalCamerasSuggestedVerticalFocalLengthValue = source.additionalCamerasSuggestedVerticalFocalLengthValue;
+        additionalCamerasSuggestAspectRatioEnabled = source.additionalCamerasSuggestAspectRatioEnabled;
+        additionalCamerasSuggestedAspectRatioValue = source.additionalCamerasSuggestedAspectRatioValue;
+        additionalCamerasSuggestPrincipalPointEnabled = source.additionalCamerasSuggestPrincipalPointEnabled;
+        additionalCamerasSuggestedPrincipalPointValue = principalPointCopy;
+        useHomogeneousPointTriangulator = source.useHomogeneousPointTriangulator;
+        robustPointTriangulatorMethod = source.robustPointTriangulatorMethod;
+        pointTriangulatorConfidence = source.pointTriangulatorConfidence;
+        pointTriangulatorMaxIterations = source.pointTriangulatorMaxIterations;
+        pointTriangulatorThreshold = source.pointTriangulatorThreshold;
+        localAdjustmentEnabled = source.localAdjustmentEnabled;
+        localAdjustmentViews = source.localAdjustmentViews;
+        finalAdjustmentEnabled = source.finalAdjustmentEnabled;
     }
 }

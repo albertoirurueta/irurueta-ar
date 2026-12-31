@@ -23,10 +23,14 @@ import com.irurueta.geometry.InhomogeneousPoint2D;
 import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 
 import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 /** Tests for {@link SparseReconstructorConfiguration}. */
 class SparseReconstructorConfigurationTest {
@@ -2321,5 +2325,202 @@ class SparseReconstructorConfigurationTest {
         assertTrue(cfg2.isLocalAdjustmentEnabled());
         assertEquals(SERIALIZED_LOCAL_ADJUSTMENT_VIEWS, cfg2.getLocalAdjustmentViews());
         assertTrue(cfg2.isFinalAdjustmentEnabled());
+    }
+
+    /**
+     * Verifies that the copy constructor creates another configuration having the same values in every field.
+     */
+    @Test
+    void constructor_whenCopy_copiesEveryField() throws IllegalAccessException {
+        final var cfg = createWithNonDefaultValues();
+
+        final var result = new SparseReconstructorConfiguration(cfg);
+
+        assertNotSame(cfg, result);
+        ReconstructorConfigurationCopyHelper.assertSameState(cfg, result);
+    }
+
+    /**
+     * Verifies that copying a configuration having default values keeps them, including null ones.
+     */
+    @Test
+    void constructor_whenCopyOfDefaultConfiguration_keepsDefaultValues() throws IllegalAccessException {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        final var result = new SparseReconstructorConfiguration(cfg);
+
+        ReconstructorConfigurationCopyHelper.assertSameState(cfg, result);
+    }
+
+    /**
+     * Verifies that the copy constructor throws when no configuration is provided.
+     */
+    @Test
+    void constructor_whenCopyIsNull_throwsNullPointerException() {
+        assertThrows(NullPointerException.class, () -> new SparseReconstructorConfiguration(null));
+    }
+
+    /**
+     * Verifies that copy returns another configuration of the same class having the same values.
+     */
+    @Test
+    void copy_whenAllFieldsSet_returnsEqualConfigurationOfSameClass() throws IllegalAccessException {
+        final var cfg = createWithNonDefaultValues();
+
+        final var result = cfg.copy();
+
+        assertNotSame(cfg, result);
+        ReconstructorConfigurationCopyHelper.assertSameState(cfg, result);
+    }
+
+    /**
+     * Verifies that copy does not share nested objects, so changing them does not change the original.
+     */
+    @Test
+    void copy_whenNestedObjectsExist_doesNotShareThem() throws IllegalAccessException {
+        final var cfg = createWithNonDefaultValues();
+
+        final var result = cfg.copy();
+
+        ReconstructorConfigurationCopyHelper.assertNestedObjectsNotShared(cfg, result);
+        ReconstructorConfigurationCopyHelper.modifyNestedObjects(result);
+        final var expected = createWithNonDefaultValues();
+        ReconstructorConfigurationCopyHelper.assertSameState(expected, cfg);
+    }
+
+    /**
+     * Verifies that copyFrom replaces every field with the values of the provided configuration.
+     */
+    @Test
+    void copyFrom_whenAllFieldsSet_replacesWholeState() throws IllegalAccessException {
+        final var source = createWithNonDefaultValues();
+        final var cfg = new SparseReconstructorConfiguration();
+
+        cfg.copyFrom(source);
+
+        ReconstructorConfigurationCopyHelper.assertSameState(source, cfg);
+        ReconstructorConfigurationCopyHelper.assertNestedObjectsNotShared(source, cfg);
+    }
+
+    /**
+     * Verifies that copyFrom also replaces values with default and null ones.
+     */
+    @Test
+    void copyFrom_whenSourceHasDefaultValues_restoresDefaultValues() throws IllegalAccessException {
+        final var source = new SparseReconstructorConfiguration();
+        final var cfg = createWithNonDefaultValues();
+
+        cfg.copyFrom(source);
+
+        ReconstructorConfigurationCopyHelper.assertSameState(source, cfg);
+    }
+
+    /**
+     * Verifies that copyFrom replaces the nested objects instead of writing into the previous ones.
+     */
+    @Test
+    void copyFrom_whenNestedObjectsExist_replacesThemWithoutChangingThem() throws IllegalAccessException {
+        final var source = createWithNonDefaultValues();
+        ReconstructorConfigurationCopyHelper.modifyNestedObjects(source);
+        final var cfg = createWithNonDefaultValues();
+        final var previous = ReconstructorConfigurationCopyHelper.nestedObjects(cfg);
+
+        cfg.copyFrom(source);
+
+        ReconstructorConfigurationCopyHelper.assertSameState(source, cfg);
+        ReconstructorConfigurationCopyHelper.assertNestedObjectsNotShared(source, cfg);
+        final var expected = createWithNonDefaultValues();
+        ReconstructorConfigurationCopyHelper.assertEqualNestedObjects(
+                ReconstructorConfigurationCopyHelper.nestedObjects(expected), previous);
+    }
+
+    /**
+     * Verifies that copyFrom throws when no configuration is provided.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() {
+        final var cfg = new SparseReconstructorConfiguration();
+
+        assertThrows(NullPointerException.class, () -> cfg.copyFrom(null));
+    }
+
+    /**
+     * Verifies that copying a configuration into itself has no effect.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsState() throws IllegalAccessException {
+        final var cfg = createWithNonDefaultValues();
+        final var previous = ReconstructorConfigurationCopyHelper.nestedObjects(cfg);
+
+        cfg.copyFrom(cfg);
+
+        final var expected = createWithNonDefaultValues();
+        ReconstructorConfigurationCopyHelper.assertSameState(expected, cfg);
+        final var current = ReconstructorConfigurationCopyHelper.nestedObjects(cfg);
+        for (var i = 0; i < previous.size(); i++) {
+            assertSame(previous.get(i), current.get(i));
+        }
+    }
+
+    /**
+     * Verifies that copyFrom rejects a configuration of another concrete class and keeps the current state.
+     */
+    @Test
+    void copyFrom_whenOtherClass_throwsIllegalArgumentExceptionAndKeepsState() throws IllegalAccessException {
+        final var cfg = createWithNonDefaultValues();
+        // a subclass mock is type compatible while being of another concrete class
+        final var other = mock(SparseReconstructorConfiguration.class, withSettings().mockMaker(MockMakers.SUBCLASS));
+
+        assertThrows(IllegalArgumentException.class, () -> cfg.copyFrom(other));
+        final var expected = createWithNonDefaultValues();
+        ReconstructorConfigurationCopyHelper.assertSameState(expected, cfg);
+    }
+
+    /**
+     * Checks that no field of any class of the hierarchy changes when a nested object of the other configuration cannot
+     * be copied.
+     *
+     * @throws IllegalAccessException never.
+     */
+    @Test
+    void copyFrom_whenNestedCopyFails_keepsState() throws IllegalAccessException {
+        final var configuration = createWithNonDefaultValues();
+        final var expected = createWithNonDefaultValues();
+        final var intrinsics = configuration.getInitialIntrinsic1();
+        final var other = new SparseReconstructorConfiguration();
+        final var principalPoint = mock(InhomogeneousPoint2D.class);
+        when(principalPoint.copy()).thenThrow(IllegalArgumentException.class);
+        other.setAdditionalCamerasSuggestedPrincipalPointValue(principalPoint);
+
+        assertThrows(IllegalArgumentException.class, () -> configuration.copyFrom(other));
+
+        ReconstructorConfigurationCopyHelper.assertSameState(expected, configuration);
+        assertSame(intrinsics, configuration.getInitialIntrinsic1());
+    }
+
+    /**
+     * Verifies that copyTo copies every field into the provided configuration.
+     */
+    @Test
+    void copyTo_whenAllFieldsSet_replacesWholeStateOfResult() throws IllegalAccessException {
+        final var cfg = createWithNonDefaultValues();
+        final var result = new SparseReconstructorConfiguration();
+
+        cfg.copyTo(result);
+
+        ReconstructorConfigurationCopyHelper.assertSameState(cfg, result);
+        ReconstructorConfigurationCopyHelper.assertNestedObjectsNotShared(cfg, result);
+    }
+
+    /**
+     * Creates a configuration having values different from the default ones in every field. All the instances created
+     * by this method have equal values.
+     *
+     * @return a new configuration.
+     * @throws IllegalAccessException if a field cannot be accessed.
+     */
+    private static SparseReconstructorConfiguration createWithNonDefaultValues() throws IllegalAccessException {
+        return ReconstructorConfigurationCopyHelper.setNonDefaultValues(
+                new SparseReconstructorConfiguration());
     }
 }

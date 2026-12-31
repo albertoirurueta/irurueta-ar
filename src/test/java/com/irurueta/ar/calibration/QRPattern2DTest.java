@@ -229,4 +229,135 @@ class QRPattern2DTest {
         assertEquals(pattern1.getCodeWidth(), pattern2.getCodeWidth(), 0.0);
         assertEquals(pattern1.getCodeHeight(), pattern2.getCodeHeight(), 0.0);
     }
+
+    /**
+     * Checks that the copy constructor creates another pattern with the same values.
+     */
+    @Test
+    void constructor_whenCopy_copiesAllValues() {
+        final var pattern1 = new QRPattern2D();
+        pattern1.setCodeWidth(NEW_CODE_WIDTH);
+        pattern1.setCodeHeight(NEW_CODE_HEIGHT);
+
+        final var pattern2 = new QRPattern2D(pattern1);
+
+        assertNotSame(pattern1, pattern2);
+        assertEquals(NEW_CODE_WIDTH, pattern2.getCodeWidth(), 0.0);
+        assertEquals(NEW_CODE_HEIGHT, pattern2.getCodeHeight(), 0.0);
+    }
+
+    /**
+     * Checks that the copy constructor rejects a null pattern.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() {
+        assertThrows(NullPointerException.class, () -> new QRPattern2D(null));
+    }
+
+    /**
+     * Checks that a copy is another pattern of the same class with the same values.
+     */
+    @Test
+    void copy_whenNonDefaultValues_returnsEqualPatternOfSameClass() {
+        final var pattern1 = new QRPattern2D();
+        pattern1.setCodeWidth(NEW_CODE_WIDTH);
+        pattern1.setCodeHeight(NEW_CODE_HEIGHT);
+
+        final var pattern2 = pattern1.copy();
+
+        assertNotSame(pattern1, pattern2);
+        assertEquals(pattern1.getClass(), pattern2.getClass());
+        assertEquals(NEW_CODE_WIDTH, pattern2.getCodeWidth(), 0.0);
+        assertEquals(NEW_CODE_HEIGHT, pattern2.getCodeHeight(), 0.0);
+    }
+
+    /**
+     * Checks that modifying a copy does not modify the original pattern.
+     */
+    @Test
+    void copy_whenCopyIsModified_keepsOriginal() {
+        final var pattern1 = new QRPattern2D();
+        final var pattern2 = pattern1.copy();
+
+        pattern2.setCodeWidth(NEW_CODE_WIDTH);
+        pattern2.setCodeHeight(NEW_CODE_HEIGHT);
+
+        assertEquals(QRPattern2D.DEFAULT_QR_CODE_WIDTH, pattern1.getCodeWidth(), 0.0);
+        assertEquals(QRPattern2D.DEFAULT_QR_CODE_HEIGHT, pattern1.getCodeHeight(), 0.0);
+    }
+
+    /**
+     * Checks that copying from another pattern replaces all values.
+     */
+    @Test
+    void copyFrom_whenSameClass_replacesAllValues() {
+        final var pattern1 = new QRPattern2D();
+        pattern1.setCodeWidth(NEW_CODE_WIDTH);
+        pattern1.setCodeHeight(NEW_CODE_HEIGHT);
+
+        final var pattern2 = new QRPattern2D();
+
+        pattern2.copyFrom(pattern1);
+
+        assertEquals(NEW_CODE_WIDTH, pattern2.getCodeWidth(), 0.0);
+        assertEquals(NEW_CODE_HEIGHT, pattern2.getCodeHeight(), 0.0);
+    }
+
+    /**
+     * Checks that copying a pattern into itself keeps its values.
+     */
+    @Test
+    void copyFrom_whenSameInstance_keepsValues() {
+        final var pattern = new QRPattern2D();
+        pattern.setCodeWidth(NEW_CODE_WIDTH);
+        pattern.setCodeHeight(NEW_CODE_HEIGHT);
+
+        pattern.copyFrom(pattern);
+
+        assertEquals(NEW_CODE_WIDTH, pattern.getCodeWidth(), 0.0);
+        assertEquals(NEW_CODE_HEIGHT, pattern.getCodeHeight(), 0.0);
+    }
+
+    /**
+     * Checks that copying from a null pattern is rejected.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() {
+        final var pattern = new QRPattern2D();
+
+        assertThrows(NullPointerException.class, () -> pattern.copyFrom(null));
+    }
+
+    /**
+     * Checks that copying from a pattern of another class is rejected, keeping the values.
+     */
+    @Test
+    void copyFrom_whenOtherClass_throwsIllegalArgumentExceptionAndKeepsValues() {
+        final var pattern = new QRPattern2D();
+        pattern.setCodeWidth(NEW_CODE_WIDTH);
+        pattern.setCodeHeight(NEW_CODE_HEIGHT);
+        final var other = new CirclesPattern2D();
+
+        assertThrows(IllegalArgumentException.class, () -> pattern.copyFrom(other));
+
+        assertEquals(NEW_CODE_WIDTH, pattern.getCodeWidth(), 0.0);
+        assertEquals(NEW_CODE_HEIGHT, pattern.getCodeHeight(), 0.0);
+    }
+
+    /**
+     * Checks that copying to another pattern replaces all its values.
+     */
+    @Test
+    void copyTo_whenSameClass_replacesAllValuesOfResult() {
+        final var pattern1 = new QRPattern2D();
+        pattern1.setCodeWidth(NEW_CODE_WIDTH);
+        pattern1.setCodeHeight(NEW_CODE_HEIGHT);
+
+        final var pattern2 = new QRPattern2D();
+
+        pattern1.copyTo(pattern2);
+
+        assertEquals(NEW_CODE_WIDTH, pattern2.getCodeWidth(), 0.0);
+        assertEquals(NEW_CODE_HEIGHT, pattern2.getCodeHeight(), 0.0);
+    }
 }

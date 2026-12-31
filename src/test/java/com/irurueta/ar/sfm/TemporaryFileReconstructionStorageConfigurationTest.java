@@ -15,12 +15,14 @@
  */
 package com.irurueta.ar.sfm;
 
+import com.irurueta.geometry.Copyable;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -88,6 +90,130 @@ class TemporaryFileReconstructionStorageConfigurationTest {
 
         assertNotSame(configuration, result);
         assertChanged(result);
+    }
+
+    /**
+     * A configuration is copyable.
+     */
+    @Test
+    void constructor_whenCalled_isCopyable() {
+        assertInstanceOf(Copyable.class, new TemporaryFileReconstructionStorageConfiguration());
+    }
+
+    /**
+     * The copy constructor creates a configuration with the same values.
+     */
+    @Test
+    void constructor_whenCopy_copiesValues() {
+        final var result = new TemporaryFileReconstructionStorageConfiguration(changed());
+
+        assertChanged(result);
+    }
+
+    /**
+     * The copy constructor keeps an unset directory unset.
+     */
+    @Test
+    void constructor_whenCopyWithoutDirectory_keepsNullDirectory() {
+        final var result = new TemporaryFileReconstructionStorageConfiguration(
+                new TemporaryFileReconstructionStorageConfiguration());
+
+        assertNull(result.getDirectory());
+    }
+
+    /**
+     * The copy constructor rejects null.
+     */
+    @Test
+    void constructor_whenCopyOfNull_throwsNullPointerException() {
+        assertThrows(NullPointerException.class,
+                () -> new TemporaryFileReconstructionStorageConfiguration(null));
+    }
+
+    /**
+     * Changing a copy does not change the original configuration.
+     */
+    @Test
+    void copy_whenCopyIsModified_keepsOriginalValues() {
+        final var configuration = changed();
+
+        configuration.copy().setCamerasOnDisk(false).setDirectory(null).setMaxCamerasInMemory(DEFAULT_CAMERAS);
+
+        assertChanged(configuration);
+    }
+
+    /**
+     * Copying from another configuration copies all of its values.
+     */
+    @Test
+    void copyFrom_whenOtherHasValues_copiesThem() {
+        final var configuration = TemporaryFileReconstructionStorageConfiguration.make();
+
+        configuration.copyFrom(changed());
+
+        assertChanged(configuration);
+    }
+
+    /**
+     * Copying from a configuration with default values replaces the whole state.
+     */
+    @Test
+    void copyFrom_whenOtherHasDefaultValues_replacesState() {
+        final var configuration = changed();
+
+        configuration.copyFrom(TemporaryFileReconstructionStorageConfiguration.make());
+
+        assertFalse(configuration.isCamerasOnDisk());
+        assertFalse(configuration.isPointsOnDisk());
+        assertFalse(configuration.isSamplesOnDisk());
+        assertNull(configuration.getDirectory());
+        assertEquals(DEFAULT_CAMERAS, configuration.getMaxCamerasInMemory());
+        assertEquals(DEFAULT_ELEMENTS, configuration.getMaxPointsInMemory());
+        assertEquals(DEFAULT_ELEMENTS, configuration.getMaxSamplesInMemory());
+    }
+
+    /**
+     * Copying a configuration into itself keeps its state.
+     */
+    @Test
+    void copyFrom_whenSelf_keepsState() {
+        final var configuration = changed();
+
+        configuration.copyFrom(configuration);
+
+        assertChanged(configuration);
+    }
+
+    /**
+     * Copying from null is rejected.
+     */
+    @Test
+    void copyFrom_whenNull_throwsNullPointerException() {
+        final var configuration = TemporaryFileReconstructionStorageConfiguration.make();
+
+        assertThrows(NullPointerException.class, () -> configuration.copyFrom(null));
+    }
+
+    /**
+     * Copying into another configuration copies all values.
+     */
+    @Test
+    void copyTo_whenResultProvided_copiesValues() {
+        final var result = TemporaryFileReconstructionStorageConfiguration.make();
+
+        changed().copyTo(result);
+
+        assertChanged(result);
+    }
+
+    /**
+     * Copying into null is rejected.
+     */
+    @Test
+    void copyTo_whenNull_throwsNullPointerException() {
+        final var configuration = TemporaryFileReconstructionStorageConfiguration.make();
+
+        assertThrows(NullPointerException.class, () -> configuration.copyTo(null));
     }
 
     /**
