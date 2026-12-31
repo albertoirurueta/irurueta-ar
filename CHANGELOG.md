@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added opt-in benchmarks of the sparse reconstruction (with Java Flight Recorder profiles), the robust estimation of the
+  fundamental matrix, triangulation, bundle adjustment and the temporary file storage, and a documentation page with how
+  to run them and the recorded performance baseline (#102).
 - Added `com.irurueta.geometry.Copyable` (`copy()`, `copyFrom` and `copyTo`) and public copy constructors to the
   entities containing data: `QRPattern2D` and `CirclesPattern2D` (through `Pattern2D`), `CameraCalibratorSample`,
   `FundamentalMatrix`, `EssentialMatrix`, `HomographyDecomposition`, `ReconstructedPoint3D`, `Sample2D`,
