@@ -29,8 +29,8 @@ is slower. The robust estimation of the fundamental matrix took about 2.5 times 
 
 `mvn test -Djacoco.skip -Dtest='*BenchmarkTest' -Dbenchmark=true -P '!extras'` runs all of them in one command, together
 with `ErrorOptimizationCameraCalibratorBenchmarkTest` and `SparseReconstructionUncertaintyBenchmarkTest`. On the machine
-of the <<_baseline,baseline>> it took about 47 minutes, of which the default run of `SparseReconstructionBenchmarkTest`,
-which includes the recording of the profiles, took 35 to 39 minutes. Each of the other four takes about 10 to 50 s.
+of the <<_baseline,baseline>> it took 35 minutes, of which the default run of `SparseReconstructionBenchmarkTest`, which
+includes the recording of the profiles, took 29 minutes. Each of the other four takes about 5 to 30 s.
 
 [cols="2,1,1,3",options="header"]
 |===
@@ -144,41 +144,43 @@ reconstruction, such as the working memory of an adjustment.
 === Limits
 
 Results can only be compared with results of the same machine and Java version, measured without other work on the
-machine. Two runs of the reconstruction made while other builds were running on the machine (load average between 4 and
-11 on 10 processors) differed in their 16 variants by:
+machine. The load matters much more than the differences between two quiet runs: two runs of the reconstruction made
+while other builds were running (load average between 4 and 11 on 10 processors) differed from the baseline, in its 16
+variants, by up to:
 
 [cols="2,3",options="header"]
 |===
-|Figure |Largest difference
+|Figure |Largest difference from the baseline
 
 |Total time
-|55%
+|70%
 
 |Median time per view
-|53%
+|69%
 
 |Maximum time per view
-|61%
+|92%
 
 |Peak heap
-|187%
+|174%
 
 |Retained heap
 |1%
 |===
 
-The retained heap does not depend on the load, and the peak heap is not a usable figure. Times need an idle machine: in
-those two runs the fundamental matrix with RANSAC took 17 ms and 34 ms. Two earlier runs on a quieter machine, made with
-the coverage agent, differed by 5% in total time and 4% in median time per view.
+In those runs the fundamental matrix with RANSAC took 17 ms and 34 ms, against 20 ms in the baseline. Two earlier runs on
+a quiet machine, made with the coverage agent, differed from each other by 5% in total time and 4% in median time per
+view, so a smaller difference is not significant. The retained heap does not depend on the load. The peak heap is not a
+usable figure.
+
+Check the load before running (`uptime`): the baseline was recorded with a load average between 1.3 and 3.1, the
+benchmark included.
 
 == Baseline
 
 Recorded on 2026-12-31 with OpenJDK 21.0.10, on an Apple M5 CPU with 32 GB of RAM and 10 available processors, with a
-maximum heap of 8,589 MB, in a single run of all the benchmarks without the coverage agent.
-
-WARNING: Other builds were running on the machine during this run (load average between 4 and 11), so *the times below
-are provisional* and can be off by tens of percent, as <<_limits,Limits>> shows. Record them again on an idle machine
-before comparing a change against them. The retained heap and the size of the temporary files are not affected.
+maximum heap of 8,589 MB, in a single run of all the benchmarks without the coverage agent and with no other work on
+the machine.
 
 === Sparse reconstruction
 
@@ -191,22 +193,22 @@ temporary files.
 |===
 |Storage |Covariances |Local adjustment |Final adjustment |Total time (s) |Median time per view (ms) |Maximum time per view (ms) |Peak heap (MB) |Retained heap (MB) |Temporary files (MB)
 
-|memory |no |no |no |0.55 |2.73 |5.39 |1050.4 |17.1 |0.00
-|memory |no |no |yes |23.45 |2.74 |5.74 |1242.6 |17.1 |0.00
-|memory |no |yes |no |2.04 |10.22 |15.60 |1052.2 |17.2 |0.00
-|memory |no |yes |yes |6.17 |10.01 |15.00 |1239.0 |17.1 |0.00
-|memory |yes |no |no |1.22 |6.14 |10.89 |1082.1 |18.2 |0.00
-|memory |yes |no |yes |24.92 |6.32 |9.58 |1256.7 |18.0 |0.00
-|memory |yes |yes |no |2.70 |13.67 |20.21 |1057.8 |18.0 |0.00
-|memory |yes |yes |yes |6.70 |14.15 |23.58 |1331.9 |18.0 |0.00
-|files |no |no |no |0.92 |4.56 |8.03 |1061.1 |6.2 |3.48
-|files |no |no |yes |37.03 |4.66 |8.96 |1242.2 |6.3 |3.48
-|files |no |yes |no |2.41 |12.57 |15.49 |1063.4 |6.2 |3.48
-|files |no |yes |yes |7.90 |12.61 |16.81 |1242.7 |6.3 |3.48
-|files |yes |no |no |1.69 |8.47 |13.13 |1065.1 |7.0 |5.46
-|files |yes |no |yes |32.67 |8.58 |13.77 |1249.8 |7.1 |5.47
-|files |yes |yes |no |3.69 |18.16 |28.33 |1068.0 |7.0 |5.47
-|files |yes |yes |yes |8.38 |17.78 |22.38 |1303.7 |7.1 |5.47
+|memory |no |no |no |0.42 |2.08 |4.15 |1055.7 |17.1 |0.00
+|memory |no |no |yes |18.00 |2.11 |4.07 |1257.3 |17.1 |0.00
+|memory |no |yes |no |1.20 |6.05 |8.50 |1057.9 |17.1 |0.00
+|memory |no |yes |yes |4.18 |6.06 |8.08 |1255.4 |17.1 |0.00
+|memory |yes |no |no |0.98 |4.96 |6.97 |1051.6 |18.2 |0.00
+|memory |yes |no |yes |18.58 |4.95 |6.85 |1259.0 |18.0 |0.00
+|memory |yes |yes |no |2.02 |10.23 |12.39 |1062.9 |18.0 |0.00
+|memory |yes |yes |yes |5.05 |10.25 |12.68 |1361.2 |18.0 |0.00
+|files |no |no |no |0.68 |3.40 |5.03 |1009.4 |6.2 |3.48
+|files |no |no |yes |25.50 |3.39 |4.66 |1234.9 |6.3 |3.48
+|files |no |yes |no |1.95 |10.31 |12.18 |1055.7 |6.2 |3.48
+|files |no |yes |yes |6.09 |10.31 |12.37 |1235.5 |6.3 |3.48
+|files |yes |no |no |1.32 |6.68 |8.29 |1057.7 |7.0 |5.46
+|files |yes |no |yes |26.29 |6.70 |8.28 |1238.6 |7.1 |5.47
+|files |yes |yes |no |2.90 |15.10 |17.45 |1060.2 |7.0 |5.47
+|files |yes |yes |yes |7.12 |15.10 |17.51 |1323.8 |7.1 |5.47
 |===
 
 === Robust estimation of the fundamental matrix
@@ -218,11 +220,11 @@ settings and a fixed seed. Every match has the same quality score, so PROSAC and
 |===
 |Method |Median time (ms)
 
-|RANSAC |34.20
-|LMEDS |89.23
-|MSAC |31.85
-|PROSAC |3.07
-|PROMEDS |837.74
+|RANSAC |19.83
+|LMEDS |50.38
+|MSAC |20.60
+|PROSAC |2.02
+|PROMEDS |429.52
 |===
 
 === Triangulation of a point
@@ -234,15 +236,15 @@ track. The robust one is PROMedS with equal quality scores.
 |===
 |Views of the track |Triangulator |Median time per point (µs)
 
-|2 |LMSE homogeneous |1.34
-|2 |LMSE inhomogeneous |0.93
-|2 |Robust (PROMedS) |157.55
-|3 |LMSE homogeneous |1.38
-|3 |LMSE inhomogeneous |0.85
-|3 |Robust (PROMedS) |169.52
-|10 |LMSE homogeneous |2.24
-|10 |LMSE inhomogeneous |1.35
-|10 |Robust (PROMedS) |221.56
+|2 |LMSE homogeneous |0.77
+|2 |LMSE inhomogeneous |0.53
+|2 |Robust (PROMedS) |91.96
+|3 |LMSE homogeneous |0.80
+|3 |LMSE inhomogeneous |0.56
+|3 |Robust (PROMedS) |95.03
+|10 |LMSE homogeneous |1.28
+|10 |LMSE inhomogeneous |0.77
+|10 |Robust (PROMedS) |126.39
 |===
 
 === Bundle adjustment
@@ -254,9 +256,9 @@ configuration. The creation of the input of each run is not timed.
 |===
 |Views |Time (s) |Passes |Converged
 
-|10 |0.030 |9 |yes
-|50 |0.070 |10 |yes
-|200 |2.246 |11 |yes
+|10 |0.025 |9 |yes
+|50 |0.049 |10 |yes
+|200 |1.604 |11 |yes
 |===
 
 === File storage
@@ -273,10 +275,10 @@ operating system is not emptied, so reads do not measure the disk.
 |===
 |Operation |Median time (ms) |Time per element (µs)
 
-|write points |26.05 |2.605
-|write samples |282.71 |2.827
-|ordered read of points |2.55 |0.255
-|ordered read of samples |16.59 |0.166
-|random read of points |11.83 |1.183
-|random read of samples |174.86 |1.749
+|write points |16.50 |1.650
+|write samples |172.51 |1.725
+|ordered read of points |1.80 |0.180
+|ordered read of samples |13.64 |0.136
+|random read of points |7.98 |0.798
+|random read of samples |128.44 |1.284
 |===
