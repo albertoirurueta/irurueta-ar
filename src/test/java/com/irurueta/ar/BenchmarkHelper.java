@@ -176,6 +176,29 @@ public final class BenchmarkHelper {
     }
 
     /**
+     * Gets the current use of the heap, which includes garbage that has not been collected yet.
+     *
+     * @return sum of the bytes used by every heap memory pool.
+     */
+    public static long usedHeapBytes() {
+        return ManagementFactory.getMemoryPoolMXBeans().stream()
+                .filter(pool -> pool.getType() == MemoryType.HEAP)
+                .mapToLong(pool -> pool.getUsage().getUsed())
+                .sum();
+    }
+
+    /**
+     * Collects garbage and gets the use of the heap that remains, which is the memory of the objects that are still
+     * referenced.
+     *
+     * @return sum of the bytes used by every heap memory pool after a collection.
+     */
+    public static long retainedHeapBytes() {
+        System.gc();
+        return usedHeapBytes();
+    }
+
+    /**
      * Describes the machine and the virtual machine where a benchmark runs. The model of the processor is not
      * available from Java, so it is not included.
      *

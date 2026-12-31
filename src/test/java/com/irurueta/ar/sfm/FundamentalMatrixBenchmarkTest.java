@@ -29,6 +29,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -42,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  *
  * <p>It only runs when the {@code benchmark} system property is {@code true}:
  * <pre>
- * mvn test -Dtest=FundamentalMatrixBenchmarkTest -Dbenchmark=true -P '!extras'
+ * mvn test -Djacoco.skip -Dtest=FundamentalMatrixBenchmarkTest -Dbenchmark=true -P '!extras'
  * </pre>
  * The results are logged and written to {@code target/benchmark/fundamental-matrix.md}.
  */
@@ -79,14 +80,10 @@ class FundamentalMatrixBenchmarkTest {
     private static final double DISPLACEMENT = 50.0;
 
     /**
-     * Quality score of the matches that are not displaced.
+     * Quality score of every match. Outliers get the same score as the other matches, as when the scores are not
+     * known, so that PROSAC and PROMedS cannot tell them apart beforehand.
      */
-    private static final double INLIER_QUALITY = 1.0;
-
-    /**
-     * Quality score of the matches that are displaced.
-     */
-    private static final double OUTLIER_QUALITY = 0.5;
+    private static final double QUALITY_SCORE = 1.0;
 
     /**
      * Seed of the directions of the displacements.
@@ -150,7 +147,7 @@ class FundamentalMatrixBenchmarkTest {
 
     /**
      * Displaces the right point of one of every {@link #OUTLIER_PERIOD} matches in a random direction, and sets the
-     * quality score of every match.
+     * same quality score for every match.
      *
      * @param rightPoints   points of the matches in the right view, which are not modified.
      * @param qualityScores where the quality score of every match is set.
@@ -159,6 +156,7 @@ class FundamentalMatrixBenchmarkTest {
     private static List<Point2D> displaceOutliers(final List<Point2D> rightPoints, final double[] qualityScores) {
         final var randomizer = new UniformRandomizer(new Random(DISPLACEMENT_SEED));
         final var result = new ArrayList<Point2D>(rightPoints.size());
+        Arrays.fill(qualityScores, QUALITY_SCORE);
         var outliers = 0;
         for (var i = 0; i < rightPoints.size(); i++) {
             final var point = rightPoints.get(i);
@@ -166,11 +164,9 @@ class FundamentalMatrixBenchmarkTest {
                 final var angle = randomizer.nextDouble(0.0, 2.0 * Math.PI);
                 result.add(new InhomogeneousPoint2D(point.getInhomX() + DISPLACEMENT * Math.cos(angle),
                         point.getInhomY() + DISPLACEMENT * Math.sin(angle)));
-                qualityScores[i] = OUTLIER_QUALITY;
                 outliers++;
             } else {
                 result.add(point);
-                qualityScores[i] = INLIER_QUALITY;
             }
         }
         assertEquals(OUTLIERS, outliers);

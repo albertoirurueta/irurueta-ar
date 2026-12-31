@@ -95,7 +95,7 @@ mvn checkstyle:checkstyle@checkstyle-test
 
 Changes should not make these worse:
 
-- Tests: 5229 run, 0 failures, 12 skipped (the opt-in benchmarks: 5 of `ErrorOptimizationCameraCalibratorBenchmarkTest`,
+- Tests: 5231 run, 0 failures, 12 skipped (the opt-in benchmarks: 5 of `ErrorOptimizationCameraCalibratorBenchmarkTest`,
   2 of `SparseReconstructionBenchmarkTest` and 1 each of `SparseReconstructionUncertaintyBenchmarkTest`,
   `FundamentalMatrixBenchmarkTest`, `TriangulationBenchmarkTest`, `BundleAdjustmentBenchmarkTest` and
   `FileStorageBenchmarkTest`).

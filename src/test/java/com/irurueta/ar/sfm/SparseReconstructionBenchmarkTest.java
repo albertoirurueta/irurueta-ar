@@ -43,11 +43,11 @@ import static org.mockito.Mockito.withSettings;
  * Measures the time, peak heap and disk use of a many-view reconstruction with a {@link SparseReconstructor}, for every
  * combination of storage, covariance settings and adjustment settings, and profiles it with Java Flight Recorder. It
  * only runs on request:
- * <pre>mvn test -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -P '!extras'</pre>
+ * <pre>mvn test -Djacoco.skip -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -P '!extras'</pre>
  * The size of the sequence can be changed with the {@code benchmark.views} and {@code benchmark.points} properties:
  * <pre>
- * mvn test -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -Dbenchmark.views=20 -Dbenchmark.points=500 \
- *     -P '!extras'
+ * mvn test -Djacoco.skip -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -Dbenchmark.views=20 \
+ *     -Dbenchmark.points=500 -P '!extras'
  * </pre>
  * Results are logged and written as a Markdown table to {@code target/benchmark/sparse-reconstruction.md}, and the
  * profiles to {@code target/benchmark/sparse-reconstruction-memory.jfr} and
@@ -83,9 +83,9 @@ class SparseReconstructionBenchmarkTest {
     private static final int DEFAULT_POINTS = 5000;
 
     /**
-     * Minimum number of points of the sequence.
+     * Minimum number of points that {@link SequenceScene} needs for each view where points are first seen.
      */
-    private static final int MINIMUM_POINTS = 1;
+    private static final int MINIMUM_NEW_POINTS = 8;
 
     /**
      * Largest number of consecutive views that see each point.
@@ -156,7 +156,7 @@ class SparseReconstructionBenchmarkTest {
 
         for (var i = 0; i < BenchmarkHelper.WARM_UP_RUNS; i++) {
             for (final var variant : variants) {
-                reconstruct(scene, variant);
+                reconstruct(scene, variant, false);
             }
         }
 
@@ -164,8 +164,7 @@ class SparseReconstructionBenchmarkTest {
         final var runs = variants.stream().map(variant -> new ArrayList<Run>()).toList();
         for (var i = 0; i < BenchmarkHelper.MEASURED_RUNS; i++) {
             for (var j = 0; j < variants.size(); j++) {
-                BenchmarkHelper.resetPeakHeap();
-                runs.get(j).add(reconstruct(scene, variants.get(j)));
+                runs.get(j).add(reconstruct(scene, variants.get(j), true));
             }
         }
 
@@ -179,8 +178,8 @@ class SparseReconstructionBenchmarkTest {
                 .append(BenchmarkHelper.environment()).append(".\n\n")
                 .append("| Storage | Covariances | Local adjustment | Final adjustment | Total time (s) ")
                 .append("| Median time per view (ms) | Maximum time per view (ms) | Peak heap (MB) ")
-                .append("| Temporary files (MB) |\n")
-                .append("|---|---|---|---|---|---|---|---|---|\n");
+                .append("| Retained heap (MB) | Temporary files (MB) |\n")
+                .append("|---|---|---|---|---|---|---|---|---|---|\n");
         for (var i = 0; i < variants.size(); i++) {
             markdown.append(row(variants.get(i), runs.get(i)));
         }
@@ -214,9 +213,12 @@ class SparseReconstructionBenchmarkTest {
      */
     private static SequenceScene createScene() {
         final var views = BenchmarkHelper.intProperty(VIEWS_PROPERTY, DEFAULT_VIEWS, MINIMUM_VIEWS, "views");
-        final var points = BenchmarkHelper.intProperty(POINTS_PROPERTY, DEFAULT_POINTS, MINIMUM_POINTS, "points");
-        return SequenceScene.builder().views(views).points(points)
-                .viewsPerPoint(Math.min(MAXIMUM_VIEWS_PER_POINT, views)).noise(NOISE).build();
+        final var viewsPerPoint = Math.min(MAXIMUM_VIEWS_PER_POINT, views);
+        // points are first seen by every view that still has enough later views to complete their track
+        final var minimumPoints = MINIMUM_NEW_POINTS * (views - viewsPerPoint + 1);
+        final var points = BenchmarkHelper.intProperty(POINTS_PROPERTY, Math.max(DEFAULT_POINTS, minimumPoints),
+                minimumPoints, "points for " + views + " views");
+        return SequenceScene.builder().views(views).points(points).viewsPerPoint(viewsPerPoint).noise(NOISE).build();
     }
 
     /**
@@ -247,12 +249,13 @@ class SparseReconstructionBenchmarkTest {
      * @return the row.
      */
     private static String row(final Variant variant, final List<Run> runs) {
-        return String.format(Locale.ROOT, "| %s | %s | %s | %s | %.2f | %.2f | %.2f | %.1f | %.2f |\n",
+        return String.format(Locale.ROOT, "| %s | %s | %s | %s | %.2f | %.2f | %.2f | %.1f | %.1f | %.2f |\n",
                 variant.files() ? "files" : "memory", yesOrNo(variant.covariances()), yesOrNo(variant.local()),
                 yesOrNo(variant.last()), median(runs, Run::seconds),
                 median(runs, Run::medianViewSeconds) * MILLIS_PER_SECOND,
                 median(runs, Run::maximumViewSeconds) * MILLIS_PER_SECOND,
                 median(runs, run -> run.peakHeapBytes() / BYTES_PER_MEGABYTE),
+                median(runs, run -> run.retainedHeapBytes() / BYTES_PER_MEGABYTE),
                 median(runs, run -> run.fileBytes() / BYTES_PER_MEGABYTE));
     }
 
@@ -291,7 +294,7 @@ class SparseReconstructionBenchmarkTest {
     private void profile(final SequenceScene scene, final Variant variant, final Path output)
             throws IOException, ParseException, ExecutionException, InterruptedException {
         for (var i = 0; i < BenchmarkHelper.WARM_UP_RUNS; i++) {
-            reconstruct(scene, variant);
+            reconstruct(scene, variant, false);
         }
 
         Files.createDirectories(output.getParent());
@@ -303,7 +306,7 @@ class SparseReconstructionBenchmarkTest {
             recording.start();
             executor.submit(() -> {
                 for (var i = 0; i < BenchmarkHelper.MEASURED_RUNS; i++) {
-                    reconstruct(scene, variant);
+                    reconstruct(scene, variant, false);
                 }
                 return null;
             }).get();
@@ -319,10 +322,13 @@ class SparseReconstructionBenchmarkTest {
      *
      * @param scene   scene to be reconstructed.
      * @param variant storage and settings of the reconstruction.
-     * @return times, peak heap since it was last reset and size of the temporary files of the reconstruction.
+     * @param heap    whether the heap is measured, which collects garbage before and after the reconstruction.
+     * @return times, peak and retained heap (zero unless measured) and size of the temporary files of the
+     * reconstruction.
      * @throws IOException if the size of the files cannot be read.
      */
-    private Run reconstruct(final SequenceScene scene, final Variant variant) throws IOException {
+    private Run reconstruct(final SequenceScene scene, final Variant variant, final boolean heap)
+            throws IOException {
         final var configuration = SequenceViews.configure(new SparseReconstructorConfiguration(), scene)
                 .setPointsCovarianceKept(variant.covariances())
                 .setInitialCamerasCovarianceKept(variant.covariances())
@@ -335,6 +341,11 @@ class SparseReconstructionBenchmarkTest {
 
         try (final var storage = createStorage(variant.files())) {
             final var reconstructor = new SparseReconstructor(configuration, listener, storage);
+            var usedHeapBytes = 0L;
+            if (heap) {
+                BenchmarkHelper.resetPeakHeap();
+                usedHeapBytes = BenchmarkHelper.usedHeapBytes();
+            }
             final var viewSeconds = new double[scene.getNumberOfViews()];
             var views = 0;
             var more = true;
@@ -349,18 +360,21 @@ class SparseReconstructionBenchmarkTest {
                 }
             }
             final var seconds = (System.nanoTime() - start) / NANOS_PER_SECOND;
-            final var peakHeapBytes = BenchmarkHelper.peakHeapBytes();
+            final var peakHeapBytes = heap ? BenchmarkHelper.peakHeapBytes() : 0L;
+            // the storage and the re-constructor are still referenced, so their data remains after the collection
+            final var retainedHeapBytes = heap
+                    ? Math.max(0L, BenchmarkHelper.retainedHeapBytes() - usedHeapBytes) : 0L;
             final var fileBytes = directorySize();
 
             assertTrue(reconstructor.isFinished());
             assertEquals(scene.getNumberOfViews(), views);
             assertEquals(scene.getNumberOfViews(), storage.getViewIds().size());
-            assertTrue(peakHeapBytes > 0L);
+            assertEquals(heap, peakHeapBytes > 0L);
             assertEquals(variant.files(), fileBytes > 0L);
 
             final var maximumViewSeconds = Arrays.stream(viewSeconds).max().orElseThrow();
             return new Run(seconds, BenchmarkHelper.median(viewSeconds), maximumViewSeconds, peakHeapBytes,
-                    fileBytes);
+                    retainedHeapBytes, fileBytes);
         }
     }
 
@@ -410,10 +424,11 @@ class SparseReconstructionBenchmarkTest {
      * @param seconds            total time.
      * @param medianViewSeconds  median time of the views.
      * @param maximumViewSeconds longest time of a view.
-     * @param peakHeapBytes      peak use of the heap.
+     * @param peakHeapBytes      peak use of the heap, garbage included.
+     * @param retainedHeapBytes  heap that the reconstruction still uses after a collection, once it has finished.
      * @param fileBytes          size of the temporary files.
      */
     private record Run(double seconds, double medianViewSeconds, double maximumViewSeconds, long peakHeapBytes,
-                       long fileBytes) {
+                       long retainedHeapBytes, long fileBytes) {
     }
 }

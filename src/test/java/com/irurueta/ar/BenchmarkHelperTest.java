@@ -83,6 +83,11 @@ class BenchmarkHelperTest {
     private static final double ODD_MEDIAN = 3.0;
 
     /**
+     * Size in bytes of the array kept to check the heap that remains after a collection.
+     */
+    private static final int RETAINED_BYTES = 64 * 1024 * 1024;
+
+    /**
      * Median of the values when there is an even number of them.
      */
     private static final double EVEN_MEDIAN = 2.5;
@@ -239,6 +244,28 @@ class BenchmarkHelperTest {
         BenchmarkHelper.resetPeakHeap();
 
         assertTrue(BenchmarkHelper.peakHeapBytes() > 0L);
+    }
+
+    /**
+     * The heap in use is positive.
+     */
+    @Test
+    void usedHeapBytes_whenCalled_returnsPositiveValue() {
+        assertTrue(BenchmarkHelper.usedHeapBytes() > 0L);
+    }
+
+    /**
+     * An array that is still referenced is part of the heap that remains after a collection.
+     */
+    @Test
+    void retainedHeapBytes_whenArrayIsReferenced_includesIt() {
+        final var before = BenchmarkHelper.retainedHeapBytes();
+
+        final var array = new byte[RETAINED_BYTES];
+        final var after = BenchmarkHelper.retainedHeapBytes();
+
+        assertEquals(RETAINED_BYTES, array.length);
+        assertTrue(after - before >= RETAINED_BYTES / 2);
     }
 
     /**

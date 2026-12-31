@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 /**
  * Measures the time of an {@link InMemoryBundleAdjuster} with its default configuration for sequences with different
  * numbers of views. It only runs on request:
- * <pre>mvn test -Dtest=BundleAdjustmentBenchmarkTest -Dbenchmark=true -P '!extras'</pre>
+ * <pre>mvn test -Djacoco.skip -Dtest=BundleAdjustmentBenchmarkTest -Dbenchmark=true -P '!extras'</pre>
  * Results are logged and written as a Markdown table to {@code target/benchmark/bundle-adjustment.md}. Times do not
  * include the creation of the input of each run. Nothing about them is asserted, they are meant to be read (and pasted
  * into the documentation).

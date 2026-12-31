@@ -43,8 +43,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * {@link TemporaryFileReconstructionStorage}, both in the order they were written and in a random order.
  * <p>
  * It is disabled unless the {@code benchmark} system property is set, so that the default build does not run it. It is
- * run with {@code mvn test -Dtest=FileStorageBenchmarkTest -Dbenchmark=true -P '!extras'} and the results are written
- * to {@code target/benchmark/file-storage.md}.
+ * run with {@code mvn test -Djacoco.skip -Dtest=FileStorageBenchmarkTest -Dbenchmark=true -P '!extras'} and the
+ * results are written to {@code target/benchmark/file-storage.md}.
  * <p>
  * Before each run of a read, other points or samples are written, as many as the cache holds, so that none of the data
  * that is read is in the cache of the storage. The page cache of the operating system is not emptied.

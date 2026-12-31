@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Measures the time taken to triangulate a point, depending on the number of views of its track and on the
  * triangulator. It only runs on request:
- * <pre>mvn test -Dtest=TriangulationBenchmarkTest -Dbenchmark=true -P '!extras'</pre>
+ * <pre>mvn test -Djacoco.skip -Dtest=TriangulationBenchmarkTest -Dbenchmark=true -P '!extras'</pre>
  * Results are logged and written as a Markdown table to {@code target/benchmark/triangulation.md}. Nothing about the
  * times is asserted, they are meant to be read (and pasted into the documentation).
  */

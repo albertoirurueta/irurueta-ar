@@ -17,16 +17,20 @@ Run each class on its own, one at a time, on an idle machine. Otherwise the time
 
 [source,bash]
 ----
-mvn test -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -P '!extras'
-mvn test -Dtest=FundamentalMatrixBenchmarkTest -Dbenchmark=true -P '!extras'
-mvn test -Dtest=TriangulationBenchmarkTest -Dbenchmark=true -P '!extras'
-mvn test -Dtest=BundleAdjustmentBenchmarkTest -Dbenchmark=true -P '!extras'
-mvn test -Dtest=FileStorageBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=FundamentalMatrixBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=TriangulationBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=BundleAdjustmentBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=FileStorageBenchmarkTest -Dbenchmark=true -P '!extras'
 ----
 
-On the machine of the <<_baseline,baseline>>, the default run of `SparseReconstructionBenchmarkTest`, which includes the
-recording of the profiles, takes 1919 s (31 min 57 s for the whole Maven command). Each of the other four takes about
-10 to 30 s.
+`-Djacoco.skip` matters: without it the build attaches the JaCoCo coverage agent to the tests, and the instrumented code
+is slower. The robust estimation of the fundamental matrix took about 2.5 times longer with the agent.
+
+`mvn test -Djacoco.skip -Dtest='*BenchmarkTest' -Dbenchmark=true -P '!extras'` runs all of them in one command, together
+with `ErrorOptimizationCameraCalibratorBenchmarkTest` and `SparseReconstructionUncertaintyBenchmarkTest`. On the machine
+of the <<_baseline,baseline>> it took about 47 minutes, of which the default run of `SparseReconstructionBenchmarkTest`,
+which includes the recording of the profiles, took 35 to 39 minutes. Each of the other four takes about 10 to 50 s.
 
 [cols="2,1,1,3",options="header"]
 |===
@@ -45,16 +49,17 @@ when there are fewer.
 
 |`benchmark.points`
 |`5000`
-|`1`
-|Number of points of the sequence of `SparseReconstructionBenchmarkTest`.
+|8 for each view where points are first seen
+|Number of points of the sequence of `SparseReconstructionBenchmarkTest`. The minimum is 8 × (views − views per
+point + 1): 1,560 points for the default 200 views, and 120 for 20 views.
 |===
 
 A value of `benchmark.views` or `benchmark.points` that is not an integer, or is smaller than the minimum, makes the
-benchmark fail with a message that names the property. For example, a short run of the reconstruction is:
+benchmark fail with a message that names the property and the minimum. For example, a short run of the reconstruction is:
 
 [source,bash]
 ----
-mvn test -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -Dbenchmark.views=20 -Dbenchmark.points=500 -P '!extras'
+mvn test -Djacoco.skip -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -Dbenchmark.views=20 -Dbenchmark.points=500 -P '!extras'
 ----
 
 === Output files
@@ -127,44 +132,53 @@ when it is enabled, the final adjustment.
 * The *time per view* is that of each call to `processOneView()` that processes a view. The last call, which finds no
 more views and runs the final adjustment, only counts in the total time.
 * The *peak heap* is the sum of the peaks of the heap memory pools, which are reset after a `System.gc()` before each
-measured run. It *includes garbage that has not been collected yet*, so it is not the memory that the reconstruction
-needs to keep.
+measured run. It *includes garbage that has not been collected yet*, so it mostly shows how much the virtual machine let
+the heap grow between collections, and it changes with the maximum heap. Do not use it to compare the memory that a
+reconstruction needs.
+* The *retained heap* is the heap in use after a `System.gc()` once the reconstruction has finished, while its storage is
+still open, minus the heap in use before it started. It is the memory that the finished reconstruction keeps, and the
+figure to compare when a change is meant to bound memory. It does not show a higher use in the middle of a
+reconstruction, such as the working memory of an adjustment.
 * A megabyte is 1,000,000 bytes.
 
 === Limits
 
-Results can only be compared with results of the same machine and Java version. Two runs on the same machine also differ.
-Between two runs of the reconstruction, the first of them with other load on the machine, its 16 variants differed by:
+Results can only be compared with results of the same machine and Java version, measured without other work on the
+machine. Two runs of the reconstruction made while other builds were running on the machine (load average between 4 and
+11 on 10 processors) differed in their 16 variants by:
 
 [cols="2,3",options="header"]
 |===
 |Figure |Largest difference
 
 |Total time
-|5%
+|55%
 
 |Median time per view
-|4%
+|53%
 
 |Maximum time per view
-|52%
+|61%
 
 |Peak heap
-|18%
+|187%
+
+|Retained heap
+|1%
 |===
 
-A difference smaller than these is not significant, and the maximum time per view and the peak heap are noisy. Some
-figures of the other benchmarks vary too:
-
-* The time of PROMedS to estimate a fundamental matrix was 1009 ms, 1184 ms (the value of the table below) and 1262 ms in
-three runs, the first one made without the initial pass over all the methods. The other methods stayed within about 6%.
-* The short operations of the file storage, of a few milliseconds, vary more: the ordered read of points took 2.68 ms in
-one run and 1.91 ms in another.
+The retained heap does not depend on the load, and the peak heap is not a usable figure. Times need an idle machine: in
+those two runs the fundamental matrix with RANSAC took 17 ms and 34 ms. Two earlier runs on a quieter machine, made with
+the coverage agent, differed by 5% in total time and 4% in median time per view.
 
 == Baseline
 
 Recorded on 2026-12-31 with OpenJDK 21.0.10, on an Apple M5 CPU with 32 GB of RAM and 10 available processors, with a
-maximum heap of 8,589 MB.
+maximum heap of 8,589 MB, in a single run of all the benchmarks without the coverage agent.
+
+WARNING: Other builds were running on the machine during this run (load average between 4 and 11), so *the times below
+are provisional* and can be off by tens of percent, as <<_limits,Limits>> shows. Record them again on an idle machine
+before comparing a change against them. The retained heap and the size of the temporary files are not affected.
 
 === Sparse reconstruction
 
@@ -173,42 +187,42 @@ EPnP. The covariances column stands for the three covariance settings together (
 xref:sfm/uncertainty.adoc#_configuration[Configuration]). With the file storage, cameras, points and samples are kept in
 temporary files.
 
-[cols="1,1,1,1,1,1,1,1,1",options="header"]
+[cols="1,1,1,1,1,1,1,1,1,1",options="header"]
 |===
-|Storage |Covariances |Local adjustment |Final adjustment |Total time (s) |Median time per view (ms) |Maximum time per view (ms) |Peak heap (MB) |Temporary files (MB)
+|Storage |Covariances |Local adjustment |Final adjustment |Total time (s) |Median time per view (ms) |Maximum time per view (ms) |Peak heap (MB) |Retained heap (MB) |Temporary files (MB)
 
-|memory |no |no |no |0.56 |2.73 |5.35 |372.2 |0.00
-|memory |no |no |yes |18.95 |2.75 |5.16 |1179.8 |0.00
-|memory |no |yes |no |1.56 |7.91 |11.25 |420.0 |0.00
-|memory |no |yes |yes |4.70 |7.93 |10.96 |888.4 |0.00
-|memory |yes |no |no |1.27 |6.39 |9.02 |462.0 |0.00
-|memory |yes |no |yes |19.72 |6.34 |9.66 |1265.5 |0.00
-|memory |yes |yes |no |2.59 |13.09 |17.56 |435.4 |0.00
-|memory |yes |yes |yes |5.76 |13.07 |16.72 |850.8 |0.00
-|files |no |no |no |0.83 |4.14 |6.31 |440.4 |3.48
-|files |no |no |yes |27.13 |4.10 |6.39 |845.7 |3.48
-|files |no |yes |no |2.46 |12.98 |16.49 |417.8 |3.48
-|files |no |yes |yes |6.84 |12.97 |16.45 |685.6 |3.48
-|files |yes |no |no |1.61 |8.15 |10.91 |440.0 |5.46
-|files |yes |no |yes |27.98 |8.14 |10.71 |828.1 |5.47
-|files |yes |yes |no |3.61 |18.77 |22.75 |454.0 |5.47
-|files |yes |yes |yes |8.08 |18.75 |23.33 |803.5 |5.47
+|memory |no |no |no |0.55 |2.73 |5.39 |1050.4 |17.1 |0.00
+|memory |no |no |yes |23.45 |2.74 |5.74 |1242.6 |17.1 |0.00
+|memory |no |yes |no |2.04 |10.22 |15.60 |1052.2 |17.2 |0.00
+|memory |no |yes |yes |6.17 |10.01 |15.00 |1239.0 |17.1 |0.00
+|memory |yes |no |no |1.22 |6.14 |10.89 |1082.1 |18.2 |0.00
+|memory |yes |no |yes |24.92 |6.32 |9.58 |1256.7 |18.0 |0.00
+|memory |yes |yes |no |2.70 |13.67 |20.21 |1057.8 |18.0 |0.00
+|memory |yes |yes |yes |6.70 |14.15 |23.58 |1331.9 |18.0 |0.00
+|files |no |no |no |0.92 |4.56 |8.03 |1061.1 |6.2 |3.48
+|files |no |no |yes |37.03 |4.66 |8.96 |1242.2 |6.3 |3.48
+|files |no |yes |no |2.41 |12.57 |15.49 |1063.4 |6.2 |3.48
+|files |no |yes |yes |7.90 |12.61 |16.81 |1242.7 |6.3 |3.48
+|files |yes |no |no |1.69 |8.47 |13.13 |1065.1 |7.0 |5.46
+|files |yes |no |yes |32.67 |8.58 |13.77 |1249.8 |7.1 |5.47
+|files |yes |yes |no |3.69 |18.16 |28.33 |1068.0 |7.0 |5.47
+|files |yes |yes |yes |8.38 |17.78 |22.38 |1303.7 |7.1 |5.47
 |===
 
 === Robust estimation of the fundamental matrix
 
 500 matches with 0.5 px of noise, 100 of them outliers displaced 50 px. Each `RobustEstimatorMethod` uses its default
-settings and a fixed seed. PROSAC and PROMedS get higher quality scores for the matches that are not displaced.
+settings and a fixed seed. Every match has the same quality score, so PROSAC and PROMedS do not know beforehand which matches are outliers.
 
 [cols="1,1",options="header"]
 |===
 |Method |Median time (ms)
 
-|RANSAC |48.37
-|LMEDS |123.31
-|MSAC |49.80
-|PROSAC |1.14
-|PROMEDS |1184.06
+|RANSAC |34.20
+|LMEDS |89.23
+|MSAC |31.85
+|PROSAC |3.07
+|PROMEDS |837.74
 |===
 
 === Triangulation of a point
@@ -220,15 +234,15 @@ track. The robust one is PROMedS with equal quality scores.
 |===
 |Views of the track |Triangulator |Median time per point (µs)
 
-|2 |LMSE homogeneous |0.87
-|2 |LMSE inhomogeneous |0.62
-|2 |Robust (PROMedS) |109.54
-|3 |LMSE homogeneous |0.96
-|3 |LMSE inhomogeneous |0.68
-|3 |Robust (PROMedS) |114.42
-|10 |LMSE homogeneous |1.61
-|10 |LMSE inhomogeneous |1.02
-|10 |Robust (PROMedS) |155.85
+|2 |LMSE homogeneous |1.34
+|2 |LMSE inhomogeneous |0.93
+|2 |Robust (PROMedS) |157.55
+|3 |LMSE homogeneous |1.38
+|3 |LMSE inhomogeneous |0.85
+|3 |Robust (PROMedS) |169.52
+|10 |LMSE homogeneous |2.24
+|10 |LMSE inhomogeneous |1.35
+|10 |Robust (PROMedS) |221.56
 |===
 
 === Bundle adjustment
@@ -240,9 +254,9 @@ configuration. The creation of the input of each run is not timed.
 |===
 |Views |Time (s) |Passes |Converged
 
-|10 |0.032 |9 |yes
-|50 |0.054 |10 |yes
-|200 |1.352 |11 |yes
+|10 |0.030 |9 |yes
+|50 |0.070 |10 |yes
+|200 |2.246 |11 |yes
 |===
 
 === File storage
@@ -259,10 +273,10 @@ operating system is not emptied, so reads do not measure the disk.
 |===
 |Operation |Median time (ms) |Time per element (µs)
 
-|write points |16.62 |1.662
-|write samples |175.64 |1.756
-|ordered read of points |1.91 |0.191
-|ordered read of samples |17.27 |0.173
-|random read of points |8.28 |0.828
-|random read of samples |140.58 |1.406
+|write points |26.05 |2.605
+|write samples |282.71 |2.827
+|ordered read of points |2.55 |0.255
+|ordered read of samples |16.59 |0.166
+|random read of points |11.83 |1.183
+|random read of samples |174.86 |1.749
 |===
