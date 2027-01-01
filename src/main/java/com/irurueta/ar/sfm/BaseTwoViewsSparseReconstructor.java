@@ -222,7 +222,9 @@ public abstract class BaseTwoViewsSparseReconstructor<
      * those implementations where scale can be measured or is already known.
      * <p>
      * Implementations must not notify failures to the listener: when this method returns false or throws an exception,
-     * the re-constructor fails and notifies the listener itself.
+     * the re-constructor fails and notifies the listener itself. A class out of this package cannot choose the reason:
+     * returning false gives {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} without a cause, and throwing a
+     * {@link RuntimeException} gives the same reason with that exception as the cause.
      *
      * @return true if post-processing succeeded, false otherwise.
      */
@@ -255,7 +257,8 @@ public abstract class BaseTwoViewsSparseReconstructor<
         notifyListener(() -> listener.onRequestSamplesForCurrentView((R) this, viewId, currentViewSamples));
 
         if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewSamples)) {
-            reject(viewId, ReconstructionFailureReason.NOT_ENOUGH_SAMPLES, null);
+            reject(viewId, FundamentalMatrixEstimation.getShortageReason(configuration,
+                    ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), null);
             return Step.CONTINUE;
         }
 
@@ -285,7 +288,8 @@ public abstract class BaseTwoViewsSparseReconstructor<
                 viewId, matches));
 
         if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {
-            reject(viewId, ReconstructionFailureReason.NOT_ENOUGH_MATCHES, null);
+            reject(viewId, FundamentalMatrixEstimation.getShortageReason(configuration,
+                    ReconstructionFailureReason.NOT_ENOUGH_MATCHES), null);
             return Step.CONTINUE;
         }
 

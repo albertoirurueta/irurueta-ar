@@ -126,6 +126,23 @@ final class FundamentalMatrixEstimation {
     }
 
     /**
+     * Gets the reason to reject a view for which there are not enough samples or matches.
+     * <p>
+     * When the configuration allows neither general nor planar scenes, no number of samples or matches is enough, so
+     * that the problem is not their number.
+     *
+     * @param configuration configuration indicating the type of scenes.
+     * @param shortage      reason to be used when a type of scene is allowed.
+     * @return the given reason, or {@link ReconstructionFailureReason#FUNDAMENTAL_MATRIX_ESTIMATION_FAILED} if no type
+     * of scene is allowed.
+     */
+    static ReconstructionFailureReason getShortageReason(final CommonReconstructorConfiguration<?> configuration,
+                                                         final ReconstructionFailureReason shortage) {
+        return configuration.isGeneralSceneAllowed() || configuration.isPlanarSceneAllowed()
+                ? shortage : ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED;
+    }
+
+    /**
      * Gathers the samples and points of the matches between two views, where each match can refer to any number of
      * views.
      *

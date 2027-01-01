@@ -292,6 +292,23 @@ class BaseTwoViewsSparseReconstructorTest {
     }
 
     /**
+     * When the configuration allows no type of scene, a view is not rejected for its number of samples.
+     */
+    @Test
+    void processOneView_whenNoSceneAllowed_rejectsWithFundamentalMatrixEstimationFailed() {
+        configuration.setGeneralSceneAllowed(false);
+        configuration.setPlanarSceneAllowed(false);
+        final var reconstructor = createReconstructor();
+        when(listener.hasMoreViewsAvailable(reconstructor)).thenReturn(true);
+        provideSamples();
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(REJECTED_VIEW_ID), anyList(),
+                eq(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED), isNull());
+    }
+
+    /**
      * A first view without enough samples is rejected with its reason.
      */
     @Test

@@ -401,7 +401,9 @@ public abstract class BasePairedViewsSparseReconstructor<
      * Euclidean stratum.
      * <p>
      * Implementations must not notify failures to the listener: when this method returns false or throws an exception,
-     * the re-constructor fails and notifies the listener itself.
+     * the re-constructor fails and notifies the listener itself. A class out of this package cannot choose the reason:
+     * returning false gives {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} without a cause, and throwing a
+     * {@link RuntimeException} gives the same reason with that exception as the cause.
      *
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if cameras were successfully transformed.
@@ -571,7 +573,8 @@ public abstract class BasePairedViewsSparseReconstructor<
     private PairOutcome processViewPair(final boolean isInitialPairOfViews) {
         // for second view, check that we have enough samples
         if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewSamples)) {
-            return reject(ReconstructionFailureReason.NOT_ENOUGH_SAMPLES, null);
+            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,
+                    ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), null);
         }
 
         // find matches
@@ -583,7 +586,8 @@ public abstract class BasePairedViewsSparseReconstructor<
                 currentViewSamples, matches));
 
         if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {
-            return reject(ReconstructionFailureReason.NOT_ENOUGH_MATCHES, null);
+            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,
+                    ReconstructionFailureReason.NOT_ENOUGH_MATCHES), null);
         }
 
         // if enough matches are retrieved, attempt to compute fundamental matrix

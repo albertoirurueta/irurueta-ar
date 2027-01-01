@@ -632,7 +632,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     /**
      * Called when processing one frame is successfully finished, and after an adjustment changes the reconstruction.
      * This can be done to estimate scale on those implementations where scale can be measured or is already known.
-     * Implementations must not notify failures to the listener.
+     * <p>
+     * Implementations must not notify failures to the listener: when this method returns false or throws an exception,
+     * the re-constructor fails and notifies the listener itself. A class out of this package cannot choose the reason:
+     * returning false gives {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} without a cause, and throwing a
+     * {@link RuntimeException} gives the same reason with that exception as the cause.
      *
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if post-processing succeeded, false otherwise.
@@ -763,7 +767,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      */
     private ViewOutcome processFirstView(final List<Sample2D> viewSamples) {
         if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
-            return reject(ReconstructionFailureReason.NOT_ENOUGH_SAMPLES, null);
+            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,
+                    ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), null);
         }
 
         notifySamplesAccepted();
@@ -781,7 +786,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      */
     private ViewOutcome processSecondView(final Map<String, Sample2D> viewSamples) {
         if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
-            return reject(ReconstructionFailureReason.NOT_ENOUGH_SAMPLES, null);
+            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,
+                    ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), null);
         }
 
         final var viewId = getViewCount();
@@ -799,7 +805,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
         // if enough matches are retrieved, attempt to compute fundamental matrix
         if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {
-            return reject(ReconstructionFailureReason.NOT_ENOUGH_MATCHES, null);
+            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,
+                    ReconstructionFailureReason.NOT_ENOUGH_MATCHES), null);
         }
         final var fundamentalMatrix = estimateFundamentalMatrix(matches, previousViewId, viewId, true);
         if (fundamentalMatrix.isFailure()) {

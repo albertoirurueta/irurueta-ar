@@ -246,6 +246,32 @@ class FundamentalMatrixEstimationTest {
     }
 
     /**
+     * With some type of scene allowed, the reason of a shortage of samples or matches is the given one.
+     */
+    @Test
+    void getShortageReason_whenSceneAllowed_returnsGivenReason() {
+        final var configuration = new SparseReconstructorConfiguration();
+        configuration.setGeneralSceneAllowed(false);
+
+        assertEquals(ReconstructionFailureReason.NOT_ENOUGH_SAMPLES, FundamentalMatrixEstimation.getShortageReason(
+                configuration, ReconstructionFailureReason.NOT_ENOUGH_SAMPLES));
+    }
+
+    /**
+     * With no type of scene allowed, the number of samples or matches is not the problem.
+     */
+    @Test
+    void getShortageReason_whenNoSceneAllowed_returnsFundamentalMatrixEstimationFailed() {
+        final var configuration = new SparseReconstructorConfiguration();
+        configuration.setGeneralSceneAllowed(false);
+        configuration.setPlanarSceneAllowed(false);
+
+        assertEquals(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED,
+                FundamentalMatrixEstimation.getShortageReason(configuration,
+                        ReconstructionFailureReason.NOT_ENOUGH_MATCHES));
+    }
+
+    /**
      * Missing or empty samples are not enough.
      */
     @Test

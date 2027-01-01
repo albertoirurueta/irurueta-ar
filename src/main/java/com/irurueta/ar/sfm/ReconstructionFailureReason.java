@@ -46,6 +46,9 @@ public enum ReconstructionFailureReason {
     /**
      * No fundamental matrix can be estimated from the matches of the initial views, or of a pair of views.
      * <p>
+     * It is also the reason when the configuration allows neither general nor planar scenes, whatever the number of
+     * samples and matches.
+     * <p>
      * Used for a rejection, never for a failure. If it happens while estimating the camera of an additional view,
      * {@link #ADDITIONAL_CAMERA_ESTIMATION_FAILED} is used instead.
      */

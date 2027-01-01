@@ -929,7 +929,8 @@ In the table, _sequence_ means `SparseReconstructor` and `KnownBaselineSparseRec
 |`FUNDAMENTAL_MATRIX_ESTIMATION_FAILED`
 |Rejection
 |All
-|No fundamental matrix for the initial views or for a pair.
+|No fundamental matrix for the initial views or for a pair. Also when the configuration allows neither general nor
+planar scenes, whatever the number of samples and matches.
 
 |`ADDITIONAL_CAMERA_ESTIMATION_FAILED`
 |Rejection
