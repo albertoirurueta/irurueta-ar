@@ -6,6 +6,8 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Opt-in benchmarks of the reconstruction and four of its operations, and a recorded
+  xref:sfm/performance.adoc[performance baseline] (https://github.com/albertoirurueta/irurueta-ar/issues/102[#102]).
 * ✨ The entities containing data, including the configurations, have copy constructors and implement `Copyable`, to
   xref:sfm/structure-from-motion.adoc#_copying_entities[make deep copies] of them
   (https://github.com/albertoirurueta/irurueta-ar/issues/81[#81]).

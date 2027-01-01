@@ -537,6 +537,9 @@ Each triangulated point needs its triangulator to be run about stem:[4n] times m
 over stem:[2n] sample coordinates), and points are read from the storage in two passes. Disable the settings that you do
 not use.
 
+The xref:sfm/performance.adoc[performance benchmarks and baseline] measure a larger sequence with and without these
+covariances.
+
 As a reference, measured on one machine (Apple M5, OpenJDK 21.0.10) with a sequence of 20 views and 2000 points seen by
 6 views each, 0.5 px of noise, `ESSENTIAL_MATRIX`, EPnP and no adjustment, after warming up the virtual machine. Times
 are medians of 9 runs and include supplying the samples. `SparseReconstructionUncertaintyBenchmarkTest` measures them:
