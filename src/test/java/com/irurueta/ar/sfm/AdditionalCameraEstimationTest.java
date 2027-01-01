@@ -48,12 +48,20 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 
 /**
  * Tests for {@link AdditionalCameraEstimation}.
@@ -233,8 +241,8 @@ class AdditionalCameraEstimationTest {
      * EPnP cannot estimate a camera without intrinsic parameters.
      */
     @Test
-    void estimate_whenEPnPWithoutIntrinsics_returnsNull() {
-        assertNull(AdditionalCameraEstimation.estimate(
+    void estimate_whenEPnPWithoutIntrinsics_returnsFailureWithoutCause() {
+        assertFailure(null, AdditionalCameraEstimation.estimate(
                 configuration(RobustEstimatorMethod.RANSAC, true, false), points3D(), points2D(), unknownCovariances(),
                 null, null));
     }
@@ -267,12 +275,12 @@ class AdditionalCameraEstimationTest {
      * A camera cannot be estimated when the points of the view are not finite.
      */
     @Test
-    void estimate_whenPointsAreNotFinite_returnsNull() {
+    void estimate_whenPointsAreNotFinite_returnsFailure() {
         final var points2D = points2D().stream()
                 .<Point2D>map(point -> new InhomogeneousPoint2D(Double.NaN, Double.NaN))
                 .toList();
 
-        assertNull(AdditionalCameraEstimation.estimate(configuration(RobustEstimatorMethod.RANSAC, false, false),
+        assertFailed(AdditionalCameraEstimation.estimate(configuration(RobustEstimatorMethod.RANSAC, false, false),
                 points3D(), points2D, unknownCovariances(), null, null));
     }
 
@@ -318,7 +326,7 @@ class AdditionalCameraEstimationTest {
     void estimate_whenRefinedAndCovarianceKept_returnsCovarianceOfRefinedPose() {
         final var result = AdditionalCameraEstimation.estimate(
                 configuration(RobustEstimatorMethod.RANSAC, true, false), points3D(), noisyPoints2D(),
-                unknownCovariances(), null, SCENE.getIntrinsics());
+                unknownCovariances(), null, SCENE.getIntrinsics()).value();
 
         assertNotNull(result);
         assertPoseCovariance(result.covariance());
@@ -331,7 +339,7 @@ class AdditionalCameraEstimationTest {
     void estimate_whenRefinedAndCovarianceNotKept_returnsNoCovariance() {
         final var result = AdditionalCameraEstimation.estimate(
                 configuration(RobustEstimatorMethod.RANSAC, true, false).setAdditionalCamerasCovarianceKept(false),
-                points3D(), noisyPoints2D(), unknownCovariances(), null, SCENE.getIntrinsics());
+                points3D(), noisyPoints2D(), unknownCovariances(), null, SCENE.getIntrinsics()).value();
 
         assertNotNull(result);
         assertNull(result.covariance());
@@ -404,7 +412,7 @@ class AdditionalCameraEstimationTest {
                     .toList();
 
             final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D,
-                    Collections.nCopies(points3D.size(), null), null, COVARIANCE_SCENE.getIntrinsics());
+                    Collections.nCopies(points3D.size(), null), null, COVARIANCE_SCENE.getIntrinsics()).value();
 
             assertNotNull(result);
             assertCovarianceSize(estimation.covarianceSize(), result.covariance());
@@ -448,7 +456,7 @@ class AdditionalCameraEstimationTest {
 
         final var result = AdditionalCameraEstimation.estimate(
                 estimation.configuration().setAdditionalCamerasRefined(false), points3D(), points2D,
-                unknownCovariances(), null, SCENE.getIntrinsics());
+                unknownCovariances(), null, SCENE.getIntrinsics()).value();
 
         assertNotNull(result);
         assertEquals(estimation.estimator(points2D).estimate().getInternalMatrix(),
@@ -467,12 +475,12 @@ class AdditionalCameraEstimationTest {
         final var points2D = noisyPoints2D();
         final var kept = AdditionalCameraEstimation.estimate(
                 estimation.configuration().setAdditionalCamerasRefined(false), points3D(), points2D,
-                unknownCovariances(), null, SCENE.getIntrinsics());
+                unknownCovariances(), null, SCENE.getIntrinsics()).value();
 
         final var result = AdditionalCameraEstimation.estimate(
                 estimation.configuration().setAdditionalCamerasRefined(false)
                         .setAdditionalCamerasCovarianceKept(false),
-                points3D(), points2D, unknownCovariances(), null, SCENE.getIntrinsics());
+                points3D(), points2D, unknownCovariances(), null, SCENE.getIntrinsics()).value();
 
         assertNotNull(kept);
         assertNotNull(result);
@@ -491,9 +499,9 @@ class AdditionalCameraEstimationTest {
         final var four = sampleCovariance(VARIANCE_FACTOR);
 
         final var first = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D,
-                Collections.nCopies(points2D.size(), one), null, SCENE.getIntrinsics());
+                Collections.nCopies(points2D.size(), one), null, SCENE.getIntrinsics()).value();
         final var second = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D,
-                Collections.nCopies(points2D.size(), four), null, SCENE.getIntrinsics());
+                Collections.nCopies(points2D.size(), four), null, SCENE.getIntrinsics()).value();
 
         assertNotNull(first);
         assertNotNull(second);
@@ -519,7 +527,7 @@ class AdditionalCameraEstimationTest {
         final var configuration = Estimation.EPNP_WITH_SKEWNESS.configuration();
 
         final var result = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D,
-                unknownCovariances(), null, SCENE.getIntrinsics());
+                unknownCovariances(), null, SCENE.getIntrinsics()).value();
 
         assertNotNull(result);
         assertTrue(meanSquaredError(result.camera(), points3D(), points2D)
@@ -549,7 +557,7 @@ class AdditionalCameraEstimationTest {
         suggestion.enable(configuration, SCENE.getIntrinsics());
 
         final var result = AdditionalCameraEstimation.estimate(configuration, points3D(), points2D,
-                unknownCovariances(), null, SCENE.getIntrinsics());
+                unknownCovariances(), null, SCENE.getIntrinsics()).value();
 
         final var estimator = estimator(true, points2D);
         suggestion.enable(estimator, SCENE.getIntrinsics());
@@ -581,7 +589,7 @@ class AdditionalCameraEstimationTest {
     @Test
     void estimateIntrinsicsDIAC_whenValid_returnsIntrinsics() throws EpipolarException {
         final var intrinsics = AdditionalCameraEstimation.estimateIntrinsicsDIAC(
-                new SparseReconstructorConfiguration(), fundamentalMatrix());
+                new SparseReconstructorConfiguration(), fundamentalMatrix()).value();
 
         assertNotNull(intrinsics);
         assertEquals(PRINCIPAL_POINT, intrinsics.getHorizontalPrincipalPoint(), MAXIMUM_ERROR);
@@ -593,9 +601,12 @@ class AdditionalCameraEstimationTest {
      * No intrinsic parameters are estimated with the Dual Image of Absolute Conic without a fundamental matrix.
      */
     @Test
-    void estimateIntrinsicsDIAC_whenNoFundamentalMatrix_returnsNull() {
-        assertNull(AdditionalCameraEstimation.estimateIntrinsicsDIAC(new SparseReconstructorConfiguration(),
-                new EstimatedFundamentalMatrix()));
+    void estimateIntrinsicsDIAC_whenNoFundamentalMatrix_returnsFailureWithCause() {
+        final var outcome = AdditionalCameraEstimation.estimateIntrinsicsDIAC(new SparseReconstructorConfiguration(),
+                new EstimatedFundamentalMatrix());
+
+        assertFailed(outcome);
+        assertNotNull(outcome.cause());
     }
 
     /**
@@ -606,7 +617,7 @@ class AdditionalCameraEstimationTest {
     @Test
     void estimateIntrinsicsDAQ_whenValid_returnsIntrinsics() throws EpipolarException {
         final var intrinsics = AdditionalCameraEstimation.estimateIntrinsicsDAQ(
-                new SparseReconstructorConfiguration(), fundamentalMatrix());
+                new SparseReconstructorConfiguration(), fundamentalMatrix()).value();
 
         assertNotNull(intrinsics);
     }
@@ -615,9 +626,82 @@ class AdditionalCameraEstimationTest {
      * No intrinsic parameters are estimated with the Dual Absolute Quadric without a fundamental matrix.
      */
     @Test
-    void estimateIntrinsicsDAQ_whenNoFundamentalMatrix_returnsNull() {
-        assertNull(AdditionalCameraEstimation.estimateIntrinsicsDAQ(new SparseReconstructorConfiguration(),
-                new EstimatedFundamentalMatrix()));
+    void estimateIntrinsicsDAQ_whenNoFundamentalMatrix_returnsFailureWithCause() {
+        final var outcome = AdditionalCameraEstimation.estimateIntrinsicsDAQ(new SparseReconstructorConfiguration(),
+                new EstimatedFundamentalMatrix());
+
+        assertFailed(outcome);
+        assertNotNull(outcome.cause());
+    }
+
+    /**
+     * A checked exception of the estimator is given wrapped as the cause of the failure.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimate_whenEstimatorFails_returnsWrappedCause() throws Exception {
+        final var estimator = mock(RANSACDLTPointCorrespondencePinholeCameraRobustEstimator.class);
+        final var exception = new RobustEstimatorException();
+        doThrow(exception).when(estimator).estimate();
+
+        final var outcome = estimateWithDLT(() -> estimator);
+
+        assertFailed(outcome);
+        assertInstanceOf(ReconstructionStepException.class, outcome.cause());
+        assertSame(exception, outcome.cause().getCause());
+    }
+
+    /**
+     * A runtime exception of the estimator is given as the cause of the failure.
+     */
+    @Test
+    void estimate_whenRuntimeException_returnsItAsCause() {
+        final var exception = new IllegalStateException();
+
+        final var outcome = estimateWithDLT(() -> {
+            throw exception;
+        });
+
+        assertFailure(exception, outcome);
+    }
+
+    /**
+     * Estimates a camera with DLT and RANSAC, replacing the creation of the estimator.
+     *
+     * @param factory creates the estimator.
+     * @return outcome of the estimation.
+     */
+    private static StepOutcome<AdditionalCameraEstimation.Result> estimateWithDLT(
+            final Supplier<PinholeCameraRobustEstimator> factory) {
+        try (final var mocked = mockStatic(DLTPointCorrespondencePinholeCameraRobustEstimator.class)) {
+            mocked.when(() -> DLTPointCorrespondencePinholeCameraRobustEstimator.create(anyList(), anyList(), any(),
+                    any(RobustEstimatorMethod.class))).thenAnswer(invocation -> factory.get());
+            return AdditionalCameraEstimation.estimate(configuration(RobustEstimatorMethod.RANSAC, false, false),
+                    points3D(), points2D(), unknownCovariances(), null, null);
+        }
+    }
+
+    /**
+     * Asserts that the estimation of a camera or of its intrinsic parameters has failed.
+     *
+     * @param outcome outcome of the estimation.
+     */
+    private static void assertFailed(final StepOutcome<?> outcome) {
+        assertTrue(outcome.isFailure());
+        assertNull(outcome.value());
+        assertEquals(ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED, outcome.reason());
+    }
+
+    /**
+     * Asserts that an estimation has failed with a given cause.
+     *
+     * @param cause   expected cause, or null if none is expected.
+     * @param outcome outcome of the estimation.
+     */
+    private static void assertFailure(final RuntimeException cause, final StepOutcome<?> outcome) {
+        assertFailed(outcome);
+        assertSame(cause, outcome.cause());
     }
 
     /**
@@ -746,7 +830,7 @@ class AdditionalCameraEstimationTest {
     private static PinholeCamera estimateWithEPnP(final boolean refined, final List<Point2D> points2D) {
         final var result = AdditionalCameraEstimation.estimate(
                 configuration(RobustEstimatorMethod.RANSAC, true, false).setAdditionalCamerasRefined(refined),
-                points3D(), points2D, unknownCovariances(), null, SCENE.getIntrinsics());
+                points3D(), points2D, unknownCovariances(), null, SCENE.getIntrinsics()).value();
 
         assertNotNull(result);
         return result.camera();
@@ -843,7 +927,7 @@ class AdditionalCameraEstimationTest {
         Arrays.fill(qualityScores, 1.0);
 
         final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D,
-                Collections.nCopies(points3D.size(), null), qualityScores, intrinsics);
+                Collections.nCopies(points3D.size(), null), qualityScores, intrinsics).value();
 
         assertNotNull(result);
         assertProjections(result.camera(), points3D, points2D);
@@ -875,7 +959,7 @@ class AdditionalCameraEstimationTest {
         final var points3D = new ArrayList<>(points3D().subList(0, TOO_FEW_CORRESPONDENCES));
         final var points2D = new ArrayList<>(points2D().subList(0, TOO_FEW_CORRESPONDENCES));
 
-        assertNull(AdditionalCameraEstimation.estimate(
+        assertFailed(AdditionalCameraEstimation.estimate(
                 configuration(RobustEstimatorMethod.RANSAC, useEPnP, useUPnP), points3D, points2D,
                 Collections.nCopies(TOO_FEW_CORRESPONDENCES, null), null, intrinsics));
     }

@@ -22,6 +22,8 @@ import com.irurueta.algebra.Matrix;
 import com.irurueta.algebra.SingularValueDecomposer;
 import com.irurueta.ar.epipolar.FundamentalMatrix;
 import com.irurueta.ar.epipolar.InvalidPairOfCamerasException;
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.RANSACFundamentalMatrixRobustEstimator;
 import com.irurueta.geometry.*;
 import com.irurueta.geometry.estimators.MetricTransformation3DRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorException;
@@ -30,13 +32,16 @@ import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -54,6 +59,35 @@ class SparseReconstructorTest {
      * Prefix of the ids of the samples of the points seen since the second view, followed by the index of the point.
      */
     private static final String SPAWNED_POINTS_ID_PREFIX = "spawned-";
+
+    /**
+     * Position of the current view tracked samples when samples are requested.
+     */
+    private static final int CURRENT_SAMPLES_ARGUMENT = 4;
+    /**
+     * Position of the list of matches when matches are requested.
+     */
+    private static final int MATCHES_ARGUMENT = 6;
+    /**
+     * Number of samples that are not enough to estimate a fundamental matrix.
+     */
+    private static final int FEW_SAMPLES = 3;
+    /**
+     * Number of matches that are not enough to estimate a fundamental matrix.
+     */
+    private static final int FEW_MATCHES = 5;
+    /**
+     * Number of samples enough to estimate a fundamental matrix.
+     */
+    private static final int MATCHED_SAMPLES = 20;
+    /**
+     * Coordinate of the samples that are all at the same point.
+     */
+    private static final double SAMPLE_COORDINATE = 1.0;
+    /**
+     * Message of a failure of the storage.
+     */
+    private static final String STORAGE_FAILURE_MESSAGE = "disk full";
 
     /**
      * Number of views of the sequences reconstructed to check what is kept.
@@ -301,6 +335,75 @@ class SparseReconstructorTest {
     private SparseReconstructorListener callbackListener;
 
     /**
+     * Creates the result of an adjustment that returns the cameras and points of its input without reducing the error.
+     *
+     * @param input input of the adjustment.
+     * @return a mock of a result.
+     * @throws ReconstructionException if the input cannot be read.
+     */
+    private static BundleAdjusterResult createUnchangedResult(final BundleAdjusterInput input)
+            throws ReconstructionException {
+        final var points = new ArrayList<ReconstructedPoint3D>();
+        for (var group = 0; group < input.getNumberOfGroups(); group++) {
+            points.addAll(input.read(group).points());
+        }
+        final var result = mock(BundleAdjusterResult.class);
+        when(result.getCameras()).thenReturn(input.getCameras());
+        when(result.getPoints()).thenReturn(points);
+        return result;
+    }
+
+    /**
+     * Makes the listener give samples that are all at the same point on every view.
+     *
+     * @param listener a mock of a listener.
+     * @param count    number of samples of each view.
+     */
+    private static void supplyIdenticalSamples(final SparseReconstructorListener listener, final int count) {
+        doAnswer(invocation -> {
+            final var samples = invocation.<List<Sample2D>>getArgument(CURRENT_SAMPLES_ARGUMENT);
+            IntStream.range(0, count).forEach(i -> samples.add(createIdenticalSample(i)));
+            return null;
+        }).when(listener).onRequestSamples(any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
+    }
+
+    /**
+     * Makes the listener match the first samples of the first and second views.
+     *
+     * @param listener a mock of a listener.
+     * @param count    number of matches.
+     */
+    private static void supplyIdenticalMatches(final SparseReconstructorListener listener, final int count) {
+        doAnswer(invocation -> {
+            final var matches = invocation.<List<MatchedSamples>>getArgument(MATCHES_ARGUMENT);
+            for (var i = 0; i < count; i++) {
+                final var first = createIdenticalSample(i);
+                first.setViewId(0);
+                final var second = createIdenticalSample(i);
+                second.setViewId(1);
+                final var match = new MatchedSamples();
+                match.setSamples(new Sample2D[]{first, second});
+                match.setViewIds(new int[]{0, 1});
+                matches.add(match);
+            }
+            return null;
+        }).when(listener).onRequestMatches(any(), anyList(), anyList(), anyList(), anyInt(), anyInt(), anyList());
+    }
+
+    /**
+     * Creates a sample at a fixed point.
+     *
+     * @param index index of the sample, used as its id.
+     * @return a new sample.
+     */
+    private static Sample2D createIdenticalSample(final int index) {
+        final var result = new Sample2D();
+        result.setId(String.valueOf(index));
+        result.setPoint(new InhomogeneousPoint2D(SAMPLE_COORDINATE, SAMPLE_COORDINATE));
+        return result;
+    }
+
+    /**
      * Clears the data collected by the reconstructor listeners.
      */
     @BeforeEach
@@ -491,6 +594,292 @@ class SparseReconstructorTest {
         assertSame(reconstructor.getMetricCamera(SEQUENCE_VIEWS - 1), reconstructor.getCurrentMetricEstimatedCamera());
         assertSame(reconstructor.getMetricCamera(SEQUENCE_VIEWS - 2),
                 reconstructor.getPreviousMetricEstimatedCamera());
+    }
+
+    /**
+     * When the initial cameras of the second view cannot be estimated, the process fails, and both the listener and the
+     * getter give the reason, which is cleared by resetting.
+     */
+    @Test
+    void start_whenInitialCamerasCannotBeEstimated_failsWithReasonUntilReset() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene).setInitialIntrinsic1(null),
+                listener);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.hasFailed());
+        assertEquals(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED,
+                reconstructor.getFailureReason());
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED,
+                reconstructor.getFailureCause());
+
+        reconstructor.reset();
+
+        assertNull(reconstructor.getFailureReason());
+        assertNull(reconstructor.getFailureCause());
+    }
+
+    /**
+     * A listener raising an exception when matches are requested makes the process fail because of the listener, and the
+     * cause is the raised instance.
+     */
+    @Test
+    void start_whenListenerThrowsWhenMatchesRequested_failsWithListenerException() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var exception = new IllegalStateException();
+        doThrow(exception).when(listener).onRequestMatches(any(), anyList(), anyList(), anyList(), anyInt(), anyInt(),
+                anyList());
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene), listener);
+
+        reconstructor.start();
+
+        assertEquals(ReconstructionFailureReason.LISTENER_EXCEPTION, reconstructor.getFailureReason());
+        assertSame(exception, reconstructor.getFailureCause());
+        verify(listener).onFail(eq(reconstructor), eq(ReconstructionFailureReason.LISTENER_EXCEPTION),
+                same(exception));
+    }
+
+    /**
+     * A storage raising a storage exception makes the process fail because of the storage.
+     */
+    @Test
+    void start_whenStorageThrows_failsWithStorageException() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var exception = new ReconstructionStorageException(STORAGE_FAILURE_MESSAGE);
+        final var storage = mock(ReconstructionStorage.class, delegatesTo(new InMemoryReconstructionStorage()));
+        doThrow(exception).when(storage).putSamples(anyList());
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene), listener, storage);
+
+        reconstructor.start();
+
+        assertEquals(ReconstructionFailureReason.STORAGE_EXCEPTION, reconstructor.getFailureReason());
+        verify(listener).onFail(eq(reconstructor), eq(ReconstructionFailureReason.STORAGE_EXCEPTION), notNull());
+    }
+
+    /**
+     * A view with fewer samples than needed is rejected for not having enough of them, without any cause.
+     */
+    @Test
+    void processOneView_whenFewSamples_rejectsWithNotEnoughSamples() {
+        final var listener = mock(SparseReconstructorListener.class);
+        when(listener.hasMoreViewsAvailable(any())).thenReturn(true);
+        supplyIdenticalSamples(listener, FEW_SAMPLES);
+        final var reconstructor = new SparseReconstructor(listener);
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(0), anyList(), anyList());
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(0), anyList(), anyList(),
+                eq(ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), isNull());
+    }
+
+    /**
+     * A view repeating the id of a sample is rejected for having invalid samples.
+     */
+    @Test
+    void processOneView_whenSampleIdDuplicated_rejectsWithInvalidSamplesOrMatches() {
+        final var listener = mock(SparseReconstructorListener.class);
+        when(listener.hasMoreViewsAvailable(any())).thenReturn(true);
+        doAnswer(invocation -> {
+            final var samples = invocation.<List<Sample2D>>getArgument(CURRENT_SAMPLES_ARGUMENT);
+            samples.add(createIdenticalSample(0));
+            samples.add(createIdenticalSample(0));
+            return null;
+        }).when(listener).onRequestSamples(any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
+        final var reconstructor = new SparseReconstructor(listener);
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(0), anyList(), anyList(),
+                eq(ReconstructionFailureReason.INVALID_SAMPLES_OR_MATCHES), isNull());
+    }
+
+    /**
+     * A second view having fewer matches with the first one than needed is rejected for not having enough of them.
+     */
+    @Test
+    void processOneView_whenFewMatches_rejectsWithNotEnoughMatches() {
+        final var listener = mock(SparseReconstructorListener.class);
+        when(listener.hasMoreViewsAvailable(any())).thenReturn(true);
+        supplyIdenticalSamples(listener, MATCHED_SAMPLES);
+        supplyIdenticalMatches(listener, FEW_MATCHES);
+        final var reconstructor = new SparseReconstructor(listener);
+
+        reconstructor.processOneView();
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(1), anyList(), anyList(),
+                eq(ReconstructionFailureReason.NOT_ENOUGH_MATCHES), isNull());
+    }
+
+    /**
+     * A second view whose matches fit no fundamental matrix is rejected for failing to estimate it.
+     */
+    @Test
+    void processOneView_whenMatchesFitNoFundamentalMatrix_rejectsWithEstimationFailed() {
+        final var listener = mock(SparseReconstructorListener.class);
+        when(listener.hasMoreViewsAvailable(any())).thenReturn(true);
+        supplyIdenticalSamples(listener, MATCHED_SAMPLES);
+        supplyIdenticalMatches(listener, MATCHED_SAMPLES);
+        final var reconstructor = new SparseReconstructor(listener);
+
+        reconstructor.processOneView();
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(1), anyList(), anyList(),
+                eq(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED), any());
+        verify(listener, never()).onFail(reconstructor);
+    }
+
+    /**
+     * When the fundamental matrix estimator raises a checked exception, the cause of the rejection wraps it.
+     *
+     * @throws Exception never.
+     */
+    @Test
+    void processOneView_whenEstimatorThrowsCheckedException_rejectsWithWrappedCause() throws Exception {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene)
+                        .setRobustFundamentalMatrixEstimatorMethod(RobustEstimatorMethod.RANSAC)
+                        .setPlanarSceneAllowed(false),
+                listener);
+        reconstructor.processOneView();
+        final var exception = new RobustEstimatorException();
+        final var estimator = mock(RANSACFundamentalMatrixRobustEstimator.class);
+        doThrow(exception).when(estimator).estimate();
+
+        try (final var estimators = mockStatic(FundamentalMatrixRobustEstimator.class)) {
+            estimators.when(() -> FundamentalMatrixRobustEstimator.create(anyList(), anyList(), any(),
+                    any(RobustEstimatorMethod.class))).thenReturn(estimator);
+
+            assertTrue(reconstructor.processOneView());
+        }
+
+        final var cause = ArgumentCaptor.forClass(RuntimeException.class);
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(1), anyList(), anyList(),
+                eq(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED), cause.capture());
+        assertInstanceOf(ReconstructionStepException.class, cause.getValue());
+        assertSame(exception, cause.getValue().getCause());
+    }
+
+    /**
+     * An additional view whose camera cannot be estimated is rejected for that reason.
+     */
+    @Test
+    void processOneView_whenAdditionalCameraFails_rejectsWithAdditionalCameraEstimationFailed() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene)
+                        .setAdditionalCamerasIntrinsics(null), listener);
+        reconstructor.processOneView();
+        reconstructor.processOneView();
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(2), anyList(), anyList(),
+                eq(ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED), isNull());
+    }
+
+    /**
+     * The listener receives the result of every local adjustment, each one having finite errors.
+     *
+     * @throws Exception never.
+     */
+    @Test
+    void start_whenLocalAdjustment_notifiesEveryResult() throws Exception {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var adjuster = spy(new InMemoryBundleAdjuster());
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene)
+                        .setLocalAdjustmentEnabled(true),
+                listener, new InMemoryReconstructionStorage(), adjuster);
+
+        reconstructor.start();
+
+        assertEquals(SEQUENCE_VIEWS, reconstructor.getViewCount());
+        final var calls = mockingDetails(adjuster).getInvocations().stream()
+                .filter(invocation -> "adjust".equals(invocation.getMethod().getName()))
+                .count();
+        assertEquals(SEQUENCE_VIEWS - 1, calls);
+        final var results = ArgumentCaptor.forClass(BundleAdjusterResult.class);
+        verify(listener, times((int) calls)).onReconstructionAdjustmentResult(
+                eq(reconstructor), eq(false), results.capture());
+        for (final var result : results.getAllValues()) {
+            assertTrue(Double.isFinite(result.getInitialError()));
+            assertTrue(Double.isFinite(result.getFinalError()));
+        }
+    }
+
+    /**
+     * The listener also receives the results of the adjustments that change nothing, here because the adjuster returns
+     * the given cameras and points without reducing the error.
+     *
+     * @throws Exception never.
+     */
+    @Test
+    void start_whenAdjustmentsChangeNothing_notifiesTheirResults() throws Exception {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var adjuster = mock(BundleAdjuster.class);
+        when(adjuster.getConfiguration()).thenReturn(BundleAdjusterConfiguration.make());
+        when(adjuster.adjust(any())).thenAnswer(invocation -> createUnchangedResult(invocation.getArgument(0)));
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene)
+                        .setLocalAdjustmentEnabled(true),
+                listener, new InMemoryReconstructionStorage(), adjuster);
+
+        reconstructor.start();
+
+        verify(listener, times(SEQUENCE_VIEWS - 1)).onReconstructionAdjustmentResult(
+                eq(reconstructor), eq(false), any());
+        verify(listener, never()).onReconstructionAdjustmentFailed(any(), anyBoolean());
+        verify(listener, never()).onReconstructionAdjusted(any(), anyBoolean(), anyList(), anyList());
+    }
+
+    /**
+     * The listener receives the exception raised by the adjuster with each failed adjustment.
+     *
+     * @throws Exception never.
+     */
+    @Test
+    void start_whenAdjusterThrows_notifiesFailedAdjustmentWithException() throws Exception {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(SparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var exception = new IllegalStateException();
+        final var adjuster = mock(BundleAdjuster.class);
+        when(adjuster.getConfiguration()).thenReturn(BundleAdjusterConfiguration.make());
+        when(adjuster.adjust(any())).thenThrow(exception);
+        final var reconstructor = new SparseReconstructor(
+                SequenceViews.configure(new SparseReconstructorConfiguration(), scene)
+                        .setLocalAdjustmentEnabled(true),
+                listener, new InMemoryReconstructionStorage(), adjuster);
+
+        reconstructor.start();
+
+        assertTrue(reconstructor.isFinished());
+        verify(listener, times(SEQUENCE_VIEWS - 1)).onReconstructionAdjustmentFailed(
+                eq(reconstructor), eq(false), same(exception));
+        verify(listener, never()).onReconstructionAdjustmentResult(any(), anyBoolean(), any());
     }
 
     /**

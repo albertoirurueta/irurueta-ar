@@ -73,6 +73,10 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
     /**
      * Called when requested samples have been rejected.
      * This method can be used to remove provided samples.
+     * <p>
+     * The reason of the rejection is given by the overload
+     * {@link #onSamplesRejected(BaseSparseReconstructor, int, List, List, ReconstructionFailureReason,
+     * RuntimeException)}, which is called right after this method.
      *
      * @param reconstructor              re-constructor raising this event.
      * @param viewId                     id of view whose samples have been rejected.
@@ -83,6 +87,27 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
     void onSamplesRejected(R reconstructor, int viewId,
                            List<Sample2D> previousViewTrackedSamples,
                            List<Sample2D> currentViewTrackedSamples);
+
+    /**
+     * Called when requested samples have been rejected, giving the reason of the rejection. It is called right after
+     * {@link #onSamplesRejected(BaseSparseReconstructor, int, List, List)}.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor              re-constructor raising this event.
+     * @param viewId                     id of view whose samples have been rejected.
+     * @param previousViewTrackedSamples rejected samples on previous view.
+     *                                   Might be null on first view.
+     * @param currentViewTrackedSamples  rejected samples on current view.
+     * @param reason                     reason why the samples have been rejected.
+     * @param cause                      exception causing the rejection, or null when no exception was involved.
+     */
+    default void onSamplesRejected(final R reconstructor, final int viewId,
+                                   final List<Sample2D> previousViewTrackedSamples,
+                                   final List<Sample2D> currentViewTrackedSamples,
+                                   final ReconstructionFailureReason reason, final RuntimeException cause) {
+        // listeners that do not use the reason need not implement this method
+    }
 
     /**
      * Finds matches for provided samples.
@@ -192,6 +217,24 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
                                                  List<ReconstructedPoint3D> points);
 
     /**
+     * Called when a local or final bundle adjustment gives a result. It is called for every adjustment that gives one,
+     * also if nothing changes or the result cannot be used, before the other methods notifying about the adjustment and
+     * before the current cameras and active points of the re-constructor are refreshed.
+     * <p>
+     * The result must not be modified. Keeping a reference to it keeps its cameras and points in memory.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor   re-constructor raising this event.
+     * @param finalAdjustment true for the adjustment of the whole reconstruction, false for the one of the last views.
+     * @param result          result of the adjustment.
+     */
+    default void onReconstructionAdjustmentResult(final R reconstructor, final boolean finalAdjustment,
+                                                  final BundleAdjusterResult result) {
+        // listeners that do not use adjustments need not implement this method
+    }
+
+    /**
      * Called when a local or final bundle adjustment has changed cameras or points. Changed values can be retrieved
      * from the re-constructor.
      * <p>
@@ -213,12 +256,32 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * they were, and the reconstruction goes on. It is not called when the adjustment is cancelled, nor when it runs
      * but does not reduce the error.
      * <p>
+     * The reason of the failure is given by the overload
+     * {@link #onReconstructionAdjustmentFailed(BaseSparseReconstructor, boolean, RuntimeException)}, which is called
+     * right after this method.
+     * <p>
      * This implementation does nothing.
      *
      * @param reconstructor   re-constructor raising this event.
      * @param finalAdjustment true for the adjustment of the whole reconstruction, false for the one of the last views.
      */
     default void onReconstructionAdjustmentFailed(final R reconstructor, final boolean finalAdjustment) {
+        // listeners that do not use adjustments need not implement this method
+    }
+
+    /**
+     * Called when a local or final bundle adjustment could not be run or gave a result that cannot be used, giving the
+     * exception that caused it. It is called right after
+     * {@link #onReconstructionAdjustmentFailed(BaseSparseReconstructor, boolean)}.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor   re-constructor raising this event.
+     * @param finalAdjustment true for the adjustment of the whole reconstruction, false for the one of the last views.
+     * @param cause           exception causing the failure, or null when no exception was involved.
+     */
+    default void onReconstructionAdjustmentFailed(final R reconstructor, final boolean finalAdjustment,
+                                                  final RuntimeException cause) {
         // listeners that do not use adjustments need not implement this method
     }
 
@@ -245,9 +308,28 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
 
     /**
      * Called when reconstruction fails.
+     * <p>
+     * The reason of the failure is given by the overload
+     * {@link #onFail(BaseSparseReconstructor, ReconstructionFailureReason, RuntimeException)}, which is called
+     * right after this method.
      *
      * @param reconstructor re-constructor raising this event.
      */
     void onFail(R reconstructor);
+
+    /**
+     * Called when reconstruction fails, giving the reason of the failure. It is called right after
+     * {@link #onFail(BaseSparseReconstructor)}.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param reason        reason why reconstruction has failed.
+     * @param cause         exception causing the failure, or null when no exception was involved.
+     */
+    default void onFail(final R reconstructor, final ReconstructionFailureReason reason,
+                        final RuntimeException cause) {
+        // listeners that do not use the reason need not implement this method
+    }
 
 }

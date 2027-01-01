@@ -145,8 +145,8 @@ flowchart TD
 
 The diagram shows a third or later view. The first view only keeps its samples, and the second one estimates the
 <<_two_paths_from_the_fundamental_matrix,initial pair of cameras and their points>>; neither has a camera to resect.
-A rejected view stores nothing, does not use up a view id, and the next one can be processed. A failure in any step ends
-the process with `onFail`.
+A rejected view stores nothing, does not use up a view id, and the next one can be processed. A failure ends the process
+with `onFail`. Both come with <<_failures_and_rejected_views,a reason and, when there is one, a cause>>.
 
 [mermaid]
 ....
@@ -163,7 +163,8 @@ flowchart LR
 The process ends with exactly one call to `onFinish`, `onCancel` or `onFail`. All three are final states:
 `processOneView()` returns `false` and notifies nothing until `reset()` is called, which also empties the storage.
 `cancel()` also cancels an adjustment that is running, and that adjustment changes nothing. A `RuntimeException` thrown
-by the storage, by your listener or by a step of the process makes it fail, and `getFailureCause()` returns it.
+by the storage, by your listener or by a step of the process makes it fail, and `getFailureCause()` returns it. Those
+thrown by `onFinish`, `onCancel` or `onFail` are propagated to the caller instead, without a second notification.
 
 === Reading the reconstruction
 
@@ -280,8 +281,17 @@ Both are disabled by default. `setLocalAdjustmentEnabled(true)` refines the last
 `setFinalAdjustmentEnabled(true)` refines everything before `onFinish`. See
 xref:sfm/bundle-adjustment.adoc#_adjustment_during_a_reconstruction[what each one refines and holds]. When something
 changes, `onReconstructionAdjusted` gives the ids of the views and points that changed. An adjustment that fails, or
-does not reduce the error, changes nothing and the process goes on. When it fails, because the adjuster throws or gives
-a result that cannot be used, `onReconstructionAdjustmentFailed` is called.
+does not reduce the error, changes nothing and the process goes on. A failure of the storage, or of the post-processing
+done after an adjustment that changes something, does end the process.
+
+`onReconstructionAdjustmentResult` receives the `BundleAdjusterResult` of every adjustment that gives one, also when
+nothing changes or the result cannot be used. It is called before the other adjustment methods and before the current
+cameras and active points of the re-constructor are refreshed. Do not modify the result, and note that keeping it keeps
+its cameras and points in memory.
+
+When an adjustment fails, because the adjuster throws or gives a result that cannot be used,
+`onReconstructionAdjustmentFailed(reconstructor, finalAdjustment)` is called, and then its overload with the cause, which
+is `null` when the result cannot be used. A cancelled adjustment is not a failure.
 
 Adjusting lowers the typical drift, but not that of every sequence. The figure shows the error of the camera centres,
 after aligning them with the true ones, in test sequences of 20 views with 0.5 px of noise. Over seeds 0 to 19 the
@@ -328,7 +338,8 @@ These options are set on the configuration of the re-constructor:
 |Maximum iterations of the robust point triangulator.
 |===
 
-With EPnP, additional cameras need intrinsic parameters; without them the view is rejected.
+With EPnP, additional cameras need intrinsic parameters; without them the view is rejected with
+`ADDITIONAL_CAMERA_ESTIMATION_FAILED`.
 
 === Example with adjustment
 
@@ -645,7 +656,7 @@ use the one you give.
   closed. If the process is killed or the machine stops, they stay in the directory.
 * A closed storage cannot be used again: every method but `close()` throws `ReconstructionStorageException`.
 * A file error, such as a missing directory or a full disk, throws `ReconstructionStorageException`, which makes the
-  re-constructor end with `onFail`.
+  re-constructor end with `onFail` and the reason `STORAGE_EXCEPTION`.
 * Interrupting a thread while it reads or writes a file closes that file, so that operation and the following ones that
   need it fail until the storage is cleared.
 * Storages create files with unique names, so several reconstructions can share a directory. A storage instance is not
@@ -826,6 +837,174 @@ public final class CustomPointStorageExample {
 }
 ----
 
+[#_failures_and_rejected_views]
+== Failures and rejected views
+
+A *rejection* discards the samples of a view, or of a pair of views, and the process goes on. A *failure* ends the
+process: nothing else is processed until `reset()` is called.
+
+[mermaid]
+....
+stateDiagram-v2
+    state "Not started" as Idle
+    state "Rejected view" as Rejected
+    [*] --> Idle
+    Idle --> Running: onStart
+    Running --> Running: view accepted
+    Running --> Rejected: onSamplesRejected
+    Rejected --> Running: next view
+    Running --> Failed: onFail
+    Running --> Cancelled: onCancel
+    Running --> Finished: onFinish
+    Failed --> Idle: reset()
+    Cancelled --> Idle: reset()
+    Finished --> Idle: reset()
+....
+
+`isRunning()`, `hasFailed()`, `isCancelled()` and `isFinished()` give the state. `getFailureReason()` and
+`getFailureCause()` are `null` until the process fails, and again after `reset()`.
+
+=== Listener methods
+
+Each base listener has overloads that add the reason and the cause. The re-constructor calls the method without them
+first, and then the overload. Overloads do nothing by default and do not call the other method, so a listener written
+before they existed keeps receiving the same calls.
+
+[cols="2,3",options="header"]
+|===
+|Overload |Listeners
+
+|`onFail(reconstructor, reason, cause)`
+|All.
+
+|`onSamplesRejected(reconstructor, viewId, previousViewTrackedSamples, currentViewTrackedSamples, reason, cause)`
+|Sequence (`SparseReconstructor` and `KnownBaselineSparseReconstructor`).
+
+|`onSamplesRejected(reconstructor, viewId1, viewId2, samples1, samples2, reason, cause)`
+|Paired views.
+
+|`onSamplesRejected(reconstructor, viewId, samples, reason, cause)`
+|Two views.
+
+|`onReconstructionAdjustmentResult(reconstructor, finalAdjustment, result)` and
+`onReconstructionAdjustmentFailed(reconstructor, finalAdjustment, cause)`
+|Sequence. See <<_local_and_final_adjustment>>.
+|===
+
+[source,java]
+----
+@Override
+public void onFail(
+        final SparseReconstructor reconstructor, final ReconstructionFailureReason reason,
+        final RuntimeException cause) {
+    // reason is never null, cause is null when no exception was involved
+}
+----
+
+=== Reasons
+
+In the table, _sequence_ means `SparseReconstructor` and `KnownBaselineSparseReconstructor`, _paired_ means
+`PairedViewsSparseReconstructor`, and _two views_ means `TwoViewsSparseReconstructor` and
+`KnownBaselineTwoViewsSparseReconstructor`.
+
+[cols="3,1,2,4",options="header"]
+|===
+|`ReconstructionFailureReason` |Kind |Given by |When
+
+|`NOT_ENOUGH_SAMPLES`
+|Rejection
+|All
+|A view has too few samples.
+
+|`INVALID_SAMPLES_OR_MATCHES`
+|Rejection
+|All
+|The matches cannot be used or, in the sequence re-constructors, sample ids are missing or duplicated.
+
+|`NOT_ENOUGH_MATCHES`
+|Rejection
+|All
+|Too few matches, or too few usable points to estimate an additional camera.
+
+|`FUNDAMENTAL_MATRIX_ESTIMATION_FAILED`
+|Rejection
+|All
+|No fundamental matrix for the initial views or for a pair.
+
+|`ADDITIONAL_CAMERA_ESTIMATION_FAILED`
+|Rejection
+|Sequence
+|The camera of an additional view cannot be estimated, also when its fundamental matrix or intrinsic parameters are what
+fails.
+
+|`MISSING_INTRINSIC_PARAMETERS`
+|Failure
+|Paired
+|The essential matrix method is used and the intrinsic parameters of a pair are not available.
+
+|`INITIAL_CAMERAS_ESTIMATION_FAILED`
+|Failure
+|All
+|The cameras of the initial views, or of a pair, cannot be estimated.
+
+|`POST_PROCESSING_FAILED`
+|Failure
+|All
+|A step after estimating cameras and points does not succeed, such as transforming a pair to the reference frame.
+
+|`INVALID_SCALE_OR_BASELINE`
+|Failure
+|Known baseline, paired
+|Such a step does not succeed and the scale is not a finite positive number. An invalid scale that makes no step fail is
+not detected.
+
+|`LISTENER_EXCEPTION`
+|Failure
+|All
+|Your listener throws a `RuntimeException`.
+
+|`STORAGE_EXCEPTION`
+|Failure
+|Sequence
+|The storage cannot store or retrieve data.
+
+|`LIMIT_REACHED`
+|Failure
+|None yet
+|Reserved.
+
+|`OTHER`
+|Failure
+|All
+|Any other unexpected exception.
+|===
+
+=== Cause
+
+The cause is `null` when no exception was involved, for instance with `NOT_ENOUGH_SAMPLES`. A `RuntimeException` is
+given as it is. A checked exception, such as a `RobustEstimatorException` of the fundamental matrix, is wrapped in a
+`ReconstructionStepException`, whose `getCause()` returns it. When both the general and the planar estimation of a
+fundamental matrix fail, the cause is that of the general one and the other is one of its suppressed exceptions. If
+only one of them has a cause, that one is given. An additional view rejected because its intrinsic parameters cannot be
+estimated has the cause of that estimation.
+
+=== Paired views and two views
+
+Failures are terminal in every re-constructor, but these differ from the sequence ones:
+
+* Only a failure is terminal. After `onFinish` or `onCancel`, call `reset()` before processing again, because these
+  re-constructors do not block further calls. `cancel()` stops `start()` after `onCancel`, but a further call to process
+  a view processes it and notifies `onCancel` again.
+* A listener callback can call `processOneViewPair()` or `processOneView()`, which return `true` and do nothing while a
+  view is being processed. This does not protect calls made from `onFinish` or `onCancel`, so do not process views there.
+* In the paired-views re-constructor, the `onSamplesRejected` without a reason receives the ids of the last accepted pair
+  (0 and 0 before the first one), and the overload the ids of the rejected pair. A rejected or failed pair does not use up
+  view ids.
+* In the two-views re-constructors, a rejected or failed view uses up a view id. `onSamplesRejected` is also called for too
+  few samples or matches.
+* If the two-views listener has no more views before both are reconstructed, `processOneView()` returns `false` without
+  notifying `onFinish` or `onFail`, and `isRunning()` stays `true`. Calling it again asks the listener again.
+
 == Repeatable reconstructions
 
 The re-constructors create robust estimators that sample at random, so by default two reconstructions of the same data
@@ -961,6 +1140,14 @@ reconstructor.start();
 |`SparseReconstructorListener`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/SparseReconstructorListener.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/SparseReconstructorListener.html[Javadoc]
+
+|`ReconstructionFailureReason`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionFailureReason.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionFailureReason.html[Javadoc]
+
+|`ReconstructionStepException`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionStepException.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionStepException.html[Javadoc]
 
 |`ReconstructionStorage`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionStorage.java[Source]

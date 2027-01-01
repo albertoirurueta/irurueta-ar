@@ -30,6 +30,11 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
         BaseTwoViewsSparseReconstructor<KnownBaselineTwoViewsSparseReconstructorConfiguration,
                 KnownBaselineTwoViewsSparseReconstructor, KnownBaselineTwoViewsSparseReconstructorListener> {
     /**
+     * Scale assumed while it has not been estimated yet, so that a failure happening before is not attributed to it.
+     */
+    private static final double DEFAULT_SCALE = 1.0;
+
+    /**
      * Constructor.
      *
      * @param configuration configuration for this re-constructor.
@@ -56,11 +61,15 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
     /**
      * Called when processing one frame is successfully finished. This can be done to estimate scale on
      * those implementations where scale can be measured or is already known.
+     * <p>
+     * This method does not notify failures: when it returns false, the re-constructor fails with the reason and cause
+     * kept by this method and notifies the listener. Subclasses overriding it must not notify failures either.
      *
      * @return true if post-processing succeeded, false otherwise.
      */
     @Override
     protected boolean postProcessOne() {
+        var scale = DEFAULT_SCALE;
         try {
             // reconstruction succeeded, so we update scale of cameras and
             // reconstructed points
@@ -77,7 +86,7 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
 
             final var estimatedBaseline = center1.distanceTo(center2);
 
-            final var scale = baseline / estimatedBaseline;
+            scale = baseline / estimatedBaseline;
 
             final var scaleTransformation = new MetricTransformation3D(scale);
 
@@ -85,10 +94,8 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
                     scaleTransformation);
 
             return true;
-        } catch (final AlgebraException | CameraException | NotAvailableException | RuntimeException ignored) {
-            failed = true;
-            listener.onFail(this);
-
+        } catch (final AlgebraException | CameraException | NotAvailableException | RuntimeException e) {
+            setFailure(getScaleFailureReason(scale), e);
             return false;
         }
     }

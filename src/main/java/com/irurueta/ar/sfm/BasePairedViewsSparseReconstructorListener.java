@@ -69,6 +69,10 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
     /**
      * Called when requested samples have been rejected.
      * This method can be used to remove provided samples.
+     * <p>
+     * The reason of the rejection is given by the overload
+     * {@link #onSamplesRejected(BasePairedViewsSparseReconstructor, int, int, List, List, ReconstructionFailureReason,
+     * RuntimeException)}, which is called right after this method.
      *
      * @param reconstructor re-constructor raising this event.
      * @param viewId1       id of 1st view whose samples have been rejected in current view pair.
@@ -78,6 +82,26 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
      */
     void onSamplesRejected(R reconstructor, int viewId1, int viewId2,
                            List<Sample2D> samples1, List<Sample2D> samples2);
+
+    /**
+     * Called when requested samples have been rejected, giving the reason of the rejection. It is called right after
+     * {@link #onSamplesRejected(BasePairedViewsSparseReconstructor, int, int, List, List)}.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param viewId1       id of 1st view of the rejected view pair.
+     * @param viewId2       id of 2nd view of the rejected view pair.
+     * @param samples1      rejected samples on 1st view in current view pair.
+     * @param samples2      rejected samples on 2nd view in current view pair.
+     * @param reason        reason why the samples have been rejected.
+     * @param cause         exception causing the rejection, or null when no exception was involved.
+     */
+    default void onSamplesRejected(final R reconstructor, final int viewId1, final int viewId2,
+                                   final List<Sample2D> samples1, final List<Sample2D> samples2,
+                                   final ReconstructionFailureReason reason, final RuntimeException cause) {
+        // listeners that do not use the reason need not implement this method
+    }
 
     /**
      * Finds matches for provided samples.
@@ -171,8 +195,27 @@ public interface BasePairedViewsSparseReconstructorListener<R extends BasePaired
 
     /**
      * Called when reconstruction fails.
+     * <p>
+     * The reason of the failure is given by the overload
+     * {@link #onFail(BasePairedViewsSparseReconstructor, ReconstructionFailureReason, RuntimeException)},
+     * which is called right after this method.
      *
      * @param reconstructor re-constructor raising this event.
      */
     void onFail(R reconstructor);
+
+    /**
+     * Called when reconstruction fails, giving the reason of the failure. It is called right after
+     * {@link #onFail(BasePairedViewsSparseReconstructor)}.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param reason        reason why reconstruction has failed.
+     * @param cause         exception causing the failure, or null when no exception was involved.
+     */
+    default void onFail(final R reconstructor, final ReconstructionFailureReason reason,
+                        final RuntimeException cause) {
+        // listeners that do not use the reason need not implement this method
+    }
 }

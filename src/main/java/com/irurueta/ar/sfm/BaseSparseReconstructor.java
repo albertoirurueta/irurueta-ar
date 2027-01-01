@@ -54,6 +54,10 @@ import java.util.stream.Stream;
  * The process ends with exactly one call to {@code onFinish}, {@code onCancel} or {@code onFail} of the listener. A
  * runtime exception raised by the storage, by a listener or by any step of the process makes it fail. After the process
  * ends, no more views are processed until {@link #reset()} is called.
+ * <p>
+ * Rejected views and failures have a {@link ReconstructionFailureReason} and, when an exception was involved, its cause,
+ * which the listener receives. Those of a failure can also be obtained with {@link #getFailureReason()} and
+ * {@link #getFailureCause()} until the process is reset.
  *
  * @param <C> type of configuration.
  * @param <R> type of re-constructor.
@@ -160,11 +164,6 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * Indicates that the process has finished, has been cancelled or has failed, and that it has been notified.
      */
     private boolean ended;
-
-    /**
-     * Exception that made the process fail, if any.
-     */
-    private RuntimeException failureCause;
 
     /**
      * Constructor using a storage in memory and an adjuster in memory.
@@ -503,16 +502,6 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     }
 
     /**
-     * Gets the exception that made the process fail.
-     *
-     * @return the runtime exception thrown by the listener, by the storage or by a step of the process that made it
-     * fail, or null if the process has not failed or failed without an exception.
-     */
-    public RuntimeException getFailureCause() {
-        return failureCause;
-    }
-
-    /**
      * Process one view of all the available data during the reconstruction.
      * This method can be called multiple times instead of {@link #start()} to build the
      * reconstruction step by step, one view at a time.
@@ -520,9 +509,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * number of views is unknown.
      * <p>
      * Once the process has finished, has been cancelled or has failed, or if it is cancelled before being started, this
-     * method does nothing until {@link #reset()} is called.
+     * method does nothing until {@link #reset()} is called. A call made by the listener while a view is being processed
+     * does nothing either.
      *
-     * @return true if more views can be processed, false when the process has ended.
+     * @return true if more views can be processed, false when the process has ended. A call made by the listener while a
+     * view is being processed returns true.
      */
     public boolean processOneView() {
         if (processing) {
@@ -540,7 +531,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             step = isCancelled() ? Step.END : processStep();
         } catch (final RuntimeException e) {
             // the cause is kept, so that the failure can be diagnosed
-            failureCause = e;
+            setFailure(e, ReconstructionFailureReason.OTHER);
             step = Step.FAIL;
         } finally {
             processing = false;
@@ -584,7 +575,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     /**
      * Starts reconstruction of all available data to reconstruct the whole scene.
      * If reconstruction has already started and is running, calling this method has
-     * no effect.
+     * no effect. It returns at once if the process has finished, has been cancelled or has failed, or if this method
+     * is called by the listener while a view is being processed.
      * This method is useful when all data is available before starting the reconstruction.
      */
     public void start() {
@@ -617,7 +609,6 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         }
         resetState();
         ended = false;
-        failureCause = null;
 
         currentEstimatedFundamentalMatrix = null;
         currentMetricEstimatedCamera = previousMetricEstimatedCamera = null;
@@ -649,6 +640,16 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     protected abstract boolean postProcessOne(boolean isInitialPairOfViews);
 
     /**
+     * Gets the failure of the storage of this re-constructor.
+     *
+     * @return the first failure of the storage, or null if it has not failed.
+     */
+    @Override
+    RuntimeException getStorageFailure() {
+        return reconstruction.getStorage().getFailure();
+    }
+
+    /**
      * Starts the process if needed, and either processes one view or completes the reconstruction when there are no
      * more views.
      *
@@ -661,11 +662,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             running = true;
 
             //noinspection unchecked
-            listener.onStart((R) this);
+            notifyListener(() -> listener.onStart((R) this));
         }
 
         //noinspection unchecked
-        if (!listener.hasMoreViewsAvailable((R) this)) {
+        if (!requestListener(() -> listener.hasMoreViewsAvailable((R) this))) {
             final var adjust = configuration.isFinalAdjustmentEnabled() && getViewCount() >= MIN_NUMBER_OF_VIEWS
                     && !isCancelled();
             return !adjust || adjust(true) ? Step.END : Step.FAIL;
@@ -699,9 +700,14 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         ended = true;
 
         if (failure) {
+            // read before notifying, since the listener can reset this instance
+            final var reason = getFailureReason();
+            final var cause = getFailureCause();
             failed = true;
             //noinspection unchecked
             listener.onFail((R) this);
+            //noinspection unchecked
+            listener.onFail((R) this, reason, cause);
         } else if (isCancelled()) {
             //noinspection unchecked
             listener.onCancel((R) this);
@@ -725,8 +731,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         currentViewTrackedSamples = new ArrayList<>();
         currentViewNewlySpawnedSamples = new ArrayList<>();
         //noinspection unchecked
-        listener.onRequestSamples((R) this, lastViewId(viewId), viewId, previousViewTrackedSamples,
-                currentViewTrackedSamples, currentViewNewlySpawnedSamples);
+        notifyListener(() -> listener.onRequestSamples((R) this, lastViewId(viewId), viewId,
+                previousViewTrackedSamples, currentViewTrackedSamples, currentViewNewlySpawnedSamples));
 
         final var viewSamples = Stream.concat(currentViewTrackedSamples.stream(),
                 currentViewNewlySpawnedSamples.stream()).toList();
@@ -736,10 +742,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         if (viewId == 0) {
             currentEstimatedFundamentalMatrix = null;
             // for first view we simply keep samples (if enough are provided)
-            return validIds ? processFirstView(viewSamples) : reject();
+            return validIds ? processFirstView(viewSamples)
+                    : reject(ReconstructionFailureReason.INVALID_SAMPLES_OR_MATCHES, null);
         }
         if (!validIds) {
-            return reject();
+            return reject(ReconstructionFailureReason.INVALID_SAMPLES_OR_MATCHES, null);
         }
 
         final var samplesById = viewSamples.stream().collect(Collectors.toMap(
@@ -756,7 +763,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      */
     private ViewOutcome processFirstView(final List<Sample2D> viewSamples) {
         if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
-            return reject();
+            return reject(ReconstructionFailureReason.NOT_ENOUGH_SAMPLES, null);
         }
 
         notifySamplesAccepted();
@@ -774,7 +781,7 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      */
     private ViewOutcome processSecondView(final Map<String, Sample2D> viewSamples) {
         if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {
-            return reject();
+            return reject(ReconstructionFailureReason.NOT_ENOUGH_SAMPLES, null);
         }
 
         final var viewId = getViewCount();
@@ -786,24 +793,30 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         final var previousSamples = firstViewSamples.stream().map(Sample2D::shallowCopyWithoutPoint)
                 .collect(Collectors.toCollection(ArrayList::new));
         //noinspection unchecked
-        listener.onRequestMatches((R) this, previousSamples, previousViewTrackedSamples, currentViewTrackedSamples,
-                previousViewId, viewId, requestedMatches);
+        notifyListener(() -> listener.onRequestMatches((R) this, previousSamples, previousViewTrackedSamples,
+                currentViewTrackedSamples, previousViewId, viewId, requestedMatches));
         final var matches = createInitialMatches(requestedMatches, firstViewSamples, viewSamples);
 
         // if enough matches are retrieved, attempt to compute fundamental matrix
-        if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)
-                || !estimateAnyFundamentalMatrix(matches, previousViewId, viewId, true)) {
-            return reject();
+        if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {
+            return reject(ReconstructionFailureReason.NOT_ENOUGH_MATCHES, null);
         }
+        final var fundamentalMatrix = estimateFundamentalMatrix(matches, previousViewId, viewId, true);
+        if (fundamentalMatrix.isFailure()) {
+            return reject(fundamentalMatrix.reason(), fundamentalMatrix.cause());
+        }
+        currentEstimatedFundamentalMatrix = fundamentalMatrix.value();
 
         notifySamplesAccepted();
         //noinspection unchecked
-        listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
+        notifyListener(() -> listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix));
 
-        final var estimation = estimateInitialCamerasAndPoints(matches, previousViewId, viewId);
-        if (estimation == null) {
+        final var initialCameras = estimateInitialCamerasAndPoints(matches, previousViewId, viewId);
+        if (initialCameras.isFailure()) {
+            setFailure(initialCameras.reason(), initialCameras.cause());
             return ViewOutcome.FAILED;
         }
+        final var estimation = initialCameras.value();
 
         final var points = reconstruction.addInitialPoints(
                 estimation, firstViewSamples, List.copyOf(viewSamples.values()), matches);
@@ -822,10 +835,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         activeMetricReconstructedPoints = activePoints;
 
         //noinspection unchecked
-        listener.onMetricCameraEstimated((R) this, previousViewId, viewId, previousMetricEstimatedCamera,
-                currentMetricEstimatedCamera);
+        notifyListener(() -> listener.onMetricCameraEstimated((R) this, previousViewId, viewId,
+                previousMetricEstimatedCamera, currentMetricEstimatedCamera));
         //noinspection unchecked
-        listener.onMetricReconstructedPointsEstimated((R) this, matches, activeMetricReconstructedPoints);
+        notifyListener(() -> listener.onMetricReconstructedPointsEstimated((R) this, matches,
+                activeMetricReconstructedPoints));
 
         return completeView(true);
     }
@@ -842,9 +856,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         final var previousViewId = lastViewId(viewId);
 
         final var matches = new ArrayList<MatchedSamples>();
+        final var previousSamples = createStoredViewSamples(previousViewId);
         //noinspection unchecked
-        listener.onRequestMatches((R) this, createStoredViewSamples(previousViewId), previousViewTrackedSamples,
-                currentViewTrackedSamples, previousViewId, viewId, matches);
+        notifyListener(() -> listener.onRequestMatches((R) this, previousSamples, previousViewTrackedSamples,
+                currentViewTrackedSamples, previousViewId, viewId, matches));
 
         final var validMatches = new ArrayList<ValidMatch>();
         for (final var match : matches) {
@@ -854,10 +869,11 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
             }
         }
 
-        final var estimation = estimateAdditionalCamera(validMatches, viewId);
-        if (estimation == null) {
-            return reject();
+        final var additionalCamera = estimateAdditionalCamera(validMatches, viewId);
+        if (additionalCamera.isFailure()) {
+            return reject(additionalCamera.reason(), additionalCamera.cause());
         }
+        final var estimation = additionalCamera.value();
 
         notifySamplesAccepted();
 
@@ -872,15 +888,16 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
 
         // notify camera estimation
         //noinspection unchecked
-        listener.onMetricCameraEstimated((R) this, previousViewId, viewId, previousMetricEstimatedCamera,
-                currentMetricEstimatedCamera);
+        notifyListener(() -> listener.onMetricCameraEstimated((R) this, previousViewId, viewId,
+                previousMetricEstimatedCamera, currentMetricEstimatedCamera));
 
         // reconstruct all matches and refine existing reconstructed points
         final var usedMatches = applyMatches(validMatches, viewId, viewSamples);
 
         // notify reconstruction update
         //noinspection unchecked
-        listener.onMetricReconstructedPointsEstimated((R) this, usedMatches, activeMetricReconstructedPoints);
+        notifyListener(() -> listener.onMetricReconstructedPointsEstimated((R) this, usedMatches,
+                activeMetricReconstructedPoints));
 
         return completeView(false);
     }
@@ -890,10 +907,10 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      *
      * @param validMatches matches that can be applied.
      * @param viewId       id of the view.
-     * @return the estimation, or null if the camera cannot be estimated.
+     * @return outcome holding the estimation, or why the camera cannot be estimated.
      * @throws ReconstructionStorageException if the storage fails.
      */
-    private AdditionalCameraEstimation.Result estimateAdditionalCamera(
+    private StepOutcome<AdditionalCameraEstimation.Result> estimateAdditionalCamera(
             final List<ValidMatch> validMatches, final int viewId) {
         final var points3D = new ArrayList<Point3D>();
         final var points2D = new ArrayList<Point2D>();
@@ -914,13 +931,14 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         }
 
         if (!hasEnoughSamplesOrMatchesForCameraEstimation(points3D.size())) {
-            return null;
+            return StepOutcome.failure(ReconstructionFailureReason.NOT_ENOUGH_MATCHES, null);
         }
 
         // the fundamental matrix of a view only becomes the current one when the view is accepted
         final var previousFundamentalMatrix = currentEstimatedFundamentalMatrix;
         var fundamentalMatrixEstimated = false;
         PinholeCameraIntrinsicParameters intrinsicParameters = null;
+        RuntimeException intrinsicsCause = null;
         if (configuration.getUseEPnPForAdditionalCamerasEstimation()) {
             // EPnP requires knowledge of camera intrinsics
             final var pairs = configuration.getUseDAQForAdditionalCamerasIntrinsics()
@@ -928,17 +946,22 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                     ? createPairMatches(validMatches, viewId) : List.<MatchedSamples>of();
             if (FundamentalMatrixEstimation.hasEnoughMatches(configuration, pairs)) {
                 // compute fundamental matrix to estimate intrinsics
-                if (!estimateAnyFundamentalMatrix(pairs, lastViewId(viewId), viewId, false)) {
-                    return null;
+                final var fundamentalMatrix = estimateFundamentalMatrix(pairs, lastViewId(viewId), viewId, false);
+                if (fundamentalMatrix.isFailure()) {
+                    return StepOutcome.failure(ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED,
+                            fundamentalMatrix.cause());
                 }
+                currentEstimatedFundamentalMatrix = fundamentalMatrix.value();
                 fundamentalMatrixEstimated = true;
 
                 // use fundamental matrix to estimate intrinsics using DIAC or DAQ
-                intrinsicParameters = configuration.getUseDIACForAdditionalCamerasIntrinsics()
+                final var intrinsics = configuration.getUseDIACForAdditionalCamerasIntrinsics()
                         ? AdditionalCameraEstimation.estimateIntrinsicsDIAC(configuration,
                         currentEstimatedFundamentalMatrix)
                         : AdditionalCameraEstimation.estimateIntrinsicsDAQ(configuration,
                         currentEstimatedFundamentalMatrix);
+                intrinsicParameters = intrinsics.value();
+                intrinsicsCause = intrinsics.cause();
             } else {
                 // use configuration provided intrinsics
                 intrinsicParameters = configuration.getAdditionalCamerasIntrinsics();
@@ -950,11 +973,14 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
                 ? scores.stream().mapToDouble(Double::doubleValue).toArray() : null;
         final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D, sampleCovariances,
                 qualityScores, intrinsicParameters);
-        if (result == null) {
+        if (result.isFailure()) {
             currentEstimatedFundamentalMatrix = previousFundamentalMatrix;
-        } else if (fundamentalMatrixEstimated) {
+            // a camera that cannot be estimated for lack of intrinsic parameters has their cause
+            return intrinsicsCause != null ? StepOutcome.failure(result.reason(), intrinsicsCause) : result;
+        }
+        if (fundamentalMatrixEstimated) {
             //noinspection unchecked
-            listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix);
+            notifyListener(() -> listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix));
         }
         return result;
     }
@@ -1051,21 +1077,23 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @return outcome of the view.
      */
     private ViewOutcome completeView(final boolean isInitialPairOfViews) {
-        if (!postProcessOne(isInitialPairOfViews)) {
+        if (!runPostProcessing(() -> postProcessOne(isInitialPairOfViews))) {
             return ViewOutcome.FAILED;
         }
 
         final var viewId = getViewCount();
         //noinspection unchecked
-        listener.onEuclideanCameraEstimated((R) this, lastViewId(viewId), viewId, currentScale,
-                previousEuclideanEstimatedCamera, currentEuclideanEstimatedCamera);
+        notifyListener(() -> listener.onEuclideanCameraEstimated((R) this, lastViewId(viewId), viewId, currentScale,
+                previousEuclideanEstimatedCamera, currentEuclideanEstimatedCamera));
         //noinspection unchecked
-        listener.onEuclideanReconstructedPointsEstimated((R) this, currentScale, activeEuclideanReconstructedPoints);
+        notifyListener(() -> listener.onEuclideanReconstructedPointsEstimated((R) this, currentScale,
+                activeEuclideanReconstructedPoints));
         return ViewOutcome.ACCEPTED;
     }
 
     /**
-     * Runs an adjustment and, if anything changes, refreshes the current cameras and active points and notifies it.
+     * Runs an adjustment and notifies its result and its failure. Then, if anything changes, refreshes the current
+     * cameras and active points and notifies it.
      *
      * @param finalAdjustment true to adjust the whole reconstruction, false to adjust the last views.
      * @return false if post-processing the adjusted reconstruction fails, true otherwise.
@@ -1074,9 +1102,17 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     private boolean adjust(final boolean finalAdjustment) {
         final var changes = finalAdjustment
                 ? adjustment.adjustAll() : adjustment.adjustLocal(configuration.getLocalAdjustmentViews());
+        final var result = changes.result();
+        if (result != null) {
+            //noinspection unchecked
+            notifyListener(() -> listener.onReconstructionAdjustmentResult((R) this, finalAdjustment, result));
+        }
         if (changes.failed()) {
             //noinspection unchecked
-            listener.onReconstructionAdjustmentFailed((R) this, finalAdjustment);
+            notifyListener(() -> listener.onReconstructionAdjustmentFailed((R) this, finalAdjustment));
+            //noinspection unchecked
+            notifyListener(() -> listener.onReconstructionAdjustmentFailed((R) this, finalAdjustment,
+                    changes.cause()));
         }
         if (changes.isEmpty()) {
             return true;
@@ -1087,12 +1123,13 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
         currentMetricEstimatedCamera = reconstruction.getStorage().getCamera(viewCount - 1);
         activeMetricReconstructedPoints = readPoints(
                 activeMetricReconstructedPoints.stream().map(ReconstructedPoint3D::getId).toList());
-        if (!postProcessOne(false)) {
+        if (!runPostProcessing(() -> postProcessOne(false))) {
             return false;
         }
 
         //noinspection unchecked
-        listener.onReconstructionAdjusted((R) this, finalAdjustment, changes.viewIds(), changes.pointIds());
+        notifyListener(() -> listener.onReconstructionAdjusted((R) this, finalAdjustment, changes.viewIds(),
+                changes.pointIds()));
         return true;
     }
 
@@ -1101,8 +1138,8 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      */
     private void notifySamplesAccepted() {
         //noinspection unchecked
-        listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples,
-                currentViewTrackedSamples);
+        notifyListener(() -> listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples,
+                currentViewTrackedSamples));
 
         previousViewTrackedSamples = currentViewTrackedSamples;
     }
@@ -1110,11 +1147,20 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
     /**
      * Notifies that samples of current view have been rejected.
      *
+     * @param reason why the view is rejected.
+     * @param cause  exception that made the view be rejected, or null if no exception was involved.
      * @return outcome of a rejected view.
      */
-    private ViewOutcome reject() {
+    private ViewOutcome reject(final ReconstructionFailureReason reason, final RuntimeException cause) {
+        // read before notifying, since the listener can reset this instance
+        final var viewId = getViewCount();
+        final var previousSamples = previousViewTrackedSamples;
+        final var currentSamples = currentViewTrackedSamples;
         //noinspection unchecked
-        listener.onSamplesRejected((R) this, getViewCount(), previousViewTrackedSamples, currentViewTrackedSamples);
+        notifyListener(() -> listener.onSamplesRejected((R) this, viewId, previousSamples, currentSamples));
+        //noinspection unchecked
+        notifyListener(() -> listener.onSamplesRejected((R) this, viewId, previousSamples, currentSamples, reason,
+                cause));
         return ViewOutcome.REJECTED;
     }
 
@@ -1224,72 +1270,15 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @param viewId2              id of second view being related by estimated fundamental matrix.
      * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
      *                             pair of views, false otherwise.
-     * @return true if estimation succeeded, false otherwise.
+     * @return outcome of the estimation.
      */
-    private boolean estimateAnyFundamentalMatrix(
+    private StepOutcome<EstimatedFundamentalMatrix> estimateFundamentalMatrix(
             final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
             final boolean isInitialPairOfViews) {
-        return (configuration.isGeneralSceneAllowed()
-                && estimateFundamentalMatrix(newMatches, viewId1, viewId2, isInitialPairOfViews))
-                || (configuration.isPlanarSceneAllowed()
-                && estimatePlanarFundamentalMatrix(newMatches, viewId1, viewId2, isInitialPairOfViews));
-    }
-
-    /**
-     * Estimates fundamental matrix for provided newMatches, when 3D points lay in a general
-     * non-degenerate 3D configuration.
-     *
-     * @param newMatches              pairs of newMatches to find fundamental matrix.
-     * @param viewId1              id of first view being related by estimated fundamental matrix.
-     * @param viewId2              id of second view being related by estimated fundamental matrix.
-     * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
-     *                             pair of views, false otherwise.
-     * @return true if estimation succeeded, false otherwise.
-     */
-    private boolean estimateFundamentalMatrix(
-            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
-            final boolean isInitialPairOfViews) {
-        final var input = collectMatches(newMatches, viewId1, viewId2, isInitialPairOfViews);
-        if (input == null) {
-            return false;
-        }
-
-        final var estimated = FundamentalMatrixEstimation.estimateGeneral(configuration, input, viewId1, viewId2);
-        if (estimated == null) {
-            return false;
-        }
-
-        currentEstimatedFundamentalMatrix = estimated;
-        return true;
-    }
-
-    /**
-     * Estimates fundamental matrix for provided newMatches, when 3D points lay in a planar 3D scene.
-     *
-     * @param newMatches              pairs of newMatches to find fundamental matrix.
-     * @param viewId1              id of first view being related by estimated fundamental matrix.
-     * @param viewId2              id of second view being related by estimated fundamental matrix.
-     * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
-     *                             pair of views, false otherwise.
-     * @return true if estimation succeeded, false otherwise.
-     */
-    private boolean estimatePlanarFundamentalMatrix(
-            final List<MatchedSamples> newMatches, final int viewId1, final int viewId2,
-            final boolean isInitialPairOfViews) {
-        final var input = collectMatches(newMatches, viewId1, viewId2, isInitialPairOfViews);
-        if (input == null) {
-            return false;
-        }
-
-        final var estimated = FundamentalMatrixEstimation.estimatePlanar(configuration, input, viewId1, viewId2,
+        return FundamentalMatrixEstimation.estimate(configuration,
+                collectMatches(newMatches, viewId1, viewId2, isInitialPairOfViews), viewId1, viewId2,
                 () -> new PinholeCameraIntrinsicParameters[]{
                         configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic1()});
-        if (estimated == null) {
-            return false;
-        }
-
-        currentEstimatedFundamentalMatrix = estimated;
-        return true;
     }
 
     /**
@@ -1334,9 +1323,9 @@ public abstract class BaseSparseReconstructor<C extends BaseSparseReconstructorC
      * @param matches        matches of the initial pair of views, whose reconstructed points are set.
      * @param previousViewId id of the first view.
      * @param currentViewId  id of the second view.
-     * @return cameras and points, or null if they cannot be estimated.
+     * @return outcome holding the cameras and points, or the cause why they cannot be estimated.
      */
-    private InitialCamerasEstimation.Result estimateInitialCamerasAndPoints(
+    private StepOutcome<InitialCamerasEstimation.Result> estimateInitialCamerasAndPoints(
             final List<MatchedSamples> matches, final int previousViewId, final int currentViewId) {
         final var settings = new InitialCamerasEstimation.Settings(configuration.getInitialCamerasAspectRatio(),
                 configuration.getPrincipalPointX(), configuration.getPrincipalPointY(),

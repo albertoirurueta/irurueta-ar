@@ -17,6 +17,8 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.ar.epipolar.estimators.EightPointsFundamentalMatrixEstimator;
 import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorMethod;
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixRobustEstimator;
+import com.irurueta.ar.epipolar.estimators.RANSACFundamentalMatrixRobustEstimator;
 import com.irurueta.ar.epipolar.estimators.SevenPointsFundamentalMatrixEstimator;
 import com.irurueta.geometry.InhomogeneousPoint3D;
 import com.irurueta.geometry.PinholeCamera;
@@ -24,15 +26,27 @@ import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import com.irurueta.geometry.Point2D;
 import com.irurueta.geometry.Point3D;
 import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformation2DRobustEstimator;
 import com.irurueta.geometry.estimators.ProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorException;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * Tests {@link FundamentalMatrixEstimation}.
@@ -382,7 +396,7 @@ class FundamentalMatrixEstimationTest {
             configuration.setFundamentalMatrixComputeAndKeepResiduals(true);
 
             final var estimated = FundamentalMatrixEstimation.estimateGeneral(configuration, input, VIEW_ID_1,
-                    VIEW_ID_2);
+                    VIEW_ID_2).value();
 
             assertNotNull(estimated, method.name());
             assertNotNull(estimated.getFundamentalMatrix());
@@ -397,11 +411,11 @@ class FundamentalMatrixEstimationTest {
      * Estimation of a general scene fails when data is missing.
      */
     @Test
-    void estimateGeneral_whenDataIsMissing_returnsNull() {
+    void estimateGeneral_whenDataIsMissing_returnsFailure() {
         final var configuration = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
 
         // data is missing, so estimation fails
-        assertNull(FundamentalMatrixEstimation.estimateGeneral(configuration,
+        assertFailed(FundamentalMatrixEstimation.estimateGeneral(configuration,
                 FundamentalMatrixEstimation.collectPairs(new ArrayList<>(), 0.0, 0.0), VIEW_ID_1, VIEW_ID_2));
     }
 
@@ -409,7 +423,7 @@ class FundamentalMatrixEstimationTest {
      * Every robust method either fails or provides a complete estimation of a planar scene.
      */
     @Test
-    void estimatePlanar_whenAnyIntrinsicsAreKnown_returnsConsistentResultOrNull() throws Exception {
+    void estimatePlanar_whenAnyIntrinsicsAreKnown_returnsConsistentResultOrNoValue() throws Exception {
         final var scene = new Scene(new Random(4L), true);
         final var input = FundamentalMatrixEstimation.collect(scene.matches, VIEW_ID_1, VIEW_ID_2, 0.0, 0.0);
 
@@ -426,7 +440,7 @@ class FundamentalMatrixEstimationTest {
                     new PinholeCameraIntrinsicParameters[]{intrinsics, null},
                     new PinholeCameraIntrinsicParameters[]{null, null})) {
                 final var estimated = FundamentalMatrixEstimation.estimatePlanar(configuration, input, VIEW_ID_1,
-                        VIEW_ID_2, () -> known);
+                        VIEW_ID_2, () -> known).value();
 
                 if (estimated != null) {
                     assertNotNull(estimated.getFundamentalMatrix());
@@ -451,21 +465,363 @@ class FundamentalMatrixEstimationTest {
         // with known intrinsic parameters in a planar scene, fundamental matrix can be estimated
         final var configuration = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
         configuration.setRobustPlanarHomographyEstimatorMethod(RobustEstimatorMethod.RANSAC);
-        assertNotNull(FundamentalMatrixEstimation.estimatePlanar(configuration, input, VIEW_ID_1, VIEW_ID_2,
-                () -> new PinholeCameraIntrinsicParameters[]{scene.intrinsic, scene.intrinsic}));
+        final var outcome = FundamentalMatrixEstimation.estimatePlanar(configuration, input, VIEW_ID_1, VIEW_ID_2,
+                () -> new PinholeCameraIntrinsicParameters[]{scene.intrinsic, scene.intrinsic});
+        assertFalse(outcome.isFailure());
+        assertNotNull(outcome.value());
     }
 
     /**
      * Estimation of a planar scene fails when data is missing.
      */
     @Test
-    void estimatePlanar_whenDataIsMissing_returnsNull() {
+    void estimatePlanar_whenDataIsMissing_returnsFailure() {
         final var configuration = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
 
         // data is missing, so estimation fails
-        assertNull(FundamentalMatrixEstimation.estimatePlanar(configuration,
+        assertFailed(FundamentalMatrixEstimation.estimatePlanar(configuration,
                 FundamentalMatrixEstimation.collectPairs(new ArrayList<>(), 0.0, 0.0), VIEW_ID_1, VIEW_ID_2,
                 () -> new PinholeCameraIntrinsicParameters[2]));
+    }
+
+    /**
+     * A checked exception of the general estimation is given wrapped as the cause of the failure.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimateGeneral_whenEstimatorFails_returnsWrappedCause() throws Exception {
+        final var exception = new RobustEstimatorException();
+
+        try (final var ignored = mockFailingGeneralEstimator(exception)) {
+            final var outcome = FundamentalMatrixEstimation.estimateGeneral(ransacConfiguration(), emptyInput(),
+                    VIEW_ID_1, VIEW_ID_2);
+
+            assertFailed(outcome);
+            assertWrapped(exception, outcome.cause());
+        }
+    }
+
+    /**
+     * A runtime exception of the general estimation is the cause of the failure.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimateGeneral_whenRuntimeException_returnsItAsCause() throws Exception {
+        final var exception = new IllegalStateException();
+
+        try (final var ignored = mockFailingGeneralEstimator(exception)) {
+            final var outcome = FundamentalMatrixEstimation.estimateGeneral(ransacConfiguration(), emptyInput(),
+                    VIEW_ID_1, VIEW_ID_2);
+
+            assertSame(exception, outcome.cause());
+        }
+    }
+
+    /**
+     * A checked exception of the planar estimation is given wrapped as the cause of the failure.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimatePlanar_whenEstimatorFails_returnsWrappedCause() throws Exception {
+        final var exception = new RobustEstimatorException();
+
+        try (final var ignored = mockFailingPlanarEstimator(exception)) {
+            final var outcome = FundamentalMatrixEstimation.estimatePlanar(ransacConfiguration(), planarInput(),
+                    VIEW_ID_1, VIEW_ID_2, () -> new PinholeCameraIntrinsicParameters[2]);
+
+            assertFailed(outcome);
+            assertWrapped(exception, outcome.cause());
+        }
+    }
+
+    /**
+     * A runtime exception of the planar estimation is the cause of the failure.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimatePlanar_whenRuntimeException_returnsItAsCause() throws Exception {
+        final var exception = new IllegalStateException();
+
+        try (final var ignored = mockFailingPlanarEstimator(exception)) {
+            final var outcome = FundamentalMatrixEstimation.estimatePlanar(ransacConfiguration(), planarInput(),
+                    VIEW_ID_1, VIEW_ID_2, () -> new PinholeCameraIntrinsicParameters[2]);
+
+            assertSame(exception, outcome.cause());
+        }
+    }
+
+    /**
+     * An exception of the supplier of intrinsic parameters is propagated.
+     */
+    @Test
+    void estimatePlanar_whenSupplierFails_propagatesException() {
+        final var exception = new IllegalStateException();
+        final var configuration = ransacConfiguration();
+        final var input = emptyInput();
+
+        assertSame(exception, assertThrows(IllegalStateException.class,
+                () -> FundamentalMatrixEstimation.estimatePlanar(configuration, input, VIEW_ID_1, VIEW_ID_2, () -> {
+                    throw exception;
+                })));
+    }
+
+    /**
+     * Without input, the samples or matches are invalid.
+     */
+    @Test
+    void estimate_whenInputIsNull_returnsInvalidSamplesOrMatches() {
+        final var intrinsics = mockIntrinsics();
+
+        final var outcome = FundamentalMatrixEstimation.estimate(ransacConfiguration(), null, VIEW_ID_1, VIEW_ID_2,
+                intrinsics);
+
+        assertEquals(ReconstructionFailureReason.INVALID_SAMPLES_OR_MATCHES, outcome.reason());
+        assertNull(outcome.cause());
+        verify(intrinsics, never()).get();
+    }
+
+    /**
+     * The planar estimation is not tried when only general scenes are allowed.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimate_whenOnlyGeneralSceneAllowed_doesNotEstimatePlanar() throws Exception {
+        final var exception = new IllegalStateException();
+        final var intrinsics = mockIntrinsics();
+        final var configuration = ransacConfiguration();
+        configuration.setPlanarSceneAllowed(false);
+
+        try (final var ignored = mockFailingGeneralEstimator(exception)) {
+            final var outcome = FundamentalMatrixEstimation.estimate(configuration, emptyInput(), VIEW_ID_1,
+                    VIEW_ID_2, intrinsics);
+
+            assertFailed(outcome);
+            assertSame(exception, outcome.cause());
+            verify(intrinsics, never()).get();
+        }
+    }
+
+    /**
+     * The general estimation is not tried when only planar scenes are allowed.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimate_whenOnlyPlanarSceneAllowed_doesNotEstimateGeneral() throws Exception {
+        final var exception = new IllegalStateException();
+        final var configuration = ransacConfiguration();
+        configuration.setGeneralSceneAllowed(false);
+
+        try (final var general = mockStatic(FundamentalMatrixRobustEstimator.class);
+             final var ignored = mockFailingPlanarEstimator(exception)) {
+            final var outcome = FundamentalMatrixEstimation.estimate(configuration, planarInput(), VIEW_ID_1,
+                    VIEW_ID_2, () -> new PinholeCameraIntrinsicParameters[2]);
+
+            assertFailed(outcome);
+            assertSame(exception, outcome.cause());
+            general.verifyNoInteractions();
+        }
+    }
+
+    /**
+     * When no scene is allowed, the estimation fails without a cause.
+     */
+    @Test
+    void estimate_whenNoSceneAllowed_failsWithoutCause() {
+        final var configuration = ransacConfiguration();
+        configuration.setGeneralSceneAllowed(false);
+        configuration.setPlanarSceneAllowed(false);
+
+        final var outcome = FundamentalMatrixEstimation.estimate(configuration, emptyInput(), VIEW_ID_1, VIEW_ID_2,
+                mockIntrinsics());
+
+        assertFailed(outcome);
+        assertNull(outcome.cause());
+    }
+
+    /**
+     * When both estimations fail, the cause is the one of the general scene, which suppresses the other one.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimate_whenBothFail_returnsFirstCauseWithSuppressedOne() throws Exception {
+        final var general = new IllegalStateException();
+        final var planar = new IllegalArgumentException();
+
+        try (final var ignored = mockFailingGeneralEstimator(general);
+             final var ignored2 = mockFailingPlanarEstimator(planar)) {
+            final var outcome = FundamentalMatrixEstimation.estimate(ransacConfiguration(), planarInput(), VIEW_ID_1,
+                    VIEW_ID_2, () -> new PinholeCameraIntrinsicParameters[2]);
+
+            assertFailed(outcome);
+            assertSame(general, outcome.cause());
+            assertArrayEquals(new Throwable[]{planar}, outcome.cause().getSuppressed());
+        }
+    }
+
+    /**
+     * An exception raised by both estimations does not suppress itself.
+     *
+     * @throws Exception never thrown.
+     */
+    @Test
+    void estimate_whenBothFailWithSameException_doesNotSuppressIt() throws Exception {
+        final var exception = new IllegalStateException();
+
+        try (final var ignored = mockFailingGeneralEstimator(exception);
+             final var ignored2 = mockFailingPlanarEstimator(exception)) {
+            final var outcome = FundamentalMatrixEstimation.estimate(ransacConfiguration(), planarInput(), VIEW_ID_1,
+                    VIEW_ID_2, () -> new PinholeCameraIntrinsicParameters[2]);
+
+            assertSame(exception, outcome.cause());
+            assertEquals(0, exception.getSuppressed().length);
+        }
+    }
+
+    /**
+     * A general scene is estimated without trying the planar estimation.
+     *
+     * @throws Exception if the scene cannot be created.
+     */
+    @Test
+    void estimate_whenGeneralScene_returnsFundamentalMatrix() throws Exception {
+        final var scene = new Scene(new Random(3L), false);
+        final var input = FundamentalMatrixEstimation.collect(scene.matches, VIEW_ID_1, VIEW_ID_2, 0.0, 0.0);
+        final var intrinsics = mockIntrinsics();
+
+        final var outcome = FundamentalMatrixEstimation.estimate(ransacConfiguration(), input, VIEW_ID_1, VIEW_ID_2,
+                intrinsics);
+
+        assertFalse(outcome.isFailure());
+        assertNotNull(outcome.value().getFundamentalMatrix());
+        verify(intrinsics, never()).get();
+    }
+
+    /**
+     * The planar estimation is used when the general one fails.
+     *
+     * @throws Exception if the scene cannot be created.
+     */
+    @Test
+    void estimate_whenGeneralEstimationFails_returnsPlanarOne() throws Exception {
+        final var scene = new Scene(new Random(4L), true);
+        final var input = FundamentalMatrixEstimation.collect(scene.matches, VIEW_ID_1, VIEW_ID_2, 0.0, 0.0);
+
+        try (final var ignored = mockFailingGeneralEstimator(new IllegalStateException())) {
+            final var outcome = FundamentalMatrixEstimation.estimate(ransacConfiguration(), input, VIEW_ID_1,
+                    VIEW_ID_2, () -> new PinholeCameraIntrinsicParameters[]{scene.intrinsic, scene.intrinsic});
+
+            assertFalse(outcome.isFailure());
+            assertNotNull(outcome.value().getFundamentalMatrix());
+        }
+    }
+
+    /**
+     * Creates a configuration allowing both types of scenes, which estimates them with RANSAC.
+     *
+     * @return the configuration.
+     */
+    private static KnownBaselineTwoViewsSparseReconstructorConfiguration ransacConfiguration() {
+        final var configuration = new KnownBaselineTwoViewsSparseReconstructorConfiguration();
+        configuration.setGeneralSceneAllowed(true);
+        configuration.setPlanarSceneAllowed(true);
+        configuration.setRobustFundamentalMatrixEstimatorMethod(RobustEstimatorMethod.RANSAC);
+        configuration.setRobustPlanarHomographyEstimatorMethod(RobustEstimatorMethod.RANSAC);
+        return configuration;
+    }
+
+    /**
+     * Creates an input without matches.
+     *
+     * @return the input.
+     */
+    private static FundamentalMatrixEstimation.Input emptyInput() {
+        return FundamentalMatrixEstimation.collectPairs(new ArrayList<>(), 0.0, 0.0);
+    }
+
+    /**
+     * Creates an input of a planar scene, which is needed to reach the homography estimator.
+     *
+     * @return the input.
+     * @throws Exception if the scene cannot be created.
+     */
+    private static FundamentalMatrixEstimation.Input planarInput() throws Exception {
+        final var scene = new Scene(new Random(4L), true);
+        return FundamentalMatrixEstimation.collect(scene.matches, VIEW_ID_1, VIEW_ID_2, 0.0, 0.0);
+    }
+
+    /**
+     * Creates a supplier of unknown intrinsic parameters whose invocations can be verified.
+     *
+     * @return the supplier.
+     */
+    @SuppressWarnings("unchecked")
+    private static Supplier<PinholeCameraIntrinsicParameters[]> mockIntrinsics() {
+        return (Supplier<PinholeCameraIntrinsicParameters[]>) mock(Supplier.class);
+    }
+
+    /**
+     * Replaces the general estimator by one that fails.
+     *
+     * @param exception exception thrown by the estimator.
+     * @return the static mock, which must be closed.
+     * @throws Exception never thrown.
+     */
+    private static MockedStatic<FundamentalMatrixRobustEstimator> mockFailingGeneralEstimator(
+            final Exception exception) throws Exception {
+        final var estimator = mock(RANSACFundamentalMatrixRobustEstimator.class);
+        doThrow(exception).when(estimator).estimate();
+
+        final var mocked = mockStatic(FundamentalMatrixRobustEstimator.class);
+        mocked.when(() -> FundamentalMatrixRobustEstimator.create(anyList(), anyList(), any(),
+                any(RobustEstimatorMethod.class))).thenReturn(estimator);
+        return mocked;
+    }
+
+    /**
+     * Replaces the planar homography estimator by one that fails.
+     *
+     * @param exception exception thrown by the estimator.
+     * @return the static mock, which must be closed.
+     * @throws Exception never thrown.
+     */
+    private static MockedStatic<PointCorrespondenceProjectiveTransformation2DRobustEstimator>
+            mockFailingPlanarEstimator(final Exception exception) throws Exception {
+        final var estimator = mock(RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator.class);
+        doThrow(exception).when(estimator).estimate();
+
+        final var mocked = mockStatic(PointCorrespondenceProjectiveTransformation2DRobustEstimator.class);
+        mocked.when(() -> PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(
+                any(RobustEstimatorMethod.class))).thenReturn(estimator);
+        return mocked;
+    }
+
+    /**
+     * Asserts that the estimation of a fundamental matrix has failed.
+     *
+     * @param outcome outcome of the estimation.
+     */
+    private static void assertFailed(final StepOutcome<EstimatedFundamentalMatrix> outcome) {
+        assertTrue(outcome.isFailure());
+        assertNull(outcome.value());
+        assertEquals(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED, outcome.reason());
+    }
+
+    /**
+     * Asserts that a checked exception has been wrapped.
+     *
+     * @param exception checked exception.
+     * @param cause     cause of a failure.
+     */
+    private static void assertWrapped(final Exception exception, final RuntimeException cause) {
+        assertInstanceOf(ReconstructionStepException.class, cause);
+        assertSame(exception, cause.getCause());
     }
 
     /**

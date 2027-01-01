@@ -16,14 +16,22 @@
 
 package com.irurueta.ar.sfm;
 
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.exceptions.base.MockitoException;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -49,6 +57,11 @@ class BasePairedViewsSparseReconstructorTest {
     private static final int SECOND_SAMPLES_ARGUMENT = 4;
 
     /**
+     * Position of the matches when they are requested.
+     */
+    private static final int MATCHES_ARGUMENT = 5;
+
+    /**
      * Number of samples enough to estimate a fundamental matrix.
      */
     private static final int ENOUGH_SAMPLES = 10;
@@ -57,6 +70,21 @@ class BasePairedViewsSparseReconstructorTest {
      * Scale assigned before resetting a reconstructor.
      */
     private static final double NEW_SCALE = 2.5;
+
+    /**
+     * Id of a view whose samples are rejected.
+     */
+    private static final int REJECTED_VIEW_ID = 0;
+
+    /**
+     * Id of the other view of a rejected pair of views.
+     */
+    private static final int OTHER_REJECTED_VIEW_ID = 1;
+
+    /**
+     * Maximum time given to a process that must end, so that a regression does not loop forever.
+     */
+    private static final Duration TIMEOUT = Duration.ofMinutes(1);
 
     /**
      * Configuration of the reconstructors under test.
@@ -308,6 +336,186 @@ class BasePairedViewsSparseReconstructorTest {
     }
 
     /**
+     * A failed upgrade to the Euclidean stratum with a scale that is not a positive number is reported as an invalid
+     * scale.
+     *
+     * @throws AlgebraException never.
+     */
+    @Test
+    void upgradeToEuclidean_whenTransformationFailsWithZeroScale_keepsInvalidScaleReason() throws AlgebraException {
+        final var reconstructor = createReconstructorFailingToUpgrade();
+
+        assertFalse(reconstructor.upgradeToEuclidean(0.0));
+
+        assertEquals(ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, reconstructor.getFailureReason());
+        assertInstanceOf(ReconstructionStepException.class, reconstructor.getFailureCause());
+        assertInstanceOf(AlgebraException.class, reconstructor.getFailureCause().getCause());
+    }
+
+    /**
+     * A failed upgrade to the Euclidean stratum with a valid scale is a post-processing failure.
+     *
+     * @throws AlgebraException never.
+     */
+    @Test
+    void upgradeToEuclidean_whenTransformationFailsWithValidScale_keepsPostProcessingReason()
+            throws AlgebraException {
+        final var reconstructor = createReconstructorFailingToUpgrade();
+
+        assertFalse(reconstructor.upgradeToEuclidean(NEW_SCALE));
+
+        assertEquals(ReconstructionFailureReason.POST_PROCESSING_FAILED, reconstructor.getFailureReason());
+    }
+
+    /**
+     * Listeners that do not use the reason of a rejection need not implement its notification, which does nothing by
+     * default.
+     */
+    @Test
+    void onSamplesRejected_whenReasonOverloadNotImplemented_doesNothing() {
+        final var defaultListener = mock(BasePairedViewsSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BasePairedViewsSparseReconstructor.class);
+
+        assertDoesNotThrow(() -> defaultListener.onSamplesRejected(reconstructor, REJECTED_VIEW_ID,
+                OTHER_REJECTED_VIEW_ID, List.of(), List.of(), ReconstructionFailureReason.NOT_ENOUGH_MATCHES, null));
+
+        verifyNoInteractions(reconstructor);
+        verify(defaultListener, never()).onSamplesRejected(reconstructor, REJECTED_VIEW_ID, OTHER_REJECTED_VIEW_ID,
+                List.of(), List.of());
+    }
+
+    /**
+     * Listeners that do not use the reason of a failure need not implement its notification, which does nothing by
+     * default.
+     */
+    @Test
+    void onFail_whenReasonOverloadNotImplemented_doesNothing() {
+        final var defaultListener = mock(BasePairedViewsSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BasePairedViewsSparseReconstructor.class);
+
+        assertDoesNotThrow(() -> defaultListener.onFail(reconstructor, ReconstructionFailureReason.OTHER,
+                new IllegalStateException()));
+
+        verifyNoInteractions(reconstructor);
+        verify(defaultListener, never()).onFail(reconstructor);
+    }
+
+    /**
+     * A listener raising an exception when intrinsic parameters are requested for a planar scene makes the process fail
+     * because of the listener.
+     */
+    @Test
+    void processOneViewPair_whenIntrinsicsRequestThrowsOnPlanarScene_failsWithListenerException() {
+        configuration.setGeneralSceneAllowed(false).setPlanarSceneAllowed(true).setIntrinsicParametersKnown(true);
+        final var reconstructor = createReconstructor();
+        when(listener.hasMoreViewsAvailable(reconstructor)).thenReturn(true);
+        provideSamples();
+        provideMatches();
+        final var exception = new IllegalStateException();
+        doThrow(exception).when(listener).onIntrinsicParametersRequested(any(), anyInt());
+
+        assertFalse(reconstructor.processOneViewPair());
+
+        assertTrue(reconstructor.hasFailed());
+        assertEquals(ReconstructionFailureReason.LISTENER_EXCEPTION, reconstructor.getFailureReason());
+        assertSame(exception, reconstructor.getFailureCause());
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.LISTENER_EXCEPTION, exception);
+    }
+
+    /**
+     * An exception that comes neither from the listener nor from the storage makes the process fail for another reason.
+     */
+    @Test
+    void processOneViewPair_whenMatchIsNull_failsWithOtherReason() {
+        final var reconstructor = createReconstructor();
+        when(listener.hasMoreViewsAvailable(reconstructor)).thenReturn(true);
+        provideSamples();
+        doAnswer(invocation -> {
+            final var matches = invocation.<List<MatchedSamples>>getArgument(MATCHES_ARGUMENT);
+            IntStream.range(0, ENOUGH_SAMPLES).forEach(i -> matches.add(null));
+            return null;
+        }).when(listener).onRequestMatches(any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
+
+        assertFalse(reconstructor.processOneViewPair());
+
+        assertEquals(ReconstructionFailureReason.OTHER, reconstructor.getFailureReason());
+        assertInstanceOf(NullPointerException.class, reconstructor.getFailureCause());
+        assertFalse(reconstructor.isRunning());
+    }
+
+    /**
+     * A process that has failed does nothing when started again.
+     */
+    @Test
+    void start_whenFailed_doesNothing() {
+        final var reconstructor = createReconstructor();
+        doThrow(new IllegalStateException()).when(listener).hasMoreViewsAvailable(reconstructor);
+        assertTimeoutPreemptively(TIMEOUT, reconstructor::start);
+
+        assertTimeoutPreemptively(TIMEOUT, reconstructor::start);
+
+        assertFalse(reconstructor.processOneViewPair());
+        verify(listener).onStart(reconstructor);
+        verify(listener).hasMoreViewsAvailable(reconstructor);
+        verify(listener).onFail(reconstructor);
+    }
+
+    /**
+     * Cancelling while a view pair is processed notifies the cancellation and no failure.
+     */
+    @Test
+    void start_whenCancelledWhileProcessingPair_notifiesCancelWithoutFailure() {
+        final var reconstructor = createReconstructor();
+        when(listener.hasMoreViewsAvailable(reconstructor)).thenReturn(true);
+        doAnswer(invocation -> {
+            reconstructor.cancel();
+            return null;
+        }).when(listener).onRequestSamplesForCurrentViewPair(any(), anyInt(), anyInt(), anyList(), anyList());
+
+        assertTimeoutPreemptively(TIMEOUT, reconstructor::start);
+
+        assertFalse(reconstructor.hasFailed());
+        verify(listener).onCancel(reconstructor);
+        verify(listener, never()).onFail(reconstructor);
+        verify(listener, never()).onFinish(reconstructor);
+    }
+
+    /**
+     * A call to process a view pair made by the listener while one is being processed does nothing.
+     */
+    @Test
+    void processOneViewPair_whenCalledByListener_doesNothing() {
+        final var reconstructor = createReconstructor();
+        when(listener.hasMoreViewsAvailable(reconstructor)).thenReturn(true);
+        doAnswer(invocation -> {
+            assertTrue(reconstructor.processOneViewPair());
+            return null;
+        }).when(listener).onRequestSamplesForCurrentViewPair(any(), anyInt(), anyInt(), anyList(), anyList());
+
+        assertTrue(reconstructor.processOneViewPair());
+
+        assertFalse(reconstructor.hasFailed());
+        verify(listener).onRequestSamplesForCurrentViewPair(any(), anyInt(), anyInt(), anyList(), anyList());
+    }
+
+    /**
+     * A listener implementing only the methods that every listener must implement is still notified of rejections and
+     * failures.
+     */
+    @Test
+    void start_whenListenerImplementsOnlyRequiredMethods_notifiesRejectionAndFailure() {
+        final var legacyListener = new LegacyListener();
+        final var reconstructor = createReconstructor(configuration, legacyListener);
+
+        assertTimeoutPreemptively(TIMEOUT, reconstructor::start);
+
+        assertEquals(1, legacyListener.rejections);
+        assertEquals(1, legacyListener.failures);
+        assertTrue(reconstructor.hasFailed());
+    }
+
+    /**
      * Creates a reconstructor running the real methods of the abstract class.
      *
      * @return a new reconstructor.
@@ -332,6 +540,24 @@ class BasePairedViewsSparseReconstructorTest {
     }
 
     /**
+     * Creates a reconstructor whose upgrade to the Euclidean stratum fails.
+     *
+     * @return a new reconstructor.
+     * @throws AlgebraException never.
+     */
+    private BasePairedViewsSparseReconstructor createReconstructorFailingToUpgrade() throws AlgebraException {
+        final var reconstructor = createReconstructor();
+        final var transformation = mock(MetricTransformation3D.class);
+        when(transformation.transformAndReturnNew(any(PinholeCamera.class))).thenThrow(new AlgebraException());
+        reconstructor.referenceEuclideanTransformation = transformation;
+        reconstructor.previousMetricEstimatedCamera = new EstimatedCamera();
+        reconstructor.previousMetricEstimatedCamera.setCamera(new PinholeCamera());
+        reconstructor.currentMetricEstimatedCamera = new EstimatedCamera();
+        reconstructor.currentMetricEstimatedCamera.setCamera(new PinholeCamera());
+        return reconstructor;
+    }
+
+    /**
      * Makes the listener provide enough samples for both views of every pair.
      */
     private void provideSamples() {
@@ -340,6 +566,26 @@ class BasePairedViewsSparseReconstructorTest {
             addSamples(invocation.getArgument(SECOND_SAMPLES_ARGUMENT));
             return null;
         }).when(listener).onRequestSamplesForCurrentViewPair(any(), anyInt(), anyInt(), anyList(), anyList());
+    }
+
+    /**
+     * Makes the listener match enough samples of both views of every pair.
+     */
+    private void provideMatches() {
+        doAnswer(invocation -> {
+            final var matches = invocation.<List<MatchedSamples>>getArgument(MATCHES_ARGUMENT);
+            for (var i = 0; i < ENOUGH_SAMPLES; i++) {
+                final var match = new MatchedSamples();
+                final var sample1 = new Sample2D();
+                sample1.setPoint(new InhomogeneousPoint2D(i, i));
+                final var sample2 = new Sample2D();
+                sample2.setPoint(new InhomogeneousPoint2D(i, i));
+                match.setSamples(new Sample2D[]{sample1, sample2});
+                match.setViewIds(new int[]{0, 1});
+                matches.add(match);
+            }
+            return null;
+        }).when(listener).onRequestMatches(any(), anyInt(), anyInt(), anyList(), anyList(), anyList());
     }
 
     /**
@@ -365,5 +611,143 @@ class BasePairedViewsSparseReconstructorTest {
             cause = cause.getCause();
         }
         return cause != null;
+    }
+
+    /**
+     * Listener implementing only the methods that every listener must implement, which is a real class since its
+     * compilation is what is checked. It gives no samples and fails the second time views are asked for.
+     */
+    private static final class LegacyListener implements BasePairedViewsSparseReconstructorListener {
+
+        /**
+         * Number of times views have been asked for.
+         */
+        private int requests;
+
+        /**
+         * Number of rejected view pairs.
+         */
+        private int rejections;
+
+        /**
+         * Number of failures.
+         */
+        private int failures;
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasMoreViewsAvailable(final BasePairedViewsSparseReconstructor reconstructor) {
+            if (requests++ > 0) {
+                throw new IllegalStateException();
+            }
+            return true;
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onRequestSamplesForCurrentViewPair(final BasePairedViewsSparseReconstructor reconstructor,
+                final int viewId1, final int viewId2, final List samples1, final List samples2) {
+            // no samples are given, so that the view pair is rejected
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onSamplesAccepted(final BasePairedViewsSparseReconstructor reconstructor, final int viewId1,
+                final int viewId2, final List samples1, final List samples2) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onSamplesRejected(final BasePairedViewsSparseReconstructor reconstructor, final int viewId1,
+                final int viewId2, final List samples1, final List samples2) {
+            rejections++;
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onRequestMatches(final BasePairedViewsSparseReconstructor reconstructor, final int viewId1,
+                final int viewId2, final List samples1, final List samples2, final List matches) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onFundamentalMatrixEstimated(final BasePairedViewsSparseReconstructor reconstructor,
+                final int viewId1, final int viewId2, final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onEuclideanCameraPairEstimated(final BasePairedViewsSparseReconstructor reconstructor,
+                final int viewId1, final int viewId2, final double scale, final EstimatedCamera camera1,
+                final EstimatedCamera camera2) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onEuclideanReconstructedPointsEstimated(final BasePairedViewsSparseReconstructor reconstructor,
+                final int viewId1, final int viewId2, final double scale, final List points) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public PinholeCameraIntrinsicParameters onIntrinsicParametersRequested(
+                final BasePairedViewsSparseReconstructor reconstructor, final int viewId) {
+            return null;
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onStart(final BasePairedViewsSparseReconstructor reconstructor) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onFinish(final BasePairedViewsSparseReconstructor reconstructor) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onCancel(final BasePairedViewsSparseReconstructor reconstructor) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onFail(final BasePairedViewsSparseReconstructor reconstructor) {
+            failures++;
+        }
     }
 }
