@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="410" viewBox="0 0 660 410" font-family="sans-serif" font-size="13" role="img">
+<title>Bundle of rays and reprojection errors</title>
+<rect width="660" height="410" fill="#ffffff"/>
+<text x="330.0" y="20.0" text-anchor="middle" fill="#000000">Cameras and points are refined together to shorten every residual</text>
+<line x1="155.3" y1="137.6" x2="325.5" y2="260.6" stroke="#000000" stroke-width="3"/>
+<line x1="135.0" y1="345.0" x2="205.0" y2="80.0" stroke="#1f6fb2" stroke-width="1.3"/>
+<line x1="184.3" y1="158.5" x2="173.7" y2="150.9" stroke="#c0392b" stroke-width="3.5"/>
+<circle cx="184.3" cy="158.5" r="4.5" fill="#ffffff" stroke="#1f6fb2" stroke-width="1.8"/>
+<circle cx="173.7" cy="150.9" r="4.5" fill="#c0392b"/>
+<line x1="135.0" y1="345.0" x2="330.0" y2="60.0" stroke="#2e8b57" stroke-width="1.3"/>
+<line x1="236.7" y1="196.4" x2="247.2" y2="204.0" stroke="#c0392b" stroke-width="3.5"/>
+<circle cx="236.7" cy="196.4" r="4.5" fill="#ffffff" stroke="#2e8b57" stroke-width="1.8"/>
+<circle cx="247.2" cy="204.0" r="4.5" fill="#c0392b"/>
+<line x1="135.0" y1="345.0" x2="455.0" y2="85.0" stroke="#d68910" stroke-width="1.3"/>
+<line x1="279.7" y1="227.5" x2="290.2" y2="235.1" stroke="#c0392b" stroke-width="3.5"/>
+<circle cx="279.7" cy="227.5" r="4.5" fill="#ffffff" stroke="#d68910" stroke-width="1.8"/>
+<circle cx="290.2" cy="235.1" r="4.5" fill="#c0392b"/>
+<circle cx="135.0" cy="345.0" r="6" fill="#000000"/>
+<text x="135.0" y="367.0" text-anchor="middle" fill="#000000">camera center C&#8321;</text>
+<line x1="334.5" y1="260.6" x2="504.7" y2="137.6" stroke="#000000" stroke-width="3"/>
+<line x1="525.0" y1="345.0" x2="205.0" y2="80.0" stroke="#1f6fb2" stroke-width="1.3"/>
+<line x1="381.8" y1="226.4" x2="371.2" y2="234.0" stroke="#c0392b" stroke-width="3.5"/>
+<circle cx="381.8" cy="226.4" r="4.5" fill="#ffffff" stroke="#1f6fb2" stroke-width="1.8"/>
+<circle cx="371.2" cy="234.0" r="4.5" fill="#c0392b"/>
+<line x1="525.0" y1="345.0" x2="330.0" y2="60.0" stroke="#2e8b57" stroke-width="1.3"/>
+<line x1="423.3" y1="196.4" x2="412.8" y2="204.0" stroke="#c0392b" stroke-width="3.5"/>
+<circle cx="423.3" cy="196.4" r="4.5" fill="#ffffff" stroke="#2e8b57" stroke-width="1.8"/>
+<circle cx="412.8" cy="204.0" r="4.5" fill="#c0392b"/>
+<line x1="525.0" y1="345.0" x2="455.0" y2="85.0" stroke="#d68910" stroke-width="1.3"/>
+<line x1="475.0" y1="159.1" x2="485.5" y2="151.5" stroke="#c0392b" stroke-width="3.5"/>
+<circle cx="475.0" cy="159.1" r="4.5" fill="#ffffff" stroke="#d68910" stroke-width="1.8"/>
+<circle cx="485.5" cy="151.5" r="4.5" fill="#c0392b"/>
+<circle cx="525.0" cy="345.0" r="6" fill="#000000"/>
+<text x="525.0" y="367.0" text-anchor="middle" fill="#000000">camera center C&#8322;</text>
+<circle cx="205.0" cy="80.0" r="6" fill="#1f6fb2"/>
+<text x="205.0" y="67.0" text-anchor="middle" fill="#1f6fb2">X&#8321;</text>
+<circle cx="330.0" cy="60.0" r="6" fill="#2e8b57"/>
+<text x="330.0" y="47.0" text-anchor="middle" fill="#2e8b57">X&#8322;</text>
+<circle cx="455.0" cy="85.0" r="6" fill="#d68910"/>
+<text x="455.0" y="72.0" text-anchor="middle" fill="#d68910">X&#8323;</text>
+<text x="75.0" y="150.0" text-anchor="middle" fill="#000000">image 1</text>
+<text x="585.0" y="150.0" text-anchor="middle" fill="#000000">image 2</text>
+<circle cx="95.0" cy="388.0" r="4.5" fill="#c0392b"/>
+<text x="106.0" y="392.0" text-anchor="start" fill="#000000">observed sample</text>
+<circle cx="255.0" cy="388.0" r="4.5" fill="#ffffff" stroke="#000000" stroke-width="1.8"/>
+<text x="266.0" y="392.0" text-anchor="start" fill="#000000">projection of the point</text>
+<line x1="443.0" y1="388.0" x2="465.0" y2="388.0" stroke="#c0392b" stroke-width="3.5"/>
+<text x="472.0" y="392.0" text-anchor="start" fill="#000000">residual r</text>
+</svg>

@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LruCache.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">LruCache.java</span></div><h1>LruCache.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * A map that never holds more than a maximum number of entries. When an entry has to be added to a full cache, the one
+ * that was used the longest time ago is removed first, so the maximum is not exceeded even for an instant.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ *
+ * @param &lt;K&gt; type of the keys.
+ * @param &lt;V&gt; type of the values.
+ */
+final class LruCache&lt;K, V&gt; {
+
+    /**
+     * Initial capacity of the map.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Load factor of the map.
+     */
+    private static final float LOAD_FACTOR = 0.75f;
+
+    /**
+     * Entries, from the one used the longest time ago to the one used last.
+     */
+<span class="fc" id="L45">    private final Map&lt;K, V&gt; entries = new LinkedHashMap&lt;&gt;(INITIAL_CAPACITY, LOAD_FACTOR, true);</span>
+
+    /**
+     * Maximum number of entries.
+     */
+    private final int maxSize;
+
+    /**
+     * Highest number of entries that have been held at once.
+     */
+    private int highestSize;
+
+    /**
+     * Creates an empty cache.
+     *
+     * @param maxSize maximum number of entries, which must be 1 or greater.
+     * @throws IllegalArgumentException if the maximum is less than 1.
+     */
+<span class="fc" id="L63">    LruCache(final int maxSize) {</span>
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        if (maxSize &lt; 1) {</span>
+<span class="fc" id="L65">            throw new IllegalArgumentException(&quot;maxSize must be 1 or greater&quot;);</span>
+        }
+<span class="fc" id="L67">        this.maxSize = maxSize;</span>
+<span class="fc" id="L68">    }</span>
+
+    /**
+     * Gets the value of a key, which becomes the one used last.
+     *
+     * @param key key of the value.
+     * @return the value, or null if the cache does not hold it.
+     */
+    V get(final K key) {
+<span class="fc" id="L77">        return entries.get(key);</span>
+    }
+
+    /**
+     * Adds or replaces the value of a key, removing before the entry used the longest time ago if there is no room.
+     *
+     * @param key   key of the value.
+     * @param value value, which must not be null.
+     */
+    void put(final K key, final V value) {
+<span class="fc bfc" id="L87" title="All 4 branches covered.">        if (entries.size() == maxSize &amp;&amp; !entries.containsKey(key)) {</span>
+<span class="fc" id="L88">            final var eldest = entries.keySet().iterator();</span>
+<span class="fc" id="L89">            eldest.next();</span>
+<span class="fc" id="L90">            eldest.remove();</span>
+        }
+<span class="fc" id="L92">        entries.put(key, value);</span>
+<span class="fc" id="L93">        highestSize = Math.max(highestSize, entries.size());</span>
+<span class="fc" id="L94">    }</span>
+
+    /**
+     * Removes the value of a key, if the cache holds it.
+     *
+     * @param key key of the value.
+     */
+    void remove(final K key) {
+<span class="fc" id="L102">        entries.remove(key);</span>
+<span class="fc" id="L103">    }</span>
+
+    /**
+     * Removes all entries. The highest number of entries held is not forgotten.
+     */
+    void clear() {
+<span class="fc" id="L109">        entries.clear();</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Gets the maximum number of entries.
+     *
+     * @return maximum number of entries.
+     */
+    int getMaxSize() {
+<span class="fc" id="L118">        return maxSize;</span>
+    }
+
+    /**
+     * Gets the highest number of entries that have been held at once.
+     *
+     * @return highest number of entries held.
+     */
+    int getHighestSize() {
+<span class="fc" id="L127">        return highestSize;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

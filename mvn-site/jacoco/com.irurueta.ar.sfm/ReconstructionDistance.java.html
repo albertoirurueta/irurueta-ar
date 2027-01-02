@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReconstructionDistance.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ReconstructionDistance.java</span></div><h1>ReconstructionDistance.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+/**
+ * Distance between two reconstructed points, or length of the path through several of them, together with its
+ * variance.
+ * &lt;p&gt;
+ * The distance and its standard deviation are expressed in the units of the points, and the variance in their square.
+ * &lt;p&gt;
+ * Instances of this class are immutable, and are created by {@link ReconstructionDistanceEstimator}.
+ */
+public final class ReconstructionDistance {
+
+    /**
+     * Distance between two points, or length of a path.
+     */
+    private final double distance;
+
+    /**
+     * Variance of the distance.
+     */
+    private final double variance;
+
+    /**
+     * Mode used to compute the variance.
+     */
+    private final ReconstructionDistanceCorrelationMode correlationMode;
+
+    /**
+     * Constructor.
+     *
+     * @param distance        distance between two points, or length of a path.
+     * @param variance        variance of the distance, zero or greater.
+     * @param correlationMode mode used to compute the variance, either
+     *                        {@link ReconstructionDistanceCorrelationMode#INDEPENDENT} or
+     *                        {@link ReconstructionDistanceCorrelationMode#CORRELATED}.
+     */
+    ReconstructionDistance(
+            final double distance, final double variance,
+<span class="fc" id="L54">            final ReconstructionDistanceCorrelationMode correlationMode) {</span>
+<span class="fc" id="L55">        this.distance = distance;</span>
+<span class="fc" id="L56">        this.variance = variance;</span>
+<span class="fc" id="L57">        this.correlationMode = correlationMode;</span>
+<span class="fc" id="L58">    }</span>
+
+    /**
+     * Gets the distance between two points, or the length of the path.
+     *
+     * @return distance between two points, or length of the path.
+     */
+    public double getDistance() {
+<span class="fc" id="L66">        return distance;</span>
+    }
+
+    /**
+     * Gets the variance of the distance.
+     *
+     * @return variance of the distance, which is zero or positive.
+     */
+    public double getVariance() {
+<span class="fc" id="L75">        return variance;</span>
+    }
+
+    /**
+     * Gets the standard deviation of the distance.
+     *
+     * @return square root of the variance of the distance.
+     */
+    public double getStandardDeviation() {
+<span class="fc" id="L84">        return Math.sqrt(variance);</span>
+    }
+
+    /**
+     * Gets the mode used to compute the variance.
+     *
+     * @return {@link ReconstructionDistanceCorrelationMode#INDEPENDENT} or
+     * {@link ReconstructionDistanceCorrelationMode#CORRELATED}, never
+     * {@link ReconstructionDistanceCorrelationMode#AUTOMATIC}.
+     */
+    public ReconstructionDistanceCorrelationMode getCorrelationMode() {
+<span class="fc" id="L95">        return correlationMode;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReconstructionStepException.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ReconstructionStepException.java</span></div><h1>ReconstructionStepException.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2027 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+/**
+ * Unchecked exception wrapping a checked exception raised by a step of a reconstruction, so that it can be given as the
+ * cause of a failure or of a rejection.
+ */
+public class ReconstructionStepException extends RuntimeException {
+
+    /**
+     * Constructor.
+     *
+     * @param cause exception raised by a step of the reconstruction.
+     */
+    public ReconstructionStepException(final Throwable cause) {
+<span class="fc" id="L30">        super(cause);</span>
+<span class="fc" id="L31">    }</span>
+
+    /**
+     * Converts an exception into an unchecked one.
+     *
+     * @param exception exception to be converted. Can be null.
+     * @return the given instance if it is a {@link RuntimeException}, a new {@link ReconstructionStepException}
+     * wrapping it if it is a checked one, or null if it is null.
+     */
+    static RuntimeException unchecked(final Exception exception) {
+<span class="fc bfc" id="L41" title="All 2 branches covered.">        if (exception == null) {</span>
+<span class="fc" id="L42">            return null;</span>
+        }
+<span class="fc bfc" id="L44" title="All 2 branches covered.">        return exception instanceof RuntimeException runtimeException</span>
+<span class="fc" id="L45">                ? runtimeException : new ReconstructionStepException(exception);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

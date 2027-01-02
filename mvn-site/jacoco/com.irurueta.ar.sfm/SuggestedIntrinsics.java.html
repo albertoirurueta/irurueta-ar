@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SuggestedIntrinsics.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">SuggestedIntrinsics.java</span></div><h1>SuggestedIntrinsics.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.estimators.PinholeCameraEstimator;
+
+import java.util.function.ObjDoubleConsumer;
+
+/**
+ * Values of the intrinsic parameters suggested for additional cameras, with the definitions of the refiner of
+ * pinhole cameras of {@code irurueta-geometry}: {@code WEIGHT * (value - suggested)^2} is added to the sum of squared
+ * reprojection errors for the skewness, both focal lengths, the aspect ratio (vertical over horizontal focal length)
+ * and both coordinates of the principal point.
+ *
+ * @param skewness             suggested skewness, or null if it is not suggested.
+ * @param horizontalFocalLength suggested horizontal focal length, or null if it is not suggested.
+ * @param verticalFocalLength  suggested vertical focal length, or null if it is not suggested.
+ * @param aspectRatio          suggested aspect ratio, or null if it is not suggested.
+ * @param principalPointX      suggested horizontal principal point, or null if the principal point is not suggested.
+ * @param principalPointY      suggested vertical principal point, or null if the principal point is not suggested.
+ */
+<span class="fc" id="L37">record SuggestedIntrinsics(</span>
+        Double skewness, Double horizontalFocalLength, Double verticalFocalLength, Double aspectRatio,
+        Double principalPointX, Double principalPointY) {
+
+    /**
+     * Weight of the squared residual of each suggested value. It is the largest weight that the robust estimators of
+     * cameras reach by increasing it in steps.
+     */
+    static final double WEIGHT = PinholeCameraEstimator.DEFAULT_MAX_SUGGESTION_WEIGHT;
+
+    /**
+     * Position of the horizontal focal length within a gradient.
+     */
+    private static final int FX = 0;
+
+    /**
+     * Position of the vertical focal length within a gradient.
+     */
+    private static final int FY = 1;
+
+    /**
+     * Position of the horizontal principal point within a gradient.
+     */
+    private static final int PX = 2;
+
+    /**
+     * Position of the vertical principal point within a gradient.
+     */
+    private static final int PY = 3;
+
+    /**
+     * Position of the skewness within a gradient.
+     */
+    private static final int SKEW = 4;
+
+    /**
+     * Gets the values that the configuration suggests for additional cameras. As the refiner does, a suggested
+     * principal point without a value is taken to be at the origin.
+     *
+     * @param configuration configuration of the re-constructor.
+     * @return the suggested values.
+     */
+    static SuggestedIntrinsics of(final BaseSparseReconstructorConfiguration&lt;?&gt; configuration) {
+<span class="fc" id="L80">        InhomogeneousPoint2D principalPoint = null;</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        if (configuration.isAdditionalCamerasSuggestPrincipalPointEnabled()) {</span>
+<span class="fc" id="L82">            principalPoint = configuration.getAdditionalCamerasSuggestedPrincipalPointValue();</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">            if (principalPoint == null) {</span>
+<span class="fc" id="L84">                principalPoint = new InhomogeneousPoint2D();</span>
+            }
+        }
+
+<span class="fc" id="L88">        return new SuggestedIntrinsics(</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">                configuration.isAdditionalCamerasSuggestSkewnessValueEnabled()</span>
+<span class="fc" id="L90">                        ? configuration.getAdditionalCamerasSuggestedSkewnessValue() : null,</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">                configuration.isAdditionalCamerasSuggestHorizontalFocalLengthEnabled()</span>
+<span class="fc" id="L92">                        ? configuration.getAdditionalCamerasSuggestedHorizontalFocalLengthValue() : null,</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">                configuration.isAdditionalCamerasSuggestVerticalFocalLengthEnabled()</span>
+<span class="fc" id="L94">                        ? configuration.getAdditionalCamerasSuggestedVerticalFocalLengthValue() : null,</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">                configuration.isAdditionalCamerasSuggestAspectRatioEnabled()</span>
+<span class="fc" id="L96">                        ? configuration.getAdditionalCamerasSuggestedAspectRatioValue() : null,</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">                principalPoint != null ? principalPoint.getInhomX() : null,</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">                principalPoint != null ? principalPoint.getInhomY() : null);</span>
+    }
+
+    /**
+     * Indicates whether no value is suggested.
+     *
+     * @return true if no value is suggested, false otherwise.
+     */
+    boolean isEmpty() {
+<span class="pc bpc" id="L107" title="1 of 12 branches missed.">        return skewness == null &amp;&amp; horizontalFocalLength == null &amp;&amp; verticalFocalLength == null &amp;&amp; aspectRatio == null</span>
+                &amp;&amp; principalPointX == null &amp;&amp; principalPointY == null;
+    }
+
+    /**
+     * Computes the residual of each suggested value, which is the value of the camera minus the suggested one, and its
+     * derivatives respect to the intrinsic parameters. Neither of them includes the weight.
+     *
+     * @param intrinsics intrinsic parameters of the camera.
+     * @param consumer   receives, for each suggested value, a new array with the derivatives of the residual respect to
+     *                   the horizontal focal length, vertical focal length, horizontal principal point, vertical
+     *                   principal point and skewness, and the residual.
+     */
+    void forEachResidual(
+            final PinholeCameraIntrinsicParameters intrinsics, final ObjDoubleConsumer&lt;double[]&gt; consumer) {
+<span class="fc" id="L122">        final var fx = intrinsics.getHorizontalFocalLength();</span>
+<span class="fc" id="L123">        final var fy = intrinsics.getVerticalFocalLength();</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">        if (skewness != null) {</span>
+<span class="fc" id="L125">            consumer.accept(gradient(SKEW), intrinsics.getSkewness() - skewness);</span>
+        }
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        if (horizontalFocalLength != null) {</span>
+<span class="fc" id="L128">            consumer.accept(gradient(FX), fx - horizontalFocalLength);</span>
+        }
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        if (verticalFocalLength != null) {</span>
+<span class="fc" id="L131">            consumer.accept(gradient(FY), fy - verticalFocalLength);</span>
+        }
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        if (aspectRatio != null) {</span>
+<span class="fc" id="L134">            final var gradient = new double[AdjustedView.NUM_INTRINSICS];</span>
+<span class="fc" id="L135">            gradient[FX] = -fy / (fx * fx);</span>
+<span class="fc" id="L136">            gradient[FY] = 1.0 / fx;</span>
+<span class="fc" id="L137">            consumer.accept(gradient, fy / fx - aspectRatio);</span>
+        }
+<span class="fc bfc" id="L139" title="All 2 branches covered.">        if (principalPointX != null) {</span>
+<span class="fc" id="L140">            consumer.accept(gradient(PX), intrinsics.getHorizontalPrincipalPoint() - principalPointX);</span>
+        }
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        if (principalPointY != null) {</span>
+<span class="fc" id="L143">            consumer.accept(gradient(PY), intrinsics.getVerticalPrincipalPoint() - principalPointY);</span>
+        }
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Creates the derivatives of the residual of an intrinsic parameter.
+     *
+     * @param position position of the parameter.
+     * @return a new array which is one at the position and zero elsewhere.
+     */
+    private static double[] gradient(final int position) {
+<span class="fc" id="L154">        final var result = new double[AdjustedView.NUM_INTRINSICS];</span>
+<span class="fc" id="L155">        result[position] = 1.0;</span>
+<span class="fc" id="L156">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

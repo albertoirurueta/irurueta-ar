@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CompositeReconstructionStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">CompositeReconstructionStorage.java</span></div><h1>CompositeReconstructionStorage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * A {@link ReconstructionStorage} that keeps each kind of data in its own storage.
+ * &lt;p&gt;
+ * The same instance can be given for several kinds of data, in which case it is cleared and closed only once.
+ * Closing this storage closes the provided ones.
+ */
+public final class CompositeReconstructionStorage implements ReconstructionStorage {
+
+    /**
+     * Storage of cameras.
+     */
+    private final CameraStorage cameraStorage;
+
+    /**
+     * Storage of points.
+     */
+    private final PointStorage pointStorage;
+
+    /**
+     * Storage of samples.
+     */
+    private final SampleStorage sampleStorage;
+
+    /**
+     * Constructor.
+     *
+     * @param cameraStorage storage of cameras.
+     * @param pointStorage  storage of points.
+     * @param sampleStorage storage of samples.
+     * @throws NullPointerException if any storage is null.
+     */
+    public CompositeReconstructionStorage(final CameraStorage cameraStorage, final PointStorage pointStorage,
+<span class="fc" id="L54">                                          final SampleStorage sampleStorage) {</span>
+<span class="fc" id="L55">        this.cameraStorage = Objects.requireNonNull(cameraStorage, &quot;cameraStorage is required&quot;);</span>
+<span class="fc" id="L56">        this.pointStorage = Objects.requireNonNull(pointStorage, &quot;pointStorage is required&quot;);</span>
+<span class="fc" id="L57">        this.sampleStorage = Objects.requireNonNull(sampleStorage, &quot;sampleStorage is required&quot;);</span>
+<span class="fc" id="L58">    }</span>
+
+    @Override
+    public void putCamera(final EstimatedCamera camera) {
+<span class="fc" id="L62">        cameraStorage.putCamera(camera);</span>
+<span class="fc" id="L63">    }</span>
+
+    @Override
+    public EstimatedCamera getCamera(final int viewId) {
+<span class="fc" id="L67">        return cameraStorage.getCamera(viewId);</span>
+    }
+
+    @Override
+    public List&lt;Integer&gt; getViewIds() {
+<span class="fc" id="L72">        return cameraStorage.getViewIds();</span>
+    }
+
+    @Override
+    public void removeCamera(final int viewId) {
+<span class="fc" id="L77">        cameraStorage.removeCamera(viewId);</span>
+<span class="fc" id="L78">    }</span>
+
+    @Override
+    public void putPoints(final List&lt;ReconstructedPoint3D&gt; points) {
+<span class="fc" id="L82">        pointStorage.putPoints(points);</span>
+<span class="fc" id="L83">    }</span>
+
+    @Override
+    public void removePoint(final String pointId) {
+<span class="fc" id="L87">        pointStorage.removePoint(pointId);</span>
+<span class="fc" id="L88">    }</span>
+
+    @Override
+    public List&lt;String&gt; getPointIds() {
+<span class="fc" id="L92">        return pointStorage.getPointIds();</span>
+    }
+
+    @Override
+    public List&lt;ReconstructedPoint3D&gt; getPoints(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L97">        return pointStorage.getPoints(pointIds);</span>
+    }
+
+    @Override
+    public int getMaxPointsInMemory() {
+<span class="fc" id="L102">        return pointStorage.getMaxPointsInMemory();</span>
+    }
+
+    @Override
+    public void putSamples(final List&lt;Sample2D&gt; samples) {
+<span class="fc" id="L107">        sampleStorage.putSamples(samples);</span>
+<span class="fc" id="L108">    }</span>
+
+    @Override
+    public Sample2D getSample(final int viewId, final String sampleId) {
+<span class="fc" id="L112">        return sampleStorage.getSample(viewId, sampleId);</span>
+    }
+
+    @Override
+    public List&lt;Sample2D&gt; getViewSamples(final int viewId) {
+<span class="fc" id="L117">        return sampleStorage.getViewSamples(viewId);</span>
+    }
+
+    @Override
+    public List&lt;List&lt;Sample2D&gt;&gt; getPointSamples(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L122">        return sampleStorage.getPointSamples(pointIds);</span>
+    }
+
+    @Override
+    public void removeViewSamples(final int viewId) {
+<span class="fc" id="L127">        sampleStorage.removeViewSamples(viewId);</span>
+<span class="fc" id="L128">    }</span>
+
+    @Override
+    public int getMaxSamplesInMemory() {
+<span class="fc" id="L132">        return sampleStorage.getMaxSamplesInMemory();</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     * Each different storage is cleared once, even if clearing another one fails. The first failure is thrown, with
+     * the following ones as suppressed exceptions.
+     */
+    @Override
+    public void clear() {
+<span class="fc" id="L142">        onEachStorage(cameraStorage::clear, pointStorage::clear, sampleStorage::clear);</span>
+<span class="fc" id="L143">    }</span>
+
+    /**
+     * {@inheritDoc}
+     * Each different storage is closed once, even if closing another one fails. The first failure is thrown, with
+     * the following ones as suppressed exceptions.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L152">        onEachStorage(cameraStorage::close, pointStorage::close, sampleStorage::close);</span>
+<span class="fc" id="L153">    }</span>
+
+    /**
+     * Executes an operation once on each different storage instance, even if some of them fail.
+     *
+     * @param cameraOperation operation of the storage of cameras.
+     * @param pointOperation  operation of the storage of points.
+     * @param sampleOperation operation of the storage of samples.
+     * @throws RuntimeException the first failure, with the following ones as suppressed exceptions.
+     */
+    private void onEachStorage(final Runnable cameraOperation, final Runnable pointOperation,
+                               final Runnable sampleOperation) {
+        // instances are compared by identity, because a storage might override equals
+<span class="fc" id="L166">        final var operations = new ArrayList&lt;Runnable&gt;();</span>
+<span class="fc" id="L167">        operations.add(cameraOperation);</span>
+<span class="fc bfc" id="L168" title="All 2 branches covered.">        if (pointStorage != cameraStorage) {</span>
+<span class="fc" id="L169">            operations.add(pointOperation);</span>
+        }
+<span class="fc bfc" id="L171" title="All 4 branches covered.">        if (sampleStorage != cameraStorage &amp;&amp; sampleStorage != pointStorage) {</span>
+<span class="fc" id="L172">            operations.add(sampleOperation);</span>
+        }
+
+<span class="fc" id="L175">        RuntimeException failure = null;</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">        for (final var operation : operations) {</span>
+            try {
+<span class="fc" id="L178">                operation.run();</span>
+<span class="fc" id="L179">            } catch (final RuntimeException e) {</span>
+<span class="fc bfc" id="L180" title="All 2 branches covered.">                if (failure == null) {</span>
+<span class="fc" id="L181">                    failure = e;</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">                } else if (failure != e) {</span>
+<span class="fc" id="L183">                    failure.addSuppressed(e);</span>
+                }
+<span class="fc" id="L185">            }</span>
+<span class="fc" id="L186">        }</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (failure != null) {</span>
+<span class="fc" id="L188">            throw failure;</span>
+        }
+<span class="fc" id="L190">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

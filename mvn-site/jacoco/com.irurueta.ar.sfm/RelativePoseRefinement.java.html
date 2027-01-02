@@ -1,0 +1,759 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RelativePoseRefinement.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">RelativePoseRefinement.java</span></div><h1>RelativePoseRefinement.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.InvalidFundamentalMatrixException;
+import com.irurueta.geometry.HomogeneousPoint2D;
+import com.irurueta.geometry.InvalidRotationMatrixException;
+import com.irurueta.geometry.MatrixRotation3D;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.Rotation3D;
+import com.irurueta.numerical.EvaluationException;
+import com.irurueta.numerical.NotReadyException;
+import com.irurueta.numerical.fitting.FittingException;
+import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFitter;
+import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFunctionEvaluator;
+import com.irurueta.sorting.Sorter;
+import com.irurueta.sorting.SortingException;
+
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.List;
+import java.util.TreeSet;
+
+/**
+ * Refines the relative pose between two calibrated views, which is the rotation and the direction of the translation of
+ * the right camera with respect to the left one, so that the matched samples fit its epipolar geometry.
+ * &lt;p&gt;
+ * An essential matrix obtained from a fundamental matrix estimated from noisy samples does not have two equal singular
+ * values. Replacing them by equal ones, as its decomposition does, gives a pose that no longer fits the samples. This
+ * class fits the 5 degrees of freedom of the pose to the samples by minimizing their signed Sampson distances, in
+ * pixels.
+ * &lt;p&gt;
+ * Samples far from the epipolar geometry are not used, and several directions of the translation are tried to avoid
+ * local minima. The refined pose is only returned when it fits the samples better than the given one, according to the
+ * sum of squared distances truncated to {@value #MAXIMUM_SQUARED_DISTANCE} squared pixels for each sample. Improvements
+ * that can be explained by rounding errors are ignored.
+ */
+final class RelativePoseRefinement {
+
+    /**
+     * Minimum number of samples needed to fit the 5 parameters of the pose.
+     */
+    private static final int MINIMUM_SAMPLES = 5;
+
+    /**
+     * Number of coordinates of a matched sample: two on each view.
+     */
+    private static final int SAMPLE_COORDINATES = 4;
+
+    /**
+     * Position of the vertical coordinate on the right view of a matched sample, which is its last coordinate.
+     */
+    private static final int RIGHT_Y = SAMPLE_COORDINATES - 1;
+
+    /**
+     * Number of parameters of the pose: 3 for the rotation and 2 for the direction of the translation.
+     */
+    private static final int PARAMETERS = 5;
+
+    /**
+     * Number of coordinates of a rotation vector or a translation.
+     */
+    private static final int DIMENSIONS = 3;
+
+    /**
+     * Factor applied to the median distance to obtain the threshold of the samples being used: 3 standard deviations,
+     * the standard deviation being estimated as 1.4826 times the median absolute distance.
+     */
+    private static final double MEDIAN_FACTOR = 3.0 * 1.4826;
+
+    /**
+     * Minimum threshold, in pixels, of the samples being used, so that exact samples are not discarded because of
+     * rounding errors.
+     */
+    private static final double MINIMUM_THRESHOLD = 1e-6;
+
+    /**
+     * Maximum number of times that the samples are selected again.
+     */
+    private static final int MAXIMUM_ROUNDS = 10;
+
+    /**
+     * Maximum number of iterations of each fit.
+     */
+    private static final int MAXIMUM_ITERATIONS = 200;
+
+    /**
+     * Tolerance of each fit. The default one stops too early in the flat valley of this problem.
+     */
+    private static final double TOLERANCE = 1e-10;
+
+    /**
+     * Maximum squared distance, in squared pixels, that a sample adds to the cost of a pose.
+     */
+    private static final int MAXIMUM_SQUARED_DISTANCE = 9;
+
+    /**
+     * Number of additional directions of the translation where the refinement starts.
+     */
+    private static final int STARTS = 16;
+
+    /**
+     * Maximum number of samples used by the additional starts.
+     */
+    private static final int MAXIMUM_START_SAMPLES = 200;
+
+    /**
+     * Angle between consecutive points of a Fibonacci spiral.
+     */
+<span class="fc" id="L130">    private static final double GOLDEN_ANGLE = Math.PI * (3.0 - Math.sqrt(5.0));</span>
+
+    /**
+     * Threshold to accept a refined rotation matrix as orthonormal.
+     */
+    private static final double ROTATION_THRESHOLD = 1e-8;
+
+    /**
+     * Inverse of the intrinsic parameters matrix of the left camera.
+     */
+    private final Matrix leftInverseIntrinsic;
+
+    /**
+     * Transposed inverse of the intrinsic parameters matrix of the right camera.
+     */
+    private final Matrix rightInverseTransposedIntrinsic;
+
+    /**
+     * Fundamental matrix used to select the samples when each start begins.
+     */
+    private final Matrix givenFundamentalMatrix;
+
+    /**
+     * Matched samples with finite coordinates, as {@code {leftX, leftY, rightX, rightY}}.
+     */
+    private final double[][] samples;
+
+    /**
+     * Constructor.
+     *
+     * @param fundamentalMatrix given fundamental matrix.
+     * @param leftIntrinsic     intrinsic parameters of the left camera.
+     * @param rightIntrinsic    intrinsic parameters of the right camera.
+     * @param leftPoints        samples on the left view.
+     * @param rightPoints       samples on the right view, matched with the left ones.
+     * @throws AlgebraException      if the intrinsic parameters cannot be inverted.
+     * @throws NotAvailableException if the fundamental matrix is not available.
+     */
+    private RelativePoseRefinement(
+            final FundamentalMatrix fundamentalMatrix, final PinholeCameraIntrinsicParameters leftIntrinsic,
+            final PinholeCameraIntrinsicParameters rightIntrinsic, final List&lt;Point2D&gt; leftPoints,
+<span class="fc" id="L171">            final List&lt;Point2D&gt; rightPoints) throws AlgebraException, NotAvailableException {</span>
+<span class="fc" id="L172">        leftInverseIntrinsic = Utils.inverse(leftIntrinsic.getInternalMatrix());</span>
+<span class="fc" id="L173">        rightInverseTransposedIntrinsic = Utils.inverse(rightIntrinsic.getInternalMatrix()).transposeAndReturnNew();</span>
+<span class="fc" id="L174">        givenFundamentalMatrix = fundamentalMatrix.getInternalMatrix();</span>
+
+<span class="fc" id="L176">        final var all = new double[leftPoints.size()][];</span>
+<span class="fc" id="L177">        var count = 0;</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">        for (var i = 0; i &lt; all.length; i++) {</span>
+<span class="fc" id="L179">            final var left = leftPoints.get(i);</span>
+<span class="fc" id="L180">            final var right = rightPoints.get(i);</span>
+<span class="fc" id="L181">            final var sample = new double[]{left.getInhomX(), left.getInhomY(), right.getInhomX(),</span>
+<span class="fc" id="L182">                    right.getInhomY()};</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">            if (areFinite(sample)) {</span>
+<span class="fc" id="L184">                all[count] = sample;</span>
+<span class="fc" id="L185">                count++;</span>
+            }
+        }
+<span class="fc" id="L188">        samples = Arrays.copyOf(all, count);</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Refines the pose between two views.
+     * &lt;p&gt;
+     * The given instances are returned when the refined pose does not fit the samples better, when there are fewer than
+     * {@value #MINIMUM_SAMPLES} different usable samples, or when the refinement cannot be computed. None of the
+     * arguments is modified.
+     *
+     * @param fundamentalMatrix fundamental matrix of the two views, used to select the first samples.
+     * @param leftIntrinsic     intrinsic parameters of the left camera.
+     * @param rightIntrinsic    intrinsic parameters of the right camera.
+     * @param rotation          rotation of the right camera with respect to the left one.
+     * @param translation       translation of the right camera, in homogeneous coordinates. Only its direction matters.
+     * @param leftPoints        samples on the left view.
+     * @param rightPoints       samples on the right view, matched with the left ones.
+     * @return the refined pose along with its fundamental matrix, or the given ones.
+     * @throws IllegalArgumentException if the lists of samples do not have the same size.
+     */
+    static Result refine(
+            final FundamentalMatrix fundamentalMatrix, final PinholeCameraIntrinsicParameters leftIntrinsic,
+            final PinholeCameraIntrinsicParameters rightIntrinsic, final Rotation3D rotation,
+            final Point2D translation, final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        if (leftPoints.size() != rightPoints.size()) {</span>
+<span class="fc" id="L213">            throw new IllegalArgumentException(&quot;leftPoints and rightPoints must have the same size&quot;);</span>
+        }
+
+<span class="fc" id="L216">        final var given = new Result(rotation, translation, fundamentalMatrix);</span>
+        try {
+<span class="fc" id="L218">            final var direction = new double[]{translation.getHomX(), translation.getHomY(), translation.getHomW()};</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">            if (!normalize(direction)) {</span>
+<span class="fc" id="L220">                return given;</span>
+            }
+
+<span class="fc" id="L223">            final var refinement = new RelativePoseRefinement(fundamentalMatrix, leftIntrinsic, rightIntrinsic,</span>
+                    leftPoints, rightPoints);
+<span class="fc" id="L225">            final var best = refinement.search(rotation.asInhomogeneousMatrix(), direction);</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">            if (best == null) {</span>
+<span class="fc" id="L227">                return given;</span>
+            }
+
+<span class="fc" id="L230">            final var t = best.translation();</span>
+<span class="fc" id="L231">            return new Result(new MatrixRotation3D(best.rotation(), ROTATION_THRESHOLD),</span>
+                    new HomogeneousPoint2D(t[0], t[1], t[2]),
+<span class="fc" id="L233">                    new FundamentalMatrix(refinement.fundamentalMatrix(best.rotation(), t)));</span>
+<span class="nc" id="L234">        } catch (final AlgebraException | NotAvailableException | InvalidRotationMatrixException</span>
+                       | InvalidFundamentalMatrixException | SortingException e) {
+<span class="nc" id="L236">            return given;</span>
+        }
+    }
+
+    /**
+     * Searches the pose that best fits the samples, starting at the given one and at several directions of the
+     * translation.
+     *
+     * @param rotation    given rotation matrix.
+     * @param translation given unit translation.
+     * @return the best pose, or null if none fits the samples better than the given one.
+     * @throws AlgebraException if matrices cannot be computed.
+     * @throws SortingException if the median distance cannot be computed.
+     */
+    private Pose search(final Matrix rotation, final double[] translation) throws AlgebraException, SortingException {
+        // repeated samples do not determine a pose, although many of them could be fitted exactly
+<span class="fc" id="L252">        final var distinct = new TreeSet&lt;double[]&gt;(Arrays::compare);</span>
+<span class="fc" id="L253">        distinct.addAll(Arrays.asList(samples));</span>
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        if (distinct.size() &lt; MINIMUM_SAMPLES) {</span>
+<span class="fc" id="L255">            return null;</span>
+        }
+
+<span class="fc" id="L258">        final var givenCost = cost(fundamentalMatrix(rotation, translation), samples);</span>
+<span class="fc" id="L259">        var best = iterate(rotation, translation, givenFundamentalMatrix, samples);</span>
+
+<span class="fc" id="L261">        final var subset = startSamples();</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        var bestSubsetCost = best != null</span>
+<span class="fc" id="L263">                ? cost(fundamentalMatrix(best.rotation(), best.translation()), subset) : Double.POSITIVE_INFINITY;</span>
+<span class="fc" id="L264">        Pose bestStart = null;</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        final var startRotation = best != null ? best.rotation() : rotation;</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        for (var i = 0; i &lt; STARTS; i++) {</span>
+<span class="fc" id="L267">            final var candidate = iterate(startRotation, spiralDirection(i), givenFundamentalMatrix, subset);</span>
+<span class="fc bfc" id="L268" title="All 4 branches covered.">            if (candidate != null &amp;&amp; candidate.cost() &lt; bestSubsetCost) {</span>
+<span class="fc" id="L269">                bestSubsetCost = candidate.cost();</span>
+<span class="fc" id="L270">                bestStart = candidate;</span>
+            }
+        }
+
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (bestStart != null) {</span>
+<span class="fc bfc" id="L275" title="All 2 branches covered.">            final var full = subset.length == samples.length ? bestStart</span>
+<span class="fc" id="L276">                    : iterate(bestStart.rotation(), bestStart.translation(),</span>
+<span class="fc" id="L277">                    fundamentalMatrix(bestStart.rotation(), bestStart.translation()), samples);</span>
+<span class="pc bpc" id="L278" title="3 of 6 branches missed.">            if (full != null &amp;&amp; (best == null || full.cost() &lt; best.cost())) {</span>
+<span class="fc" id="L279">                best = full;</span>
+            }
+        }
+
+        // when the samples lie on a plane, two different poses fit them exactly, so differences of cost due to rounding
+        // errors must not replace the given pose
+<span class="fc" id="L285">        final var roundingCost = samples.length * MINIMUM_THRESHOLD * MINIMUM_THRESHOLD;</span>
+<span class="fc bfc" id="L286" title="All 4 branches covered.">        return best != null &amp;&amp; best.cost() &lt; givenCost - roundingCost ? best : null;</span>
+    }
+
+    /**
+     * Fits a pose to the samples close to its epipolar geometry, selecting them again until they do not change.
+     *
+     * @param rotation    initial rotation matrix.
+     * @param translation initial unit translation.
+     * @param selector    fundamental matrix used to select the first samples.
+     * @param data        samples.
+     * @return the fitted pose with its cost over all the given samples, or null if it cannot be fitted.
+     * @throws AlgebraException if matrices cannot be computed.
+     * @throws SortingException if the median distance cannot be computed.
+     */
+    private Pose iterate(
+            final Matrix rotation, final double[] translation, final Matrix selector, final double[][] data)
+            throws AlgebraException, SortingException {
+<span class="fc" id="L303">        var selected = select(selector, data);</span>
+<span class="fc" id="L304">        var currentRotation = rotation;</span>
+<span class="fc" id="L305">        var currentTranslation = translation;</span>
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        for (var round = 0; round &lt; MAXIMUM_ROUNDS; round++) {</span>
+<span class="fc bfc" id="L307" title="All 2 branches covered.">            if (selected.cardinality() &lt; MINIMUM_SAMPLES) {</span>
+<span class="fc" id="L308">                return null;</span>
+            }
+
+<span class="fc" id="L311">            final var fitted = fit(currentRotation, currentTranslation, selected.stream()</span>
+<span class="fc" id="L312">                    .mapToObj(i -&gt; data[i]).toArray(double[][]::new));</span>
+<span class="fc bfc" id="L313" title="All 2 branches covered.">            if (fitted == null) {</span>
+<span class="fc" id="L314">                return null;</span>
+            }
+<span class="fc" id="L316">            currentRotation = fitted.rotation();</span>
+<span class="fc" id="L317">            currentTranslation = fitted.translation();</span>
+
+<span class="fc" id="L319">            final var next = select(fundamentalMatrix(currentRotation, currentTranslation), data);</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">            if (next.equals(selected)) {</span>
+<span class="fc" id="L321">                break;</span>
+            }
+<span class="fc" id="L323">            selected = next;</span>
+        }
+
+<span class="fc" id="L326">        return new Pose(currentRotation, currentTranslation,</span>
+<span class="fc" id="L327">                cost(fundamentalMatrix(currentRotation, currentTranslation), data));</span>
+    }
+
+    /**
+     * Fits a pose to samples.
+     *
+     * @param rotation    initial rotation matrix.
+     * @param translation initial unit translation.
+     * @param data        samples.
+     * @return the fitted pose, whose cost is not computed, or null if the fit fails or is not finite.
+     * @throws AlgebraException if matrices cannot be computed.
+     */
+    private Pose fit(final Matrix rotation, final double[] translation, final double[][] data)
+            throws AlgebraException {
+<span class="fc" id="L341">        final var x = new Matrix(data.length, SAMPLE_COORDINATES);</span>
+<span class="fc bfc" id="L342" title="All 2 branches covered.">        for (var i = 0; i &lt; data.length; i++) {</span>
+<span class="fc bfc" id="L343" title="All 2 branches covered.">            for (var j = 0; j &lt; SAMPLE_COORDINATES; j++) {</span>
+<span class="fc" id="L344">                x.setElementAt(i, j, data[i][j]);</span>
+            }
+        }
+
+<span class="fc" id="L348">        final var evaluator = new SampsonEvaluator(</span>
+                leftInverseIntrinsic, rightInverseTransposedIntrinsic, rotation, translation);
+        final double[] parameters;
+        try {
+<span class="fc" id="L352">            final var fitter = new LevenbergMarquardtMultiDimensionFitter(evaluator, x, new double[data.length], 1.0);</span>
+<span class="fc" id="L353">            fitter.setItmax(MAXIMUM_ITERATIONS);</span>
+<span class="fc" id="L354">            fitter.setTol(TOLERANCE);</span>
+<span class="fc" id="L355">            fitter.setCovarianceAdjusted(false);</span>
+            try {
+<span class="fc" id="L357">                fitter.fit();</span>
+<span class="fc" id="L358">            } catch (final FittingException e) {</span>
+                // an exception without cause means that the maximum number of iterations has been exceeded, in which
+                // case the parameters that have been reached are used
+<span class="fc bfc" id="L361" title="All 2 branches covered.">                if (e.getCause() != null) {</span>
+<span class="fc" id="L362">                    return null;</span>
+                }
+<span class="fc" id="L364">            }</span>
+<span class="fc" id="L365">            parameters = fitter.getA();</span>
+<span class="nc" id="L366">        } catch (final FittingException | NotReadyException e) {</span>
+<span class="nc" id="L367">            return null;</span>
+<span class="fc" id="L368">        }</span>
+
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        if (!areFinite(parameters)) {</span>
+<span class="fc" id="L371">            return null;</span>
+        }
+
+<span class="fc" id="L374">        final var fittedTranslation = evaluator.translation(parameters);</span>
+<span class="pc bpc" id="L375" title="1 of 2 branches missed.">        return normalize(fittedTranslation)</span>
+<span class="pc" id="L376">                ? new Pose(evaluator.rotation(parameters), fittedTranslation, Double.NaN) : null;</span>
+    }
+
+    /**
+     * Computes the fundamental matrix of a pose.
+     *
+     * @param rotation    rotation matrix.
+     * @param translation translation.
+     * @return the fundamental matrix.
+     * @throws AlgebraException if it cannot be computed.
+     */
+    private Matrix fundamentalMatrix(final Matrix rotation, final double[] translation) throws AlgebraException {
+<span class="fc" id="L388">        return fundamentalMatrix(leftInverseIntrinsic, rightInverseTransposedIntrinsic, rotation, translation);</span>
+    }
+
+    /**
+     * Computes the fundamental matrix K2^-T [t]x R K1^-1.
+     *
+     * @param leftInverseIntrinsic            inverse of the left intrinsic parameters.
+     * @param rightInverseTransposedIntrinsic transposed inverse of the right intrinsic parameters.
+     * @param rotation                        rotation matrix, or its derivative.
+     * @param translation                     translation, or its derivative.
+     * @return the fundamental matrix, or its derivative.
+     * @throws AlgebraException if it cannot be computed.
+     */
+    private static Matrix fundamentalMatrix(
+            final Matrix leftInverseIntrinsic, final Matrix rightInverseTransposedIntrinsic, final Matrix rotation,
+            final double[] translation) throws AlgebraException {
+<span class="fc" id="L404">        return rightInverseTransposedIntrinsic.multiplyAndReturnNew(Utils.skewMatrix(translation))</span>
+<span class="fc" id="L405">                .multiplyAndReturnNew(rotation).multiplyAndReturnNew(leftInverseIntrinsic);</span>
+    }
+
+    /**
+     * Gets the samples used by the additional starts.
+     *
+     * @return all samples, or evenly spaced ones when there are too many.
+     */
+    private double[][] startSamples() {
+<span class="fc bfc" id="L414" title="All 2 branches covered.">        if (samples.length &lt;= MAXIMUM_START_SAMPLES) {</span>
+<span class="fc" id="L415">            return samples;</span>
+        }
+
+<span class="fc" id="L418">        final var result = new double[MAXIMUM_START_SAMPLES][];</span>
+<span class="fc bfc" id="L419" title="All 2 branches covered.">        for (var i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L420">            result[i] = samples[(int) ((long) i * samples.length / MAXIMUM_START_SAMPLES)];</span>
+        }
+<span class="fc" id="L422">        return result;</span>
+    }
+
+    /**
+     * Computes the signed Sampson distance of a matched sample to an epipolar geometry.
+     *
+     * @param f      fundamental matrix.
+     * @param sample matched sample.
+     * @return the distance in pixels, or infinity if it is not defined.
+     */
+    private static double distance(final Matrix f, final double[] sample) {
+<span class="fc" id="L433">        var error = 0.0;</span>
+<span class="fc" id="L434">        var squaredGradient = 0.0;</span>
+<span class="fc bfc" id="L435" title="All 2 branches covered.">        for (var i = 0; i &lt; DIMENSIONS; i++) {</span>
+<span class="fc" id="L436">            final var line = f.getElementAt(i, 0) * sample[0] + f.getElementAt(i, 1) * sample[1]</span>
+<span class="fc" id="L437">                    + f.getElementAt(i, 2);</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">            if (i &lt; 2) {</span>
+<span class="fc" id="L439">                final var otherLine = f.getElementAt(0, i) * sample[2] + f.getElementAt(1, i) * sample[RIGHT_Y]</span>
+<span class="fc" id="L440">                        + f.getElementAt(2, i);</span>
+<span class="fc" id="L441">                squaredGradient += line * line + otherLine * otherLine;</span>
+<span class="fc" id="L442">                error += sample[2 + i] * line;</span>
+<span class="fc" id="L443">            } else {</span>
+<span class="fc" id="L444">                error += line;</span>
+            }
+        }
+<span class="pc bpc" id="L447" title="1 of 2 branches missed.">        return squaredGradient &gt; 0.0 ? error / Math.sqrt(squaredGradient) : Double.POSITIVE_INFINITY;</span>
+    }
+
+    /**
+     * Selects the samples close to an epipolar geometry, with a threshold relative to their median distance.
+     *
+     * @param f    fundamental matrix.
+     * @param data samples.
+     * @return the indices of the selected samples.
+     * @throws SortingException if the median distance cannot be computed.
+     */
+    private static BitSet select(final Matrix f, final double[][] data) throws SortingException {
+<span class="fc" id="L459">        final var distances = Arrays.stream(data).mapToDouble(sample -&gt; Math.abs(distance(f, sample))).toArray();</span>
+<span class="fc" id="L460">        final var median = Sorter.&lt;Double&gt;create().median(distances.clone());</span>
+<span class="fc" id="L461">        final var threshold = Math.max(MINIMUM_THRESHOLD, MEDIAN_FACTOR * median);</span>
+
+<span class="fc" id="L463">        final var result = new BitSet(data.length);</span>
+<span class="fc bfc" id="L464" title="All 2 branches covered.">        for (var i = 0; i &lt; data.length; i++) {</span>
+<span class="fc bfc" id="L465" title="All 2 branches covered.">            if (distances[i] &lt;= threshold) {</span>
+<span class="fc" id="L466">                result.set(i);</span>
+            }
+        }
+<span class="fc" id="L469">        return result;</span>
+    }
+
+    /**
+     * Computes the truncated cost of an epipolar geometry.
+     *
+     * @param f    fundamental matrix.
+     * @param data samples.
+     * @return the sum of the squared distances, each of them limited.
+     */
+    private static double cost(final Matrix f, final double[][] data) {
+<span class="fc" id="L480">        return Arrays.stream(data).mapToDouble(sample -&gt; {</span>
+<span class="fc" id="L481">            final var distance = distance(f, sample);</span>
+<span class="fc" id="L482">            return Math.min(MAXIMUM_SQUARED_DISTANCE, distance * distance);</span>
+<span class="fc" id="L483">        }).sum();</span>
+    }
+
+    /**
+     * Gets a direction of a Fibonacci spiral, which spreads the starts evenly on a half sphere. The opposite half is
+     * not needed, because the sign of the translation does not change the distances.
+     *
+     * @param index index of the direction.
+     * @return a unit vector.
+     */
+    private static double[] spiralDirection(final int index) {
+<span class="fc" id="L494">        final var z = (index + 0.5) / STARTS;</span>
+<span class="fc" id="L495">        final var radius = Math.sqrt(1.0 - z * z);</span>
+<span class="fc" id="L496">        return new double[]{radius * Math.cos(GOLDEN_ANGLE * index), radius * Math.sin(GOLDEN_ANGLE * index), z};</span>
+    }
+
+    /**
+     * Normalizes a vector in place.
+     *
+     * @param vector vector.
+     * @return false if it cannot be normalized, because its length is zero or not finite.
+     */
+    private static boolean normalize(final double[] vector) {
+<span class="fc" id="L506">        final var norm = Utils.normF(vector);</span>
+<span class="fc bfc" id="L507" title="All 4 branches covered.">        if (!(norm &gt; 0.0 &amp;&amp; Double.isFinite(norm))) {</span>
+<span class="fc" id="L508">            return false;</span>
+        }
+<span class="fc" id="L510">        Arrays.setAll(vector, i -&gt; vector[i] / norm);</span>
+<span class="fc" id="L511">        return true;</span>
+    }
+
+    /**
+     * Indicates whether all values are finite.
+     *
+     * @param values values.
+     * @return true if none is infinite or NaN.
+     */
+    private static boolean areFinite(final double[] values) {
+<span class="fc" id="L521">        return Arrays.stream(values).allMatch(Double::isFinite);</span>
+    }
+
+    /**
+     * Relative pose between two views.
+     *
+     * @param rotation          rotation of the right camera with respect to the left one.
+     * @param translation       translation of the right camera, in homogeneous coordinates.
+     * @param fundamentalMatrix fundamental matrix of the two views.
+     */
+<span class="fc" id="L531">    record Result(Rotation3D rotation, Point2D translation, FundamentalMatrix fundamentalMatrix) {</span>
+    }
+
+    /**
+     * Signed Sampson distance of matched samples as a function of an increment of a pose. The first 3 parameters are a
+     * rotation vector w, so that the rotation is exp(w) R0, and the other 2 are the coordinates of the increment of the
+     * translation in the plane tangent to the initial one. The distance does not depend on the length of the
+     * translation, so it is not normalized.
+     * &lt;p&gt;
+     * It is package-private so that its derivatives can be tested.
+     */
+    static final class SampsonEvaluator implements LevenbergMarquardtMultiDimensionFunctionEvaluator {
+
+        /**
+         * Inverse of the left intrinsic parameters.
+         */
+        private final Matrix leftInverseIntrinsic;
+
+        /**
+         * Transposed inverse of the right intrinsic parameters.
+         */
+        private final Matrix rightInverseTransposedIntrinsic;
+
+        /**
+         * Initial rotation matrix.
+         */
+        private final Matrix initialRotation;
+
+        /**
+         * Initial unit translation.
+         */
+        private final double[] initialTranslation;
+
+        /**
+         * Basis of the plane tangent to the initial translation.
+         */
+<span class="fc" id="L567">        private final double[][] tangents = new double[2][];</span>
+
+        /**
+         * Parameters of the cached matrices, or null if none has been computed.
+         */
+        private double[] cachedParameters;
+
+        /**
+         * Fundamental matrix of the cached parameters.
+         */
+        private Matrix fundamentalMatrix;
+
+        /**
+         * Derivatives of the fundamental matrix with respect to each parameter.
+         */
+<span class="fc" id="L582">        private final Matrix[] fundamentalDerivatives = new Matrix[PARAMETERS];</span>
+
+        /**
+         * Constructor.
+         *
+         * @param leftInverseIntrinsic            inverse of the left intrinsic parameters.
+         * @param rightInverseTransposedIntrinsic transposed inverse of the right intrinsic parameters.
+         * @param initialRotation                 initial rotation matrix.
+         * @param initialTranslation              initial unit translation.
+         */
+        SampsonEvaluator(
+                final Matrix leftInverseIntrinsic, final Matrix rightInverseTransposedIntrinsic,
+<span class="fc" id="L594">                final Matrix initialRotation, final double[] initialTranslation) {</span>
+<span class="fc" id="L595">            this.leftInverseIntrinsic = leftInverseIntrinsic;</span>
+<span class="fc" id="L596">            this.rightInverseTransposedIntrinsic = rightInverseTransposedIntrinsic;</span>
+<span class="fc" id="L597">            this.initialRotation = initialRotation;</span>
+<span class="fc" id="L598">            this.initialTranslation = initialTranslation.clone();</span>
+
+            // the axis farthest from the translation gives a well conditioned basis
+<span class="fc" id="L601">            var axis = 0;</span>
+<span class="fc bfc" id="L602" title="All 2 branches covered.">            for (var i = 1; i &lt; DIMENSIONS; i++) {</span>
+<span class="fc bfc" id="L603" title="All 2 branches covered.">                if (Math.abs(initialTranslation[i]) &lt; Math.abs(initialTranslation[axis])) {</span>
+<span class="fc" id="L604">                    axis = i;</span>
+                }
+            }
+<span class="fc" id="L607">            final var axisVector = new double[DIMENSIONS];</span>
+<span class="fc" id="L608">            axisVector[axis] = 1.0;</span>
+<span class="fc" id="L609">            tangents[0] = cross(initialTranslation, axisVector);</span>
+<span class="fc" id="L610">            normalize(tangents[0]);</span>
+<span class="fc" id="L611">            tangents[1] = cross(initialTranslation, tangents[0]);</span>
+<span class="fc" id="L612">        }</span>
+
+        @Override
+        public int getNumberOfDimensions() {
+<span class="fc" id="L616">            return SAMPLE_COORDINATES;</span>
+        }
+
+        @Override
+        public double[] createInitialParametersArray() {
+<span class="fc" id="L621">            return new double[PARAMETERS];</span>
+        }
+
+        @Override
+        public double evaluate(
+                final int i, final double[] point, final double[] params, final double[] derivatives)
+                throws EvaluationException {
+<span class="fc" id="L628">            update(params);</span>
+
+<span class="fc" id="L630">            final var x = new double[]{point[0], point[1], 1.0};</span>
+<span class="fc" id="L631">            final var y = new double[]{point[2], point[RIGHT_Y], 1.0};</span>
+<span class="fc" id="L632">            final var line = multiply(fundamentalMatrix, x, false);</span>
+<span class="fc" id="L633">            final var otherLine = multiply(fundamentalMatrix, y, true);</span>
+<span class="fc" id="L634">            final var error = Utils.dotProduct(y, line);</span>
+<span class="fc" id="L635">            final var squaredGradient = line[0] * line[0] + line[1] * line[1]</span>
+                    + otherLine[0] * otherLine[0] + otherLine[1] * otherLine[1];
+<span class="fc bfc" id="L637" title="All 2 branches covered.">            if (!(squaredGradient &gt; 0.0)) {</span>
+                // the sample gives no information
+<span class="fc" id="L639">                Arrays.fill(derivatives, 0.0);</span>
+<span class="fc" id="L640">                return 0.0;</span>
+            }
+
+<span class="fc" id="L643">            final var gradient = Math.sqrt(squaredGradient);</span>
+<span class="fc bfc" id="L644" title="All 2 branches covered.">            for (var k = 0; k &lt; PARAMETERS; k++) {</span>
+<span class="fc" id="L645">                final var lineDerivative = multiply(fundamentalDerivatives[k], x, false);</span>
+<span class="fc" id="L646">                final var otherLineDerivative = multiply(fundamentalDerivatives[k], y, true);</span>
+<span class="fc" id="L647">                final var errorDerivative = Utils.dotProduct(y, lineDerivative);</span>
+<span class="fc" id="L648">                final var gradientDerivative = (line[0] * lineDerivative[0] + line[1] * lineDerivative[1]</span>
+                        + otherLine[0] * otherLineDerivative[0] + otherLine[1] * otherLineDerivative[1])
+                        / gradient;
+<span class="fc" id="L651">                derivatives[k] = (errorDerivative - error * gradientDerivative / gradient) / gradient;</span>
+            }
+<span class="fc" id="L653">            return error / gradient;</span>
+        }
+
+        /**
+         * Computes the rotation of some parameters.
+         *
+         * @param params parameters.
+         * @return the rotation matrix exp(w) R0.
+         * @throws AlgebraException if it cannot be computed.
+         */
+        Matrix rotation(final double[] params) throws AlgebraException {
+<span class="fc" id="L664">            final var increment = new Matrix(DIMENSIONS, DIMENSIONS);</span>
+<span class="fc" id="L665">            Quaternion.rotationVectorToMatrixRotation(Arrays.copyOf(params, DIMENSIONS), increment);</span>
+<span class="fc" id="L666">            return increment.multiplyAndReturnNew(initialRotation);</span>
+        }
+
+        /**
+         * Computes the translation of some parameters.
+         *
+         * @param params parameters.
+         * @return the translation, which is not normalized.
+         */
+        double[] translation(final double[] params) {
+<span class="fc" id="L676">            final var result = new double[DIMENSIONS];</span>
+<span class="fc" id="L677">            Arrays.setAll(result, i -&gt; initialTranslation[i] + params[DIMENSIONS] * tangents[0][i]</span>
+                    + params[DIMENSIONS + 1] * tangents[1][i]);
+<span class="fc" id="L679">            return result;</span>
+        }
+
+        /**
+         * Computes the fundamental matrix and its derivatives, unless they are already computed for the parameters.
+         *
+         * @param params parameters.
+         * @throws EvaluationException if they cannot be computed.
+         */
+        private void update(final double[] params) throws EvaluationException {
+<span class="fc bfc" id="L689" title="All 2 branches covered.">            if (Arrays.equals(cachedParameters, params)) {</span>
+<span class="fc" id="L690">                return;</span>
+            }
+
+            try {
+<span class="fc" id="L694">                final var rotation = rotation(params);</span>
+<span class="fc" id="L695">                final var translation = translation(params);</span>
+<span class="fc" id="L696">                fundamentalMatrix = fundamentalMatrix(</span>
+                        leftInverseIntrinsic, rightInverseTransposedIntrinsic, rotation, translation);
+
+<span class="fc" id="L699">                final var jacobian = new Matrix(DIMENSIONS, DIMENSIONS);</span>
+<span class="fc" id="L700">                RotationIncrement.leftJacobian(params, jacobian);</span>
+<span class="fc bfc" id="L701" title="All 2 branches covered.">                for (var j = 0; j &lt; DIMENSIONS; j++) {</span>
+<span class="fc" id="L702">                    final var rotationDerivative = Utils.skewMatrix(jacobian.getSubmatrixAsArray(</span>
+<span class="fc" id="L703">                            0, j, DIMENSIONS - 1, j)).multiplyAndReturnNew(rotation);</span>
+<span class="fc" id="L704">                    fundamentalDerivatives[j] = fundamentalMatrix(</span>
+                            leftInverseIntrinsic, rightInverseTransposedIntrinsic, rotationDerivative, translation);
+                }
+<span class="fc bfc" id="L707" title="All 2 branches covered.">                for (var j = 0; j &lt; tangents.length; j++) {</span>
+<span class="fc" id="L708">                    fundamentalDerivatives[DIMENSIONS + j] = fundamentalMatrix(</span>
+                            leftInverseIntrinsic, rightInverseTransposedIntrinsic, rotation, tangents[j]);
+                }
+<span class="nc" id="L711">            } catch (final AlgebraException e) {</span>
+<span class="nc" id="L712">                throw new EvaluationException(e);</span>
+<span class="fc" id="L713">            }</span>
+
+<span class="fc" id="L715">            cachedParameters = params.clone();</span>
+<span class="fc" id="L716">        }</span>
+
+        /**
+         * Multiplies a 3x3 matrix, or its transpose, by a vector.
+         *
+         * @param matrix     matrix.
+         * @param vector     vector of length 3.
+         * @param transposed whether the transpose of the matrix is used.
+         * @return the product.
+         */
+        private static double[] multiply(final Matrix matrix, final double[] vector, final boolean transposed) {
+<span class="fc" id="L727">            final var result = new double[DIMENSIONS];</span>
+<span class="fc bfc" id="L728" title="All 2 branches covered.">            for (var i = 0; i &lt; DIMENSIONS; i++) {</span>
+<span class="fc bfc" id="L729" title="All 2 branches covered.">                for (var j = 0; j &lt; DIMENSIONS; j++) {</span>
+<span class="fc bfc" id="L730" title="All 2 branches covered.">                    result[i] += (transposed ? matrix.getElementAt(j, i) : matrix.getElementAt(i, j)) * vector[j];</span>
+                }
+            }
+<span class="fc" id="L733">            return result;</span>
+        }
+
+        /**
+         * Computes the cross product of two vectors of length 3.
+         *
+         * @param first  first vector.
+         * @param second second vector.
+         * @return the cross product.
+         */
+        private static double[] cross(final double[] first, final double[] second) {
+<span class="fc" id="L744">            return new double[]{first[1] * second[2] - first[2] * second[1],</span>
+                    first[2] * second[0] - first[0] * second[2], first[0] * second[1] - first[1] * second[0]};
+        }
+    }
+
+    /**
+     * A pose along with its cost.
+     *
+     * @param rotation    rotation matrix.
+     * @param translation unit translation.
+     * @param cost        truncated cost over the samples it was fitted to.
+     */
+<span class="fc" id="L756">    private record Pose(Matrix rotation, double[] translation, double cost) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

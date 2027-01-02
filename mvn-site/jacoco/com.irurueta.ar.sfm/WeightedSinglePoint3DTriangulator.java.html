@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>WeightedSinglePoint3DTriangulator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">WeightedSinglePoint3DTriangulator.java</span></div><h1>WeightedSinglePoint3DTriangulator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.LockedException;
+
+import java.util.List;
+
+/**
+ * Base class of the triangulators that find a weighted solution to a system of equations, which is built using
+ * matched 2D points on different views along with the corresponding cameras on each of those views.
+ * Each equation on the linear system of equations is weighted using provided weight for each point and camera
+ * correspondence, so that some equations can be considered more important than others if we are more confident
+ * on some measures than others.
+ * This class is package-private and only exists to avoid duplicating code among the public triangulators, whose
+ * public members are inherited from it.
+ */
+abstract class WeightedSinglePoint3DTriangulator extends SinglePoint3DTriangulator {
+
+    /**
+     * Default number of correspondences to be weighted and taken into account.
+     * If more correspondences are provided, they are ignored to avoid numerical
+     * inaccuracies.
+     */
+    public static final int DEFAULT_MAX_CORRESPONDENCES = 50;
+
+    /**
+     * Indicates if weights are sorted by default so that largest weighted
+     * correspondences are used first.
+     */
+    public static final boolean DEFAULT_SORT_WEIGHTS = true;
+
+    /**
+     * Maximum number of correspondences to be weighted and taken into account.
+     */
+    private int maxCorrespondences;
+
+    /**
+     * Indicates if weights are sorted by default so that largest weighted
+     * correspondences are used first.
+     */
+    private boolean sortWeights;
+
+    /**
+     * Array containing weights for all correspondences.
+     */
+    private double[] weights;
+
+    /**
+     * Constructor.
+     */
+    protected WeightedSinglePoint3DTriangulator() {
+<span class="fc" id="L69">        super();</span>
+<span class="fc" id="L70">        maxCorrespondences = DEFAULT_MAX_CORRESPONDENCES;</span>
+<span class="fc" id="L71">        sortWeights = DEFAULT_SORT_WEIGHTS;</span>
+<span class="fc" id="L72">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param points2D list of matched 2D points on each view. Each point in the
+     *                 list is assumed to be projected by the corresponding camera in the list.
+     * @param cameras  camera for each view where 2D points are represented.
+     * @throws IllegalArgumentException if provided lists don't have the same
+     *                                  length or their length is less than 2 views, which is the minimum
+     *                                  required to compute triangulation.
+     */
+    protected WeightedSinglePoint3DTriangulator(
+            final List&lt;Point2D&gt; points2D, final List&lt;PinholeCamera&gt; cameras) {
+<span class="fc" id="L86">        super(points2D, cameras);</span>
+<span class="fc" id="L87">        maxCorrespondences = DEFAULT_MAX_CORRESPONDENCES;</span>
+<span class="fc" id="L88">        sortWeights = DEFAULT_SORT_WEIGHTS;</span>
+<span class="fc" id="L89">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param points2D list of matched 2D points on each view. Each point in the
+     *                 list is assumed to be projected by the corresponding camera in the list.
+     * @param cameras  camera for each view where 2D points are represented.
+     * @param weights  weights assigned to each view.
+     * @throws IllegalArgumentException if provided lists or weights don't have
+     *                                  the same length or their length is less than 2 views, which is the
+     *                                  minimum required to compute triangulation.
+     */
+    protected WeightedSinglePoint3DTriangulator(
+            final List&lt;Point2D&gt; points2D, final List&lt;PinholeCamera&gt; cameras, final double[] weights) {
+<span class="fc" id="L104">        this();</span>
+<span class="fc" id="L105">        internalSetPointsCamerasAndWeights(points2D, cameras, weights);</span>
+<span class="fc" id="L106">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to notify events generated by instances of this
+     *                 class.
+     */
+    protected WeightedSinglePoint3DTriangulator(final SinglePoint3DTriangulatorListener listener) {
+<span class="fc" id="L115">        super(listener);</span>
+<span class="fc" id="L116">        maxCorrespondences = DEFAULT_MAX_CORRESPONDENCES;</span>
+<span class="fc" id="L117">        sortWeights = DEFAULT_SORT_WEIGHTS;</span>
+<span class="fc" id="L118">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param points2D list of matched 2D points on each view. Each point in the
+     *                 list is assumed to be projected by the corresponding camera in the list.
+     * @param cameras  cameras for each view where 2D points are represented.
+     * @param listener listener to notify events generated by instances of this
+     *                 class.
+     * @throws IllegalArgumentException if provided lists don't have the same
+     *                                  length or their length is less than 2 views, which is the minimum
+     *                                  required to compute triangulation.
+     */
+    protected WeightedSinglePoint3DTriangulator(
+            final List&lt;Point2D&gt; points2D, final List&lt;PinholeCamera&gt; cameras,
+            final SinglePoint3DTriangulatorListener listener) {
+<span class="fc" id="L135">        super(points2D, cameras, listener);</span>
+<span class="fc" id="L136">        maxCorrespondences = DEFAULT_MAX_CORRESPONDENCES;</span>
+<span class="fc" id="L137">        sortWeights = DEFAULT_SORT_WEIGHTS;</span>
+<span class="fc" id="L138">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param points2D list of matched 2D points on each view. Each point in the
+     *                 list is assumed to be projected by the corresponding camera in the list.
+     * @param cameras  camera for each view where 2D points are represented.
+     * @param weights  weights assigned to each view.
+     * @param listener listener to notify events generated by instances of this
+     *                 class.
+     * @throws IllegalArgumentException if provided lists or weights don't have
+     *                                  the same length or their length is less than 2 views, which is the
+     *                                  minimum required to compute triangulation.
+     */
+    protected WeightedSinglePoint3DTriangulator(
+            final List&lt;Point2D&gt; points2D, final List&lt;PinholeCamera&gt; cameras, final double[] weights,
+            final SinglePoint3DTriangulatorListener listener) {
+<span class="fc" id="L156">        this(listener);</span>
+<span class="fc" id="L157">        internalSetPointsCamerasAndWeights(points2D, cameras, weights);</span>
+<span class="fc" id="L158">    }</span>
+
+    /**
+     * Returns weights assigned to each view.
+     * The larger a weight is the more reliable a view is considered and
+     * equations to triangulate a 3D point will be take precedence over other
+     * views when estimating an averaged solution.
+     *
+     * @return weights assigned to each view.
+     */
+    public double[] getWeights() {
+<span class="fc" id="L169">        return weights;</span>
+    }
+
+    /**
+     * Sets list of matched 2D points for each view and their corresponding
+     * cameras used to project them along with their newWeights.
+     *
+     * @param points2D list of matched 2D points on each view. Each point in the
+     *                 list is assumed to be projected by the corresponding camera in the list.
+     * @param cameras  cameras for each view where 2D points are represented.
+     * @param newWeights  newWeights assigned to each view.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided lists don't have the same
+     *                                  length or their length is less than 2 views, which is the minimum
+     *                                  required to compute triangulation.
+     */
+    public void setPointsCamerasAndWeights(
+            final List&lt;Point2D&gt; points2D, final List&lt;PinholeCamera&gt; cameras, final double[] newWeights)
+            throws LockedException {
+<span class="fc bfc" id="L188" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L189">            throw new LockedException();</span>
+        }
+<span class="fc" id="L191">        internalSetPointsCamerasAndWeights(points2D, cameras, newWeights);</span>
+<span class="fc" id="L192">    }</span>
+
+    /**
+     * Indicates whether this instance is ready to start the triangulation.
+     * An instance is ready when both lists of 2D points and cameras are
+     * provided, both lists have the same length, at least data for 2 views
+     * is provided and the corresponding weights are also provided.
+     *
+     * @return true if this instance is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L204">        return areValidPointsCamerasAndWeights(points2D, cameras, weights);</span>
+    }
+
+    /**
+     * Indicates whether provided points, cameras and weights are valid to start
+     * the triangulation.
+     * In order to triangulate points, at least two cameras and their
+     * corresponding 2 matched 2D points are required along with weights for
+     * each view.
+     * If more views are provided, an averaged solution can be found.
+     *
+     * @param points2D list of matched points on each view.
+     * @param cameras  cameras for each view where 2D points are represented.
+     * @param weights  weights assigned to each view.
+     * @return true if data is enough to start triangulation, false otherwise.
+     */
+    public static boolean areValidPointsCamerasAndWeights(
+            final List&lt;Point2D&gt; points2D, final List&lt;PinholeCamera&gt; cameras, final double[] weights) {
+<span class="fc bfc" id="L222" title="All 6 branches covered.">        return areValidPointsAndCameras(points2D, cameras) &amp;&amp; weights != null &amp;&amp; weights.length == points2D.size();</span>
+    }
+
+    /**
+     * Returns maximum number of correspondences to be weighted and taken into
+     * account.
+     *
+     * @return maximum number of correspondences to be weighted.
+     */
+    public int getMaxCorrespondences() {
+<span class="fc" id="L232">        return maxCorrespondences;</span>
+    }
+
+    /**
+     * Sets maximum number of correspondences to be weighted and taken into
+     * account.
+     *
+     * @param maxCorrespondences maximum number of correspondences to be
+     *                           weighted.
+     * @throws IllegalArgumentException if provided value is less than the
+     *                                  minimum required number of views, which is 2.
+     * @throws LockedException          if this instance is locked.
+     */
+    public void setMaxCorrespondences(final int maxCorrespondences) throws LockedException {
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L247">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        if (maxCorrespondences &lt; MIN_REQUIRED_VIEWS) {</span>
+<span class="fc" id="L250">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L253">        this.maxCorrespondences = maxCorrespondences;</span>
+<span class="fc" id="L254">    }</span>
+
+    /**
+     * Indicates if weights are sorted by so that largest weighted
+     * correspondences are used first.
+     *
+     * @return true if weights are sorted, false otherwise.
+     */
+    public boolean isSortWeightsEnabled() {
+<span class="fc" id="L263">        return sortWeights;</span>
+    }
+
+    /**
+     * Specifies whether weights are sorted by so that largest weighted
+     * correspondences are used first.
+     *
+     * @param newSortWeights true if weights are sorted, false otherwise.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setSortWeightsEnabled(final boolean newSortWeights) throws LockedException {
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L275">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L278">        this.sortWeights = newSortWeights;</span>
+<span class="fc" id="L279">    }</span>
+
+    /**
+     * Internal method to set list of matched 2D points for each view and their
+     * corresponding cameras used to project them along with their newWeights.
+     * This method does not check whether instance is locked.
+     *
+     * @param points2D list of matched 2D points on each view. Each point in the
+     *                 list is assumed to be projected by the corresponding camera in the list.
+     * @param cameras  cameras for each view where 2D points are represented.
+     * @param newWeights  newWeights assigned to each view.
+     * @throws IllegalArgumentException if provided lists don't have the same
+     *                                  length or their length is less than 2 views, which is the minimum
+     *                                  required to compute triangulation.
+     */
+    private void internalSetPointsCamerasAndWeights(
+            final List&lt;Point2D&gt; points2D, final List&lt;PinholeCamera&gt; cameras, final double[] newWeights) {
+<span class="fc bfc" id="L296" title="All 2 branches covered.">        if (!areValidPointsCamerasAndWeights(points2D, cameras, newWeights)) {</span>
+<span class="fc" id="L297">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L300">        this.points2D = points2D;</span>
+<span class="fc" id="L301">        this.cameras = cameras;</span>
+<span class="fc" id="L302">        this.weights = newWeights;</span>
+<span class="fc" id="L303">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

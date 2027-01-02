@@ -1,0 +1,432 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GuardedReconstructionStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">GuardedReconstructionStorage.java</span></div><h1>GuardedReconstructionStorage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+/**
+ * Decorator of a {@link ReconstructionStorage}, through which the sparse re-constructors access their storage.
+ * &lt;p&gt;
+ * Any {@link RuntimeException} thrown by the wrapped storage is turned into a {@link ReconstructionStorageException},
+ * and the first one is remembered until the storage is cleared. This way a storage failure is noticed even if the code
+ * that accessed the storage hides the exception.
+ * &lt;p&gt;
+ * Changes can also be undone. While recording, the first time that a camera, point or sample is put or removed, its
+ * previous value is kept, or the fact that there was none, so that {@link #rollback()} can restore it. The previous
+ * instances are kept, not copies of them, as the library never modifies stored instances. Nothing is read or kept when
+ * it is not recording.
+ */
+final class GuardedReconstructionStorage implements ReconstructionStorage {
+
+    /**
+     * Maximum number of points that the library reads or writes at once.
+     */
+    static final int MAX_POINTS_PER_BLOCK = 1000;
+
+    /**
+     * Wrapped storage.
+     */
+    private final ReconstructionStorage storage;
+
+    /**
+     * First failure of the wrapped storage since the last time it was cleared, or null if there is none.
+     */
+    private ReconstructionStorageException failure;
+
+    /**
+     * Previous values of what has been changed since recording started, or null if it is not recording.
+     */
+    private UndoRecord undoRecord;
+
+    /**
+     * Constructor.
+     *
+     * @param storage storage to be wrapped.
+     */
+<span class="fc" id="L63">    GuardedReconstructionStorage(final ReconstructionStorage storage) {</span>
+<span class="fc" id="L64">        this.storage = storage;</span>
+<span class="fc" id="L65">    }</span>
+
+    @Override
+    public void putCamera(final EstimatedCamera camera) {
+<span class="fc" id="L69">        run(() -&gt; {</span>
+<span class="pc bpc" id="L70" title="1 of 4 branches missed.">            if (undoRecord != null &amp;&amp; camera != null) {</span>
+<span class="fc" id="L71">                recordCamera(camera.getViewId());</span>
+            }
+<span class="fc" id="L73">            storage.putCamera(camera);</span>
+<span class="fc" id="L74">        });</span>
+<span class="fc" id="L75">    }</span>
+
+    @Override
+    public EstimatedCamera getCamera(final int viewId) {
+<span class="fc" id="L79">        return call(() -&gt; storage.getCamera(viewId));</span>
+    }
+
+    @Override
+    public List&lt;Integer&gt; getViewIds() {
+<span class="fc" id="L84">        return call(storage::getViewIds);</span>
+    }
+
+    @Override
+    public void removeCamera(final int viewId) {
+<span class="fc" id="L89">        run(() -&gt; {</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            if (undoRecord != null) {</span>
+<span class="fc" id="L91">                recordCamera(viewId);</span>
+            }
+<span class="fc" id="L93">            storage.removeCamera(viewId);</span>
+<span class="fc" id="L94">        });</span>
+<span class="fc" id="L95">    }</span>
+
+    @Override
+    public void putPoints(final List&lt;ReconstructedPoint3D&gt; points) {
+<span class="fc" id="L99">        run(() -&gt; {</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">            if (undoRecord != null) {</span>
+<span class="fc" id="L101">                recordPoints(points.stream()</span>
+<span class="pc bpc" id="L102" title="2 of 4 branches missed.">                        .filter(point -&gt; point != null &amp;&amp; point.getId() != null)</span>
+<span class="fc" id="L103">                        .map(ReconstructedPoint3D::getId)</span>
+<span class="fc" id="L104">                        .toList());</span>
+            }
+<span class="fc" id="L106">            storage.putPoints(points);</span>
+<span class="fc" id="L107">        });</span>
+<span class="fc" id="L108">    }</span>
+
+    @Override
+    public void removePoint(final String pointId) {
+<span class="fc" id="L112">        run(() -&gt; {</span>
+<span class="pc bpc" id="L113" title="1 of 4 branches missed.">            if (undoRecord != null &amp;&amp; pointId != null) {</span>
+<span class="fc" id="L114">                recordPoints(List.of(pointId));</span>
+            }
+<span class="fc" id="L116">            storage.removePoint(pointId);</span>
+<span class="fc" id="L117">        });</span>
+<span class="fc" id="L118">    }</span>
+
+    @Override
+    public List&lt;String&gt; getPointIds() {
+<span class="fc" id="L122">        return call(storage::getPointIds);</span>
+    }
+
+    @Override
+    public List&lt;ReconstructedPoint3D&gt; getPoints(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L127">        return call(() -&gt; storage.getPoints(pointIds));</span>
+    }
+
+    @Override
+    public int getMaxPointsInMemory() {
+<span class="fc" id="L132">        return call(storage::getMaxPointsInMemory);</span>
+    }
+
+    @Override
+    public void putSamples(final List&lt;Sample2D&gt; samples) {
+<span class="fc" id="L137">        run(() -&gt; {</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">            if (undoRecord != null) {</span>
+<span class="fc" id="L139">                samples.stream()</span>
+<span class="pc bpc" id="L140" title="2 of 4 branches missed.">                        .filter(sample -&gt; sample != null &amp;&amp; sample.getId() != null)</span>
+<span class="fc" id="L141">                        .forEach(this::recordSample);</span>
+            }
+<span class="fc" id="L143">            storage.putSamples(samples);</span>
+<span class="fc" id="L144">        });</span>
+<span class="fc" id="L145">    }</span>
+
+    @Override
+    public Sample2D getSample(final int viewId, final String sampleId) {
+<span class="fc" id="L149">        return call(() -&gt; storage.getSample(viewId, sampleId));</span>
+    }
+
+    @Override
+    public List&lt;Sample2D&gt; getViewSamples(final int viewId) {
+<span class="fc" id="L154">        return call(() -&gt; storage.getViewSamples(viewId));</span>
+    }
+
+    @Override
+    public List&lt;List&lt;Sample2D&gt;&gt; getPointSamples(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L159">        return call(() -&gt; storage.getPointSamples(pointIds));</span>
+    }
+
+    @Override
+    public void removeViewSamples(final int viewId) {
+<span class="fc" id="L164">        run(() -&gt; {</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">            if (undoRecord != null) {</span>
+<span class="fc" id="L166">                recordViewSamples(viewId);</span>
+            }
+<span class="fc" id="L168">            storage.removeViewSamples(viewId);</span>
+<span class="fc" id="L169">        });</span>
+<span class="fc" id="L170">    }</span>
+
+    @Override
+    public int getMaxSamplesInMemory() {
+<span class="fc" id="L174">        return call(storage::getMaxSamplesInMemory);</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     * The remembered failure and the undo record are forgotten before clearing the wrapped storage.
+     */
+    @Override
+    public void clear() {
+<span class="fc" id="L183">        failure = null;</span>
+<span class="fc" id="L184">        undoRecord = null;</span>
+<span class="fc" id="L185">        run(storage::clear);</span>
+<span class="fc" id="L186">    }</span>
+
+    @Override
+    public void close() {
+<span class="fc" id="L190">        run(storage::close);</span>
+<span class="fc" id="L191">    }</span>
+
+    /**
+     * Starts recording the previous values of what is changed, forgetting any previous record.
+     */
+    void startRecording() {
+<span class="fc" id="L197">        undoRecord = new UndoRecord();</span>
+<span class="fc" id="L198">    }</span>
+
+    /**
+     * Stops recording and forgets the record, so that the changes can no longer be undone.
+     */
+    void stopRecording() {
+<span class="fc" id="L204">        undoRecord = null;</span>
+<span class="fc" id="L205">    }</span>
+
+    /**
+     * Undoes the changes made since recording started: previous values are put again, and what did not exist is
+     * removed. A point that had been removed goes to the end of the points of the storage. Then it stops recording.
+     * Nothing is done if it is not recording.
+     *
+     * @throws ReconstructionStorageException if the storage fails, in which case the changes are only partly undone.
+     */
+    void rollback() {
+<span class="fc" id="L215">        final var previous = undoRecord;</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        if (previous == null) {</span>
+<span class="fc" id="L217">            return;</span>
+        }
+
+        // the changes made to undo are not recorded
+<span class="fc" id="L221">        undoRecord = null;</span>
+<span class="fc" id="L222">        run(() -&gt; {</span>
+<span class="fc" id="L223">            restoreCameras(previous);</span>
+<span class="fc" id="L224">            restorePoints(previous);</span>
+<span class="fc" id="L225">            restoreSamples(previous);</span>
+<span class="fc" id="L226">        });</span>
+<span class="fc" id="L227">    }</span>
+
+    /**
+     * Gets the number of points to be read or written at once, so that a block of points and its samples do not exceed
+     * the maximum numbers of points and samples that the wrapped storage keeps in memory. A point has at most one sample
+     * on each view.
+     * &lt;p&gt;
+     * At least one point is given, so the maximum number of samples is only exceeded when there are more views than that
+     * maximum.
+     *
+     * @param views number of views of the storage.
+     * @return the number of points of a block, from 1 to {@value #MAX_POINTS_PER_BLOCK}.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    int getPointsPerBlock(final int views) {
+<span class="fc" id="L242">        final var pointsOfSamples = getMaxSamplesInMemory() / Math.max(1, views);</span>
+<span class="fc" id="L243">        return Math.max(1, Math.min(MAX_POINTS_PER_BLOCK, Math.min(getMaxPointsInMemory(), pointsOfSamples)));</span>
+    }
+
+    /**
+     * Gets the first failure of the wrapped storage since the last time it was cleared.
+     *
+     * @return the first failure, or null if there is none.
+     */
+    ReconstructionStorageException getFailure() {
+<span class="fc" id="L252">        return failure;</span>
+    }
+
+    /**
+     * Keeps the camera of a view, unless it has already been kept.
+     *
+     * @param viewId id of the view.
+     */
+    private void recordCamera(final int viewId) {
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        if (!undoRecord.cameras.containsKey(viewId)) {</span>
+<span class="fc" id="L262">            undoRecord.cameras.put(viewId, storage.getCamera(viewId));</span>
+        }
+<span class="fc" id="L264">    }</span>
+
+    /**
+     * Keeps the points that have not been kept yet.
+     *
+     * @param pointIds ids of the points.
+     */
+    private void recordPoints(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L272">        final var ids = pointIds.stream()</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">                .filter(id -&gt; !undoRecord.points.containsKey(id))</span>
+<span class="fc" id="L274">                .distinct()</span>
+<span class="fc" id="L275">                .toList();</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">        if (ids.isEmpty()) {</span>
+<span class="fc" id="L277">            return;</span>
+        }
+
+<span class="fc" id="L280">        final var points = storage.getPoints(ids);</span>
+<span class="fc bfc" id="L281" title="All 2 branches covered.">        for (var i = 0; i &lt; ids.size(); i++) {</span>
+<span class="fc" id="L282">            undoRecord.points.put(ids.get(i), points.get(i));</span>
+        }
+<span class="fc" id="L284">    }</span>
+
+    /**
+     * Keeps the stored value of a sample, unless it has already been kept.
+     *
+     * @param sample sample having an id, which identifies the stored one along with its view id.
+     */
+    private void recordSample(final Sample2D sample) {
+<span class="fc" id="L292">        final var viewSamples = undoRecord.samples.computeIfAbsent(sample.getViewId(),</span>
+<span class="fc" id="L293">                viewId -&gt; new LinkedHashMap&lt;&gt;());</span>
+<span class="fc bfc" id="L294" title="All 2 branches covered.">        if (!viewSamples.containsKey(sample.getId())) {</span>
+<span class="fc" id="L295">            viewSamples.put(sample.getId(), storage.getSample(sample.getViewId(), sample.getId()));</span>
+        }
+<span class="fc" id="L297">    }</span>
+
+    /**
+     * Keeps the samples of a view that have not been kept yet.
+     *
+     * @param viewId id of the view.
+     */
+    private void recordViewSamples(final int viewId) {
+<span class="fc" id="L305">        final var viewSamples = undoRecord.samples.computeIfAbsent(viewId, id -&gt; new LinkedHashMap&lt;&gt;());</span>
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        for (final var sample : storage.getViewSamples(viewId)) {</span>
+<span class="pc bpc" id="L307" title="1 of 2 branches missed.">            if (!viewSamples.containsKey(sample.getId())) {</span>
+<span class="fc" id="L308">                viewSamples.put(sample.getId(), sample);</span>
+            }
+<span class="fc" id="L310">        }</span>
+<span class="fc" id="L311">    }</span>
+
+    /**
+     * Restores the recorded cameras.
+     *
+     * @param previous record of previous values.
+     */
+    private void restoreCameras(final UndoRecord previous) {
+<span class="fc" id="L319">        previous.cameras.forEach((viewId, camera) -&gt; {</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">            if (camera != null) {</span>
+<span class="fc" id="L321">                storage.putCamera(camera);</span>
+            } else {
+<span class="fc" id="L323">                storage.removeCamera(viewId);</span>
+            }
+<span class="fc" id="L325">        });</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Restores the recorded points.
+     *
+     * @param previous record of previous values.
+     */
+    private void restorePoints(final UndoRecord previous) {
+<span class="fc" id="L334">        previous.points.forEach((pointId, point) -&gt; {</span>
+<span class="fc bfc" id="L335" title="All 2 branches covered.">            if (point == null) {</span>
+<span class="fc" id="L336">                storage.removePoint(pointId);</span>
+            }
+<span class="fc" id="L338">        });</span>
+
+<span class="fc" id="L340">        final var points = previous.points.values().stream().filter(Objects::nonNull).toList();</span>
+<span class="fc" id="L341">        final var blockSize = Math.max(1, Math.min(MAX_POINTS_PER_BLOCK, storage.getMaxPointsInMemory()));</span>
+<span class="fc bfc" id="L342" title="All 2 branches covered.">        for (var start = 0; start &lt; points.size(); start += blockSize) {</span>
+<span class="fc" id="L343">            storage.putPoints(points.subList(start, Math.min(start + blockSize, points.size())));</span>
+        }
+<span class="fc" id="L345">    }</span>
+
+    /**
+     * Restores the recorded samples. Since a single sample cannot be removed, all samples of a view that has new ones
+     * are removed, and those that remain are put again.
+     *
+     * @param previous record of previous values.
+     */
+    private void restoreSamples(final UndoRecord previous) {
+<span class="fc" id="L354">        previous.samples.forEach((viewId, viewSamples) -&gt; {</span>
+<span class="fc bfc" id="L355" title="All 2 branches covered.">            if (!viewSamples.containsValue(null)) {</span>
+<span class="fc" id="L356">                storage.putSamples(List.copyOf(viewSamples.values()));</span>
+<span class="fc" id="L357">                return;</span>
+            }
+
+<span class="fc" id="L360">            final var samples = new LinkedHashMap&lt;String, Sample2D&gt;();</span>
+<span class="fc" id="L361">            storage.getViewSamples(viewId).forEach(sample -&gt; samples.put(sample.getId(), sample));</span>
+<span class="fc" id="L362">            viewSamples.forEach((sampleId, sample) -&gt; {</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">                if (sample != null) {</span>
+<span class="fc" id="L364">                    samples.put(sampleId, sample);</span>
+                } else {
+<span class="fc" id="L366">                    samples.remove(sampleId);</span>
+                }
+<span class="fc" id="L368">            });</span>
+<span class="fc" id="L369">            storage.removeViewSamples(viewId);</span>
+<span class="fc bfc" id="L370" title="All 2 branches covered.">            if (!samples.isEmpty()) {</span>
+<span class="fc" id="L371">                storage.putSamples(List.copyOf(samples.values()));</span>
+            }
+<span class="fc" id="L373">        });</span>
+<span class="fc" id="L374">    }</span>
+
+    /**
+     * Executes an operation of the wrapped storage that returns no value.
+     *
+     * @param operation operation to be executed.
+     * @throws ReconstructionStorageException if the operation fails.
+     */
+    private void run(final Runnable operation) {
+<span class="fc" id="L383">        call(() -&gt; {</span>
+<span class="fc" id="L384">            operation.run();</span>
+<span class="fc" id="L385">            return null;</span>
+        });
+<span class="fc" id="L387">    }</span>
+
+    /**
+     * Executes an operation of the wrapped storage.
+     *
+     * @param &lt;T&gt;       type of the result.
+     * @param operation operation to be executed.
+     * @return result of the operation.
+     * @throws ReconstructionStorageException if the operation fails.
+     */
+    private &lt;T&gt; T call(final Supplier&lt;T&gt; operation) {
+        try {
+<span class="fc" id="L399">            return operation.get();</span>
+<span class="fc" id="L400">        } catch (final RuntimeException e) {</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">            final var exception = e instanceof ReconstructionStorageException storageException</span>
+<span class="fc" id="L402">                    ? storageException</span>
+<span class="fc" id="L403">                    : new ReconstructionStorageException(e);</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">            if (failure == null) {</span>
+<span class="fc" id="L405">                failure = exception;</span>
+            }
+<span class="fc" id="L407">            throw exception;</span>
+        }
+    }
+
+    /**
+     * Previous values of what has been changed, where null means that there was none.
+     */
+<span class="fc" id="L414">    private static final class UndoRecord {</span>
+
+        /**
+         * Previous cameras by view id.
+         */
+<span class="fc" id="L419">        private final Map&lt;Integer, EstimatedCamera&gt; cameras = new LinkedHashMap&lt;&gt;();</span>
+
+        /**
+         * Previous points by id.
+         */
+<span class="fc" id="L424">        private final Map&lt;String, ReconstructedPoint3D&gt; points = new LinkedHashMap&lt;&gt;();</span>
+
+        /**
+         * Previous samples by view id and sample id.
+         */
+<span class="fc" id="L429">        private final Map&lt;Integer, Map&lt;String, Sample2D&gt;&gt; samples = new LinkedHashMap&lt;&gt;();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

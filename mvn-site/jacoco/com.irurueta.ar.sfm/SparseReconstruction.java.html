@@ -1,0 +1,1179 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SparseReconstruction.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">SparseReconstruction.java</span></div><h1>SparseReconstruction.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Objects;
+import java.util.TreeMap;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Points and samples of the reconstruction of a sparse re-constructor, kept in a {@link ReconstructionStorage}.
+ * &lt;p&gt;
+ * It applies matches to create, extend and join points, and marks outliers. The storage is always accessed through a
+ * {@link GuardedReconstructionStorage}. Stored instances are never modified: changed data is copied and put again, so
+ * that any storage can be used.
+ * &lt;p&gt;
+ * Points are identified by consecutive numbers as text, which are not reused until the reconstruction is cleared. A
+ * sample belongs to at most one point, and a point has at most one sample on each view.
+ * &lt;p&gt;
+ * The storage can hold several reconstructions: the current one and those closed earlier, which never mix. Each one has
+ * its own range of consecutive view ids and point ids. The current one starts at the view with the lowest id of its
+ * range, and the view that follows it is the second view.
+ * &lt;p&gt;
+ * Changes can be recorded and undone, as when a view has to be withdrawn.
+ * &lt;p&gt;
+ * It also computes the covariances of points and cameras, according to the settings of the configuration. Outlier
+ * points have no covariance, and a match removes that of its point until it is computed again. Marking points again
+ * does not compute covariances.
+ * &lt;p&gt;
+ * The covariance of a point depends on how its coordinates were obtained, so the points moved by an adjustment are
+ * remembered until they are triangulated again.
+ */
+final class SparseReconstruction {
+
+    /**
+     * Storage of the reconstruction.
+     */
+    private final GuardedReconstructionStorage storage;
+
+    /**
+     * Triangulates points and decides which samples and points are inliers.
+     */
+    private final PointEstimation pointEstimation;
+
+    /**
+     * Configuration of the re-constructor.
+     */
+    private final BaseSparseReconstructorConfiguration&lt;?&gt; configuration;
+
+    /**
+     * For the id of each point that has been joined into another one, the id of that other point.
+     */
+<span class="fc" id="L84">    private final Map&lt;String, String&gt; aliases = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Bits set at the numbers of the ids of the points whose coordinates were last given by an adjustment. The
+     * coordinates of the remaining points were given by a triangulation.
+     */
+<span class="fc" id="L90">    private final BitSet adjustedPoints = new BitSet();</span>
+
+    /**
+     * Number used as id of the next point.
+     */
+    private long nextPointId;
+
+    /**
+     * Id of the first view of the current reconstruction, whose camera is its reference. The camera of the following
+     * view is at a fixed distance of it.
+     */
+    private int firstViewId;
+
+    /**
+     * Number of the id of the first point of the current reconstruction.
+     */
+    private long firstPointId;
+
+    /**
+     * Closed reconstructions, oldest first.
+     */
+<span class="fc" id="L111">    private final List&lt;ReconstructionRange&gt; closedReconstructions = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Joined points when recording started, or null if it is not recording.
+     */
+    private Map&lt;String, String&gt; recordedAliases;
+
+    /**
+     * Points moved by an adjustment when recording started, or null if it is not recording.
+     */
+    private BitSet recordedAdjustedPoints;
+
+    /**
+     * Constructor. The storage is not cleared.
+     *
+     * @param storage         storage of the reconstruction.
+     * @param pointEstimation triangulates points and decides which samples and points are inliers.
+     * @param configuration   configuration of the re-constructor, whose settings are read when covariances are
+     *                        computed.
+     */
+    SparseReconstruction(final ReconstructionStorage storage, final PointEstimation pointEstimation,
+<span class="fc" id="L132">                         final BaseSparseReconstructorConfiguration&lt;?&gt; configuration) {</span>
+<span class="fc" id="L133">        this.storage = new GuardedReconstructionStorage(storage);</span>
+<span class="fc" id="L134">        this.pointEstimation = pointEstimation;</span>
+<span class="fc" id="L135">        this.configuration = configuration;</span>
+<span class="fc" id="L136">    }</span>
+
+    /**
+     * Indicates whether every sample of a view has an id that no other sample of the view has.
+     *
+     * @param samples lists of samples, which all together are the samples of one view.
+     * @return true if every sample is present, has an id and the id is not repeated in any of the lists.
+     */
+    @SafeVarargs
+    static boolean hasValidIds(final List&lt;Sample2D&gt;... samples) {
+<span class="fc" id="L146">        final var ids = new LinkedHashSet&lt;String&gt;();</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        for (final var list : samples) {</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">            for (final var sample : list) {</span>
+<span class="fc bfc" id="L149" title="All 6 branches covered.">                if (sample == null || sample.getId() == null || !ids.add(sample.getId())) {</span>
+<span class="fc" id="L150">                    return false;</span>
+                }
+<span class="fc" id="L152">            }</span>
+        }
+<span class="fc" id="L154">        return true;</span>
+    }
+
+    /**
+     * Copies a point, so that stored instances are not modified.
+     *
+     * @param point point to be copied.
+     * @return a shallow copy of the point.
+     */
+    static ReconstructedPoint3D copy(final ReconstructedPoint3D point) {
+<span class="fc" id="L164">        final var result = new ReconstructedPoint3D();</span>
+<span class="fc" id="L165">        result.setId(point.getId());</span>
+<span class="fc" id="L166">        result.setPoint(point.getPoint());</span>
+<span class="fc" id="L167">        result.setInlier(point.isInlier());</span>
+<span class="fc" id="L168">        result.setQualityScore(point.getQualityScore());</span>
+<span class="fc" id="L169">        result.setCovariance(point.getCovariance());</span>
+<span class="fc" id="L170">        result.setColorData(point.getColorData());</span>
+<span class="fc" id="L171">        return result;</span>
+    }
+
+    /**
+     * Copies a camera, so that stored instances are not modified.
+     *
+     * @param camera camera to be copied.
+     * @return a shallow copy of the camera.
+     */
+    private static EstimatedCamera copy(final EstimatedCamera camera) {
+<span class="fc" id="L181">        final var result = new EstimatedCamera();</span>
+<span class="fc" id="L182">        result.setId(camera.getId());</span>
+<span class="fc" id="L183">        result.setViewId(camera.getViewId());</span>
+<span class="fc" id="L184">        result.setCamera(camera.getCamera());</span>
+<span class="fc" id="L185">        result.setQualityScore(camera.getQualityScore());</span>
+<span class="fc" id="L186">        result.setCovariance(camera.getCovariance());</span>
+<span class="fc" id="L187">        return result;</span>
+    }
+
+    /**
+     * Gets the storage of the reconstruction.
+     *
+     * @return the storage, which remembers its first failure.
+     */
+    GuardedReconstructionStorage getStorage() {
+<span class="fc" id="L196">        return storage;</span>
+    }
+
+    /**
+     * Removes all data of the storage, forgets its failure, the joined points, the closed reconstructions and any undo
+     * record, and starts view and point ids again.
+     *
+     * @throws ReconstructionStorageException if the storage cannot be cleared.
+     */
+    void clear() {
+<span class="fc" id="L206">        aliases.clear();</span>
+<span class="fc" id="L207">        adjustedPoints.clear();</span>
+<span class="fc" id="L208">        nextPointId = 0;</span>
+<span class="fc" id="L209">        firstViewId = 0;</span>
+<span class="fc" id="L210">        firstPointId = 0;</span>
+<span class="fc" id="L211">        closedReconstructions.clear();</span>
+<span class="fc" id="L212">        recordedAliases = null;</span>
+<span class="fc" id="L213">        recordedAdjustedPoints = null;</span>
+<span class="fc" id="L214">        storage.clear();</span>
+<span class="fc" id="L215">    }</span>
+
+    /**
+     * Starts recording changes, so that they can be undone, forgetting any previous record.
+     */
+    void startRecording() {
+<span class="fc" id="L221">        recordedAliases = new HashMap&lt;&gt;(aliases);</span>
+<span class="fc" id="L222">        recordedAdjustedPoints = (BitSet) adjustedPoints.clone();</span>
+<span class="fc" id="L223">        storage.startRecording();</span>
+<span class="fc" id="L224">    }</span>
+
+    /**
+     * Stops recording and forgets the record, so that the changes can no longer be undone.
+     */
+    void stopRecording() {
+<span class="fc" id="L230">        recordedAliases = null;</span>
+<span class="fc" id="L231">        recordedAdjustedPoints = null;</span>
+<span class="fc" id="L232">        storage.stopRecording();</span>
+<span class="fc" id="L233">    }</span>
+
+    /**
+     * Indicates whether changes are being recorded, so that they can be undone.
+     *
+     * @return true if recording, false otherwise.
+     */
+    boolean isRecording() {
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        return recordedAliases != null;</span>
+    }
+
+    /**
+     * Undoes the changes made since recording started to the storage, the joined points and the points moved by
+     * adjustments, and stops recording. Ids of points are not reused. Nothing is done if it is not recording.
+     *
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void rollback() {
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (recordedAliases == null) {</span>
+<span class="fc" id="L252">            return;</span>
+        }
+
+<span class="fc" id="L255">        aliases.clear();</span>
+<span class="fc" id="L256">        aliases.putAll(recordedAliases);</span>
+<span class="fc" id="L257">        adjustedPoints.clear();</span>
+<span class="fc" id="L258">        adjustedPoints.or(recordedAdjustedPoints);</span>
+<span class="fc" id="L259">        recordedAliases = null;</span>
+<span class="fc" id="L260">        recordedAdjustedPoints = null;</span>
+<span class="fc" id="L261">        storage.rollback();</span>
+<span class="fc" id="L262">    }</span>
+
+    /**
+     * Closes the current reconstruction, whose data is kept, and starts a new one with the following view and point
+     * ids. Recording stops.
+     *
+     * @param endViewId id following that of the last view of the current reconstruction, which is the first one of the
+     *                  new one.
+     * @param scale     scale of the closed reconstruction.
+     * @return the range of the closed reconstruction.
+     * @throws IllegalArgumentException if the end is lower than the first view of the current reconstruction.
+     */
+    ReconstructionRange closeCurrent(final int endViewId, final double scale) {
+<span class="fc" id="L275">        final var range = new ReconstructionRange(firstViewId, endViewId, firstPointId, nextPointId, scale);</span>
+<span class="fc" id="L276">        stopRecording();</span>
+<span class="fc" id="L277">        closedReconstructions.add(range);</span>
+<span class="fc" id="L278">        firstViewId = endViewId;</span>
+<span class="fc" id="L279">        firstPointId = nextPointId;</span>
+<span class="fc" id="L280">        return range;</span>
+    }
+
+    /**
+     * Discards the current reconstruction, which is not kept among the closed ones, and starts a new one with the
+     * following view and point ids. The samples of its views are removed, so it must only be used before it has cameras
+     * and points. Recording stops.
+     *
+     * @param endViewId id following that of the last view of the current reconstruction, which is the first one of the
+     *                  new one.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void discardCurrent(final int endViewId) {
+<span class="fc" id="L293">        stopRecording();</span>
+<span class="fc bfc" id="L294" title="All 2 branches covered.">        for (var viewId = firstViewId; viewId &lt; endViewId; viewId++) {</span>
+<span class="fc" id="L295">            storage.removeViewSamples(viewId);</span>
+        }
+<span class="fc" id="L297">        firstViewId = endViewId;</span>
+<span class="fc" id="L298">        firstPointId = nextPointId;</span>
+<span class="fc" id="L299">    }</span>
+
+    /**
+     * Gets the id of the first view of the current reconstruction.
+     *
+     * @return id of the view, which is the following one to those of the previous reconstructions.
+     */
+    int getFirstViewId() {
+<span class="fc" id="L307">        return firstViewId;</span>
+    }
+
+    /**
+     * Gets the closed reconstructions.
+     *
+     * @return ranges of the closed reconstructions, oldest first.
+     */
+    List&lt;ReconstructionRange&gt; getClosedReconstructions() {
+<span class="fc" id="L316">        return List.copyOf(closedReconstructions);</span>
+    }
+
+    /**
+     * Gets the ids of the views of the current reconstruction that have a camera.
+     *
+     * @return ids of the views, in ascending order.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List&lt;Integer&gt; getViewIds() {
+<span class="fc bfc" id="L326" title="All 2 branches covered.">        return storage.getViewIds().stream().filter(viewId -&gt; viewId &gt;= firstViewId).toList();</span>
+    }
+
+    /**
+     * Gets the ids of the views of a reconstruction that have a camera.
+     *
+     * @param range range of the reconstruction.
+     * @return ids of the views, in ascending order.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List&lt;Integer&gt; getViewIds(final ReconstructionRange range) {
+<span class="fc" id="L337">        return storage.getViewIds().stream()</span>
+<span class="fc bfc" id="L338" title="All 4 branches covered.">                .filter(viewId -&gt; viewId &gt;= range.firstViewId() &amp;&amp; viewId &lt; range.endViewId())</span>
+<span class="fc" id="L339">                .toList();</span>
+    }
+
+    /**
+     * Gets the ids of the points of the current reconstruction.
+     *
+     * @return ids of the points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List&lt;String&gt; getPointIds() {
+        // no point can follow those of the current reconstruction
+<span class="fc" id="L350">        return getPointIds(firstPointId, Long.MAX_VALUE);</span>
+    }
+
+    /**
+     * Gets the ids of the points of a reconstruction.
+     *
+     * @param range range of the reconstruction.
+     * @return ids of the points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List&lt;String&gt; getPointIds(final ReconstructionRange range) {
+<span class="fc" id="L361">        return getPointIds(range.firstPointId(), range.endPointId());</span>
+    }
+
+    /**
+     * Gets the ids of the stored points within a range.
+     *
+     * @param first number of the first id of the range.
+     * @param end   number following that of the last id of the range.
+     * @return ids of the points, in the numeric order of their ids.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;String&gt; getPointIds(final long first, final long end) {
+<span class="fc" id="L373">        return storage.getPointIds().stream()</span>
+<span class="fc" id="L374">                .filter(pointId -&gt; {</span>
+<span class="fc" id="L375">                    final var number = Long.parseLong(pointId);</span>
+<span class="fc bfc" id="L376" title="All 4 branches covered.">                    return number &gt;= first &amp;&amp; number &lt; end;</span>
+                })
+<span class="fc" id="L378">                .sorted(Comparator.comparingLong(Long::parseLong))</span>
+<span class="fc" id="L379">                .toList();</span>
+    }
+
+    /**
+     * Indicates whether the settings of the configuration keep the covariances of points.
+     *
+     * @return true if they are kept.
+     */
+    boolean isPointsCovarianceKept() {
+<span class="fc" id="L388">        return configuration.isPointsCovarianceKept();</span>
+    }
+
+    /**
+     * Indicates whether the settings of the configuration keep the covariance of the camera of a view.
+     *
+     * @param viewId id of a view of the current reconstruction.
+     * @return true if it is kept, according to whether the view is one of the first two or an additional one.
+     */
+    boolean isCameraCovarianceKept(final int viewId) {
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        return isInitialView(viewId) ? configuration.isInitialCamerasCovarianceKept()</span>
+<span class="fc" id="L399">                : configuration.isAdditionalCamerasCovarianceKept();</span>
+    }
+
+    /**
+     * Gets the id of the point that a point id currently refers to.
+     *
+     * @param pointId id of a point.
+     * @return the id of the point into which the point having the given id has been joined, or the given id if it has
+     * not been joined into another one.
+     */
+    String resolvePointId(final String pointId) {
+<span class="fc" id="L410">        var result = pointId;</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        while (aliases.containsKey(result)) {</span>
+<span class="fc" id="L412">            result = aliases.get(result);</span>
+        }
+<span class="fc" id="L414">        return result;</span>
+    }
+
+    /**
+     * Finds what a match refers to.
+     * &lt;p&gt;
+     * The sample of the current view is the one having the view id of the current view, and earlier samples are the
+     * remaining ones. All of them are identified by their view id and id, so that only those are required in the
+     * samples of the match. A point is named by the id of the reconstructed point of the match, or is the point of one
+     * of the samples.
+     *
+     * @param match       a match.
+     * @param viewId      id of the current view.
+     * @param viewSamples samples of the current view by id.
+     * @return what the match refers to, or null if it must be ignored. It is ignored when it is null; its samples or
+     * view ids are null or have different lengths; it has no sample or several samples of the current view; it has an
+     * unknown sample or point; it names a sample or a point of a closed reconstruction; any of its samples has no
+     * coordinates; it names nothing besides the sample of the current view; or what would be joined has two different
+     * samples of the same view.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    Resolution resolve(
+            final MatchedSamples match, final int viewId, final Map&lt;String, Sample2D&gt; viewSamples) {
+<span class="fc" id="L437">        final var candidate = evaluate(match, viewId, viewSamples);</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">        return candidate != null ? candidate.resolution() : null;</span>
+    }
+
+    /**
+     * Stores the camera and the samples of an accepted view. Samples are copied, and the copies belong to the view of
+     * the camera, to no point, and are inliers. The given samples are not modified.
+     *
+     * @param camera  camera of the view.
+     * @param samples samples of the view, whose ids are valid according to {@link #hasValidIds(List[])}.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void acceptView(final EstimatedCamera camera, final List&lt;Sample2D&gt; samples) {
+<span class="fc" id="L450">        storage.putCamera(camera);</span>
+<span class="fc" id="L451">        acceptSamples(camera.getViewId(), samples);</span>
+<span class="fc" id="L452">    }</span>
+
+    /**
+     * Stores the samples of an accepted view whose camera is not known yet, as happens with the first view until the
+     * second one is accepted. Samples are copied, and the copies belong to the view, to no point, and are inliers. The
+     * given samples are not modified.
+     *
+     * @param viewId  id of the view.
+     * @param samples samples of the view, whose ids are valid according to {@link #hasValidIds(List[])}.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void acceptSamples(final int viewId, final List&lt;Sample2D&gt; samples) {
+<span class="fc" id="L464">        storage.putSamples(samples.stream().map(sample -&gt; createViewSample(sample, viewId)).toList());</span>
+<span class="fc" id="L465">    }</span>
+
+    /**
+     * Applies a match of an accepted view, creating, extending or joining points. When several points are joined, the
+     * one with the lowest id remains, the samples of the others move to it and the others are removed. The point is
+     * then triangulated from all its samples, its samples are marked and everything is stored.
+     * &lt;p&gt;
+     * A new point is only created when it can be triangulated. An existing point that cannot be triangulated keeps its
+     * coordinates. Color data and quality score of an existing point are kept. The stored point has no covariance, since
+     * its samples have changed: it must be computed with {@link #updatePointCovariances(Collection)} once all the
+     * matches of the view have been applied.
+     *
+     * @param match       a match, which is not modified.
+     * @param viewId      id of the view, which must have been accepted.
+     * @param viewSamples samples of the view by id.
+     * @return the stored point, or null if the match is ignored as described in
+     * {@link #resolve(MatchedSamples, int, Map)} or a new point cannot be triangulated, in which case nothing changes.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    ReconstructedPoint3D applyMatch(
+            final MatchedSamples match, final int viewId, final Map&lt;String, Sample2D&gt; viewSamples) {
+<span class="fc" id="L486">        final var candidate = evaluate(match, viewId, viewSamples);</span>
+<span class="fc bfc" id="L487" title="All 2 branches covered.">        if (candidate == null) {</span>
+<span class="fc" id="L488">            return null;</span>
+        }
+
+<span class="fc" id="L491">        final var pointIds = candidate.resolution().pointIds();</span>
+<span class="fc" id="L492">        final var samples = candidate.joinedSamples().values().stream().map(Sample2D::shallowCopyWithoutPoint).toList();</span>
+<span class="fc" id="L493">        final var cameras = cameras(samples, new HashMap&lt;&gt;());</span>
+<span class="fc" id="L494">        final var coordinates = pointEstimation.triangulate(samples, cameras);</span>
+<span class="fc bfc" id="L495" title="All 4 branches covered.">        if (pointIds.isEmpty() &amp;&amp; coordinates == null) {</span>
+<span class="fc" id="L496">            return null;</span>
+        }
+
+        final ReconstructedPoint3D point;
+<span class="fc bfc" id="L500" title="All 2 branches covered.">        if (pointIds.isEmpty()) {</span>
+<span class="fc" id="L501">            point = new ReconstructedPoint3D();</span>
+<span class="fc" id="L502">            point.setId(nextPointId());</span>
+        } else {
+<span class="fc" id="L504">            point = copy(storage.getPoints(List.of(pointIds.getFirst())).getFirst());</span>
+        }
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        if (coordinates != null) {</span>
+<span class="fc" id="L507">            point.setPoint(coordinates);</span>
+<span class="fc" id="L508">            adjustedPoints.clear(number(point.getId()));</span>
+        }
+<span class="fc" id="L510">        point.setCovariance(null);</span>
+<span class="fc" id="L511">        point.setInlier(pointEstimation.classify(point.getPoint(), samples, cameras));</span>
+<span class="fc" id="L512">        store(point, samples);</span>
+
+<span class="fc bfc" id="L514" title="All 2 branches covered.">        for (var i = 1; i &lt; pointIds.size(); i++) {</span>
+<span class="fc" id="L515">            storage.removePoint(pointIds.get(i));</span>
+<span class="fc" id="L516">            aliases.put(pointIds.get(i), point.getId());</span>
+        }
+
+<span class="fc" id="L519">        return point;</span>
+    }
+
+    /**
+     * Stores the cameras and samples of the first pair of views, and creates their points, keeping the estimated
+     * coordinates.
+     * &lt;p&gt;
+     * When there is one estimated point for each match, as with the Dual Image of Absolute Conic and the Dual Absolute
+     * Quadric, the point of a match is the one at its position, and points estimated as not valid are kept as outliers.
+     * Otherwise, as with the essential matrix, the point of a match is its reconstructed point, and matches without it
+     * get no point. A match gets no point either when its estimated point is not finite, when it does not name a sample
+     * with coordinates of each view, or when any of those samples already belongs to the point of an earlier match.
+     * &lt;p&gt;
+     * Whatever method estimated the cameras, the samples are marked as inliers or outliers with their reprojection
+     * errors, as those of any other point, and so is the point. A point estimated as not valid stays an outlier.
+     * &lt;p&gt;
+     * The covariances of the created points, pooling the residuals of all of them, and those of both cameras are then
+     * computed and stored, as done by {@link #updatePointCovariances(Collection)} and
+     * {@link #updateCameraCovariances(Collection, BundleAdjusterConfiguration)}. Since stored instances are never
+     * modified, the given cameras and the returned points do not have them: they must be read from the storage.
+     * &lt;p&gt;
+     * The id of the estimated points that are stored is set on the given instances.
+     *
+     * @param estimation      estimated cameras, having their view ids, and points.
+     * @param previousSamples samples of the previous view, with valid ids.
+     * @param currentSamples  samples of the current view, with valid ids.
+     * @param matches         matches used to estimate the cameras.
+     * @return the created points, outliers included, in the order of their matches.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List&lt;ReconstructedPoint3D&gt; addInitialPoints(
+            final InitialCamerasEstimation.Result estimation, final List&lt;Sample2D&gt; previousSamples,
+            final List&lt;Sample2D&gt; currentSamples, final List&lt;MatchedSamples&gt; matches) {
+<span class="fc" id="L552">        final var previousCamera = estimation.previousCamera();</span>
+<span class="fc" id="L553">        final var currentCamera = estimation.currentCamera();</span>
+<span class="fc" id="L554">        acceptView(previousCamera, previousSamples);</span>
+<span class="fc" id="L555">        acceptView(currentCamera, currentSamples);</span>
+
+<span class="fc" id="L557">        final var previousById = byId(storage.getViewSamples(previousCamera.getViewId()));</span>
+<span class="fc" id="L558">        final var currentById = byId(storage.getViewSamples(currentCamera.getViewId()));</span>
+<span class="fc" id="L559">        final var estimatedPoints = estimation.points();</span>
+<span class="fc bfc" id="L560" title="All 2 branches covered.">        final var aligned = estimatedPoints.size() == matches.size();</span>
+
+<span class="fc" id="L562">        final var result = new ArrayList&lt;ReconstructedPoint3D&gt;();</span>
+<span class="fc bfc" id="L563" title="All 2 branches covered.">        for (var i = 0; i &lt; matches.size(); i++) {</span>
+<span class="fc" id="L564">            final var match = matches.get(i);</span>
+<span class="fc bfc" id="L565" title="All 2 branches covered.">            final var point = aligned ? estimatedPoints.get(i) : match.getReconstructedPoint();</span>
+<span class="fc" id="L566">            final var previous = findSample(match, previousCamera.getViewId(), previousById);</span>
+<span class="fc" id="L567">            final var current = findSample(match, currentCamera.getViewId(), currentById);</span>
+<span class="fc bfc" id="L568" title="All 8 branches covered.">            if (point == null || !isFinite(point.getPoint()) || !isFree(previous) || !isFree(current)) {</span>
+<span class="fc" id="L569">                continue;</span>
+            }
+
+<span class="fc" id="L572">            final var samples = List.of(Sample2D.shallowCopyWithoutPoint(previous),</span>
+<span class="fc" id="L573">                    Sample2D.shallowCopyWithoutPoint(current));</span>
+<span class="fc" id="L574">            point.setId(nextPointId());</span>
+<span class="fc" id="L575">            final var inlier = pointEstimation.classify(point.getPoint(), samples,</span>
+<span class="fc" id="L576">                    List.of(previousCamera.getCamera(), currentCamera.getCamera()));</span>
+<span class="fc bfc" id="L577" title="All 4 branches covered.">            point.setInlier(point.isInlier() &amp;&amp; inlier);</span>
+<span class="fc" id="L578">            store(point, samples);</span>
+
+<span class="fc" id="L580">            samples.forEach(sample -&gt; {</span>
+<span class="fc bfc" id="L581" title="All 2 branches covered.">                final var byId = sample.getViewId() == previousCamera.getViewId() ? previousById : currentById;</span>
+<span class="fc" id="L582">                byId.put(sample.getId(), sample);</span>
+<span class="fc" id="L583">            });</span>
+<span class="fc" id="L584">            result.add(point);</span>
+        }
+
+<span class="fc" id="L587">        updatePointCovariances(result.stream().map(ReconstructedPoint3D::getId).toList());</span>
+<span class="fc" id="L588">        updateCameraCovariances(List.of(previousCamera.getViewId(), currentCamera.getViewId()), null);</span>
+<span class="fc" id="L589">        return result;</span>
+    }
+
+    /**
+     * Records that the coordinates of some points have been given by an adjustment, which determines how their
+     * covariance is computed, until they are triangulated again. It must only be given the points that the adjustment
+     * has moved.
+     *
+     * @param pointIds ids of the points.
+     */
+    void markAdjusted(final Collection&lt;String&gt; pointIds) {
+<span class="fc" id="L600">        pointIds.forEach(pointId -&gt; adjustedPoints.set(number(resolvePointId(pointId))));</span>
+<span class="fc" id="L601">    }</span>
+
+    /**
+     * Computes and stores the covariances of some points, as one step: when some sample has no covariance, the variance
+     * of the samples is estimated from the residuals of all the inlier points among them. Cameras are taken as exact.
+     * &lt;p&gt;
+     * Outlier points, points whose covariance cannot be computed and all of them when the covariance of points is not
+     * kept, get a null one. Points are read by blocks, once to pool the residuals and once to store the covariances, and
+     * only those whose covariance changes are stored.
+     *
+     * @param pointIds ids of the points. The id of a point that was joined into another one refers to that other point,
+     *                 and unknown ids are ignored.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void updatePointCovariances(final Collection&lt;String&gt; pointIds) {
+<span class="fc" id="L616">        final var ids = pointIds.stream().map(this::resolvePointId).distinct().toList();</span>
+<span class="fc" id="L617">        final var kept = isPointsCovarianceKept();</span>
+<span class="fc" id="L618">        final var cameraCache = new HashMap&lt;Integer, PinholeCamera&gt;();</span>
+<span class="fc" id="L619">        final var pooled = new PointEstimation.PooledVariance();</span>
+
+<span class="fc bfc" id="L621" title="All 2 branches covered.">        if (kept) {</span>
+<span class="fc" id="L622">            forEachBlock(ids, (points, pointSamples) -&gt; {</span>
+<span class="fc bfc" id="L623" title="All 2 branches covered.">                for (var i = 0; i &lt; points.size(); i++) {</span>
+<span class="fc" id="L624">                    final var point = points.get(i);</span>
+<span class="fc bfc" id="L625" title="All 4 branches covered.">                    if (point != null &amp;&amp; point.isInlier()) {</span>
+<span class="fc" id="L626">                        final var samples = pointSamples.get(i);</span>
+<span class="fc" id="L627">                        pointEstimation.addResiduals(point.getPoint(), samples, cameras(samples, cameraCache),</span>
+<span class="fc" id="L628">                                origin(point), pooled);</span>
+                    }
+                }
+<span class="fc" id="L631">            });</span>
+        }
+
+<span class="fc" id="L634">        forEachBlock(ids, (points, pointSamples) -&gt; {</span>
+<span class="fc" id="L635">            final var changed = new ArrayList&lt;ReconstructedPoint3D&gt;();</span>
+<span class="fc bfc" id="L636" title="All 2 branches covered.">            for (var i = 0; i &lt; points.size(); i++) {</span>
+<span class="fc" id="L637">                final var point = points.get(i);</span>
+<span class="fc bfc" id="L638" title="All 2 branches covered.">                if (point == null) {</span>
+<span class="fc" id="L639">                    continue;</span>
+                }
+
+<span class="fc" id="L642">                Matrix covariance = null;</span>
+<span class="fc bfc" id="L643" title="All 4 branches covered.">                if (kept &amp;&amp; point.isInlier()) {</span>
+<span class="fc" id="L644">                    final var samples = pointSamples.get(i);</span>
+<span class="fc" id="L645">                    covariance = pointEstimation.covariance(point.getPoint(), samples, cameras(samples, cameraCache),</span>
+<span class="fc" id="L646">                            origin(point), pooled);</span>
+                }
+<span class="fc bfc" id="L648" title="All 2 branches covered.">                if (!Objects.equals(covariance, point.getCovariance())) {</span>
+<span class="fc" id="L649">                    final var result = copy(point);</span>
+<span class="fc" id="L650">                    result.setCovariance(covariance);</span>
+<span class="fc" id="L651">                    changed.add(result);</span>
+                }
+            }
+<span class="fc bfc" id="L654" title="All 2 branches covered.">            if (!changed.isEmpty()) {</span>
+<span class="fc" id="L655">                storage.putPoints(changed);</span>
+            }
+<span class="fc" id="L657">        });</span>
+<span class="fc" id="L658">    }</span>
+
+    /**
+     * Computes and stores the covariances of the cameras of some views from their inlier samples of inlier points, which
+     * are taken as exact.
+     * &lt;p&gt;
+     * The camera of the first view is held, the one of the second view moves on a sphere around the first one, and the
+     * remaining ones are free. Without an adjustment that refines them, the focal lengths of the first two views are
+     * tied unless they are obtained with the essential matrix, in which case their intrinsic parameters are fixed; and
+     * all intrinsic parameters of additional views are estimated, unless EPnP without suggested values is used. After an
+     * adjustment that refines intrinsic parameters, all of them or all but the skewness are estimated for every view, as
+     * done by the adjustment.
+     * &lt;p&gt;
+     * Cameras whose covariance cannot be computed or is not kept, according to whether they belong to the first two
+     * views or to additional ones, get a null one. Only cameras whose covariance changes are stored.
+     *
+     * @param viewIds    ids of the views. Views without camera are ignored.
+     * @param adjustment configuration of the adjustment that gave the cameras, or null if they were not adjusted.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void updateCameraCovariances(
+            final Collection&lt;Integer&gt; viewIds, final BundleAdjusterConfiguration adjustment) {
+<span class="fc bfc" id="L680" title="All 2 branches covered.">        for (final var viewId : viewIds) {</span>
+<span class="fc" id="L681">            final var camera = storage.getCamera(viewId);</span>
+<span class="fc bfc" id="L682" title="All 2 branches covered.">            if (camera == null) {</span>
+<span class="fc" id="L683">                continue;</span>
+            }
+
+<span class="fc bfc" id="L686" title="All 2 branches covered.">            final var covariance = isCameraCovarianceKept(viewId) ? cameraCovariance(camera, adjustment) : null;</span>
+<span class="fc bfc" id="L687" title="All 2 branches covered.">            if (!Objects.equals(covariance, camera.getCovariance())) {</span>
+<span class="fc" id="L688">                final var result = copy(camera);</span>
+<span class="fc" id="L689">                result.setCovariance(covariance);</span>
+<span class="fc" id="L690">                storage.putCamera(result);</span>
+            }
+<span class="fc" id="L692">        }</span>
+<span class="fc" id="L693">    }</span>
+
+    /**
+     * Marks again the points seen by some views, and their samples, using the stored cameras and coordinates. Points
+     * are read by blocks, and only those whose marks change are stored. A point marked as outlier loses its covariance.
+     * The covariance of a point that becomes an inlier is not computed: its id is returned, so that the caller can
+     * compute it.
+     *
+     * @param viewIds ids of the views.
+     * @return ids of the points whose mark, or the mark of any of their samples, has changed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List&lt;String&gt; reclassify(final Collection&lt;Integer&gt; viewIds) {
+<span class="fc" id="L706">        final var pointIds = viewIds.stream()</span>
+<span class="fc" id="L707">                .flatMap(viewId -&gt; storage.getViewSamples(viewId).stream())</span>
+<span class="fc" id="L708">                .map(Sample2D::getPointId)</span>
+<span class="fc" id="L709">                .filter(Objects::nonNull)</span>
+<span class="fc" id="L710">                .distinct()</span>
+<span class="fc" id="L711">                .toList();</span>
+
+<span class="fc" id="L713">        final var cameraCache = new HashMap&lt;Integer, PinholeCamera&gt;();</span>
+<span class="fc" id="L714">        final var changed = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L715">        final var blockSize = storage.getPointsPerBlock(storage.getViewIds().size());</span>
+<span class="fc bfc" id="L716" title="All 2 branches covered.">        for (var start = 0; start &lt; pointIds.size(); start += blockSize) {</span>
+<span class="fc" id="L717">            final var block = pointIds.subList(start, Math.min(start + blockSize, pointIds.size()));</span>
+<span class="fc" id="L718">            final var points = storage.getPoints(block);</span>
+<span class="fc" id="L719">            final var pointSamples = storage.getPointSamples(block);</span>
+<span class="fc bfc" id="L720" title="All 2 branches covered.">            for (var i = 0; i &lt; block.size(); i++) {</span>
+<span class="fc" id="L721">                final var point = points.get(i);</span>
+<span class="fc bfc" id="L722" title="All 4 branches covered.">                if (point != null &amp;&amp; reclassify(point, pointSamples.get(i), cameraCache)) {</span>
+<span class="fc" id="L723">                    changed.add(point.getId());</span>
+                }
+            }
+        }
+<span class="fc" id="L727">        return changed;</span>
+    }
+
+    /**
+     * Marks again a point and its samples, storing them if any mark changes.
+     *
+     * @param point         stored point.
+     * @param storedSamples stored samples of the point.
+     * @param cameraCache   cameras already read, by view id.
+     * @return true if any mark has changed, false otherwise.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private boolean reclassify(final ReconstructedPoint3D point, final List&lt;Sample2D&gt; storedSamples,
+                               final Map&lt;Integer, PinholeCamera&gt; cameraCache) {
+<span class="fc" id="L741">        final var samples = storedSamples.stream().map(Sample2D::shallowCopyWithoutPoint).toList();</span>
+<span class="fc" id="L742">        final var previousMarks = samples.stream().map(Sample2D::isInlier).toList();</span>
+<span class="fc" id="L743">        final var inlier = pointEstimation.classify(point.getPoint(), samples, cameras(samples, cameraCache));</span>
+<span class="fc" id="L744">        final var marks = samples.stream().map(Sample2D::isInlier).toList();</span>
+<span class="fc bfc" id="L745" title="All 4 branches covered.">        if (inlier == point.isInlier() &amp;&amp; marks.equals(previousMarks)) {</span>
+<span class="fc" id="L746">            return false;</span>
+        }
+
+<span class="fc" id="L749">        final var result = copy(point);</span>
+<span class="fc" id="L750">        result.setInlier(inlier);</span>
+<span class="fc bfc" id="L751" title="All 2 branches covered.">        if (!inlier) {</span>
+<span class="fc" id="L752">            result.setCovariance(null);</span>
+        }
+<span class="fc" id="L754">        store(result, samples);</span>
+<span class="fc" id="L755">        return true;</span>
+    }
+
+    /**
+     * Reads points and their samples by blocks.
+     *
+     * @param pointIds ids of the points.
+     * @param action   receives the points of each block, where unknown ones are null, and the samples of each one of
+     *                 them, which must not be modified.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private void forEachBlock(
+            final List&lt;String&gt; pointIds,
+            final BiConsumer&lt;List&lt;ReconstructedPoint3D&gt;, List&lt;List&lt;Sample2D&gt;&gt;&gt; action) {
+<span class="fc" id="L769">        final var blockSize = storage.getPointsPerBlock(storage.getViewIds().size());</span>
+<span class="fc bfc" id="L770" title="All 2 branches covered.">        for (var start = 0; start &lt; pointIds.size(); start += blockSize) {</span>
+<span class="fc" id="L771">            final var block = pointIds.subList(start, Math.min(start + blockSize, pointIds.size()));</span>
+<span class="fc" id="L772">            action.accept(storage.getPoints(block), storage.getPointSamples(block));</span>
+        }
+<span class="fc" id="L774">    }</span>
+
+    /**
+     * Gets how the coordinates of a point were obtained.
+     *
+     * @param point stored point.
+     * @return the origin of its coordinates.
+     */
+    private PointEstimation.Origin origin(final ReconstructedPoint3D point) {
+<span class="fc bfc" id="L783" title="All 2 branches covered.">        return adjustedPoints.get(number(point.getId()))</span>
+<span class="fc" id="L784">                ? PointEstimation.Origin.ADJUSTED : PointEstimation.Origin.TRIANGULATED;</span>
+    }
+
+    /**
+     * Computes the covariance of the camera of a view.
+     *
+     * @param camera     stored camera.
+     * @param adjustment configuration of the adjustment that gave the camera, or null if it was not adjusted.
+     * @return the covariance, or null if it cannot be computed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Matrix cameraCovariance(final EstimatedCamera camera, final BundleAdjusterConfiguration adjustment) {
+<span class="fc" id="L796">        final var model = cameraModel(camera.getViewId(), adjustment);</span>
+<span class="pc bpc" id="L797" title="1 of 2 branches missed.">        if (model == null) {</span>
+<span class="nc" id="L798">            return null;</span>
+        }
+
+<span class="fc" id="L801">        final var samples = storage.getViewSamples(camera.getViewId()).stream()</span>
+<span class="fc bfc" id="L802" title="All 4 branches covered.">                .filter(sample -&gt; sample.isInlier() &amp;&amp; sample.getPointId() != null)</span>
+<span class="fc" id="L803">                .toList();</span>
+<span class="fc" id="L804">        final var ids = samples.stream().map(Sample2D::getPointId).distinct().toList();</span>
+<span class="fc" id="L805">        final var coordinates = new HashMap&lt;String, Point3D&gt;();</span>
+<span class="fc" id="L806">        final var blockSize = storage.getPointsPerBlock(storage.getViewIds().size());</span>
+<span class="fc bfc" id="L807" title="All 2 branches covered.">        for (var start = 0; start &lt; ids.size(); start += blockSize) {</span>
+<span class="fc" id="L808">            storage.getPoints(ids.subList(start, Math.min(start + blockSize, ids.size()))).stream()</span>
+<span class="pc bpc" id="L809" title="1 of 4 branches missed.">                    .filter(point -&gt; point != null &amp;&amp; point.isInlier())</span>
+<span class="fc" id="L810">                    .forEach(point -&gt; coordinates.put(point.getId(), point.getPoint()));</span>
+        }
+
+<span class="fc" id="L813">        final var points = new ArrayList&lt;Point3D&gt;();</span>
+<span class="fc" id="L814">        final var points2D = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L815">        final var sampleCovariances = new ArrayList&lt;Matrix&gt;();</span>
+<span class="fc bfc" id="L816" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc" id="L817">            final var point = coordinates.get(sample.getPointId());</span>
+<span class="fc bfc" id="L818" title="All 2 branches covered.">            if (point != null) {</span>
+<span class="fc" id="L819">                points.add(point);</span>
+<span class="fc" id="L820">                points2D.add(sample.getPoint());</span>
+<span class="fc" id="L821">                sampleCovariances.add(sample.getCovariance());</span>
+            }
+<span class="fc" id="L823">        }</span>
+
+<span class="fc" id="L825">        return CameraCovarianceEstimation.estimate(camera, model, points, points2D, sampleCovariances);</span>
+    }
+
+    /**
+     * Gets how the camera of a view was estimated.
+     *
+     * @param viewId     id of the view.
+     * @param adjustment configuration of the adjustment that gave the camera, or null if it was not adjusted.
+     * @return the model of the camera, or null if the camera of the second view has no reference centre.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private CameraCovarianceEstimation.Model cameraModel(
+            final int viewId, final BundleAdjusterConfiguration adjustment) {
+        final CameraCovarianceEstimation.Pose pose;
+<span class="fc" id="L839">        Point3D referenceCentre = null;</span>
+<span class="fc bfc" id="L840" title="All 2 branches covered.">        if (viewId == firstViewId) {</span>
+<span class="fc" id="L841">            pose = CameraCovarianceEstimation.Pose.HELD;</span>
+<span class="fc bfc" id="L842" title="All 2 branches covered.">        } else if (viewId == firstViewId + 1) {</span>
+<span class="fc" id="L843">            pose = CameraCovarianceEstimation.Pose.ON_SPHERE;</span>
+<span class="fc" id="L844">            referenceCentre = firstCameraCentre();</span>
+<span class="pc bpc" id="L845" title="1 of 2 branches missed.">            if (referenceCentre == null) {</span>
+<span class="nc" id="L846">                return null;</span>
+            }
+        } else {
+<span class="fc" id="L849">            pose = CameraCovarianceEstimation.Pose.FREE;</span>
+        }
+
+<span class="fc" id="L852">        var suggested = new SuggestedIntrinsics(null, null, null, null, null, null);</span>
+        final CameraCovarianceEstimation.Intrinsics intrinsics;
+<span class="fc bfc" id="L854" title="All 4 branches covered.">        if (adjustment != null &amp;&amp; adjustment.getIntrinsicsMode() != BundleAdjusterIntrinsicsMode.FIXED) {</span>
+<span class="fc bfc" id="L855" title="All 2 branches covered.">            intrinsics = adjustment.isSkewnessRefined()</span>
+<span class="fc" id="L856">                    ? CameraCovarianceEstimation.Intrinsics.ALL</span>
+<span class="fc" id="L857">                    : CameraCovarianceEstimation.Intrinsics.WITHOUT_SKEWNESS;</span>
+<span class="fc bfc" id="L858" title="All 2 branches covered.">        } else if (isInitialView(viewId)) {</span>
+<span class="fc bfc" id="L859" title="All 2 branches covered.">            intrinsics = configuration.getInitialCamerasEstimatorMethod()</span>
+<span class="fc" id="L860">                    == InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX</span>
+<span class="fc" id="L861">                    ? CameraCovarianceEstimation.Intrinsics.FIXED</span>
+<span class="fc" id="L862">                    : CameraCovarianceEstimation.Intrinsics.TIED_FOCAL_LENGTHS;</span>
+        } else {
+<span class="fc" id="L864">            suggested = SuggestedIntrinsics.of(configuration);</span>
+<span class="fc bfc" id="L865" title="All 4 branches covered.">            intrinsics = configuration.getUseEPnPForAdditionalCamerasEstimation() &amp;&amp; suggested.isEmpty()</span>
+<span class="fc" id="L866">                    ? CameraCovarianceEstimation.Intrinsics.FIXED : CameraCovarianceEstimation.Intrinsics.ALL;</span>
+        }
+
+<span class="fc" id="L869">        return new CameraCovarianceEstimation.Model(pose, referenceCentre, intrinsics, suggested);</span>
+    }
+
+    /**
+     * Gets the centre of the camera of the first view.
+     *
+     * @return the centre, or null if there is no camera or it cannot be decomposed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Point3D firstCameraCentre() {
+<span class="fc" id="L879">        final var first = storage.getCamera(firstViewId);</span>
+<span class="pc bpc" id="L880" title="1 of 2 branches missed.">        if (first == null) {</span>
+<span class="nc" id="L881">            return null;</span>
+        }
+
+        try {
+<span class="fc" id="L885">            final var camera = first.getCamera().copy();</span>
+<span class="fc" id="L886">            camera.decompose(false, true);</span>
+<span class="fc" id="L887">            return camera.getCameraCenter();</span>
+<span class="nc" id="L888">        } catch (final CameraException | NotAvailableException e) {</span>
+<span class="nc" id="L889">            return null;</span>
+        }
+    }
+
+    /**
+     * Finds what a match refers to, along with all the samples of what would be joined.
+     *
+     * @param match       a match.
+     * @param viewId      id of the current view.
+     * @param viewSamples samples of the current view by id.
+     * @return what the match refers to, or null if it must be ignored.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Candidate evaluate(
+            final MatchedSamples match, final int viewId, final Map&lt;String, Sample2D&gt; viewSamples) {
+<span class="fc bfc" id="L904" title="All 2 branches covered.">        if (!hasConsistentArrays(match)) {</span>
+<span class="fc" id="L905">            return null;</span>
+        }
+
+<span class="fc" id="L908">        Sample2D newSample = null;</span>
+<span class="fc" id="L909">        final var earlierSamples = new ArrayList&lt;Sample2D&gt;();</span>
+<span class="fc" id="L910">        final var samples = match.getSamples();</span>
+<span class="fc" id="L911">        final var viewIds = match.getViewIds();</span>
+<span class="fc bfc" id="L912" title="All 2 branches covered.">        for (var i = 0; i &lt; samples.length; i++) {</span>
+<span class="fc bfc" id="L913" title="All 4 branches covered.">            if (samples[i] == null || samples[i].getId() == null) {</span>
+<span class="fc" id="L914">                return null;</span>
+            }
+
+<span class="fc" id="L917">            final var sampleId = samples[i].getId();</span>
+            final Sample2D sample;
+<span class="fc bfc" id="L919" title="All 2 branches covered.">            if (viewIds[i] != viewId) {</span>
+<span class="fc bfc" id="L920" title="All 2 branches covered.">                if (viewIds[i] &lt; firstViewId) {</span>
+<span class="fc" id="L921">                    return null;</span>
+                }
+<span class="fc" id="L923">                sample = storage.getSample(viewIds[i], sampleId);</span>
+<span class="fc" id="L924">                earlierSamples.add(sample);</span>
+<span class="fc bfc" id="L925" title="All 2 branches covered.">            } else if (newSample == null) {</span>
+<span class="fc" id="L926">                sample = currentSample(viewId, sampleId, viewSamples);</span>
+<span class="fc" id="L927">                newSample = sample;</span>
+            } else {
+<span class="fc" id="L929">                return null;</span>
+            }
+
+<span class="fc bfc" id="L932" title="All 4 branches covered.">            if (sample == null || sample.getPoint() == null) {</span>
+<span class="fc" id="L933">                return null;</span>
+            }
+        }
+
+<span class="fc" id="L937">        final var namedPoint = match.getReconstructedPoint();</span>
+<span class="pc bpc" id="L938" title="1 of 8 branches missed.">        if (newSample == null || (earlierSamples.isEmpty() &amp;&amp; namedPoint == null)</span>
+<span class="fc bfc" id="L939" title="All 2 branches covered.">                || (namedPoint != null &amp;&amp; namedPoint.getId() == null)) {</span>
+<span class="fc" id="L940">            return null;</span>
+        }
+
+<span class="fc" id="L943">        final var named = new ArrayList&lt;&gt;(earlierSamples);</span>
+<span class="fc" id="L944">        named.add(newSample);</span>
+<span class="fc" id="L945">        final var pointIds = new LinkedHashSet&lt;String&gt;();</span>
+<span class="fc bfc" id="L946" title="All 2 branches covered.">        if (namedPoint != null) {</span>
+<span class="fc" id="L947">            pointIds.add(resolvePointId(namedPoint.getId()));</span>
+        }
+<span class="fc" id="L949">        named.stream().map(Sample2D::getPointId).filter(Objects::nonNull).forEach(pointIds::add);</span>
+
+<span class="fc" id="L951">        return join(newSample, earlierSamples, new ArrayList&lt;&gt;(pointIds));</span>
+    }
+
+    /**
+     * Gathers all the samples of what a match would join.
+     *
+     * @param newSample      sample of the current view.
+     * @param earlierSamples earlier samples of the match.
+     * @param pointIds       ids of the points named by the match, without repetitions.
+     * @return the candidate, or null if any point is unknown or belongs to a closed reconstruction, or there are two
+     * different samples of the same view.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Candidate join(
+            final Sample2D newSample, final List&lt;Sample2D&gt; earlierSamples, final List&lt;String&gt; pointIds) {
+<span class="fc" id="L966">        final var all = new ArrayList&lt;Sample2D&gt;();</span>
+<span class="fc bfc" id="L967" title="All 2 branches covered.">        if (!pointIds.isEmpty()) {</span>
+            // ids are only known to be numbers once the points are known to exist
+<span class="fc bfc" id="L969" title="All 2 branches covered.">            if (storage.getPoints(pointIds).stream().anyMatch(Objects::isNull)</span>
+<span class="fc bfc" id="L970" title="All 4 branches covered.">                    || pointIds.stream().anyMatch(pointId -&gt; Long.parseLong(pointId) &lt; firstPointId)) {</span>
+<span class="fc" id="L971">                return null;</span>
+            }
+<span class="fc" id="L973">            storage.getPointSamples(pointIds).forEach(all::addAll);</span>
+        }
+<span class="fc" id="L975">        all.addAll(earlierSamples);</span>
+<span class="fc" id="L976">        all.add(newSample);</span>
+
+<span class="fc" id="L978">        final var joined = new TreeMap&lt;Integer, Sample2D&gt;();</span>
+<span class="fc bfc" id="L979" title="All 2 branches covered.">        for (final var sample : all) {</span>
+<span class="fc" id="L980">            final var other = joined.putIfAbsent(sample.getViewId(), sample);</span>
+<span class="fc bfc" id="L981" title="All 4 branches covered.">            if (other != null &amp;&amp; !other.getId().equals(sample.getId())) {</span>
+<span class="fc" id="L982">                return null;</span>
+            }
+<span class="fc" id="L984">        }</span>
+
+<span class="fc" id="L986">        pointIds.sort(Comparator.comparingLong(Long::parseLong));</span>
+<span class="fc" id="L987">        return new Candidate(new Resolution(newSample, earlierSamples, pointIds), joined);</span>
+    }
+
+    /**
+     * Gets the current state of a sample of the current view.
+     *
+     * @param viewId      id of the current view.
+     * @param sampleId    id of the sample.
+     * @param viewSamples samples of the current view by id.
+     * @return the stored sample if the view has been accepted, otherwise a copy of the given one as it would be stored,
+     * or null if the view has no sample with that id.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Sample2D currentSample(
+            final int viewId, final String sampleId, final Map&lt;String, Sample2D&gt; viewSamples) {
+<span class="fc" id="L1002">        final var given = viewSamples.get(sampleId);</span>
+<span class="fc bfc" id="L1003" title="All 2 branches covered.">        if (given == null) {</span>
+<span class="fc" id="L1004">            return null;</span>
+        }
+
+<span class="fc" id="L1007">        final var stored = storage.getSample(viewId, sampleId);</span>
+<span class="fc bfc" id="L1008" title="All 2 branches covered.">        return stored != null ? stored : createViewSample(given, viewId);</span>
+    }
+
+    /**
+     * Gets the camera of each sample.
+     *
+     * @param samples     samples of accepted views.
+     * @param cameraCache cameras already read, by view id, to which the read ones are added.
+     * @return camera of each sample.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;PinholeCamera&gt; cameras(
+            final List&lt;Sample2D&gt; samples, final Map&lt;Integer, PinholeCamera&gt; cameraCache) {
+<span class="fc" id="L1021">        return samples.stream()</span>
+<span class="fc" id="L1022">                .map(sample -&gt; cameraCache.computeIfAbsent(sample.getViewId(),</span>
+<span class="fc" id="L1023">                        viewId -&gt; storage.getCamera(viewId).getCamera()))</span>
+<span class="fc" id="L1024">                .toList();</span>
+    }
+
+    /**
+     * Stores a point and its samples, which are set to belong to it.
+     *
+     * @param point   point having an id.
+     * @param samples samples of the point, which are not stored instances.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private void store(final ReconstructedPoint3D point, final List&lt;Sample2D&gt; samples) {
+<span class="fc" id="L1035">        samples.forEach(sample -&gt; sample.setPointId(point.getId()));</span>
+<span class="fc" id="L1036">        storage.putSamples(samples);</span>
+<span class="fc" id="L1037">        storage.putPoints(List.of(point));</span>
+<span class="fc" id="L1038">    }</span>
+
+    /**
+     * Indicates whether a view is one of the first two of the current reconstruction.
+     *
+     * @param viewId id of a view of the current reconstruction.
+     * @return true if it is the first or the second view, false if it is an additional one.
+     */
+    private boolean isInitialView(final int viewId) {
+<span class="fc bfc" id="L1047" title="All 2 branches covered.">        return viewId &lt;= firstViewId + 1;</span>
+    }
+
+    /**
+     * Gets the id of a new point.
+     *
+     * @return an id that has not been used since the reconstruction was cleared.
+     */
+    private String nextPointId() {
+<span class="fc" id="L1056">        return String.valueOf(nextPointId++);</span>
+    }
+
+    /**
+     * Gets the number of the id of a point.
+     *
+     * @param pointId id of a point, which is a number as text.
+     * @return the number.
+     */
+    private static int number(final String pointId) {
+<span class="fc" id="L1066">        return Integer.parseInt(pointId);</span>
+    }
+
+    /**
+     * Indicates whether a match has samples and view ids of the same length.
+     *
+     * @param match a match.
+     * @return true if the match, its samples and view ids are not null and the lengths are equal, false otherwise.
+     */
+    private static boolean hasConsistentArrays(final MatchedSamples match) {
+<span class="fc bfc" id="L1076" title="All 6 branches covered.">        return match != null &amp;&amp; match.getSamples() != null &amp;&amp; match.getViewIds() != null</span>
+<span class="fc bfc" id="L1077" title="All 2 branches covered.">                &amp;&amp; match.getSamples().length == match.getViewIds().length;</span>
+    }
+
+    /**
+     * Finds the sample that a match names on a view.
+     *
+     * @param match       a match.
+     * @param viewId      id of the view.
+     * @param viewSamples samples of the view by id.
+     * @return the sample of the view, or null if the match names none.
+     */
+    private static Sample2D findSample(
+            final MatchedSamples match, final int viewId, final Map&lt;String, Sample2D&gt; viewSamples) {
+<span class="fc bfc" id="L1090" title="All 2 branches covered.">        if (!hasConsistentArrays(match)) {</span>
+<span class="fc" id="L1091">            return null;</span>
+        }
+
+<span class="fc" id="L1094">        final var samples = match.getSamples();</span>
+<span class="fc" id="L1095">        final var viewIds = match.getViewIds();</span>
+<span class="fc bfc" id="L1096" title="All 2 branches covered.">        for (var i = 0; i &lt; samples.length; i++) {</span>
+<span class="fc bfc" id="L1097" title="All 4 branches covered.">            if (viewIds[i] == viewId &amp;&amp; samples[i] != null) {</span>
+<span class="fc" id="L1098">                return viewSamples.get(samples[i].getId());</span>
+            }
+        }
+<span class="fc" id="L1101">        return null;</span>
+    }
+
+    /**
+     * Indicates whether the coordinates of a point are finite, which is not the case of a point at infinity.
+     *
+     * @param point coordinates of a point.
+     * @return true if all inhomogeneous coordinates are finite, false otherwise.
+     */
+    private static boolean isFinite(final Point3D point) {
+<span class="fc bfc" id="L1111" title="All 4 branches covered.">        return Double.isFinite(point.getInhomX()) &amp;&amp; Double.isFinite(point.getInhomY())</span>
+<span class="fc bfc" id="L1112" title="All 2 branches covered.">                &amp;&amp; Double.isFinite(point.getInhomZ());</span>
+    }
+
+    /**
+     * Indicates whether a sample can be used to create a point.
+     *
+     * @param sample a sample, or null.
+     * @return true if the sample exists, has coordinates and belongs to no point.
+     */
+    private static boolean isFree(final Sample2D sample) {
+<span class="fc bfc" id="L1122" title="All 6 branches covered.">        return sample != null &amp;&amp; sample.getPoint() != null &amp;&amp; sample.getPointId() == null;</span>
+    }
+
+    /**
+     * Indexes samples by id.
+     *
+     * @param samples samples with different ids.
+     * @return a modifiable map of the samples by id.
+     */
+    private static Map&lt;String, Sample2D&gt; byId(final List&lt;Sample2D&gt; samples) {
+<span class="fc" id="L1132">        return samples.stream().collect(Collectors.toMap(</span>
+<span class="pc" id="L1133">                Sample2D::getId, Function.identity(), (first, second) -&gt; second, LinkedHashMap::new));</span>
+    }
+
+    /**
+     * Creates the sample to be stored for a sample of a new view.
+     *
+     * @param sample a sample of the view.
+     * @param viewId id of the view.
+     * @return a copy of the sample on the view, belonging to no point and being an inlier.
+     */
+    private static Sample2D createViewSample(final Sample2D sample, final int viewId) {
+<span class="fc" id="L1144">        final var result = Sample2D.shallowCopyWithoutPoint(sample);</span>
+<span class="fc" id="L1145">        result.setViewId(viewId);</span>
+<span class="fc" id="L1146">        result.setPointId(null);</span>
+<span class="fc" id="L1147">        result.setInlier(true);</span>
+<span class="fc" id="L1148">        return result;</span>
+    }
+
+    /**
+     * What a match refers to. Its samples are stored instances or copies, and must not be modified.
+     *
+     * @param newSample      sample of the current view.
+     * @param earlierSamples samples of earlier views named by the match.
+     * @param pointIds       ids of the points that the match names, or that have any of its samples, in ascending order
+     *                       and without repetitions. Empty if the match would create a point.
+     */
+    record Resolution(Sample2D newSample, List&lt;Sample2D&gt; earlierSamples, List&lt;String&gt; pointIds) {
+
+        /**
+         * Copies the lists.
+         */
+<span class="fc" id="L1164">        Resolution {</span>
+<span class="fc" id="L1165">            earlierSamples = List.copyOf(earlierSamples);</span>
+<span class="fc" id="L1166">            pointIds = List.copyOf(pointIds);</span>
+<span class="fc" id="L1167">        }</span>
+    }
+
+    /**
+     * A match that can be applied.
+     *
+     * @param resolution    what the match refers to.
+     * @param joinedSamples all samples of the resulting point, by view id.
+     */
+<span class="fc" id="L1176">    private record Candidate(Resolution resolution, NavigableMap&lt;Integer, Sample2D&gt; joinedSamples) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

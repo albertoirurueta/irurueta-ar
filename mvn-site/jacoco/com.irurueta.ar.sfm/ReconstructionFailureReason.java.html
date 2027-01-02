@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReconstructionFailureReason.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ReconstructionFailureReason.java</span></div><h1>ReconstructionFailureReason.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2027 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+/**
+ * Reason why a re-constructor fails or rejects a view.
+ * &lt;p&gt;
+ * A failure is terminal: the process ends and no more views are processed until the re-constructor is reset. A
+ * rejection only discards the samples of a view, or of a pair of views, and the process goes on.
+ */
+<span class="fc" id="L24">public enum ReconstructionFailureReason {</span>
+    /**
+     * A view does not have enough samples.
+     * &lt;p&gt;
+     * Used for a rejection, never for a failure.
+     */
+<span class="fc" id="L30">    NOT_ENOUGH_SAMPLES,</span>
+
+    /**
+     * Sample ids of a view are missing or duplicated, or the matches cannot be used.
+     * &lt;p&gt;
+     * Used for a rejection, never for a failure.
+     */
+<span class="fc" id="L37">    INVALID_SAMPLES_OR_MATCHES,</span>
+
+    /**
+     * There are not enough matches, or not enough usable matches, between views.
+     * &lt;p&gt;
+     * Used for a rejection, never for a failure.
+     */
+<span class="fc" id="L44">    NOT_ENOUGH_MATCHES,</span>
+
+    /**
+     * No fundamental matrix can be estimated from the matches of the initial views, or of a pair of views.
+     * &lt;p&gt;
+     * It is also the reason when the configuration allows neither general nor planar scenes, whatever the number of
+     * samples and matches.
+     * &lt;p&gt;
+     * Used for a rejection, never for a failure. If it happens while estimating the camera of an additional view,
+     * {@link #ADDITIONAL_CAMERA_ESTIMATION_FAILED} is used instead.
+     */
+<span class="fc" id="L55">    FUNDAMENTAL_MATRIX_ESTIMATION_FAILED,</span>
+
+    /**
+     * Intrinsic parameters needed to estimate the cameras of a pair of views are not provided.
+     * &lt;p&gt;
+     * Used for a failure, never for a rejection.
+     */
+<span class="fc" id="L62">    MISSING_INTRINSIC_PARAMETERS,</span>
+
+    /**
+     * The cameras of the initial views, or of a pair of views, cannot be estimated.
+     * &lt;p&gt;
+     * Used for a rejection of the second view in the re-constructors processing a sequence of views
+     * ({@link SparseReconstructor} and {@link KnownBaselineSparseReconstructor}), and for a failure in the ones
+     * processing pairs of views.
+     */
+<span class="fc" id="L71">    INITIAL_CAMERAS_ESTIMATION_FAILED,</span>
+
+    /**
+     * The camera of an additional view cannot be estimated, which includes failures to estimate the fundamental matrix
+     * or the intrinsic parameters needed for it.
+     * &lt;p&gt;
+     * Used for a rejection, never for a failure.
+     */
+<span class="fc" id="L79">    ADDITIONAL_CAMERA_ESTIMATION_FAILED,</span>
+
+    /**
+     * An additional view does not reach the minimum quality set in the configuration, such as the number or ratio of
+     * inliers of its camera, its reprojection error or the number of its points.
+     * &lt;p&gt;
+     * Used for a rejection, never for a failure.
+     */
+<span class="fc" id="L87">    QUALITY_BELOW_MINIMUM,</span>
+
+    /**
+     * The triangulation angles of the initial views are too small to obtain reliable points, for example because there
+     * is only a rotation between them.
+     * &lt;p&gt;
+     * Used for a rejection, never for a failure.
+     */
+<span class="fc" id="L95">    PARALLAX_TOO_LOW,</span>
+
+    /**
+     * An accepted view is withdrawn because bundle adjustments keep failing after adding it.
+     * &lt;p&gt;
+     * Used for a rejection, never for a failure.
+     */
+<span class="fc" id="L102">    ADJUSTMENT_FAILED,</span>
+
+    /**
+     * The processing done after estimating cameras and points, such as obtaining their actual scale, does not succeed.
+     * &lt;p&gt;
+     * Used for a failure, never for a rejection.
+     */
+<span class="fc" id="L109">    POST_PROCESSING_FAILED,</span>
+
+    /**
+     * Post-processing does not succeed and the obtained scale, or baseline, is not a finite positive number.
+     * &lt;p&gt;
+     * Used for a failure, never for a rejection.
+     */
+<span class="fc" id="L116">    INVALID_SCALE_OR_BASELINE,</span>
+
+    /**
+     * A listener of the re-constructor throws an exception.
+     * &lt;p&gt;
+     * Used for a failure, never for a rejection.
+     */
+<span class="fc" id="L123">    LISTENER_EXCEPTION,</span>
+
+    /**
+     * A storage cannot store or retrieve data.
+     * &lt;p&gt;
+     * Used for a failure, never for a rejection.
+     */
+<span class="fc" id="L130">    STORAGE_EXCEPTION,</span>
+
+    /**
+     * A limit of the process is reached.
+     * &lt;p&gt;
+     * Reserved for a failure. No re-constructor produces it yet.
+     */
+<span class="fc" id="L137">    LIMIT_REACHED,</span>
+
+    /**
+     * Any other problem, such as an unexpected exception raised by a step of the process.
+     * &lt;p&gt;
+     * Used for a failure, never for a rejection.
+     */
+<span class="fc" id="L144">    OTHER</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

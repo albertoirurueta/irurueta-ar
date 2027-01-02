@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DualAbsoluteQuadricInnerListener.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">DualAbsoluteQuadricInnerListener.java</span></div><h1>DualAbsoluteQuadricInnerListener.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.ar.calibration.DualAbsoluteQuadric;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.MSACRobustEstimatorListener;
+import com.irurueta.numerical.robust.PROMedSRobustEstimatorListener;
+import com.irurueta.numerical.robust.RobustEstimator;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Listener of the robust estimators of numerical library used to estimate a dual absolute quadric (DAQ).
+ * A single implementation serves RANSAC, LMedS, MSAC, PROSAC and PROMedS, since the listener of PROMedS and MSAC
+ * algorithms extend the listeners of the rest of algorithms. Properties that are not needed by an algorithm (i.e.
+ * the threshold of LMedS or the quality scores of RANSAC) are ignored by it.
+ * Events are forwarded to the listener of the public estimator, which is reported as their source.
+ */
+class DualAbsoluteQuadricInnerListener implements PROMedSRobustEstimatorListener&lt;DualAbsoluteQuadric&gt;,
+        MSACRobustEstimatorListener&lt;DualAbsoluteQuadric&gt; {
+
+    /**
+     * Public estimator that is notified of events and holds the data to be estimated.
+     */
+    private final DualAbsoluteQuadricRobustEstimator estimator;
+
+    /**
+     * Threshold to determine whether cameras are inliers or not.
+     */
+    private final double threshold;
+
+    /**
+     * Quality scores corresponding to each camera.
+     */
+    private final double[] qualityScores;
+
+    /**
+     * Subset of cameras picked on each iteration.
+     */
+<span class="fc" id="L59">    private final List&lt;PinholeCamera&gt; subsetCameras = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Indices of the cameras of the subset that produced each preliminary solution. Solutions are compared by
+     * identity.
+     */
+<span class="fc" id="L65">    private final Map&lt;DualAbsoluteQuadric, int[]&gt; subsets = new IdentityHashMap&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param estimator     public estimator that is notified of events and holds the data to be estimated.
+     * @param threshold     threshold to determine whether cameras are inliers or not.
+     * @param qualityScores quality scores corresponding to each camera. This is only used by PROSAC and PROMedS and
+     *                      can be null for other algorithms.
+     */
+    DualAbsoluteQuadricInnerListener(
+<span class="fc" id="L76">            final DualAbsoluteQuadricRobustEstimator estimator, final double threshold, final double[] qualityScores) {</span>
+<span class="fc" id="L77">        this.estimator = estimator;</span>
+<span class="fc" id="L78">        this.threshold = threshold;</span>
+<span class="fc" id="L79">        this.qualityScores = qualityScores;</span>
+<span class="fc" id="L80">    }</span>
+
+    @Override
+    public double getThreshold() {
+<span class="fc" id="L84">        return threshold;</span>
+    }
+
+    @Override
+    public int getTotalSamples() {
+<span class="fc" id="L89">        return estimator.cameras.size();</span>
+    }
+
+    @Override
+    public int getSubsetSize() {
+<span class="fc" id="L94">        return estimator.daqEstimator.getMinNumberOfRequiredCameras();</span>
+    }
+
+    @Override
+    public void estimatePreliminarSolutions(final int[] samplesIndices, final List&lt;DualAbsoluteQuadric&gt; solutions) {
+<span class="fc" id="L99">        subsetCameras.clear();</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        for (final var samplesIndex : samplesIndices) {</span>
+<span class="fc" id="L101">            subsetCameras.add(estimator.cameras.get(samplesIndex));</span>
+        }
+
+        try {
+<span class="fc" id="L105">            estimator.daqEstimator.setLMSESolutionAllowed(false);</span>
+<span class="fc" id="L106">            estimator.daqEstimator.setCameras(subsetCameras);</span>
+
+<span class="fc" id="L108">            final var daq = estimator.daqEstimator.estimate();</span>
+<span class="fc" id="L109">            solutions.add(daq);</span>
+<span class="fc" id="L110">            subsets.put(daq, samplesIndices.clone());</span>
+<span class="fc" id="L111">        } catch (final LockedException | NotReadyException | DualAbsoluteQuadricEstimatorException</span>
+                | RuntimeException ignored) {
+            // if anything fails, no solution is added
+<span class="fc" id="L114">        }</span>
+<span class="fc" id="L115">    }</span>
+
+    @Override
+    public double computeResidual(final DualAbsoluteQuadric currentEstimation, final int i) {
+<span class="fc" id="L119">        return estimator.residual(currentEstimation, estimator.cameras.get(i));</span>
+    }
+
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L124">        return estimator.isReady();</span>
+    }
+
+    @Override
+    public void onEstimateStart(final RobustEstimator&lt;DualAbsoluteQuadric&gt; robustEstimator) {
+<span class="fc bfc" id="L129" title="All 2 branches covered.">        if (estimator.listener != null) {</span>
+<span class="fc" id="L130">            estimator.listener.onEstimateStart(estimator);</span>
+        }
+<span class="fc" id="L132">    }</span>
+
+    @Override
+    public void onEstimateEnd(final RobustEstimator&lt;DualAbsoluteQuadric&gt; robustEstimator) {
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        if (estimator.listener != null) {</span>
+<span class="fc" id="L137">            estimator.listener.onEstimateEnd(estimator);</span>
+        }
+<span class="fc" id="L139">    }</span>
+
+    @Override
+    public void onEstimateNextIteration(
+            final RobustEstimator&lt;DualAbsoluteQuadric&gt; robustEstimator, final int iteration) {
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        if (estimator.listener != null) {</span>
+<span class="fc" id="L145">            estimator.listener.onEstimateNextIteration(estimator, iteration);</span>
+        }
+<span class="fc" id="L147">    }</span>
+
+    @Override
+    public void onEstimateProgressChange(
+            final RobustEstimator&lt;DualAbsoluteQuadric&gt; robustEstimator, final float progress) {
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (estimator.listener != null) {</span>
+<span class="fc" id="L153">            estimator.listener.onEstimateProgressChange(estimator, progress);</span>
+        }
+<span class="fc" id="L155">    }</span>
+
+    @Override
+    public double[] getQualityScores() {
+<span class="fc" id="L159">        return qualityScores;</span>
+    }
+
+    /**
+     * Gets the indices of the cameras of the subset that produced a solution.
+     *
+     * @param solution a preliminary solution of this listener.
+     * @return indices of the cameras of its subset, or null if the solution was not produced by this listener.
+     */
+    int[] subsetOf(final DualAbsoluteQuadric solution) {
+<span class="fc" id="L169">        return subsets.get(solution);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AutomaticRectifier.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.rectification</a> &gt; <span class="el_source">AutomaticRectifier.java</span></div><h1>AutomaticRectifier.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.rectification;
+
+import com.irurueta.ar.epipolar.EpipolarException;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+/**
+ * Rectification of a pair of images which chooses the method automatically.
+ * &lt;p&gt;
+ * A planar rectification is computed when it is possible: with {@link CalibratedRectifier} if the epipolar geometry was
+ * provided as a pair of cameras, and with {@link HartleyRectifier} otherwise. When the planar method fails with a
+ * {@link RectificationException}, for instance because an epipole is inside its image, {@link PolarRectifier} is used.
+ * &lt;p&gt;
+ * The method actually used is reported by {@link Rectification#getMethod()} of the result, which is also a
+ * {@link PlanarRectification} or a {@link CalibratedRectification} when a planar method was used.
+ */
+public class AutomaticRectifier extends Rectifier {
+
+    /**
+     * Constructor.
+     */
+    public AutomaticRectifier() {
+<span class="fc" id="L37">        super();</span>
+<span class="fc" id="L38">    }</span>
+
+    /**
+     * Gets the method of this rectifier.
+     *
+     * @return {@link RectifierMethod#AUTOMATIC}.
+     */
+    @Override
+    public RectifierMethod getMethod() {
+<span class="fc" id="L47">        return RectifierMethod.AUTOMATIC;</span>
+    }
+
+    /**
+     * Computes the rectification of the pair of images.
+     *
+     * @return the rectification.
+     * @throws com.irurueta.geometry.estimators.NotReadyException if not enough data has been provided.
+     * @throws EpipolarException                                  if no rectification can be computed.
+     */
+    @Override
+    public Rectification rectify() throws NotReadyException, EpipolarException {
+<span class="fc bfc" id="L59" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L60">            throw new NotReadyException();</span>
+        }
+
+<span class="fc bfc" id="L63" title="All 2 branches covered.">        final var planar = getLeftCamera() != null ? new CalibratedRectifier() : new HartleyRectifier();</span>
+<span class="fc" id="L64">        copyInputs(planar);</span>
+        try {
+<span class="fc" id="L66">            return planar.rectify();</span>
+<span class="fc" id="L67">        } catch (final RectificationException e) {</span>
+<span class="fc" id="L68">            final var polar = new PolarRectifier();</span>
+<span class="fc" id="L69">            copyInputs(polar);</span>
+<span class="fc" id="L70">            return polar.rectify();</span>
+        }
+    }
+
+    /**
+     * Copies the data of this instance into another rectifier.
+     *
+     * @param target rectifier receiving the data.
+     * @throws EpipolarException never thrown, because the data was already validated.
+     */
+    private void copyInputs(final Rectifier target) throws EpipolarException {
+<span class="fc" id="L81">        final var leftCamera = getLeftCamera();</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        if (leftCamera != null) {</span>
+<span class="fc" id="L83">            target.setCameras(leftCamera, getRightCamera());</span>
+        } else {
+            // the other kinds of epipolar geometry are fully described by their fundamental matrix
+<span class="fc" id="L86">            target.setFundamentalMatrix(getFundamentalMatrix());</span>
+        }
+<span class="fc" id="L88">        target.setLeftImageSize(getLeftWidth(), getLeftHeight());</span>
+<span class="fc" id="L89">        target.setRightImageSize(getRightWidth(), getRightHeight());</span>
+<span class="fc" id="L90">        target.setMatchedPoints(getLeftPoints(), getRightPoints());</span>
+<span class="fc" id="L91">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

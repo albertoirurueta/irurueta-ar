@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PointColorData.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">PointColorData.java</span></div><h1>PointColorData.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2016 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.Copyable;
+
+import java.io.Serial;
+import java.io.Serializable;
+
+/**
+ * Contains color information for a given point.
+ * &lt;p&gt;
+ * Subclasses must implement {@link #copy()}, returning a new instance of their own class. A subclass having state of
+ * its own must also override {@link #copyFrom(PointColorData)}, calling {@code super.copyFrom(other)} before copying
+ * that state.
+ */
+public abstract class PointColorData implements Serializable, Copyable&lt;PointColorData&gt; {
+    /**
+     * Default quality score value.
+     */
+    public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -9215353403980405929L;
+
+    /**
+     * ID to identify this instance. This is useful in case that this data is
+     * stored in some sort of database and must be set externally.
+     */
+    private String id;
+
+    /**
+     * Quality score of color data. The larger the value the higher the
+     * quality of color data.
+     */
+<span class="fc" id="L52">    private double qualityScore = DEFAULT_QUALITY_SCORE;</span>
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L57">    protected PointColorData() {</span>
+<span class="fc" id="L58">    }</span>
+
+    /**
+     * Copy constructor.
+     *
+     * @param other instance to be copied.
+     * @throws NullPointerException     if the provided instance is null.
+     * @throws IllegalArgumentException if the provided instance is not of the same class as the one being created.
+     */
+<span class="fc" id="L67">    protected PointColorData(final PointColorData other) {</span>
+<span class="fc" id="L68">        copyState(other);</span>
+<span class="fc" id="L69">    }</span>
+
+    /**
+     * Gets id to identify this instance. This is useful in case that this data
+     * is stored in some sort of database and must be set externally.
+     *
+     * @return id to identify this instance.
+     */
+    public String getId() {
+<span class="fc" id="L78">        return id;</span>
+    }
+
+    /**
+     * Sets id to identify this instance. This is useful in case that this data
+     * is stored in some sort of database and must be set externally.
+     *
+     * @param id id to identify this instance.
+     */
+    public void setId(final String id) {
+<span class="fc" id="L88">        this.id = id;</span>
+<span class="fc" id="L89">    }</span>
+
+    /**
+     * Quality score of color data. The larger the value the higher the quality
+     * of color data.
+     *
+     * @return quality score.
+     */
+    public double getQualityScore() {
+<span class="fc" id="L98">        return qualityScore;</span>
+    }
+
+    /**
+     * Sets quality score of color data. The larger the value the higher the
+     * quality of color data.
+     *
+     * @param qualityScore quality score to be set.
+     */
+    public void setQualityScore(final double qualityScore) {
+<span class="fc" id="L108">        this.qualityScore = qualityScore;</span>
+<span class="fc" id="L109">    }</span>
+
+    /**
+     * Averages this color data with provided one and stores the result into
+     * provided instance.
+     *
+     * @param other  other instance to average color data with.
+     * @param result instance where result of average will be stored.
+     */
+    public abstract void average(PointColorData other, PointColorData result);
+
+    /**
+     * Creates a copy of this instance.
+     *
+     * @return a new instance of the same class as this one, containing the same data.
+     */
+    @Override
+    public abstract PointColorData copy();
+
+    /**
+     * Copies the data of the provided instance into this one.
+     * &lt;p&gt;
+     * A subclass having state of its own must override this method, calling {@code super.copyFrom(other)} before
+     * copying that state.
+     *
+     * @param other instance to copy data from.
+     * @throws NullPointerException     if the provided instance is null.
+     * @throws IllegalArgumentException if the provided instance is not of the same class as this one.
+     */
+    @Override
+    public void copyFrom(final PointColorData other) {
+<span class="fc" id="L140">        copyState(other);</span>
+<span class="fc" id="L141">    }</span>
+
+    /**
+     * Copies the data of this instance into the provided one.
+     *
+     * @param result instance where data will be copied to.
+     * @throws NullPointerException     if the provided instance is null.
+     * @throws IllegalArgumentException if the provided instance is not of the same class as this one.
+     */
+    @Override
+    public void copyTo(final PointColorData result) {
+<span class="fc" id="L152">        result.copyFrom(this);</span>
+<span class="fc" id="L153">    }</span>
+
+    /**
+     * Copies the data held by this class from the provided instance. It is shared by the copy constructor and
+     * {@link #copyFrom(PointColorData)}, so that the constructor does not call an overridable method.
+     *
+     * @param other instance to copy data from.
+     * @throws NullPointerException     if the provided instance is null.
+     * @throws IllegalArgumentException if the provided instance is not of the same class as this one.
+     */
+    private void copyState(final PointColorData other) {
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        if (other.getClass() != getClass()) {</span>
+<span class="fc" id="L165">            throw new IllegalArgumentException(&quot;Instances must be of the same class&quot;);</span>
+        }
+<span class="fc bfc" id="L167" title="All 2 branches covered.">        if (other == this) {</span>
+<span class="fc" id="L168">            return;</span>
+        }
+<span class="fc" id="L170">        id = other.id;</span>
+<span class="fc" id="L171">        qualityScore = other.qualityScore;</span>
+<span class="fc" id="L172">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

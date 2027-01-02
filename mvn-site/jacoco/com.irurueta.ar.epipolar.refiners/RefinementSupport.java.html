@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RefinementSupport.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.refiners</a> &gt; <span class="el_source">RefinementSupport.java</span></div><h1>RefinementSupport.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.refiners;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.Line2D;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.NotReadyException;
+
+import java.util.BitSet;
+import java.util.List;
+
+/**
+ * Computations shared by the refiners of fundamental matrices and right epipoles: residuals of a fundamental matrix
+ * respect to matched points, and the input data used by Levenberg-Marquardt fitting.
+ */
+final class RefinementSupport {
+
+    /**
+     * Index of the homogeneous x coordinate of the right point in the input values of the fitting, when homogeneous
+     * coordinates are used (left point is followed by right point).
+     */
+    static final int RIGHT_HOMOGENEOUS_X_INDEX = 3;
+
+    /**
+     * Index of the homogeneous y coordinate of the right point in the input values of the fitting.
+     */
+    static final int RIGHT_HOMOGENEOUS_Y_INDEX = RIGHT_HOMOGENEOUS_X_INDEX + 1;
+
+    /**
+     * Index of the homogeneous w coordinate of the right point in the input values of the fitting.
+     */
+    static final int RIGHT_HOMOGENEOUS_W_INDEX = RIGHT_HOMOGENEOUS_Y_INDEX + 1;
+
+    /**
+     * Index of the inhomogeneous x coordinate of the right point in the input values of the fitting, when
+     * inhomogeneous coordinates are used (left point is followed by right point).
+     */
+    static final int RIGHT_INHOMOGENEOUS_X_INDEX = 2;
+
+    /**
+     * Index of the inhomogeneous y coordinate of the right point in the input values of the fitting.
+     */
+    static final int RIGHT_INHOMOGENEOUS_Y_INDEX = RIGHT_INHOMOGENEOUS_X_INDEX + 1;
+
+    /**
+     * Factor to compute the mean of the left and right distances.
+     */
+    private static final double MEAN_FACTOR = 0.5;
+
+    /**
+     * Constructor.
+     */
+    private RefinementSupport() {
+    }
+
+    /**
+     * Computes the residual between a fundamental matrix and a pair of matched points.
+     *
+     * @param fundamentalMatrix a fundamental matrix.
+     * @param leftPoint         left 2D point.
+     * @param rightPoint        right 2D point.
+     * @param testLine          test line used to compute epipolar residuals.
+     * @return residual (distance of point to epipolar line).
+     */
+    static double residual(final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint,
+                           final Point2D rightPoint, final Line2D testLine) {
+        try {
+<span class="fc" id="L83">            leftPoint.normalize();</span>
+<span class="fc" id="L84">            rightPoint.normalize();</span>
+<span class="fc" id="L85">            fundamentalMatrix.normalize();</span>
+<span class="fc" id="L86">            fundamentalMatrix.leftEpipolarLine(rightPoint, testLine);</span>
+<span class="fc" id="L87">            final var leftDistance = Math.abs(testLine.signedDistance(leftPoint));</span>
+<span class="fc" id="L88">            fundamentalMatrix.rightEpipolarLine(leftPoint, testLine);</span>
+<span class="fc" id="L89">            final var rightDistance = Math.abs(testLine.signedDistance(rightPoint));</span>
+            // return average distance as an error residual
+<span class="fc" id="L91">            return MEAN_FACTOR * (leftDistance + rightDistance);</span>
+<span class="fc" id="L92">        } catch (final NotReadyException ignored) {</span>
+<span class="fc" id="L93">            return Double.MAX_VALUE;</span>
+        }
+    }
+
+    /**
+     * Computes total residual among all provided inlier samples.
+     *
+     * @param fundamentalMatrix a fundamental matrix.
+     * @param inliers           set indicating which of the provided matches are inliers.
+     * @param samples1          1st set of paired samples.
+     * @param samples2          2nd set of paired samples.
+     * @param testLine          test line used to compute epipolar residuals.
+     * @return total residual.
+     */
+    static double totalResidual(final FundamentalMatrix fundamentalMatrix, final BitSet inliers,
+                                final List&lt;Point2D&gt; samples1, final List&lt;Point2D&gt; samples2, final Line2D testLine) {
+<span class="fc" id="L109">        var result = 0.0;</span>
+
+<span class="fc" id="L111">        final var nSamples = inliers.length();</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        for (var i = 0; i &lt; nSamples; i++) {</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">            if (inliers.get(i)) {</span>
+                // sample is inlier
+<span class="fc" id="L115">                final var leftPoint = samples1.get(i);</span>
+<span class="fc" id="L116">                final var rightPoint = samples2.get(i);</span>
+<span class="fc" id="L117">                leftPoint.normalize();</span>
+<span class="fc" id="L118">                rightPoint.normalize();</span>
+<span class="fc" id="L119">                result += residual(fundamentalMatrix, leftPoint, rightPoint, testLine);</span>
+            }
+        }
+
+<span class="fc" id="L123">        return result;</span>
+    }
+
+    /**
+     * Fills the input values of Levenberg-Marquardt fitting with the coordinates of the inlier pairs of points, and
+     * the output values with their residuals.
+     *
+     * @param inliers     set indicating which of the provided matches are inliers.
+     * @param samples1    1st set of paired samples.
+     * @param samples2    2nd set of paired samples.
+     * @param residuals   residuals for matched samples.
+     * @param homogeneous true to use homogeneous coordinates (6 values per pair), false to use inhomogeneous
+     *                    ones (4 values per pair).
+     * @param x           input values, with one row per inlier.
+     * @param y           output values, with one value per inlier.
+     */
+    static void fillInliers(final BitSet inliers, final List&lt;Point2D&gt; samples1, final List&lt;Point2D&gt; samples2,
+                            final double[] residuals, final boolean homogeneous, final Matrix x, final double[] y) {
+<span class="fc" id="L141">        final var nSamples = inliers.length();</span>
+<span class="fc" id="L142">        var pos = 0;</span>
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        for (var i = 0; i &lt; nSamples; i++) {</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">            if (inliers.get(i)) {</span>
+                // sample is inlier
+<span class="fc" id="L146">                final var leftPoint = samples1.get(i);</span>
+<span class="fc" id="L147">                final var rightPoint = samples2.get(i);</span>
+<span class="fc" id="L148">                leftPoint.normalize();</span>
+<span class="fc" id="L149">                rightPoint.normalize();</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">                if (homogeneous) {</span>
+<span class="fc" id="L151">                    x.setElementAt(pos, 0, leftPoint.getHomX());</span>
+<span class="fc" id="L152">                    x.setElementAt(pos, 1, leftPoint.getHomY());</span>
+<span class="fc" id="L153">                    x.setElementAt(pos, 2, leftPoint.getHomW());</span>
+<span class="fc" id="L154">                    x.setElementAt(pos, RIGHT_HOMOGENEOUS_X_INDEX, rightPoint.getHomX());</span>
+<span class="fc" id="L155">                    x.setElementAt(pos, RIGHT_HOMOGENEOUS_Y_INDEX, rightPoint.getHomY());</span>
+<span class="fc" id="L156">                    x.setElementAt(pos, RIGHT_HOMOGENEOUS_W_INDEX, rightPoint.getHomW());</span>
+                } else {
+<span class="fc" id="L158">                    x.setElementAt(pos, 0, leftPoint.getInhomX());</span>
+<span class="fc" id="L159">                    x.setElementAt(pos, 1, leftPoint.getInhomY());</span>
+<span class="fc" id="L160">                    x.setElementAt(pos, RIGHT_INHOMOGENEOUS_X_INDEX, rightPoint.getInhomX());</span>
+<span class="fc" id="L161">                    x.setElementAt(pos, RIGHT_INHOMOGENEOUS_Y_INDEX, rightPoint.getInhomY());</span>
+                }
+
+<span class="fc" id="L164">                y[pos] = residuals[i];</span>
+<span class="fc" id="L165">                pos++;</span>
+            }
+        }
+<span class="fc" id="L168">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,346 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CachedRecords.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">CachedRecords.java</span></div><h1>CachedRecords.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Elements of one kind kept in a {@link RecordFile}, with a cache of the ones used last. Each element is identified by
+ * the record given when it is added.
+ * &lt;p&gt;
+ * The color of an element, if any, is kept in a second file, which is only created when there is a color. A record keeps
+ * the same record for its color for as long as the files exist.
+ * &lt;p&gt;
+ * Elements are written at once, so removing one from the cache never writes. The cache holds copies of the elements that
+ * are written, so changing an instance after writing it does not change what is read.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ *
+ * @param &lt;T&gt; type of the elements.
+ */
+final class CachedRecords&lt;T&gt; {
+
+    /**
+     * Record of an element that does not exist.
+     */
+    static final int NO_RECORD = -1;
+
+    /**
+     * Number of records for which there is room before the array grows for the first time.
+     */
+    private static final int INITIAL_RECORDS = 16;
+
+    /**
+     * Converts the elements.
+     */
+    private final Format&lt;T&gt; format;
+
+    /**
+     * Records of the elements.
+     */
+    private final RecordFile records;
+
+    /**
+     * Records of the colors.
+     */
+    private final RecordFile colors;
+
+    /**
+     * Copies of the elements used last, by record.
+     */
+    private final LruCache&lt;Integer, T&gt; cache;
+
+    /**
+     * For each record, the record of its color plus one, or zero if it has never had a color.
+     */
+<span class="fc" id="L73">    private int[] colorSlots = new int[INITIAL_RECORDS];</span>
+
+    /**
+     * Creates an empty instance without creating any file.
+     *
+     * @param format    converts the elements.
+     * @param directory directory of the files, or null to use the temporary directory of the system.
+     * @param prefix    prefix of the names of the files.
+     * @param factory   creates and opens the files.
+     * @param maxSize   maximum number of elements kept in the cache, which must be 1 or greater.
+     * @throws IllegalArgumentException if the maximum is less than 1.
+     */
+    CachedRecords(final Format&lt;T&gt; format, final Path directory, final String prefix,
+<span class="fc" id="L86">                  final TemporaryFileFactory factory, final int maxSize) {</span>
+<span class="fc" id="L87">        this.format = format;</span>
+<span class="fc" id="L88">        records = new RecordFile(directory, prefix + &quot;-&quot;, factory);</span>
+<span class="fc" id="L89">        colors = new RecordFile(directory, prefix + &quot;-colors-&quot;, factory);</span>
+<span class="fc" id="L90">        cache = new LruCache&lt;&gt;(maxSize);</span>
+<span class="fc" id="L91">    }</span>
+
+    /**
+     * Writes a new element.
+     *
+     * @param element element to be written.
+     * @return record of the element. Records are consecutive and start at zero.
+     * @throws ReconstructionStorageException if the element cannot be written.
+     */
+    int add(final T element) {
+<span class="fc" id="L101">        final var colorData = encodeColor(element);</span>
+<span class="fc" id="L102">        var colorPosition = ReconstructionCodec.NO_COLOR;</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        if (colorData != null) {</span>
+<span class="fc" id="L104">            colorPosition = colors.append(colorData);</span>
+        }
+<span class="fc" id="L106">        final var data = format.encode(element, colorPosition);</span>
+<span class="fc" id="L107">        final var result = records.append(data);</span>
+
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        if (result &gt;= colorSlots.length) {</span>
+<span class="fc" id="L110">            colorSlots = Arrays.copyOf(colorSlots, Math.max(2 * colorSlots.length, result + 1));</span>
+        }
+<span class="fc" id="L112">        colorSlots[result] = colorPosition + 1;</span>
+<span class="fc" id="L113">        cache.put(result, copy(data, colorData));</span>
+<span class="fc" id="L114">        return result;</span>
+    }
+
+    /**
+     * Replaces an element.
+     *
+     * @param record  record of the element.
+     * @param element new content of the element.
+     * @throws ReconstructionStorageException if the element cannot be written.
+     */
+    void set(final int record, final T element) {
+<span class="fc" id="L125">        cache.remove(record);</span>
+<span class="fc" id="L126">        final var colorData = encodeColor(element);</span>
+<span class="fc" id="L127">        var colorPosition = ReconstructionCodec.NO_COLOR;</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        if (colorData != null) {</span>
+<span class="fc" id="L129">            colorPosition = colorSlots[record] - 1;</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">            if (colorPosition == ReconstructionCodec.NO_COLOR) {</span>
+<span class="fc" id="L131">                colorPosition = colors.append(colorData);</span>
+<span class="fc" id="L132">                colorSlots[record] = colorPosition + 1;</span>
+            } else {
+<span class="fc" id="L134">                colors.replace(colorPosition, colorData);</span>
+            }
+        }
+<span class="fc" id="L137">        final var data = format.encode(element, colorPosition);</span>
+<span class="fc" id="L138">        records.replace(record, data);</span>
+<span class="fc" id="L139">        cache.put(record, copy(data, colorData));</span>
+<span class="fc" id="L140">    }</span>
+
+    /**
+     * Gets an element, keeping it in the cache.
+     *
+     * @param record record of the element.
+     * @return the element.
+     * @throws ReconstructionStorageException if the element cannot be read.
+     */
+    T get(final int record) {
+<span class="fc" id="L150">        return get(new int[]{record}).getFirst();</span>
+    }
+
+    /**
+     * Gets several elements. Those that are not in the cache are read at once and then kept in it, as long as there is
+     * room.
+     *
+     * @param requested records of the elements, in any order. {@link #NO_RECORD} stands for no element.
+     * @return an unmodifiable list with the element of each record, or null for {@link #NO_RECORD}.
+     * @throws ReconstructionStorageException if the elements cannot be read.
+     */
+    List&lt;T&gt; get(final int[] requested) {
+<span class="fc" id="L162">        final var result = new ArrayList&lt;T&gt;(Collections.nCopies(requested.length, null));</span>
+<span class="fc" id="L163">        final var missing = new int[requested.length];</span>
+<span class="fc" id="L164">        var count = 0;</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">        for (var i = 0; i &lt; requested.length; i++) {</span>
+<span class="fc bfc" id="L166" title="All 2 branches covered.">            if (requested[i] == NO_RECORD) {</span>
+<span class="fc" id="L167">                continue;</span>
+            }
+<span class="fc" id="L169">            final var cached = cache.get(requested[i]);</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">            if (cached != null) {</span>
+<span class="fc" id="L171">                result.set(i, cached);</span>
+            } else {
+<span class="fc" id="L173">                missing[count++] = i;</span>
+            }
+        }
+<span class="fc bfc" id="L176" title="All 2 branches covered.">        if (count &gt; 0) {</span>
+<span class="fc" id="L177">            load(requested, Arrays.copyOf(missing, count), result);</span>
+        }
+<span class="fc" id="L179">        return Collections.unmodifiableList(result);</span>
+    }
+
+    /**
+     * Gets an element without keeping it in the cache.
+     *
+     * @param record record of the element.
+     * @return the element, which might not have its color.
+     * @throws ReconstructionStorageException if the element cannot be read.
+     */
+    T peek(final int record) {
+<span class="fc" id="L190">        final var cached = cache.get(record);</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        return cached != null ? cached : format.decode(records.read(record));</span>
+    }
+
+    /**
+     * Removes an element from the cache, without changing the files.
+     *
+     * @param record record of the element.
+     */
+    void evict(final int record) {
+<span class="fc" id="L200">        cache.remove(record);</span>
+<span class="fc" id="L201">    }</span>
+
+    /**
+     * Empties the cache and deletes the files. New files are created by the next element that is added.
+     *
+     * @throws ReconstructionStorageException if a file cannot be deleted.
+     */
+    void clear() {
+<span class="fc" id="L209">        cache.clear();</span>
+<span class="fc" id="L210">        colorSlots = new int[INITIAL_RECORDS];</span>
+        try {
+<span class="fc" id="L212">            records.delete();</span>
+        } finally {
+<span class="fc" id="L214">            colors.delete();</span>
+        }
+<span class="fc" id="L216">    }</span>
+
+    /**
+     * Gets the maximum number of elements kept in the cache.
+     *
+     * @return maximum number of elements kept in the cache.
+     */
+    int getMaxCachedCount() {
+<span class="fc" id="L224">        return cache.getMaxSize();</span>
+    }
+
+    /**
+     * Gets the highest number of elements that the cache has held at once.
+     *
+     * @return highest number of elements held by the cache.
+     */
+    int getHighestCachedCount() {
+<span class="fc" id="L233">        return cache.getHighestSize();</span>
+    }
+
+    /**
+     * Converts the color of an element to bytes.
+     *
+     * @param element an element.
+     * @return the record of its color, or null if it has no color.
+     * @throws ReconstructionStorageException if the color cannot be converted.
+     */
+    private byte[] encodeColor(final T element) {
+<span class="fc" id="L244">        final var color = format.getColorData(element);</span>
+<span class="fc bfc" id="L245" title="All 2 branches covered.">        return color != null ? ReconstructionCodec.encodeColor(color) : null;</span>
+    }
+
+    /**
+     * Creates an element from its records.
+     *
+     * @param data      record of the element.
+     * @param colorData record of its color, or null if it has no color.
+     * @return a new element.
+     * @throws ReconstructionStorageException if the records cannot be converted.
+     */
+    private T copy(final byte[] data, final byte[] colorData) {
+<span class="fc" id="L257">        final var result = format.decode(data);</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        if (colorData != null) {</span>
+<span class="fc" id="L259">            format.setColorData(result, ReconstructionCodec.decodeColor(colorData));</span>
+        }
+<span class="fc" id="L261">        return result;</span>
+    }
+
+    /**
+     * Reads the elements that are not in the cache and keeps them in it.
+     *
+     * @param requested records of all requested elements.
+     * @param missing   positions within requested of the elements to be read.
+     * @param result    where each element is set, at its position.
+     * @throws ReconstructionStorageException if the elements cannot be read.
+     */
+    private void load(final int[] requested, final int[] missing, final List&lt;T&gt; result) {
+<span class="fc" id="L273">        final var data = records.read(Arrays.stream(missing).map(i -&gt; requested[i]).toArray());</span>
+<span class="fc" id="L274">        final var colorData = colors.read(data.stream()</span>
+<span class="fc" id="L275">                .mapToInt(format::getColorPosition)</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">                .filter(position -&gt; position != ReconstructionCodec.NO_COLOR)</span>
+<span class="fc" id="L277">                .toArray());</span>
+
+<span class="fc" id="L279">        var color = 0;</span>
+<span class="fc bfc" id="L280" title="All 2 branches covered.">        for (var i = 0; i &lt; missing.length; i++) {</span>
+<span class="fc" id="L281">            final var content = data.get(i);</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">            final var hasColor = format.getColorPosition(content) != ReconstructionCodec.NO_COLOR;</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">            final var element = copy(content, hasColor ? colorData.get(color++) : null);</span>
+<span class="fc" id="L284">            cache.put(requested[missing[i]], element);</span>
+<span class="fc" id="L285">            result.set(missing[i], element);</span>
+        }
+<span class="fc" id="L287">    }</span>
+
+    /**
+     * Converts elements of one kind to records and back.
+     *
+     * @param &lt;T&gt; type of the elements.
+     */
+    interface Format&lt;T&gt; {
+
+        /**
+         * Converts an element to bytes, without its color.
+         *
+         * @param element       element to be converted.
+         * @param colorPosition record of the color of the element, or {@link ReconstructionCodec#NO_COLOR}.
+         * @return record of the element.
+         * @throws ReconstructionStorageException if the element cannot be converted.
+         */
+        byte[] encode(T element, int colorPosition);
+
+        /**
+         * Converts a record back to an element without color.
+         *
+         * @param data record of the element.
+         * @return a new element.
+         * @throws ReconstructionStorageException if the record cannot be converted.
+         */
+        T decode(byte[] data);
+
+        /**
+         * Gets the record of the color held by a record of an element.
+         *
+         * @param data record of an element.
+         * @return record of the color, or {@link ReconstructionCodec#NO_COLOR}.
+         */
+        default int getColorPosition(final byte[] data) {
+<span class="fc" id="L322">            return ReconstructionCodec.NO_COLOR;</span>
+        }
+
+        /**
+         * Gets the color of an element.
+         *
+         * @param element an element.
+         * @return its color, or null if it has none.
+         */
+        default PointColorData getColorData(final T element) {
+<span class="fc" id="L332">            return null;</span>
+        }
+
+        /**
+         * Sets the color of an element. It does nothing for elements that have no color.
+         *
+         * @param element   an element.
+         * @param colorData its color.
+         */
+        default void setColorData(final T element, final PointColorData colorData) {
+            // elements without color keep nothing
+<span class="nc" id="L343">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

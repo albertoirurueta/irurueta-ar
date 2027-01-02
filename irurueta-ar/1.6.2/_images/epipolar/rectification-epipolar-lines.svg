@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="436" viewBox="0 0 660 436" font-family="sans-serif" font-size="13" role="img">
+<title>Epipolar lines before and after rectification</title>
+<rect width="660" height="436" fill="#ffffff"/>
+<text x="330" y="18" text-anchor="middle" fill="#000000">Original images: epipolar lines meet at the epipoles e and e&#8242;</text>
+<rect x="70" y="40" width="200" height="150" fill="none" stroke="#000000"/>
+<line x1="70.0" y1="12.1" x2="270.0" y2="97.9" stroke="#1f6fb2" stroke-width="1.5"/>
+<line x1="270.0" y1="97.9" x2="310.0" y2="115.0" stroke="#1f6fb2" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="150.0" cy="46.4" r="4" fill="#1f6fb2"/>
+<line x1="70.0" y1="63.6" x2="270.0" y2="106.4" stroke="#c0392b" stroke-width="1.5"/>
+<line x1="270.0" y1="106.4" x2="310.0" y2="115.0" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="164.0" cy="83.7" r="4" fill="#c0392b"/>
+<line x1="70.0" y1="115.0" x2="270.0" y2="115.0" stroke="#2e8b57" stroke-width="1.5"/>
+<line x1="270.0" y1="115.0" x2="310.0" y2="115.0" stroke="#2e8b57" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="150.0" cy="115.0" r="4" fill="#2e8b57"/>
+<line x1="70.0" y1="166.4" x2="270.0" y2="123.6" stroke="#8e44ad" stroke-width="1.5"/>
+<line x1="270.0" y1="123.6" x2="310.0" y2="115.0" stroke="#8e44ad" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="164.0" cy="146.3" r="4" fill="#8e44ad"/>
+<line x1="70.0" y1="217.9" x2="270.0" y2="132.1" stroke="#d68910" stroke-width="1.5"/>
+<line x1="270.0" y1="132.1" x2="310.0" y2="115.0" stroke="#d68910" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="150.0" cy="183.6" r="4" fill="#d68910"/>
+<circle cx="310.0" cy="115.0" r="4" fill="#000000"/>
+<text x="310" y="106" text-anchor="middle" fill="#000000">e</text>
+<text x="170" y="208" text-anchor="middle" fill="#000000">left image</text>
+<rect x="390" y="40" width="200" height="150" fill="none" stroke="#000000"/>
+<line x1="590.0" y1="12.1" x2="390.0" y2="97.9" stroke="#1f6fb2" stroke-width="1.5"/>
+<line x1="390.0" y1="97.9" x2="350.0" y2="115.0" stroke="#1f6fb2" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="510.0" cy="46.4" r="4" fill="#1f6fb2"/>
+<line x1="590.0" y1="63.6" x2="390.0" y2="106.4" stroke="#c0392b" stroke-width="1.5"/>
+<line x1="390.0" y1="106.4" x2="350.0" y2="115.0" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="524.0" cy="77.7" r="4" fill="#c0392b"/>
+<line x1="590.0" y1="115.0" x2="390.0" y2="115.0" stroke="#2e8b57" stroke-width="1.5"/>
+<line x1="390.0" y1="115.0" x2="350.0" y2="115.0" stroke="#2e8b57" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="510.0" cy="115.0" r="4" fill="#2e8b57"/>
+<line x1="590.0" y1="166.4" x2="390.0" y2="123.6" stroke="#8e44ad" stroke-width="1.5"/>
+<line x1="390.0" y1="123.6" x2="350.0" y2="115.0" stroke="#8e44ad" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="524.0" cy="152.3" r="4" fill="#8e44ad"/>
+<line x1="590.0" y1="217.9" x2="390.0" y2="132.1" stroke="#d68910" stroke-width="1.5"/>
+<line x1="390.0" y1="132.1" x2="350.0" y2="115.0" stroke="#d68910" stroke-width="1.5" stroke-dasharray="4,3"/>
+<circle cx="510.0" cy="183.6" r="4" fill="#d68910"/>
+<circle cx="350.0" cy="115.0" r="4" fill="#000000"/>
+<text x="350" y="106" text-anchor="middle" fill="#000000">e&#8242;</text>
+<text x="490" y="208" text-anchor="middle" fill="#000000">right image</text>
+<text x="330" y="240" text-anchor="middle" fill="#000000">Rectified images: corresponding points share a row, epipoles are at infinity</text>
+<rect x="70" y="255" width="200" height="150" fill="none" stroke="#000000"/>
+<line x1="70.0" y1="270.0" x2="270.0" y2="270.0" stroke="#1f6fb2" stroke-width="1.5"/>
+<circle cx="150.0" cy="270.0" r="4" fill="#1f6fb2"/>
+<line x1="70.0" y1="300.0" x2="270.0" y2="300.0" stroke="#c0392b" stroke-width="1.5"/>
+<circle cx="164.0" cy="300.0" r="4" fill="#c0392b"/>
+<line x1="70.0" y1="330.0" x2="270.0" y2="330.0" stroke="#2e8b57" stroke-width="1.5"/>
+<circle cx="150.0" cy="330.0" r="4" fill="#2e8b57"/>
+<line x1="70.0" y1="360.0" x2="270.0" y2="360.0" stroke="#8e44ad" stroke-width="1.5"/>
+<circle cx="164.0" cy="360.0" r="4" fill="#8e44ad"/>
+<line x1="70.0" y1="390.0" x2="270.0" y2="390.0" stroke="#d68910" stroke-width="1.5"/>
+<circle cx="150.0" cy="390.0" r="4" fill="#d68910"/>
+<text x="170" y="423" text-anchor="middle" fill="#000000">rectified left</text>
+<rect x="390" y="255" width="200" height="150" fill="none" stroke="#000000"/>
+<line x1="390.0" y1="270.0" x2="590.0" y2="270.0" stroke="#1f6fb2" stroke-width="1.5"/>
+<circle cx="462.0" cy="270.0" r="4" fill="#1f6fb2"/>
+<line x1="390.0" y1="300.0" x2="590.0" y2="300.0" stroke="#c0392b" stroke-width="1.5"/>
+<circle cx="479.0" cy="300.0" r="4" fill="#c0392b"/>
+<line x1="390.0" y1="330.0" x2="590.0" y2="330.0" stroke="#2e8b57" stroke-width="1.5"/>
+<circle cx="468.0" cy="330.0" r="4" fill="#2e8b57"/>
+<line x1="390.0" y1="360.0" x2="590.0" y2="360.0" stroke="#8e44ad" stroke-width="1.5"/>
+<circle cx="485.0" cy="360.0" r="4" fill="#8e44ad"/>
+<line x1="390.0" y1="390.0" x2="590.0" y2="390.0" stroke="#d68910" stroke-width="1.5"/>
+<circle cx="474.0" cy="390.0" r="4" fill="#d68910"/>
+<text x="490" y="423" text-anchor="middle" fill="#000000">rectified right</text>
+</svg>

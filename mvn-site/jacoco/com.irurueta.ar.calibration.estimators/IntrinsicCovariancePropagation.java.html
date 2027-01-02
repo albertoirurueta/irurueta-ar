@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IntrinsicCovariancePropagation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">IntrinsicCovariancePropagation.java</span></div><h1>IntrinsicCovariancePropagation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
+import com.irurueta.numerical.EvaluationException;
+import com.irurueta.numerical.JacobianEstimator;
+import com.irurueta.numerical.MultiVariateFunctionEvaluatorListener;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Propagates the covariances of the inputs of a calibration (homographies, fundamental matrix or cameras) to the
+ * covariance of the estimated intrinsic parameters, to first order.
+ * &lt;p&gt;
+ * The 5 x 5 covariances are expressed respect to the horizontal focal length, the vertical focal length, the
+ * horizontal principal point, the vertical principal point and the skewness, in that order. The inputs are
+ * considered to be independent from each other.
+ */
+final class IntrinsicCovariancePropagation {
+
+    /**
+     * Number of intrinsic parameters.
+     */
+    private static final int PARAMETERS = 5;
+
+    /**
+     * Position of the horizontal focal length.
+     */
+    private static final int HORIZONTAL_FOCAL_LENGTH = 0;
+
+    /**
+     * Position of the vertical focal length.
+     */
+    private static final int VERTICAL_FOCAL_LENGTH = 1;
+
+    /**
+     * Position of the horizontal principal point.
+     */
+    private static final int HORIZONTAL_PRINCIPAL_POINT = 2;
+
+    /**
+     * Position of the vertical principal point.
+     */
+    private static final int VERTICAL_PRINCIPAL_POINT = 3;
+
+    /**
+     * Position of the skewness.
+     */
+    private static final int SKEWNESS = 4;
+
+    /**
+     * Step used to differentiate, relative to the magnitude of each element.
+     */
+    private static final double RELATIVE_STEP = 1e-7;
+
+    /**
+     * Minimum step used to differentiate, relative to the norm of the input. It keeps derivatives stable for
+     * elements near zero, while being small enough for the elements of a homography or a camera whose magnitude
+     * is much smaller than the norm of the whole matrix.
+     */
+    private static final double MIN_STEP_TO_NORM = 1e-10;
+
+    /**
+     * Factor to average a matrix and its transpose.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * Constructor.
+     * Prevents instantiation of this utility class.
+     */
+    private IntrinsicCovariancePropagation() {
+    }
+
+    /**
+     * Checks the size of the provided covariances.
+     *
+     * @param covariances covariances of the inputs. Both the list and its elements can be null.
+     * @param size        expected number of rows and columns of each covariance.
+     * @throws IllegalArgumentException if a non-null covariance is not {@code size x size}.
+     */
+    static void checkCovariances(final List&lt;Matrix&gt; covariances, final int size) {
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        if (covariances == null) {</span>
+<span class="fc" id="L102">            return;</span>
+        }
+
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        for (final var covariance : covariances) {</span>
+<span class="fc bfc" id="L106" title="All 6 branches covered.">            if (covariance != null &amp;&amp; (covariance.getRows() != size || covariance.getColumns() != size)) {</span>
+<span class="fc" id="L107">                throw new IllegalArgumentException(&quot;covariances must be &quot; + size + &quot; x &quot; + size);</span>
+            }
+<span class="fc" id="L109">        }</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Indicates whether the covariances are enough to compute the covariance of the intrinsic parameters.
+     *
+     * @param covariances covariances of the inputs. Both the list and its elements can be null.
+     * @param inputs      number of inputs.
+     * @return true if there is one non-null covariance for each input, false otherwise.
+     */
+    static boolean areUsable(final List&lt;Matrix&gt; covariances, final int inputs) {
+<span class="fc bfc" id="L120" title="All 4 branches covered.">        return covariances != null &amp;&amp; covariances.size() == inputs</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">                &amp;&amp; covariances.stream().noneMatch(Objects::isNull);</span>
+    }
+
+    /**
+     * Computes the covariance of the intrinsic parameters as the sum of {@code J C J'} for every input, where
+     * {@code J} is the Jacobian of the intrinsic parameters respect to the elements of that input and {@code C}
+     * is its covariance. Fixed parameters of the layout have zero covariance and, when focal lengths are tied,
+     * the vertical focal length varies as the aspect ratio times the horizontal one.
+     *
+     * @param inputs      elements of each input, in row order.
+     * @param covariances covariance of the elements of each input. There must be one for each input, having as
+     *                    many rows and columns as elements the input has.
+     * @param function    computes the intrinsic parameters from the inputs.
+     * @param layout      indicates which parameters are estimated.
+     * @return a symmetric 5 x 5 matrix, or null if the function fails or the result is not finite.
+     */
+    static Matrix propagate(final List&lt;double[]&gt; inputs, final List&lt;Matrix&gt; covariances,
+                            final IntrinsicsFunction function, final Layout layout) {
+        try {
+<span class="fc" id="L140">            var sum = new Matrix(PARAMETERS, PARAMETERS);</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            for (var i = 0; i &lt; inputs.size(); i++) {</span>
+<span class="fc" id="L142">                final var jacobian = jacobian(inputs, i, function);</span>
+<span class="fc" id="L143">                applyLayout(jacobian, layout);</span>
+
+<span class="fc" id="L145">                final var term = jacobian.multiplyAndReturnNew(covariances.get(i));</span>
+<span class="fc" id="L146">                term.multiply(jacobian.transposeAndReturnNew());</span>
+<span class="fc" id="L147">                sum.add(term);</span>
+            }
+
+            // remove rounding errors so that the result is exactly symmetric
+<span class="fc" id="L151">            sum.add(sum.transposeAndReturnNew());</span>
+<span class="fc" id="L152">            sum.multiplyByScalar(HALF);</span>
+
+<span class="fc bfc" id="L154" title="All 2 branches covered.">            return isFinite(sum) ? sum : null;</span>
+<span class="fc" id="L155">        } catch (final AlgebraException | EvaluationException e) {</span>
+<span class="fc" id="L156">            return null;</span>
+        }
+    }
+
+    /**
+     * Estimates the Jacobian of the intrinsic parameters respect to one of the inputs.
+     *
+     * @param inputs   all inputs.
+     * @param index    position of the input to differentiate.
+     * @param function computes the intrinsic parameters from the inputs.
+     * @return a matrix with one row for each parameter and one column for each element of the input.
+     * @throws EvaluationException if the function fails.
+     */
+    private static Matrix jacobian(final List&lt;double[]&gt; inputs, final int index, final IntrinsicsFunction function)
+            throws EvaluationException {
+<span class="fc" id="L171">        final var input = inputs.get(index);</span>
+<span class="fc" id="L172">        final var listener = new MultiVariateFunctionEvaluatorListener() {</span>
+            @Override
+            public void evaluate(final double[] point, final double[] result) throws EvaluationException {
+<span class="fc" id="L175">                final var perturbed = new ArrayList&lt;&gt;(inputs);</span>
+                // the estimator reuses its arrays, hence a copy is provided to the function
+<span class="fc" id="L177">                perturbed.set(index, point.clone());</span>
+                try {
+<span class="fc" id="L179">                    System.arraycopy(function.evaluate(perturbed), 0, result, 0, PARAMETERS);</span>
+<span class="fc" id="L180">                } catch (final Exception e) {</span>
+<span class="fc" id="L181">                    throw new EvaluationException(e);</span>
+<span class="fc" id="L182">                }</span>
+<span class="fc" id="L183">            }</span>
+
+            @Override
+            public int getNumberOfVariables() {
+<span class="fc" id="L187">                return PARAMETERS;</span>
+            }
+        };
+
+<span class="fc" id="L191">        final var minStep = MIN_STEP_TO_NORM * Utils.normF(input);</span>
+<span class="fc" id="L192">        return new JacobianEstimator(listener, RELATIVE_STEP, minStep).jacobian(input);</span>
+    }
+
+    /**
+     * Zeroes the rows of the fixed parameters and ties the row of the vertical focal length to the one of the
+     * horizontal focal length, according to the layout.
+     *
+     * @param jacobian Jacobian of the intrinsic parameters, which is modified.
+     * @param layout   indicates which parameters are estimated.
+     */
+    private static void applyLayout(final Matrix jacobian, final Layout layout) {
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        for (var column = 0; column &lt; jacobian.getColumns(); column++) {</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">            if (layout.tiedFocalLengths()) {</span>
+<span class="fc" id="L205">                jacobian.setElementAt(VERTICAL_FOCAL_LENGTH, column,</span>
+<span class="fc" id="L206">                        layout.aspectRatio() * jacobian.getElementAt(HORIZONTAL_FOCAL_LENGTH, column));</span>
+            }
+<span class="fc bfc" id="L208" title="All 2 branches covered.">            if (layout.fixedPrincipalPoint()) {</span>
+<span class="fc" id="L209">                jacobian.setElementAt(HORIZONTAL_PRINCIPAL_POINT, column, 0.0);</span>
+<span class="fc" id="L210">                jacobian.setElementAt(VERTICAL_PRINCIPAL_POINT, column, 0.0);</span>
+            }
+<span class="fc bfc" id="L212" title="All 2 branches covered.">            if (layout.fixedSkewness()) {</span>
+<span class="fc" id="L213">                jacobian.setElementAt(SKEWNESS, column, 0.0);</span>
+            }
+        }
+<span class="fc" id="L216">    }</span>
+
+    /**
+     * Indicates whether every element of a matrix is finite.
+     *
+     * @param matrix matrix to be checked.
+     * @return true if no element is infinite or NaN, false otherwise.
+     */
+    private static boolean isFinite(final Matrix matrix) {
+<span class="fc bfc" id="L225" title="All 2 branches covered.">        for (final var value : matrix.getBuffer()) {</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">            if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L227">                return false;</span>
+            }
+        }
+<span class="fc" id="L230">        return true;</span>
+    }
+
+    /**
+     * Computes intrinsic parameters from the inputs of a calibration.
+     */
+    interface IntrinsicsFunction {
+        /**
+         * Computes the intrinsic parameters.
+         *
+         * @param inputs elements of each input, in row order.
+         * @return horizontal focal length, vertical focal length, horizontal principal point, vertical principal
+         * point and skewness.
+         * @throws Exception if the parameters cannot be computed.
+         */
+        double[] evaluate(List&lt;double[]&gt; inputs) throws Exception;
+    }
+
+    /**
+     * Indicates which intrinsic parameters are estimated by a calibration.
+     *
+     * @param tiedFocalLengths    true if the vertical focal length is the aspect ratio times the horizontal one.
+     * @param aspectRatio         ratio between the vertical and the horizontal focal lengths. Only used when focal
+     *                            lengths are tied.
+     * @param fixedPrincipalPoint true if the principal point is not estimated.
+     * @param fixedSkewness       true if the skewness is not estimated.
+     */
+<span class="fc" id="L257">    record Layout(boolean tiedFocalLengths, double aspectRatio, boolean fixedPrincipalPoint,</span>
+                  boolean fixedSkewness) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

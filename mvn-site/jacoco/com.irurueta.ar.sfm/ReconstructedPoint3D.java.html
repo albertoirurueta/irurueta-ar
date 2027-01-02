@@ -1,0 +1,340 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReconstructedPoint3D.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ReconstructedPoint3D.java</span></div><h1>ReconstructedPoint3D.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.Accuracy3D;
+import com.irurueta.geometry.Copyable;
+import com.irurueta.geometry.Point3D;
+
+import java.io.Serializable;
+
+/**
+ * Contains data of a reconstructed 3D point.
+ * &lt;p&gt;
+ * Instances can be copied. Copies are deep, so that they do not share the point, the covariance nor the color data with
+ * the original instance. A subclass having its own state must override {@link #copy()} and
+ * {@link #copyFrom(ReconstructedPoint3D)}, calling {@code super.copyFrom(other)} in the latter.
+ */
+public class ReconstructedPoint3D implements Serializable, Copyable&lt;ReconstructedPoint3D&gt; {
+
+    /**
+     * Default quality score value.
+     */
+    public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Version of the serialized form. It is the default value of the class before methods to obtain accuracies were
+     * added, so that points serialized by those earlier builds can still be read.
+     */
+    private static final long serialVersionUID = 5404745238151066786L;
+
+    /**
+     * Number of rows and columns of the covariance of a point, one for each inhomogeneous coordinate.
+     */
+    private static final int COVARIANCE_SIZE = 3;
+
+    /**
+     * ID to identify this instance. This is useful in case that this data is
+     * stored in some sort of database and must be set externally.
+     */
+    private String id;
+
+    /**
+     * Coordinates of reconstructed 3D point.
+     */
+    private Point3D point;
+
+    /**
+     * Indicates whether reconstructed point is an inlier or not.
+     */
+    private boolean inlier;
+
+    /**
+     * Quality score of sampled point. The larger the value, the better the
+     * quality. This is used for robust estimators such as PROSAC or PROMedS.
+     * This value is typically obtained from algorithms determining point
+     * correspondences.
+     */
+<span class="fc" id="L73">    private double qualityScore = DEFAULT_QUALITY_SCORE;</span>
+
+    /**
+     * Covariance of reconstructed point. This can be computed during point
+     * triangularization.
+     */
+    private Matrix covariance;
+
+    /**
+     * Color data of reconstructed point (i.e. RGB or YUV values), if available.
+     */
+    private PointColorData colorData;
+
+    /**
+     * Creates an instance having default values.
+     */
+<span class="fc" id="L89">    public ReconstructedPoint3D() {</span>
+<span class="fc" id="L90">    }</span>
+
+    /**
+     * Creates a deep copy of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created.
+     */
+<span class="fc" id="L99">    public ReconstructedPoint3D(final ReconstructedPoint3D other) {</span>
+<span class="fc" id="L100">        copyState(other);</span>
+<span class="fc" id="L101">    }</span>
+
+    /**
+     * Gets id to identify this instance. This is useful in case that this data
+     * is stored in some sort of database and must be set externally.
+     *
+     * @return id to identify this instance.
+     */
+    public String getId() {
+<span class="fc" id="L110">        return id;</span>
+    }
+
+    /**
+     * Sets id to identify this instance. This is useful in case that this data
+     * is stored in some sort of database and must be set externally.
+     *
+     * @param id id to identify this instance.
+     */
+    public void setId(final String id) {
+<span class="fc" id="L120">        this.id = id;</span>
+<span class="fc" id="L121">    }</span>
+
+    /**
+     * Gets coordinates of reconstructed 3D point.
+     *
+     * @return coordinates of reconstructed 3D point.
+     */
+    public Point3D getPoint() {
+<span class="fc" id="L129">        return point;</span>
+    }
+
+    /**
+     * Sets coordinates of reconstructed 3D point.
+     *
+     * @param point coordinates of reconstructed 3D point.
+     */
+    public void setPoint(final Point3D point) {
+<span class="fc" id="L138">        this.point = point;</span>
+<span class="fc" id="L139">    }</span>
+
+    /**
+     * Indicates whether reconstructed point is an inlier or not.
+     *
+     * @return true if reconstructed point is an inlier, false otherwise.
+     */
+    public boolean isInlier() {
+<span class="fc" id="L147">        return inlier;</span>
+    }
+
+    /**
+     * Specifies whether reconstructed point is an inlier or not.
+     *
+     * @param inlier true if reconstructed point is an inlier, false otherwise.
+     */
+    public void setInlier(final boolean inlier) {
+<span class="fc" id="L156">        this.inlier = inlier;</span>
+<span class="fc" id="L157">    }</span>
+
+    /**
+     * Gets quality score of sampled point. The larger the value, the better the
+     * quality. This is used for robust estimators such as PROSAC or PROMedS.
+     * This value is typically obtained from algorithms determining point
+     * correspondences.
+     *
+     * @return quality score of sampled point.
+     */
+    public double getQualityScore() {
+<span class="fc" id="L168">        return qualityScore;</span>
+    }
+
+    /**
+     * Sets quality score of sampled point. The larger the value, the better the
+     * quality. This is used for robust estimators such as PROSAC or PROMedS.
+     * This value is typically obtained from algorithms determining point
+     * correspondences.
+     *
+     * @param qualityScore quality score of sampled point.
+     */
+    public void setQualityScore(final double qualityScore) {
+<span class="fc" id="L180">        this.qualityScore = qualityScore;</span>
+<span class="fc" id="L181">    }</span>
+
+    /**
+     * Gets covariance of reconstructed point. This is obtained from the
+     * algorithms determining points of interest or point correspondences.
+     * This might be null if covariance cannot be determined.
+     *
+     * @return covariance of reconstructed point.
+     */
+    public Matrix getCovariance() {
+<span class="fc" id="L191">        return covariance;</span>
+    }
+
+    /**
+     * Sets covariance of reconstructed point. This is obtained from the
+     * algorithms determining points of interest or point correspondences.
+     *
+     * @param covariance covariance of reconstructed point.
+     */
+    public void setCovariance(final Matrix covariance) {
+<span class="fc" id="L201">        this.covariance = covariance;</span>
+<span class="fc" id="L202">    }</span>
+
+    /**
+     * Gets the accuracy of this point from its covariance, ignoring any error of the scale of the reconstruction.
+     * &lt;p&gt;
+     * This is the same as calling {@link #getAccuracy(double, double)} with a relative scale error of 0.
+     *
+     * @param confidence probability of the ellipsoid of the accuracy to contain the true position of the point, greater
+     *                   than 0 and up to 1.
+     * @return accuracy of this point, or null if there is no covariance, if it has elements that are not finite or if it
+     * cannot be decomposed.
+     * @throws IllegalArgumentException if the confidence is not greater than 0 and up to 1 or is NaN.
+     * @throws IllegalStateException    if the covariance is not 3 x 3.
+     */
+    public Accuracy3D getAccuracy(final double confidence) {
+<span class="fc" id="L217">        return getAccuracy(confidence, 0.0);</span>
+    }
+
+    /**
+     * Gets the accuracy of this point from its covariance and the relative error of the scale of the reconstruction.
+     * &lt;p&gt;
+     * The ellipsoid of the accuracy, once moved to this point, contains the true position of the point with a probability
+     * equal to the confidence, assuming that the error of the point is Gaussian. {@link Accuracy3D#toEllipsoid()} gives
+     * it centered at the origin of coordinates. A confidence of 1 gives an ellipsoid
+     * with infinite semi-axes when the covariance has full rank. When it does not, the semi-axes of the directions
+     * without uncertainty are NaN at that confidence, and all of them are NaN when the covariance is zero.
+     * &lt;p&gt;
+     * The covariance does not include the error of the scale of the reconstruction, which
+     * {@link KnownBaselineSparseReconstructor#getRelativeScaleError()} provides. A relative error {@code e} of the
+     * scale moves the point along the line that joins it with the origin of the reconstruction, so {@code e^2 X X'} is
+     * added to the covariance, where {@code X} are the inhomogeneous coordinates of the point.
+     * &lt;p&gt;
+     * A new result is computed on each call, and the covariance of this point is not modified.
+     *
+     * @param confidence         probability of the ellipsoid of the accuracy to contain the true position of the point,
+     *                           greater than 0 and up to 1.
+     * @param relativeScaleError relative error of the scale of the reconstruction, or 0 to ignore it.
+     * @return accuracy of this point, or null if there is no covariance, if it has elements that are not finite, if a
+     * non-zero scale error is given and the coordinates of this point are missing or not finite, or if the covariance
+     * cannot be decomposed.
+     * @throws IllegalArgumentException if the confidence is not greater than 0 and up to 1 or is NaN, or if the scale
+     *                                  error is negative, NaN or infinite.
+     * @throws IllegalStateException    if the covariance is not 3 x 3.
+     */
+    public Accuracy3D getAccuracy(final double confidence, final double relativeScaleError) {
+        // without a covariance only the arguments are checked, which is done before checking the state of this point
+<span class="fc" id="L248">        CovarianceAccuracy.accuracy(null, confidence, relativeScaleError, null);</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        if (covariance != null</span>
+<span class="fc bfc" id="L250" title="All 4 branches covered.">                &amp;&amp; (covariance.getRows() != COVARIANCE_SIZE || covariance.getColumns() != COVARIANCE_SIZE)) {</span>
+<span class="fc" id="L251">            throw new IllegalStateException(&quot;covariance must be 3 x 3&quot;);</span>
+        }
+<span class="fc" id="L253">        return CovarianceAccuracy.accuracy(covariance, confidence, relativeScaleError, point);</span>
+    }
+
+    /**
+     * Gets color data of reconstructed point (i.e. RGB or YUV values), if
+     * available.
+     *
+     * @return color data of reconstructed point or null.
+     */
+    public PointColorData getColorData() {
+<span class="fc" id="L263">        return colorData;</span>
+    }
+
+    /**
+     * Sets color data of reconstructed point (i.e. RGB or YUV values), if
+     * available.
+     *
+     * @param colorData color data of reconstructed point or null.
+     */
+    public void setColorData(final PointColorData colorData) {
+<span class="fc" id="L273">        this.colorData = colorData;</span>
+<span class="fc" id="L274">    }</span>
+
+    /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance having the same state.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method.
+     */
+    @Override
+    public ReconstructedPoint3D copy() {
+<span class="fc" id="L284">        return new ReconstructedPoint3D(this);</span>
+    }
+
+    /**
+     * Replaces the state of this instance with a deep copy of the state of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    @Override
+    public void copyFrom(final ReconstructedPoint3D other) {
+<span class="fc" id="L296">        copyState(other);</span>
+<span class="fc" id="L297">    }</span>
+
+    /**
+     * Replaces the state of the provided instance with a deep copy of the state of this instance.
+     *
+     * @param result instance to copy to.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance.
+     */
+    @Override
+    public void copyTo(final ReconstructedPoint3D result) {
+<span class="fc" id="L308">        result.copyFrom(this);</span>
+<span class="fc" id="L309">    }</span>
+
+    /**
+     * Replaces the state defined by this class with a deep copy of the state of the provided instance. It is private so
+     * that the copy constructor does not call any overridable method.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance.
+     */
+    private void copyState(final ReconstructedPoint3D other) {
+<span class="fc bfc" id="L320" title="All 2 branches covered.">        if (other.getClass() != getClass()) {</span>
+<span class="fc" id="L321">            throw new IllegalArgumentException(&quot;Instances must be of the same class&quot;);</span>
+        }
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        if (other == this) {</span>
+<span class="fc" id="L324">            return;</span>
+        }
+
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        final var pointCopy = other.point == null ? null : other.point.copy();</span>
+<span class="fc bfc" id="L329" title="All 2 branches covered.">        final var covarianceCopy = other.covariance == null ? null : new Matrix(other.covariance);</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">        final var colorDataCopy = other.colorData == null ? null : other.colorData.copy();</span>
+
+<span class="fc" id="L332">        id = other.id;</span>
+<span class="fc" id="L333">        point = pointCopy;</span>
+<span class="fc" id="L334">        inlier = other.inlier;</span>
+<span class="fc" id="L335">        qualityScore = other.qualityScore;</span>
+<span class="fc" id="L336">        covariance = covarianceCopy;</span>
+<span class="fc" id="L337">        colorData = colorDataCopy;</span>
+<span class="fc" id="L338">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

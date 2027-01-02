@@ -1,0 +1,311 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BundleAdjuster.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BundleAdjuster.java</span></div><h1>BundleAdjuster.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.estimators.LockedException;
+
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Base class of a bundle adjustment, which refines all cameras and 3D points together by minimizing the distance
+ * between 2D samples and the projections of the points.
+ * &lt;p&gt;
+ * This class handles the configuration, the listener, locking, progress notification, cancellation and the time limit of
+ * an adjustment, which once exceeded cancels it. Subclasses
+ * implement the adjustment itself in {@link #doAdjust(BundleAdjusterInput)}.
+ */
+public abstract class BundleAdjuster {
+
+    /**
+     * Progress of an adjustment that has finished.
+     */
+    private static final float COMPLETED_PROGRESS = 1.0f;
+
+    /**
+     * Configuration of the adjustment.
+     */
+    private BundleAdjusterConfiguration configuration;
+
+    /**
+     * Listener to be notified of events. It can be null.
+     */
+    private BundleAdjusterListener listener;
+
+    /**
+     * Indicates whether an adjustment is running.
+     */
+    private volatile boolean locked;
+
+    /**
+     * Indicates whether cancellation of the running adjustment has been requested.
+     */
+    private volatile boolean cancelled;
+
+    /**
+     * Last progress notified during the running adjustment.
+     */
+    private volatile float lastProgress;
+
+    /**
+     * Maximum duration of an adjustment expressed in milliseconds, or {@link Integer#MAX_VALUE} for no limit.
+     */
+<span class="fc" id="L65">    private volatile int maxMilliseconds = Integer.MAX_VALUE;</span>
+
+    /**
+     * Indicates whether the running adjustment has a time limit.
+     */
+    private volatile boolean timeLimited;
+
+    /**
+     * Value of {@link System#nanoTime()} at which the running adjustment exceeds its time limit. Only meaningful when
+     * {@link #timeLimited} is true.
+     */
+    private volatile long deadline;
+
+    /**
+     * Constructor with default configuration and no listener.
+     */
+    protected BundleAdjuster() {
+<span class="fc" id="L82">        this(BundleAdjusterConfiguration.make(), null);</span>
+<span class="fc" id="L83">    }</span>
+
+    /**
+     * Constructor with configuration and no listener.
+     *
+     * @param configuration configuration of the adjustment.
+     * @throws IllegalArgumentException if configuration is null.
+     */
+    protected BundleAdjuster(final BundleAdjusterConfiguration configuration) {
+<span class="fc" id="L92">        this(configuration, null);</span>
+<span class="fc" id="L93">    }</span>
+
+    /**
+     * Constructor with listener and default configuration.
+     *
+     * @param listener listener to be notified of events, or null.
+     */
+    protected BundleAdjuster(final BundleAdjusterListener listener) {
+<span class="fc" id="L101">        this(BundleAdjusterConfiguration.make(), listener);</span>
+<span class="fc" id="L102">    }</span>
+
+    /**
+     * Constructor with configuration and listener.
+     *
+     * @param configuration configuration of the adjustment.
+     * @param listener      listener to be notified of events, or null.
+     * @throws IllegalArgumentException if configuration is null.
+     */
+<span class="fc" id="L111">    protected BundleAdjuster(final BundleAdjusterConfiguration configuration, final BundleAdjusterListener listener) {</span>
+<span class="fc" id="L112">        this.configuration = requireConfiguration(configuration);</span>
+<span class="fc" id="L113">        this.listener = listener;</span>
+<span class="fc" id="L114">    }</span>
+
+    /**
+     * Gets the configuration of the adjustment.
+     *
+     * @return configuration.
+     */
+    public BundleAdjusterConfiguration getConfiguration() {
+<span class="fc" id="L122">        return configuration;</span>
+    }
+
+    /**
+     * Sets the configuration of the adjustment.
+     *
+     * @param configuration configuration.
+     * @throws LockedException          if an adjustment is running.
+     * @throws IllegalArgumentException if configuration is null.
+     */
+    public void setConfiguration(final BundleAdjusterConfiguration configuration) throws LockedException {
+<span class="fc" id="L133">        checkNotLocked();</span>
+<span class="fc" id="L134">        this.configuration = requireConfiguration(configuration);</span>
+<span class="fc" id="L135">    }</span>
+
+    /**
+     * Gets the listener to be notified of events.
+     *
+     * @return listener, or null if there is none.
+     */
+    public BundleAdjusterListener getListener() {
+<span class="fc" id="L143">        return listener;</span>
+    }
+
+    /**
+     * Sets the listener to be notified of events.
+     *
+     * @param listener listener, or null to remove it.
+     * @throws LockedException if an adjustment is running.
+     */
+    public void setListener(final BundleAdjusterListener listener) throws LockedException {
+<span class="fc" id="L153">        checkNotLocked();</span>
+<span class="fc" id="L154">        this.listener = listener;</span>
+<span class="fc" id="L155">    }</span>
+
+    /**
+     * Indicates whether an adjustment is running.
+     *
+     * @return true if it is running, false otherwise.
+     */
+    public boolean isLocked() {
+<span class="fc" id="L163">        return locked;</span>
+    }
+
+    /**
+     * Requests cancellation of the running adjustment, which then fails with a
+     * {@link CancelledReconstructionException}. It can be called from the listener or from another thread. It has no
+     * effect if no adjustment is running, or once the adjustment has notified its completion.
+     */
+    public void cancel() {
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        if (locked) {</span>
+<span class="fc" id="L173">            cancelled = true;</span>
+        }
+<span class="fc" id="L175">    }</span>
+
+    /**
+     * Adjusts the cameras and 3D points of the input. The input is not modified.
+     *
+     * @param input cameras, points and samples to adjust.
+     * @return result of the adjustment.
+     * @throws LockedException                  if an adjustment is already running.
+     * @throws IllegalArgumentException         if input is null or not valid.
+     * @throws CancelledReconstructionException if the adjustment is cancelled or exceeds its time limit.
+     * @throws ReconstructionException          if the adjustment fails.
+     */
+    public final BundleAdjusterResult adjust(final BundleAdjusterInput input)
+            throws LockedException, ReconstructionException {
+<span class="fc" id="L189">        checkNotLocked();</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (input == null) {</span>
+<span class="fc" id="L191">            throw new IllegalArgumentException(&quot;input must not be null&quot;);</span>
+        }
+
+        // the flag is cleared before locking, so that a cancellation requested once locked is never lost
+<span class="fc" id="L195">        cancelled = false;</span>
+<span class="fc" id="L196">        lastProgress = 0.0f;</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        timeLimited = maxMilliseconds != Integer.MAX_VALUE;</span>
+<span class="fc" id="L198">        deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxMilliseconds);</span>
+<span class="fc" id="L199">        locked = true;</span>
+        try {
+<span class="fc bfc" id="L201" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L202">                listener.onAdjustStart(this);</span>
+            }
+
+<span class="fc" id="L205">            final var result = doAdjust(input);</span>
+<span class="fc" id="L206">            checkCancelled();</span>
+<span class="fc" id="L207">            notifyProgress(COMPLETED_PROGRESS);</span>
+
+<span class="fc bfc" id="L209" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L210">                listener.onAdjustEnd(this);</span>
+            }
+<span class="fc" id="L212">            return result;</span>
+        } finally {
+<span class="fc" id="L214">            locked = false;</span>
+        }
+    }
+
+    /**
+     * Does the adjustment. It is called by {@link #adjust(BundleAdjusterInput)} while this instance is locked.
+     * &lt;p&gt;
+     * Implementations should call {@link #checkCancelled()} regularly and can report their progress with
+     * {@link #notifyProgress(float)}.
+     *
+     * @param input cameras, points and samples to adjust. Never null.
+     * @return result of the adjustment.
+     * @throws ReconstructionException if the adjustment fails or is cancelled.
+     */
+    protected abstract BundleAdjusterResult doAdjust(BundleAdjusterInput input) throws ReconstructionException;
+
+    /**
+     * Notifies the progress of the running adjustment to the listener. Values that do not increase the last notified
+     * progress are ignored.
+     *
+     * @param progress progress of the adjustment, between 0.0 and 1.0.
+     */
+    protected final void notifyProgress(final float progress) {
+<span class="fc bfc" id="L237" title="All 2 branches covered.">        if (progress &gt; lastProgress) {</span>
+<span class="fc" id="L238">            lastProgress = progress;</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L240">                listener.onAdjustProgressChange(this, progress);</span>
+            }
+        }
+<span class="fc" id="L243">    }</span>
+
+    /**
+     * Checks whether cancellation of the running adjustment has been requested or its time limit has been exceeded.
+     *
+     * @throws CancelledReconstructionException if cancellation has been requested or the time limit has been exceeded.
+     */
+    protected final void checkCancelled() throws CancelledReconstructionException {
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (isCancelled()) {</span>
+<span class="fc" id="L252">            throw new CancelledReconstructionException();</span>
+        }
+<span class="fc" id="L254">    }</span>
+
+    /**
+     * Sets the maximum duration of the following adjustments, measured from the moment the instance is locked. An
+     * adjustment exceeding it is cancelled the next time cancellation is checked. It does not change the limit of an
+     * adjustment already running.
+     *
+     * @param maxMilliseconds maximum duration expressed in milliseconds, or {@link Integer#MAX_VALUE} for no limit.
+     */
+    void setMaxMilliseconds(final int maxMilliseconds) {
+<span class="fc" id="L264">        this.maxMilliseconds = maxMilliseconds;</span>
+<span class="fc" id="L265">    }</span>
+
+    /**
+     * Indicates whether cancellation of the running adjustment has been requested or its time limit has been exceeded.
+     *
+     * @return true if it must stop.
+     */
+    final boolean isCancelled() {
+<span class="fc bfc" id="L273" title="All 4 branches covered.">        return cancelled || isTimeExceeded();</span>
+    }
+
+    /**
+     * Checks that a configuration has been provided.
+     *
+     * @param configuration configuration to check.
+     * @return provided configuration.
+     * @throws IllegalArgumentException if configuration is null.
+     */
+    private static BundleAdjusterConfiguration requireConfiguration(final BundleAdjusterConfiguration configuration) {
+<span class="fc bfc" id="L284" title="All 2 branches covered.">        if (configuration == null) {</span>
+<span class="fc" id="L285">            throw new IllegalArgumentException(&quot;configuration must not be null&quot;);</span>
+        }
+<span class="fc" id="L287">        return configuration;</span>
+    }
+
+    /**
+     * Indicates whether the running adjustment has exceeded its time limit.
+     *
+     * @return true if it has been exceeded, false if it has not, there is no limit or no adjustment is running.
+     */
+    private boolean isTimeExceeded() {
+        // times are compared by difference because System.nanoTime() can overflow
+<span class="fc bfc" id="L297" title="All 6 branches covered.">        return locked &amp;&amp; timeLimited &amp;&amp; System.nanoTime() - deadline &gt;= 0;</span>
+    }
+
+    /**
+     * Checks that no adjustment is running.
+     *
+     * @throws LockedException if an adjustment is running.
+     */
+    private void checkNotLocked() throws LockedException {
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        if (locked) {</span>
+<span class="fc" id="L307">            throw new LockedException();</span>
+        }
+<span class="fc" id="L309">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

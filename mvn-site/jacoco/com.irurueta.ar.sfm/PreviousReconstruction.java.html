@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PreviousReconstruction.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">PreviousReconstruction.java</span></div><h1>PreviousReconstruction.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.util.List;
+import java.util.function.BooleanSupplier;
+
+/**
+ * A reconstruction that a sparse re-constructor closed when a new one was started, which can be obtained with
+ * {@link BaseSparseReconstructor#getPreviousReconstructions()}.
+ * &lt;p&gt;
+ * Nothing is kept by this instance: every method reads the storage of the re-constructor when it is called, and returned
+ * objects must not be modified. Ids of its views and points are not used by any other reconstruction. Points can also be
+ * obtained by id from the re-constructor.
+ * &lt;p&gt;
+ * Once the re-constructor is reset, its data no longer exists and every method throws {@link IllegalStateException}.
+ */
+public final class PreviousReconstruction {
+
+    /**
+     * Points and samples of the re-constructor.
+     */
+    private final SparseReconstruction reconstruction;
+
+    /**
+     * Data of this reconstruction in the storage.
+     */
+    private final ReconstructionRange range;
+
+    /**
+     * Indicates whether the re-constructor has been reset.
+     */
+    private final BooleanSupplier discarded;
+
+    /**
+     * Constructor.
+     *
+     * @param reconstruction points and samples of the re-constructor.
+     * @param range          data of this reconstruction in the storage.
+     * @param discarded      indicates whether the re-constructor has been reset.
+     */
+    PreviousReconstruction(final SparseReconstruction reconstruction, final ReconstructionRange range,
+<span class="fc" id="L56">                           final BooleanSupplier discarded) {</span>
+<span class="fc" id="L57">        this.reconstruction = reconstruction;</span>
+<span class="fc" id="L58">        this.range = range;</span>
+<span class="fc" id="L59">        this.discarded = discarded;</span>
+<span class="fc" id="L60">    }</span>
+
+    /**
+     * Gets the id of the first view of this reconstruction. The ids of the following ones are consecutive.
+     *
+     * @return id of the first view.
+     * @throws IllegalStateException if the re-constructor has been reset.
+     */
+    public int getFirstViewId() {
+<span class="fc" id="L69">        checkAvailable();</span>
+<span class="fc" id="L70">        return range.firstViewId();</span>
+    }
+
+    /**
+     * Gets the number of accepted views of this reconstruction.
+     *
+     * @return number of views.
+     * @throws IllegalStateException if the re-constructor has been reset.
+     */
+    public int getViewCount() {
+<span class="fc" id="L80">        checkAvailable();</span>
+<span class="fc" id="L81">        return range.endViewId() - range.firstViewId();</span>
+    }
+
+    /**
+     * Gets the scale of this reconstruction.
+     *
+     * @return the scale that it had when it was closed.
+     * @throws IllegalStateException if the re-constructor has been reset.
+     */
+    public double getScale() {
+<span class="fc" id="L91">        checkAvailable();</span>
+<span class="fc" id="L92">        return range.scale();</span>
+    }
+
+    /**
+     * Gets the cameras of this reconstruction in a metric stratum (i.e. up to scale).
+     *
+     * @return metric cameras in ascending order of view id.
+     * @throws IllegalStateException          if the re-constructor has been reset.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;EstimatedCamera&gt; getMetricCameras() {
+<span class="fc" id="L103">        checkAvailable();</span>
+<span class="fc" id="L104">        final var storage = reconstruction.getStorage();</span>
+<span class="fc" id="L105">        return reconstruction.getViewIds(range).stream().map(storage::getCamera).toList();</span>
+    }
+
+    /**
+     * Gets the cameras of this reconstruction in a Euclidean stratum (i.e. with its actual scale).
+     *
+     * @return Euclidean cameras in ascending order of view id.
+     * @throws IllegalStateException          if the re-constructor has been reset.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;EstimatedCamera&gt; getEuclideanCameras() {
+<span class="fc" id="L116">        return getMetricCameras().stream()</span>
+<span class="fc" id="L117">                .map(camera -&gt; BaseSparseReconstructor.createEuclideanCamera(camera, range.scale()))</span>
+<span class="fc" id="L118">                .toList();</span>
+    }
+
+    /**
+     * Gets the ids of the points of this reconstruction.
+     *
+     * @return ids of the points, in the order they were created.
+     * @throws IllegalStateException          if the re-constructor has been reset.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;String&gt; getPointIds() {
+<span class="fc" id="L129">        checkAvailable();</span>
+<span class="fc" id="L130">        return reconstruction.getPointIds(range);</span>
+    }
+
+    /**
+     * Gets the points of this reconstruction in a metric stratum (i.e. up to scale), outliers included.
+     *
+     * @return metric points, in the order they were created.
+     * @throws IllegalStateException          if the re-constructor has been reset.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getMetricPoints() {
+<span class="fc" id="L141">        final var ids = getPointIds();</span>
+<span class="fc" id="L142">        return reconstruction.getStorage().getPoints(ids);</span>
+    }
+
+    /**
+     * Gets the points of this reconstruction in a Euclidean stratum (i.e. with its actual scale), outliers included.
+     *
+     * @return Euclidean points, in the order they were created.
+     * @throws IllegalStateException          if the re-constructor has been reset.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getEuclideanPoints() {
+<span class="fc" id="L153">        return BaseSparseReconstructor.createEuclideanPoints(getMetricPoints(), range.scale());</span>
+    }
+
+    /**
+     * Checks that the data of this reconstruction still exists.
+     *
+     * @throws IllegalStateException if the re-constructor has been reset.
+     */
+    private void checkAvailable() {
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        if (discarded.getAsBoolean()) {</span>
+<span class="fc" id="L163">            throw new IllegalStateException(&quot;the re-constructor has been reset&quot;);</span>
+        }
+<span class="fc" id="L165">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

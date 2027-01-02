@@ -1,0 +1,517 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BundleAdjustment.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BundleAdjustment.java</span></div><h1>BundleAdjustment.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.HomogeneousPoint3D;
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.numerical.EvaluationException;
+import com.irurueta.numerical.NotReadyException;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFitter;
+import com.irurueta.numerical.fitting.FittingException;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+
+/**
+ * One bundle adjustment of a problem: the fits of the solver, the outliers, the covariances and the result. It is
+ * shared by the adjusters, whatever the way their problem keeps the data.
+ * &lt;p&gt;
+ * Instances are used once and are not thread safe.
+ */
+final class BundleAdjustment {
+
+    /**
+     * Fraction of the pending progress covered by each fit of the solver.
+     */
+    private static final float PROGRESS_FRACTION_OF_FIT = 0.5f;
+
+    /**
+     * Problem being adjusted.
+     */
+    private final BundleAdjustmentProblem problem;
+
+    /**
+     * Configuration of the adjustment.
+     */
+    private final BundleAdjusterConfiguration configuration;
+
+    /**
+     * Notification of the progress of the adjustment.
+     */
+    private final Consumer&lt;Float&gt; progressListener;
+
+    /**
+     * Returns true once the adjustment has been cancelled.
+     */
+    private final BooleanSupplier cancellation;
+
+    /**
+     * Current values of the shared intrinsic parameters, or null if they are not shared or no fit has started.
+     */
+    private PinholeCameraIntrinsicParameters sharedIntrinsics;
+
+    /**
+     * Samples excluded as outliers from the last fit.
+     */
+    private boolean[] excludedSamples;
+
+    /**
+     * Elements of the last fit, or null if there has been none.
+     */
+    private ParticipationSelector.Selection lastSelection;
+
+    /**
+     * Indicates whether the last fit converged and the data allowed to do all the required repetitions.
+     */
+    private boolean converged;
+
+    /**
+     * Number of passes of the solver over the samples.
+     */
+    private int numberOfPasses;
+
+    /**
+     * Progress already completed.
+     */
+    private float progress;
+
+    /**
+     * Covariances of the points, or null if they are not available.
+     */
+    private Matrix[] pointCovariances;
+
+    /**
+     * Covariances of the cameras, or null if they are not available.
+     */
+    private Matrix[] viewCovariances;
+
+    /**
+     * Joint covariance of the requested points, or null if it is not requested or not available.
+     */
+    private Matrix jointCovariance;
+
+    /**
+     * Constructor.
+     *
+     * @param problem          problem being adjusted.
+     * @param progressListener notified of the progress of the adjustment, between 0.0 and 1.0. Values can repeat or
+     *                         decrease.
+     * @param cancellation     returns true once the adjustment has been cancelled.
+     */
+    BundleAdjustment(final BundleAdjustmentProblem problem, final Consumer&lt;Float&gt; progressListener,
+<span class="fc" id="L124">                     final BooleanSupplier cancellation) {</span>
+<span class="fc" id="L125">        this.problem = problem;</span>
+<span class="fc" id="L126">        this.progressListener = progressListener;</span>
+<span class="fc" id="L127">        this.cancellation = cancellation;</span>
+<span class="fc" id="L128">        configuration = problem.getConfiguration();</span>
+<span class="fc" id="L129">        excludedSamples = new boolean[problem.getNumberOfSamples()];</span>
+<span class="fc" id="L130">    }</span>
+
+    /**
+     * Runs the adjustment.
+     *
+     * @return result of the adjustment.
+     * @throws IllegalArgumentException if a group of the input has changed since it was first read.
+     * @throws ReconstructionException  if the input cannot be read or the adjustment is cancelled.
+     */
+    BundleAdjusterResult run() throws ReconstructionException {
+        try {
+<span class="fc" id="L141">            fitRepeatedly();</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">            if (converged) {</span>
+<span class="fc" id="L143">                computeCovariances();</span>
+            }
+<span class="fc" id="L145">            return createResult();</span>
+<span class="fc" id="L146">        } catch (final BundleAdjustmentProblem.UncheckedReconstructionException e) {</span>
+<span class="fc" id="L147">            throw e.getCause();</span>
+        }
+    }
+
+    /**
+     * Creates the fitter of an evaluator, holding the held points and the dummy common parameter.
+     *
+     * @param problem   problem being adjusted.
+     * @param evaluator function to be fitted.
+     * @param selection elements taking part.
+     * @return the fitter, without covariances.
+     */
+    static BlockLevenbergMarquardtGroupFitter createFitter(
+            final BundleAdjustmentProblem problem, final ReprojectionEvaluator evaluator,
+            final ParticipationSelector.Selection selection) {
+<span class="fc" id="L162">        final var fitter = new BlockLevenbergMarquardtGroupFitter(evaluator, evaluator,</span>
+<span class="fc" id="L163">                evaluator.getNumberOfCommonParameters(), evaluator.getBlockSizes());</span>
+<span class="fc" id="L164">        fitter.setItmax(problem.getConfiguration().getMaxIterations());</span>
+<span class="fc" id="L165">        fitter.setTol(problem.getConfiguration().getConvergenceTolerance());</span>
+<span class="fc" id="L166">        fitter.setCovarianceEnabled(false);</span>
+<span class="fc" id="L167">        fitter.setCovarianceAdjusted(false);</span>
+
+<span class="fc bfc" id="L169" title="All 2 branches covered.">        if (selection.getNumberOfCommonParameters() == 0) {</span>
+<span class="fc" id="L170">            fitter.hold(0, 0.0);</span>
+        }
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        for (var block = 0; block &lt; evaluator.getNumberOfBlocks(); block++) {</span>
+<span class="fc bfc" id="L173" title="All 2 branches covered.">            if (problem.isPointHeld(evaluator.getBlockPoint(block))) {</span>
+<span class="fc" id="L174">                final var offset = fitter.getBlockOffset(block);</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">                for (var i = offset; i &lt; offset + fitter.getBlockSize(block); i++) {</span>
+<span class="fc" id="L176">                    fitter.hold(i, fitter.getA()[i]);</span>
+                }
+            }
+        }
+<span class="fc" id="L180">        return fitter;</span>
+    }
+
+    /**
+     * Fits the data, repeating the fit without outliers while they change, if they have to be left out.
+     *
+     * @throws CancelledReconstructionException if the adjustment is cancelled.
+     */
+    private void fitRepeatedly() throws CancelledReconstructionException {
+<span class="fc" id="L189">        final var selector = new ParticipationSelector(problem);</span>
+<span class="fc" id="L190">        final var outlierSelector = new OutlierSelector(problem);</span>
+<span class="fc" id="L191">        var excluded = excludedSamples;</span>
+<span class="fc" id="L192">        var repetitions = 0;</span>
+<span class="fc" id="L193">        var repeat = true;</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        while (repeat) {</span>
+<span class="fc" id="L195">            final var selection = selector.select(excluded);</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">            if (!selection.isEnoughData()) {</span>
+<span class="fc" id="L197">                converged = false;</span>
+<span class="fc" id="L198">                return;</span>
+            }
+
+<span class="fc" id="L201">            excludedSamples = excluded;</span>
+<span class="fc" id="L202">            lastSelection = selection;</span>
+<span class="fc" id="L203">            converged = fit(selection);</span>
+
+<span class="fc" id="L205">            repeat = false;</span>
+<span class="pc bpc" id="L206" title="1 of 4 branches missed.">            if (configuration.isOutliersIgnored() &amp;&amp; repetitions &lt; configuration.getMaxOutlierRepetitions()) {</span>
+<span class="fc" id="L207">                excluded = outlierSelector.select(selection);</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">                repeat = !Arrays.equals(excluded, excludedSamples);</span>
+<span class="fc" id="L209">                repetitions++;</span>
+            }
+<span class="fc" id="L211">        }</span>
+<span class="fc" id="L212">    }</span>
+
+    /**
+     * Fits the data of a selection, and makes the parameters reached the current state of the problem.
+     *
+     * @param selection elements taking part, which must be the last selection made on the problem.
+     * @return true if the fit converged.
+     * @throws CancelledReconstructionException if the adjustment is cancelled.
+     */
+    private boolean fit(final ParticipationSelector.Selection selection) throws CancelledReconstructionException {
+<span class="fc bfc" id="L222" title="All 4 branches covered.">        if (problem.getNumberOfSharedIntrinsics() &gt; 0 &amp;&amp; sharedIntrinsics == null) {</span>
+<span class="fc" id="L223">            sharedIntrinsics = problem.initialSharedIntrinsics(selection.getUsedViews());</span>
+        }
+
+<span class="fc" id="L226">        final var evaluator = createEvaluator(selection);</span>
+<span class="fc" id="L227">        final var fitter = createFitter(problem, evaluator, selection);</span>
+<span class="fc" id="L228">        final var result = tryFit(fitter);</span>
+<span class="fc" id="L229">        numberOfPasses += evaluator.getNumberOfPasses();</span>
+<span class="fc" id="L230">        accept(evaluator, fitter, selection);</span>
+<span class="fc" id="L231">        return result;</span>
+    }
+
+    /**
+     * Fits again from the solution to obtain the covariances of cameras and points, if they are kept, and the joint
+     * covariance of the requested points, if all of them take part. If that fails, the solution is kept without them.
+     * &lt;p&gt;
+     * The solution only moves to the one of this fit if covariances of cameras and points are kept, so that requesting a
+     * joint covariance never changes the solution.
+     *
+     * @throws CancelledReconstructionException if the adjustment is cancelled.
+     */
+    private void computeCovariances() throws CancelledReconstructionException {
+<span class="fc" id="L244">        final var kept = configuration.isCovariancesKept();</span>
+<span class="fc" id="L245">        final var requested = problem.getJointCovariancePoints();</span>
+<span class="fc bfc" id="L246" title="All 4 branches covered.">        final var joint = requested.length &gt; 0 &amp;&amp; Arrays.stream(requested).allMatch(lastSelection::isPointUsed);</span>
+<span class="fc bfc" id="L247" title="All 4 branches covered.">        if (!kept &amp;&amp; !joint) {</span>
+<span class="fc" id="L248">            return;</span>
+        }
+
+<span class="fc" id="L251">        final var evaluator = createEvaluator(lastSelection);</span>
+<span class="fc" id="L252">        final var fitter = createFitter(problem, evaluator, lastSelection);</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        final var blockCovariances = new Matrix[kept ? evaluator.getNumberOfBlocks() : 0];</span>
+        // the covariances needed by the joint one are kept only for the requested points
+<span class="fc" id="L255">        final var requestedPoints = Arrays.stream(requested).boxed().collect(Collectors.toSet());</span>
+<span class="fc" id="L256">        final var requestedCovariances = new HashMap&lt;Integer, Matrix&gt;();</span>
+<span class="fc" id="L257">        final var requestedCommonCovariances = new HashMap&lt;Integer, Matrix&gt;();</span>
+<span class="fc" id="L258">        fitter.setCovarianceEnabled(true);</span>
+<span class="fc" id="L259">        fitter.setNdone(1);</span>
+<span class="fc" id="L260">        fitter.setBlockCovarianceListener((block, blockCovar, blockCommonCovar) -&gt; {</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">            if (kept) {</span>
+<span class="fc" id="L262">                blockCovariances[block] = blockCovar;</span>
+            }
+<span class="fc" id="L264">            final var point = evaluator.getBlockPoint(block);</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            if (requestedPoints.contains(point)) {</span>
+<span class="fc" id="L266">                requestedCovariances.put(point, blockCovar);</span>
+<span class="fc" id="L267">                requestedCommonCovariances.put(point, blockCommonCovar);</span>
+            }
+<span class="fc" id="L269">        });</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        if (!tryFit(fitter)) {</span>
+<span class="fc" id="L271">            return;</span>
+        }
+
+<span class="fc" id="L274">        final var variance = fitter.getReducedChisq();</span>
+        // it has to be computed before the covariances of the blocks are scaled in place
+<span class="fc bfc" id="L276" title="All 2 branches covered.">        if (joint) {</span>
+<span class="fc" id="L277">            jointCovariance = PointsJointCovariance.compute(</span>
+<span class="fc" id="L278">                    Arrays.stream(requested).mapToObj(requestedCovariances::get).toList(),</span>
+<span class="fc" id="L279">                    Arrays.stream(requested).mapToObj(requestedCommonCovariances::get).toList(),</span>
+<span class="fc" id="L280">                    fitter.getCommonCovar(), variance);</span>
+        }
+<span class="fc bfc" id="L282" title="All 2 branches covered.">        if (kept) {</span>
+<span class="fc" id="L283">            accept(evaluator, fitter, lastSelection);</span>
+<span class="fc" id="L284">            storeCovariances(evaluator, fitter, blockCovariances, variance);</span>
+        }
+<span class="fc" id="L286">    }</span>
+
+    /**
+     * Stores the covariances of the points that are not held and of the views taking part.
+     *
+     * @param evaluator        fitted function.
+     * @param fitter           fitter which has computed the covariances.
+     * @param blockCovariances covariance of each block, which are scaled in place.
+     * @param variance         variance of the residuals.
+     */
+    private void storeCovariances(
+            final ReprojectionEvaluator evaluator, final BlockLevenbergMarquardtGroupFitter fitter,
+            final Matrix[] blockCovariances, final double variance) {
+<span class="fc" id="L299">        pointCovariances = new Matrix[problem.getNumberOfPoints()];</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        for (var block = 0; block &lt; blockCovariances.length; block++) {</span>
+<span class="fc" id="L301">            final var point = evaluator.getBlockPoint(block);</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">            if (!problem.isPointHeld(point)) {</span>
+<span class="fc" id="L303">                blockCovariances[block].multiplyByScalar(variance);</span>
+<span class="fc" id="L304">                pointCovariances[point] = blockCovariances[block];</span>
+            }
+        }
+<span class="fc" id="L307">        viewCovariances = new Matrix[problem.getNumberOfViews()];</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        for (var view = 0; view &lt; viewCovariances.length; view++) {</span>
+<span class="fc bfc" id="L309" title="All 2 branches covered.">            if (lastSelection.isViewUsed(view)) {</span>
+<span class="fc" id="L310">                viewCovariances[view] = problem.getView(view).covariance(fitter.getCommonCovar(), variance);</span>
+            }
+        }
+<span class="fc" id="L313">    }</span>
+
+    /**
+     * Creates the evaluator of a fit, whose passes update the progress and allow to cancel it.
+     *
+     * @param selection elements taking part.
+     * @return the evaluator.
+     */
+    private ReprojectionEvaluator createEvaluator(final ParticipationSelector.Selection selection) {
+<span class="fc" id="L322">        final var start = progress;</span>
+<span class="fc" id="L323">        final var range = (1.0f - start) * PROGRESS_FRACTION_OF_FIT;</span>
+<span class="fc" id="L324">        progress = start + range;</span>
+<span class="fc" id="L325">        final var listener = new ReprojectionEvaluator.PassListener() {</span>
+            @Override
+            public void onPass(final int pass) throws EvaluationException {
+                // the number of passes is not known beforehand, so the range of the fit is never completed
+<span class="fc" id="L329">                progressListener.accept(start + range * pass / (pass + 1));</span>
+<span class="fc" id="L330">                stopIfCancelled();</span>
+<span class="fc" id="L331">            }</span>
+
+            @Override
+            public void onGroupRead(final int group) throws EvaluationException {
+<span class="fc" id="L335">                stopIfCancelled();</span>
+<span class="fc" id="L336">            }</span>
+        };
+<span class="fc" id="L338">        return new ReprojectionEvaluator(problem, selection, sharedIntrinsics, listener);</span>
+    }
+
+    /**
+     * Runs a fitter, which can fail to converge.
+     *
+     * @param fitter fitter to be run.
+     * @return true if it converged.
+     * @throws CancelledReconstructionException if the adjustment is cancelled.
+     */
+    private boolean tryFit(final BlockLevenbergMarquardtGroupFitter fitter)
+            throws CancelledReconstructionException {
+<span class="fc" id="L350">        var result = true;</span>
+        try {
+<span class="fc" id="L352">            fitter.fit();</span>
+<span class="fc" id="L353">        } catch (final FittingException e) {</span>
+<span class="fc" id="L354">            result = false;</span>
+<span class="nc" id="L355">        } catch (final NotReadyException e) {</span>
+            // never happens, because the fitter is created with everything it needs
+<span class="nc" id="L357">            throw new IllegalStateException(e);</span>
+<span class="fc" id="L358">        }</span>
+        // a cancellation makes the fit fail
+<span class="fc" id="L360">        checkCancelled();</span>
+<span class="fc" id="L361">        return result;</span>
+    }
+
+    /**
+     * Makes the parameters of a fitter the current state of the problem.
+     *
+     * @param evaluator fitted function.
+     * @param fitter    fitter which has been run.
+     * @param selection elements taking part.
+     */
+    private void accept(
+            final ReprojectionEvaluator evaluator, final BlockLevenbergMarquardtGroupFitter fitter,
+            final ParticipationSelector.Selection selection) {
+<span class="fc" id="L374">        evaluator.accept(fitter.getA());</span>
+<span class="fc bfc" id="L375" title="All 2 branches covered.">        if (sharedIntrinsics != null) {</span>
+<span class="fc" id="L376">            var view = 0;</span>
+<span class="pc bpc" id="L377" title="1 of 2 branches missed.">            while (!selection.isViewUsed(view)) {</span>
+<span class="nc" id="L378">                view++;</span>
+            }
+<span class="fc" id="L380">            sharedIntrinsics = problem.getView(view).getIntrinsics();</span>
+        }
+<span class="fc" id="L382">    }</span>
+
+    /**
+     * Stops the running fit if the adjustment has been cancelled.
+     *
+     * @throws EvaluationException if it has been cancelled.
+     */
+    private void stopIfCancelled() throws EvaluationException {
+<span class="fc bfc" id="L390" title="All 2 branches covered.">        if (cancellation.getAsBoolean()) {</span>
+<span class="fc" id="L391">            throw new EvaluationException();</span>
+        }
+<span class="fc" id="L393">    }</span>
+
+    /**
+     * Checks whether the adjustment has been cancelled.
+     *
+     * @throws CancelledReconstructionException if it has been cancelled.
+     */
+    private void checkCancelled() throws CancelledReconstructionException {
+<span class="fc bfc" id="L401" title="All 2 branches covered.">        if (cancellation.getAsBoolean()) {</span>
+<span class="fc" id="L402">            throw new CancelledReconstructionException();</span>
+        }
+<span class="fc" id="L404">    }</span>
+
+    /**
+     * Creates the result, after giving back their initial values to the elements that have not been adjusted.
+     *
+     * @return result of the adjustment.
+     */
+    private BundleAdjusterResult createResult() {
+<span class="fc bfc" id="L412" title="All 2 branches covered.">        final var usedSamples = lastSelection == null</span>
+<span class="fc" id="L413">                ? new boolean[problem.getNumberOfSamples()] : lastSelection.getUsedSamples();</span>
+        // an adjustment that did not converge must not be worse than the initial values
+<span class="fc bfc" id="L415" title="All 4 branches covered.">        if (!converged &amp;&amp; !(problem.currentSumOfSquares(usedSamples) &lt;= problem.initialSumOfSquares(usedSamples))) {</span>
+<span class="fc" id="L416">            problem.reset();</span>
+        }
+
+<span class="fc" id="L419">        final var undeterminedViewIds = new LinkedHashSet&lt;Integer&gt;();</span>
+<span class="fc" id="L420">        final var cameras = createCameras(undeterminedViewIds);</span>
+<span class="fc" id="L421">        final var undeterminedPoints = new LinkedHashSet&lt;Integer&gt;();</span>
+<span class="fc" id="L422">        final var outliers = new ArrayList&lt;Sample2D&gt;();</span>
+<span class="fc" id="L423">        final var points = createPoints(undeterminedPoints, outliers);</span>
+
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        final var adjusted = lastSelection != null;</span>
+<span class="fc" id="L426">        final var summary = new BundleAdjusterResult.Summary(converged,</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">                adjusted ? problem.initialError(usedSamples) : Double.NaN,</span>
+<span class="fc bfc" id="L428" title="All 4 branches covered.">                adjusted ? problem.currentError(usedSamples) : Double.NaN,</span>
+                numberOfPasses, pointCovariances != null);
+<span class="fc" id="L430">        return new BundleAdjusterResult(cameras, points, outliers, undeterminedViewIds, undeterminedPoints,</span>
+                summary, jointCovariance);
+    }
+
+    /**
+     * Creates the cameras of the result.
+     *
+     * @param undeterminedViewIds set where the view ids of the undetermined cameras are added.
+     * @return the cameras, in the order of the input.
+     */
+    private List&lt;EstimatedCamera&gt; createCameras(final LinkedHashSet&lt;Integer&gt; undeterminedViewIds) {
+<span class="fc" id="L441">        final var result = new ArrayList&lt;EstimatedCamera&gt;(problem.getNumberOfViews());</span>
+<span class="fc bfc" id="L442" title="All 2 branches covered.">        for (var i = 0; i &lt; problem.getNumberOfViews(); i++) {</span>
+<span class="fc" id="L443">            final var view = problem.getView(i);</span>
+<span class="fc bfc" id="L444" title="All 4 branches covered.">            if (lastSelection == null || !lastSelection.isViewUsed(i)) {</span>
+<span class="fc" id="L445">                view.reset();</span>
+                // a held camera with fixed intrinsic parameters has nothing to be determined
+<span class="fc bfc" id="L447" title="All 2 branches covered.">                if (!problem.isViewHeld(i)</span>
+<span class="pc bpc" id="L448" title="1 of 2 branches missed.">                        || configuration.getIntrinsicsMode() != BundleAdjusterIntrinsicsMode.FIXED) {</span>
+<span class="fc" id="L449">                    undeterminedViewIds.add(view.getViewId());</span>
+                }
+            }
+
+<span class="fc" id="L453">            final var camera = view.toCamera();</span>
+<span class="fc bfc" id="L454" title="All 2 branches covered.">            if (viewCovariances != null) {</span>
+<span class="fc" id="L455">                camera.setCovariance(viewCovariances[i]);</span>
+            }
+<span class="fc" id="L457">            result.add(camera);</span>
+        }
+<span class="fc" id="L459">        return result;</span>
+    }
+
+    /**
+     * Creates the points of the result, and gets the outliers. Both are read in the order of the problem, point by
+     * point, so that each group of the input is read only once.
+     *
+     * @param undeterminedPoints set where the positions of the undetermined points are added.
+     * @param outliers           list where the input samples left out as outliers are added.
+     * @return the points, in the order of the input.
+     */
+    private List&lt;ReconstructedPoint3D&gt; createPoints(
+            final LinkedHashSet&lt;Integer&gt; undeterminedPoints, final List&lt;Sample2D&gt; outliers) {
+<span class="fc" id="L472">        final var result = new ArrayList&lt;ReconstructedPoint3D&gt;(problem.getNumberOfPoints());</span>
+<span class="fc bfc" id="L473" title="All 2 branches covered.">        for (var i = 0; i &lt; problem.getNumberOfPoints(); i++) {</span>
+<span class="fc" id="L474">            final var source = problem.getSourcePoint(i);</span>
+<span class="fc bfc" id="L475" title="All 4 branches covered.">            final var used = lastSelection != null &amp;&amp; lastSelection.isPointUsed(i);</span>
+<span class="fc bfc" id="L476" title="All 4 branches covered.">            if (!used &amp;&amp; !problem.isPointHeld(i)) {</span>
+<span class="fc" id="L477">                undeterminedPoints.add(i);</span>
+            }
+
+<span class="fc" id="L480">            final var point = new ReconstructedPoint3D();</span>
+<span class="fc" id="L481">            point.setId(source.getId());</span>
+<span class="fc bfc" id="L482" title="All 4 branches covered.">            if (used &amp;&amp; !problem.isPointHeld(i)) {</span>
+<span class="fc" id="L483">                point.setPoint(problem.getPoint(i));</span>
+            } else {
+<span class="fc" id="L485">                point.setPoint(copy(source.getPoint()));</span>
+            }
+<span class="fc" id="L487">            point.setInlier(source.isInlier());</span>
+<span class="fc" id="L488">            point.setQualityScore(source.getQualityScore());</span>
+<span class="fc" id="L489">            point.setColorData(source.getColorData());</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">            if (pointCovariances != null) {</span>
+<span class="fc" id="L491">                point.setCovariance(pointCovariances[i]);</span>
+            }
+<span class="fc" id="L493">            result.add(point);</span>
+
+<span class="fc bfc" id="L495" title="All 2 branches covered.">            for (var sample = problem.getFirstSample(i); sample &lt; problem.getEndSample(i); sample++) {</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">                if (excludedSamples[sample]) {</span>
+<span class="fc" id="L497">                    outliers.add(problem.getSample(sample));</span>
+                }
+            }
+        }
+<span class="fc" id="L501">        return result;</span>
+    }
+
+    /**
+     * Copies a point, keeping its type, so that points at infinity are not lost.
+     *
+     * @param point point to be copied.
+     * @return a new point.
+     */
+    private Point3D copy(final Point3D point) {
+<span class="fc bfc" id="L511" title="All 2 branches covered.">        return point instanceof HomogeneousPoint3D homogeneous</span>
+<span class="fc" id="L512">                ? new HomogeneousPoint3D(homogeneous.getHomX(), homogeneous.getHomY(), homogeneous.getHomZ(),</span>
+<span class="fc" id="L513">                homogeneous.getHomW())</span>
+<span class="fc" id="L514">                : new InhomogeneousPoint3D(point.getInhomX(), point.getInhomY(), point.getInhomZ());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

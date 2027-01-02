@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MatchedSamples.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">MatchedSamples.java</span></div><h1>MatchedSamples.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2016 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.Copyable;
+
+import java.io.Serial;
+import java.io.Serializable;
+import java.util.BitSet;
+
+/**
+ * Contains data relating matched 2D points and their reconstructions.
+ * &lt;p&gt;
+ * Samples are identified by their view id, given by {@link #getViewIds()} at the position of the sample, and by
+ * {@link Sample2D#getId()}, which is unique in its view. A reconstructed point is identified by
+ * {@link ReconstructedPoint3D#getId()}. Sparse re-constructors keep samples, cameras and points themselves, so a match
+ * only needs those ids for earlier samples and points, along with the sample of the new view.
+ * &lt;p&gt;
+ * Instances can be copied. Copies are deep, so that they do not share the samples, the reconstructed points, the view ids
+ * nor the inliers with the original instance. Samples and points that are shared within the original instance are copied
+ * only once, so that they are also shared within the copy. A subclass having its own state must override
+ * {@link #copy()} and {@link #copyFrom(MatchedSamples)}, calling {@code super.copyFrom(other)} in the latter.
+ */
+public class MatchedSamples implements Serializable, Copyable&lt;MatchedSamples&gt; {
+
+    /**
+     * Default quality score value.
+     */
+    public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 5357347608804301156L;
+
+    /**
+     * 2D matched samples on different views.
+     * Each of these points correspond to projections of the same 3D point into
+     * different views.
+     */
+    private Sample2D[] samples;
+
+    /**
+     * ID's of views where matched points belong to.
+     */
+    private int[] viewIds;
+
+    /**
+     * 3D reconstructed point. Initially, might not be available
+     */
+    private ReconstructedPoint3D reconstructedPoint;
+
+    /**
+     * Quality score of a match.
+     */
+<span class="fc" id="L70">    private double qualityScore = DEFAULT_QUALITY_SCORE;</span>
+
+    /**
+     * Indicates whether match between a pair of views has been considered an
+     * inlier or not.
+     * Position 0 of this bitset corresponds to viewIds in positions 0 and 1,
+     * position 1 of bitset corresponds to viewIds in positions 1 and 2, and so
+     * on.
+     */
+    private BitSet inliers;
+
+    /**
+     * Creates an instance having default values.
+     */
+<span class="fc" id="L84">    public MatchedSamples() {</span>
+        // fields keep their default values
+<span class="fc" id="L86">    }</span>
+
+    /**
+     * Creates a deep copy of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created, or if
+     *                                  any of its nested objects cannot be copied.
+     */
+<span class="fc" id="L96">    public MatchedSamples(final MatchedSamples other) {</span>
+<span class="fc" id="L97">        copyState(other);</span>
+<span class="fc" id="L98">    }</span>
+
+    /**
+     * Gets 2D matched samples on different views containing matched points.
+     * Each of these points correspond to projections of the same 3D point into
+     * different views.
+     *
+     * @return 2D matched samples on different views.
+     */
+    public Sample2D[] getSamples() {
+<span class="fc" id="L108">        return samples;</span>
+    }
+
+    /**
+     * Sets 2D matched samples on different views containing matched points.
+     * Each of these points correspond to projections of the same 3D point into
+     * different views.
+     *
+     * @param samples 2D matched samples on different views.
+     */
+    public void setSamples(final Sample2D[] samples) {
+<span class="fc" id="L119">        this.samples = samples;</span>
+<span class="fc" id="L120">    }</span>
+
+    /**
+     * Gets id's of views where matched points belong to.
+     *
+     * @return id's of view where matched points belong to.
+     */
+    public int[] getViewIds() {
+<span class="fc" id="L128">        return viewIds;</span>
+    }
+
+    /**
+     * Sets id's of views where matched points belong to.
+     *
+     * @param viewIds id's of views where matched points belong to.
+     */
+    public void setViewIds(final int[] viewIds) {
+<span class="fc" id="L137">        this.viewIds = viewIds;</span>
+<span class="fc" id="L138">    }</span>
+
+    /**
+     * Gets 3D reconstructed point.
+     *
+     * @return 3D reconstructed point.
+     */
+    public ReconstructedPoint3D getReconstructedPoint() {
+<span class="fc" id="L146">        return reconstructedPoint;</span>
+    }
+
+    /**
+     * Sets 3D reconstructed point.
+     *
+     * @param reconstructedPoint 3D reconstructed point.
+     */
+    public void setReconstructedPoint(final ReconstructedPoint3D reconstructedPoint) {
+<span class="fc" id="L155">        this.reconstructedPoint = reconstructedPoint;</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (samples != null) {</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">            for (final var sample : samples) {</span>
+<span class="fc" id="L158">                sample.setReconstructedPoint(reconstructedPoint);</span>
+            }
+        }
+<span class="fc" id="L161">    }</span>
+
+    /**
+     * Gets quality score of match. The larger the value, the better the
+     * quality. This is used for robust estimators such as PROSAC or PROMedS.
+     * This value is typically obtained from algorithms determining scores for
+     * matches.
+     *
+     * @return quality score of match.
+     */
+    public double getQualityScore() {
+<span class="fc" id="L172">        return qualityScore;</span>
+    }
+
+    /**
+     * Sets quality score of match. The larger the value, the better the
+     * quality. This is used for robust estimators such as PROSAC or PROMedS.
+     * This value is typically obtained from algorithms determining scores for
+     * matches.
+     *
+     * @param qualityScore quality score of match.
+     */
+    public void setQualityScore(final double qualityScore) {
+<span class="fc" id="L184">        this.qualityScore = qualityScore;</span>
+<span class="fc" id="L185">    }</span>
+
+    /**
+     * Indicates whether match between a pair of views has been considered an
+     * inlier or not.
+     * Position 0 of this bitset corresponds to viewIds in positions 0 and 1,
+     * position 1 of bitset corresponds to viewIds in positions 1 and 2, and so
+     * on.
+     *
+     * @return indicates whether match between a pair of views has been
+     * considered an inlier or not.
+     */
+    public BitSet getInliers() {
+<span class="fc" id="L198">        return inliers;</span>
+    }
+
+    /**
+     * Specifies whether match between a pair of views has been considered an
+     * inlier or not.
+     * Position 0 of this bitset corresponds to viewIds in positions 0 and 1,
+     * position 1 of bitset corresponds to viewIds in positions 1 and 2, and so
+     * on.
+     *
+     * @param inliers set indicating whether a match between a pair of views has
+     *                been considered an inlier or not.
+     */
+    public void setInliers(final BitSet inliers) {
+<span class="fc" id="L212">        this.inliers = inliers;</span>
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance having the same state.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method, or if
+     *                                  any of its nested objects cannot be copied.
+     */
+    @Override
+    public MatchedSamples copy() {
+<span class="fc" id="L224">        return new MatchedSamples(this);</span>
+    }
+
+    /**
+     * Replaces the state of this instance with a deep copy of the state of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance, or if any of its
+     *                                  nested objects cannot be copied.
+     */
+    @Override
+    public void copyFrom(final MatchedSamples other) {
+<span class="fc" id="L237">        copyState(other);</span>
+<span class="fc" id="L238">    }</span>
+
+    /**
+     * Replaces the state of the provided instance with a deep copy of the state of this instance.
+     *
+     * @param result instance to copy to.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance, or if any of the
+     *                                  nested objects of this instance cannot be copied.
+     */
+    @Override
+    public void copyTo(final MatchedSamples result) {
+<span class="fc" id="L250">        result.copyFrom(this);</span>
+<span class="fc" id="L251">    }</span>
+
+    /**
+     * Replaces the state defined by this class with a deep copy of the state of the provided instance. It is private so
+     * that the copy constructor does not call any overridable method. Fields are assigned directly, because
+     * {@link #setReconstructedPoint(ReconstructedPoint3D)} would replace the points of the samples.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance, or if any of its
+     *                                  nested objects cannot be copied.
+     */
+    private void copyState(final MatchedSamples other) {
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        if (other.getClass() != getClass()) {</span>
+<span class="fc" id="L265">            throw new IllegalArgumentException(&quot;Instances must be of the same class&quot;);</span>
+        }
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        if (other == this) {</span>
+<span class="fc" id="L268">            return;</span>
+        }
+
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+<span class="fc" id="L272">        final var copier = new SampleCopier();</span>
+<span class="fc" id="L273">        Sample2D[] samplesCopy = null;</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (other.samples != null) {</span>
+            // cloning keeps the runtime type of the array
+<span class="fc" id="L276">            samplesCopy = other.samples.clone();</span>
+<span class="fc bfc" id="L277" title="All 2 branches covered.">            for (var i = 0; i &lt; samplesCopy.length; i++) {</span>
+<span class="fc" id="L278">                samplesCopy[i] = copier.copy(samplesCopy[i]);</span>
+            }
+        }
+
+<span class="fc" id="L282">        final var reconstructedPointCopy = copier.copy(other.reconstructedPoint);</span>
+
+<span class="fc" id="L284">        samples = samplesCopy;</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">        viewIds = other.viewIds == null ? null : other.viewIds.clone();</span>
+<span class="fc" id="L286">        reconstructedPoint = reconstructedPointCopy;</span>
+<span class="fc" id="L287">        qualityScore = other.qualityScore;</span>
+<span class="fc bfc" id="L288" title="All 2 branches covered.">        inliers = other.inliers == null ? null : (BitSet) other.inliers.clone();</span>
+<span class="fc" id="L289">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

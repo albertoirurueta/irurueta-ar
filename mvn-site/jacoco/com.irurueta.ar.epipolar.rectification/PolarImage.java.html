@@ -1,0 +1,404 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PolarImage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.rectification</a> &gt; <span class="el_source">PolarImage.java</span></div><h1>PolarImage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.rectification;
+
+import com.irurueta.geometry.Point2D;
+
+/**
+ * Geometry of one image of a polar rectification.
+ * &lt;p&gt;
+ * The angles used by this class are those of the oriented half lines of the pencil of the left image, so that
+ * corresponding half lines of both images have the same angle. A 2x2 transfer matrix takes the coefficients of a left
+ * half line in its pencil into the coefficients of the corresponding half line of this image.
+ * &lt;p&gt;
+ * Columns are signed distances in pixels to the epipole, minus the distance from the epipole to the image center,
+ * which is also defined for epipoles at infinity. Their sign is reversed when the transfer matrix reverses the
+ * orientation, so that rectified images are never mirrored.
+ * &lt;p&gt;
+ * No method allocates instances, except for those only used while the rectification is computed.
+ */
+final class PolarImage {
+
+    /**
+     * Length of a full turn, in radians.
+     */
+    static final double FULL_TURN = 2.0 * Math.PI;
+
+    /**
+     * Index of the last element of a 2x2 matrix stored in row order.
+     */
+    static final int LAST_ELEMENT = 3;
+
+    /**
+     * Tolerance to compare angles, in radians.
+     */
+    private static final double ANGLE_TOLERANCE = 1e-12;
+
+    /**
+     * A point is considered to be the epipole when the coefficients of its line are not larger than this value.
+     */
+    private static final double EPIPOLE_THRESHOLD = 1e-12;
+
+    /**
+     * Factor to obtain half of a length.
+     */
+    private static final double HALF = 0.5;
+
+    /**
+     * Width of the image, in pixels.
+     */
+    private final int width;
+
+    /**
+     * Height of the image, in pixels.
+     */
+    private final int height;
+
+    /**
+     * Factor converting pixel distances into normalized distances.
+     */
+    private final double scale;
+
+    /**
+     * Unit epipole in normalized coordinates, with a non-negative third coordinate.
+     */
+    private final double[] epipole;
+
+    /**
+     * First vector of the basis of the pencil.
+     */
+    private final double[] basisA;
+
+    /**
+     * Second vector of the basis of the pencil.
+     */
+    private final double[] basisB;
+
+    /**
+     * Corners of the image in normalized coordinates.
+     */
+    private final double[][] corners;
+
+    /**
+     * Transfer matrix from the left pencil to the pencil of this image, in row order.
+     */
+    private final double[] transfer;
+
+    /**
+     * Inverse of {@link #transfer}, in row order.
+     */
+    private final double[] inverseTransfer;
+
+    /**
+     * Sign of the columns, which is the sign of the determinant of the transfer matrix.
+     */
+    private final double columnSign;
+
+    /**
+     * Arc of half lines crossing the image, or null if the epipole is inside it, so that all of them do.
+     */
+    private final Arc arc;
+
+    /**
+     * Constructor.
+     *
+     * @param view     image.
+     * @param transfer invertible 2x2 matrix, in row order, from the left pencil to the pencil of this image.
+     */
+<span class="fc" id="L121">    PolarImage(final EpipolarPencil.View view, final double[] transfer) {</span>
+<span class="fc" id="L122">        width = view.getWidth();</span>
+<span class="fc" id="L123">        height = view.getHeight();</span>
+<span class="fc" id="L124">        scale = view.getScale();</span>
+<span class="fc" id="L125">        epipole = view.getEpipole();</span>
+<span class="fc" id="L126">        basisA = view.getBasisA();</span>
+<span class="fc" id="L127">        basisB = view.getBasisB();</span>
+<span class="fc" id="L128">        corners = view.getCorners();</span>
+<span class="fc" id="L129">        this.transfer = transfer.clone();</span>
+
+<span class="fc" id="L131">        final var determinant = transfer[0] * transfer[LAST_ELEMENT] - transfer[1] * transfer[2];</span>
+<span class="fc" id="L132">        inverseTransfer = new double[]{</span>
+            transfer[LAST_ELEMENT] / determinant, -transfer[1] / determinant,
+            -transfer[2] / determinant, transfer[0] / determinant
+        };
+<span class="fc" id="L136">        columnSign = Math.signum(determinant);</span>
+
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        arc = view.isEpipoleInside() ? null : computeArc();</span>
+<span class="fc" id="L139">    }</span>
+
+    /**
+     * Gets the arc of half lines crossing the image.
+     *
+     * @return the arc, or null if the epipole is inside the image.
+     */
+    Arc getArc() {
+<span class="fc" id="L147">        return arc;</span>
+    }
+
+    /**
+     * Converts a horizontal pixel coordinate into a normalized coordinate.
+     *
+     * @param x horizontal coordinate, in pixels.
+     * @return the normalized coordinate.
+     */
+    double normalizeX(final double x) {
+<span class="fc" id="L157">        return scale * (x - HALF * width);</span>
+    }
+
+    /**
+     * Converts a vertical pixel coordinate into a normalized coordinate.
+     *
+     * @param y vertical coordinate, in pixels.
+     * @return the normalized coordinate.
+     */
+    double normalizeY(final double y) {
+<span class="fc" id="L167">        return scale * (y - HALF * height);</span>
+    }
+
+    /**
+     * Indicates whether a point is the epipole, which belongs to no half line.
+     *
+     * @param x normalized horizontal coordinate.
+     * @param y normalized vertical coordinate.
+     * @return true if the point is the epipole.
+     */
+    boolean isEpipole(final double x, final double y) {
+<span class="fc bfc" id="L178" title="All 2 branches covered.">        return Math.hypot(dot(basisB, x, y), dot(basisA, x, y)) &lt;= EPIPOLE_THRESHOLD;</span>
+    }
+
+    /**
+     * Gets the angle of the half line through a point.
+     *
+     * @param x normalized horizontal coordinate.
+     * @param y normalized vertical coordinate.
+     * @return the angle in the pencil of the left image, between -pi and pi.
+     */
+    double angle(final double x, final double y) {
+        // the coefficients of the line e x point in the basis (a, b) are (-b . point, a . point)
+<span class="fc" id="L190">        final var p1 = -dot(basisB, x, y);</span>
+<span class="fc" id="L191">        final var p2 = dot(basisA, x, y);</span>
+<span class="fc" id="L192">        return Math.atan2(inverseTransfer[2] * p1 + inverseTransfer[LAST_ELEMENT] * p2,</span>
+                inverseTransfer[0] * p1 + inverseTransfer[1] * p2);
+    }
+
+    /**
+     * Gets the column of a point, before adding any offset.
+     *
+     * @param x normalized horizontal coordinate.
+     * @param y normalized vertical coordinate.
+     * @return the column, in pixels.
+     */
+    double column(final double x, final double y) {
+<span class="fc" id="L204">        final var ex = epipole[0];</span>
+<span class="fc" id="L205">        final var ey = epipole[1];</span>
+<span class="fc" id="L206">        final var w = epipole[2];</span>
+
+<span class="fc" id="L208">        final var denominator = Math.hypot(w * x - ex, w * y - ey) + Math.hypot(ex, ey);</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        if (denominator == 0.0) {</span>
+            // the point is an epipole placed at the image center
+<span class="fc" id="L211">            return 0.0;</span>
+        }
+<span class="fc" id="L213">        return columnSign * (x * (w * x - 2.0 * ex) + y * (w * y - 2.0 * ey)) / (denominator * scale);</span>
+    }
+
+    /**
+     * Gets the point of the original image having a given angle and column.
+     *
+     * @param angle  angle in the pencil of the left image.
+     * @param column column, without any offset.
+     * @param result instance where the point in pixel coordinates is stored.
+     * @return false if no point exists, in which case {@code result} is left unchanged, true otherwise.
+     */
+    boolean toPixel(final double angle, final double column, final Point2D result) {
+<span class="fc" id="L225">        final var cos = Math.cos(angle);</span>
+<span class="fc" id="L226">        final var sin = Math.sin(angle);</span>
+<span class="fc" id="L227">        final var p1 = transfer[0] * cos + transfer[1] * sin;</span>
+<span class="fc" id="L228">        final var p2 = transfer[2] * cos + transfer[LAST_ELEMENT] * sin;</span>
+<span class="fc" id="L229">        final var lx = p1 * basisA[0] + p2 * basisB[0];</span>
+<span class="fc" id="L230">        final var ly = p1 * basisA[1] + p2 * basisB[1];</span>
+<span class="fc" id="L231">        final var lz = p1 * basisA[2] + p2 * basisB[2];</span>
+
+<span class="fc" id="L233">        final var ex = epipole[0];</span>
+<span class="fc" id="L234">        final var ey = epipole[1];</span>
+<span class="fc" id="L235">        final var w = epipole[2];</span>
+<span class="fc" id="L236">        final var epipoleNorm = Math.hypot(ex, ey);</span>
+<span class="fc" id="L237">        final var distance = columnSign * column * scale;</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">        if (w * distance + epipoleNorm &lt;= 0.0) {</span>
+            // the column is at the epipole or behind it
+<span class="fc" id="L240">            return false;</span>
+        }
+
+<span class="fc" id="L243">        final var norm = Math.hypot(lx, ly);</span>
+<span class="fc" id="L244">        final var dx = ly / norm;</span>
+<span class="fc" id="L245">        final var dy = -lx / norm;</span>
+        // point of the line closest to the image center
+<span class="fc" id="L247">        final var footX = -lz * lx / (norm * norm);</span>
+<span class="fc" id="L248">        final var footY = -lz * ly / (norm * norm);</span>
+
+        // position of the zero column along the line, avoiding cancellation when the epipole is far away
+<span class="fc" id="L251">        final var projection = ex * dx + ey * dy;</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        final var offset = projection &lt; 0.0</span>
+<span class="fc" id="L253">                ? -(footX * footX + footY * footY) * w / (epipoleNorm - projection)</span>
+<span class="fc" id="L254">                : -(projection + epipoleNorm) / w;</span>
+<span class="fc" id="L255">        final var position = distance - offset;</span>
+
+<span class="fc" id="L257">        final var x = (footX + position * dx) / scale + HALF * width;</span>
+<span class="fc" id="L258">        final var y = (footY + position * dy) / scale + HALF * height;</span>
+<span class="pc bpc" id="L259" title="2 of 4 branches missed.">        if (!Double.isFinite(x) || !Double.isFinite(y)) {</span>
+            // the line is at infinity, or it does not leave an epipole at infinity in this direction
+<span class="nc" id="L261">            return false;</span>
+        }
+
+<span class="fc" id="L264">        result.setInhomogeneousCoordinates(x, y);</span>
+<span class="fc" id="L265">        return true;</span>
+    }
+
+    /**
+     * Gets the number of rows per radian needed around an angle so that no pixel of this image is lost.
+     *
+     * @param angle angle in the pencil of the left image.
+     * @return the number of rows per radian, or 0 if the half line does not cross the image.
+     */
+    double rowsPerRadian(final double angle) {
+<span class="fc bfc" id="L275" title="All 4 branches covered.">        if (arc != null &amp;&amp; !arc.contains(angle)) {</span>
+<span class="fc" id="L276">            return 0.0;</span>
+        }
+
+<span class="fc" id="L279">        final var cos = Math.cos(angle);</span>
+<span class="fc" id="L280">        final var sin = Math.sin(angle);</span>
+<span class="fc" id="L281">        final var p1 = transfer[0] * cos + transfer[1] * sin;</span>
+<span class="fc" id="L282">        final var p2 = transfer[2] * cos + transfer[LAST_ELEMENT] * sin;</span>
+<span class="fc" id="L283">        final var d1 = transfer[1] * cos - transfer[0] * sin;</span>
+<span class="fc" id="L284">        final var d2 = transfer[LAST_ELEMENT] * cos - transfer[2] * sin;</span>
+<span class="fc" id="L285">        final var lx = p1 * basisA[0] + p2 * basisB[0];</span>
+<span class="fc" id="L286">        final var ly = p1 * basisA[1] + p2 * basisB[1];</span>
+<span class="fc" id="L287">        final var lz = p1 * basisA[2] + p2 * basisB[2];</span>
+<span class="fc" id="L288">        final var dlx = d1 * basisA[0] + d2 * basisB[0];</span>
+<span class="fc" id="L289">        final var dly = d1 * basisA[1] + d2 * basisB[1];</span>
+<span class="fc" id="L290">        final var dlz = d1 * basisA[2] + d2 * basisB[2];</span>
+
+<span class="fc" id="L292">        final var squaredNorm = lx * lx + ly * ly;</span>
+<span class="fc" id="L293">        final var factor = (dlx * lx + dly * ly) / squaredNorm;</span>
+<span class="fc" id="L294">        var result = 0.0;</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        for (final var corner : corners) {</span>
+<span class="fc" id="L296">            final var displacement = (dlx - factor * lx) * corner[0] + (dly - factor * ly) * corner[1]</span>
+                    + dlz - factor * lz;
+<span class="fc" id="L298">            result = Math.max(result, Math.abs(displacement));</span>
+        }
+<span class="fc" id="L300">        return result / (Math.sqrt(squaredNorm) * scale);</span>
+    }
+
+    /**
+     * Extends a range of columns with those of this image, which are reached at its corners and at its point closest to
+     * the epipole.
+     *
+     * @param range minimum and maximum columns, which are updated.
+     */
+    void extendColumnRange(final double[] range) {
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        for (final var corner : corners) {</span>
+<span class="fc" id="L311">            extend(range, column(corner[0], corner[1]));</span>
+        }
+
+<span class="fc" id="L314">        final var w = epipole[2];</span>
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        if (w &gt; 0.0) {</span>
+<span class="fc" id="L316">            final var halfWidth = HALF * scale * width;</span>
+<span class="fc" id="L317">            final var halfHeight = HALF * scale * height;</span>
+<span class="fc" id="L318">            extend(range, column(Math.clamp(epipole[0] / w, -halfWidth, halfWidth),</span>
+<span class="fc" id="L319">                    Math.clamp(epipole[1] / w, -halfHeight, halfHeight)));</span>
+        }
+<span class="fc" id="L321">    }</span>
+
+    /**
+     * Indicates whether the epipole is outside the image and the half line through the image center points to the left.
+     *
+     * @return true if the image would be upside down and reversed without correction.
+     */
+    boolean pointsLeft() {
+        // the direction of the half line through the center is opposite to the epipole
+<span class="fc bfc" id="L330" title="All 4 branches covered.">        return arc != null &amp;&amp; epipole[0] &gt; 0.0;</span>
+    }
+
+    /**
+     * Gets the angle of a full turn equivalent to an angle.
+     *
+     * @param angle an angle, in radians.
+     * @return the equivalent angle between 0 and 2 pi.
+     */
+    static double positiveAngle(final double angle) {
+<span class="fc" id="L340">        final var result = angle % FULL_TURN;</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        return result &lt; 0.0 ? result + FULL_TURN : result;</span>
+    }
+
+    /**
+     * Computes the arc of half lines crossing the image, when the epipole is outside it.
+     *
+     * @return the arc.
+     */
+    private Arc computeArc() {
+        // the arc is shorter than half a turn, hence it can be unwrapped around the angle of the center
+<span class="fc" id="L351">        final var center = angle(0.0, 0.0);</span>
+<span class="fc" id="L352">        var minimum = 0.0;</span>
+<span class="fc" id="L353">        var maximum = 0.0;</span>
+<span class="fc bfc" id="L354" title="All 2 branches covered.">        for (final var corner : corners) {</span>
+<span class="fc" id="L355">            final var difference = Math.IEEEremainder(angle(corner[0], corner[1]) - center, FULL_TURN);</span>
+<span class="fc" id="L356">            minimum = Math.min(minimum, difference);</span>
+<span class="fc" id="L357">            maximum = Math.max(maximum, difference);</span>
+        }
+<span class="fc" id="L359">        return new Arc(center + minimum, maximum - minimum);</span>
+    }
+
+    /**
+     * Multiplies a vector by a point having a third coordinate equal to 1.
+     *
+     * @param vector vector.
+     * @param x      horizontal coordinate of the point.
+     * @param y      vertical coordinate of the point.
+     * @return the dot product.
+     */
+    private static double dot(final double[] vector, final double x, final double y) {
+<span class="fc" id="L371">        return vector[0] * x + vector[1] * y + vector[2];</span>
+    }
+
+    /**
+     * Extends a range with a value.
+     *
+     * @param range minimum and maximum, which are updated.
+     * @param value value to be included.
+     */
+    private static void extend(final double[] range, final double value) {
+<span class="fc" id="L381">        range[0] = Math.min(range[0], value);</span>
+<span class="fc" id="L382">        range[1] = Math.max(range[1], value);</span>
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Arc of angles.
+     *
+     * @param start  first angle of the arc, in radians.
+     * @param length length of the arc, in radians.
+     */
+<span class="fc" id="L391">    record Arc(double start, double length) {</span>
+
+        /**
+         * Indicates whether an angle belongs to this arc.
+         *
+         * @param angle angle, in radians.
+         * @return true if the angle belongs to the arc.
+         */
+        boolean contains(final double angle) {
+<span class="fc bfc" id="L400" title="All 2 branches covered.">            return positiveAngle(angle - start + ANGLE_TOLERANCE) &lt;= length + 2.0 * ANGLE_TOLERANCE;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

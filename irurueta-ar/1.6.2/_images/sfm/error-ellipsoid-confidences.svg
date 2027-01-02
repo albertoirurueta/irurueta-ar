@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="320" viewBox="0 0 700 320" font-family="sans-serif" font-size="13" role="img">
+<title>Error ellipsoid of one covariance at confidences of 0.5 and 0.95</title>
+<rect width="700" height="320" fill="#ffffff"/>
+<text x="350" y="22" text-anchor="middle" fill="#000000">One covariance, two confidences: the semi-axes grow with the same factor</text>
+<ellipse cx="350" cy="165" rx="195.7" ry="83.8" transform="rotate(-20 350 165)" fill="#1f6fb2" fill-opacity="0.15" stroke="#1f6fb2" stroke-width="2"/>
+<ellipse cx="350" cy="165" rx="107.7" ry="46.1" transform="rotate(-20 350 165)" fill="#c0392b" fill-opacity="0.25" stroke="#c0392b" stroke-width="2"/>
+<line x1="350" y1="165" x2="533.9" y2="98.1" stroke="#000000" stroke-width="1" stroke-dasharray="5 4"/>
+<line x1="350" y1="165" x2="321.3" y2="86.2" stroke="#000000" stroke-width="1" stroke-dasharray="5 4"/>
+<circle cx="451.2" cy="128.2" r="3" fill="#c0392b"/>
+<circle cx="334.2" cy="121.6" r="3" fill="#c0392b"/>
+<circle cx="533.9" cy="98.1" r="3" fill="#1f6fb2"/>
+<circle cx="321.3" cy="86.2" r="3" fill="#1f6fb2"/>
+<circle cx="350" cy="165" r="3.5" fill="#000000"/>
+<rect x="30" y="270" width="14" height="14" fill="#c0392b" fill-opacity="0.25" stroke="#c0392b" stroke-width="2"/>
+<text x="52" y="282" text-anchor="start" fill="#000000">confidence 0.5: semi-axes of 1.538 standard deviations</text>
+<rect x="30" y="292" width="14" height="14" fill="#1f6fb2" fill-opacity="0.15" stroke="#1f6fb2" stroke-width="2"/>
+<text x="52" y="304" text-anchor="start" fill="#000000">confidence 0.95: semi-axes of 2.795 standard deviations</text>
+<text x="670" y="304" text-anchor="end" fill="#000000">section through two principal axes</text>
+</svg>

@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InMemoryBundleAdjusterInput.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">InMemoryBundleAdjusterInput.java</span></div><h1>InMemoryBundleAdjusterInput.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * A {@link BundleAdjusterInput} whose data is all in memory, in a single group.
+ * &lt;p&gt;
+ * Points keep the order of the collection they are given in, and the samples of each point keep their relative order.
+ * The point of a sample is found by instance: {@link Sample2D#getReconstructedPoint()} must be one of the given points,
+ * not merely an equivalent one. Ids of cameras, points and samples are not used, so they can be {@code null} or
+ * repeated.
+ * &lt;p&gt;
+ * The collections are copied, but the cameras, points and samples themselves are not.
+ */
+public final class InMemoryBundleAdjusterInput implements BundleAdjusterInput {
+
+    /**
+     * Number of groups, as all the data is in memory.
+     */
+    private static final int NUMBER_OF_GROUPS = 1;
+
+    /**
+     * Cameras of all views.
+     */
+    private final List&lt;EstimatedCamera&gt; cameras;
+
+    /**
+     * The only group, which contains all points.
+     */
+    private final BundleAdjusterPointGroup pointGroup;
+
+    /**
+     * Number of samples of all points.
+     */
+    private final int numberOfSamples;
+
+    /**
+     * Constructor.
+     *
+     * @param cameras cameras of all views.
+     * @param points  points to be refined.
+     * @param samples 2D samples of the points, each referring to the instance of its point.
+     * @throws IllegalArgumentException if a collection or an element is {@code null}, if a point instance is repeated,
+     *                                  or if the point of a sample is {@code null} or is not one of the given points.
+     */
+    public InMemoryBundleAdjusterInput(final Collection&lt;EstimatedCamera&gt; cameras,
+                                       final Collection&lt;ReconstructedPoint3D&gt; points,
+<span class="fc" id="L67">                                       final Collection&lt;Sample2D&gt; samples) {</span>
+<span class="fc" id="L68">        requireNonNullElements(cameras, &quot;cameras&quot;);</span>
+<span class="fc" id="L69">        requireNonNullElements(points, &quot;points&quot;);</span>
+<span class="fc" id="L70">        requireNonNullElements(samples, &quot;samples&quot;);</span>
+
+<span class="fc" id="L72">        final var positions = new IdentityHashMap&lt;ReconstructedPoint3D, Integer&gt;();</span>
+<span class="fc" id="L73">        final var samplesByPoint = new ArrayList&lt;List&lt;Sample2D&gt;&gt;(points.size());</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        for (final var point : points) {</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">            if (positions.put(point, samplesByPoint.size()) != null) {</span>
+<span class="fc" id="L76">                throw new IllegalArgumentException(&quot;points cannot contain the same instance twice&quot;);</span>
+            }
+<span class="fc" id="L78">            samplesByPoint.add(new ArrayList&lt;&gt;());</span>
+<span class="fc" id="L79">        }</span>
+
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc" id="L82">            final var position = positions.get(sample.getReconstructedPoint());</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">            if (position == null) {</span>
+<span class="fc" id="L84">                throw new IllegalArgumentException(&quot;the point of every sample must be one of the points&quot;);</span>
+            }
+<span class="fc" id="L86">            samplesByPoint.get(position).add(sample);</span>
+<span class="fc" id="L87">        }</span>
+
+<span class="fc" id="L89">        this.cameras = List.copyOf(cameras);</span>
+<span class="fc" id="L90">        pointGroup = new BundleAdjusterPointGroup(List.copyOf(points), samplesByPoint);</span>
+<span class="fc" id="L91">        numberOfSamples = samples.size();</span>
+<span class="fc" id="L92">    }</span>
+
+    /**
+     * Gets the cameras of all views.
+     *
+     * @return the cameras, in a list that cannot be modified.
+     */
+    @Override
+    public List&lt;EstimatedCamera&gt; getCameras() {
+<span class="fc" id="L101">        return cameras;</span>
+    }
+
+    /**
+     * Gets the number of groups.
+     *
+     * @return always 1.
+     */
+    @Override
+    public int getNumberOfGroups() {
+<span class="fc" id="L111">        return NUMBER_OF_GROUPS;</span>
+    }
+
+    /**
+     * Gets the number of points.
+     *
+     * @param group position of the group, which must be 0.
+     * @return the number of points.
+     * @throws IllegalArgumentException if the group does not exist.
+     */
+    @Override
+    public int getNumberOfPoints(final int group) {
+<span class="fc" id="L123">        checkGroup(group);</span>
+<span class="fc" id="L124">        return pointGroup.points().size();</span>
+    }
+
+    /**
+     * Gets the number of samples of all points.
+     *
+     * @param group position of the group, which must be 0.
+     * @return the number of samples.
+     * @throws IllegalArgumentException if the group does not exist.
+     */
+    @Override
+    public int getNumberOfSamples(final int group) {
+<span class="fc" id="L136">        checkGroup(group);</span>
+<span class="fc" id="L137">        return numberOfSamples;</span>
+    }
+
+    /**
+     * Gets all the points and their samples.
+     *
+     * @param group position of the group, which must be 0.
+     * @return the only group.
+     * @throws IllegalArgumentException if the group does not exist.
+     */
+    @Override
+    public BundleAdjusterPointGroup read(final int group) {
+<span class="fc" id="L149">        checkGroup(group);</span>
+<span class="fc" id="L150">        return pointGroup;</span>
+    }
+
+    /**
+     * Checks that a collection given to the constructor and all its elements are present.
+     *
+     * @param collection collection to check.
+     * @param name       name of the collection, used in the message of the exception.
+     * @throws IllegalArgumentException if the collection or an element is {@code null}.
+     */
+    private static void requireNonNullElements(final Collection&lt;?&gt; collection, final String name) {
+<span class="fc bfc" id="L161" title="All 4 branches covered.">        if (collection == null || collection.stream().anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L162">            throw new IllegalArgumentException(name + &quot; and their elements are required&quot;);</span>
+        }
+<span class="fc" id="L164">    }</span>
+
+    /**
+     * Checks that a group exists.
+     *
+     * @param group position of the group.
+     * @throws IllegalArgumentException if the group does not exist.
+     */
+    private static void checkGroup(final int group) {
+<span class="fc bfc" id="L173" title="All 4 branches covered.">        if (group &lt; 0 || group &gt;= NUMBER_OF_GROUPS) {</span>
+<span class="fc" id="L174">            throw new IllegalArgumentException(&quot;there is only group 0&quot;);</span>
+        }
+<span class="fc" id="L176">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

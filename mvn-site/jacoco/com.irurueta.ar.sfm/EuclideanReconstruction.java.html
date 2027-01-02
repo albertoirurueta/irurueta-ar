@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EuclideanReconstruction.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">EuclideanReconstruction.java</span></div><h1>EuclideanReconstruction.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point3D;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Upgrades cameras and reconstructed points from a metric stratum (i.e. up to scale) to a Euclidean one (i.e. with
+ * actual scale).
+ * This class gathers the code that is common to all re-constructors, which only differ on how the scale is
+ * obtained.
+ */
+final class EuclideanReconstruction {
+
+    /**
+     * Position of the first coordinate of the camera centre within a camera covariance matrix, which follows the
+     * three rotation increments.
+     */
+    private static final int CENTRE_START = 3;
+
+    /**
+     * Position following the last coordinate of the camera centre within a camera covariance matrix.
+     */
+    private static final int CENTRE_END = 6;
+
+    /**
+     * Constructor.
+     */
+    private EuclideanReconstruction() {
+    }
+
+    /**
+     * Creates an estimated Euclidean camera from a metric estimated one.
+     * The camera covariance is expressed respect to 3 rotation increments, the 3 coordinates of the camera centre and,
+     * optionally, the intrinsic parameters. Only the centre changes with the scale, so its rows and columns are
+     * multiplied by the scale, while the remaining elements are preserved.
+     *
+     * @param metricCamera    metric estimated camera.
+     * @param euclideanCamera camera in the Euclidean stratum.
+     * @param scale           scale used to scale the covariance.
+     * @return estimated Euclidean camera.
+     */
+    static EstimatedCamera createCamera(final EstimatedCamera metricCamera, final PinholeCamera euclideanCamera,
+                                        final double scale) {
+<span class="fc" id="L66">        final var result = new EstimatedCamera();</span>
+<span class="fc" id="L67">        result.setId(metricCamera.getId());</span>
+<span class="fc" id="L68">        result.setCamera(euclideanCamera);</span>
+<span class="fc" id="L69">        result.setViewId(metricCamera.getViewId());</span>
+<span class="fc" id="L70">        result.setQualityScore(metricCamera.getQualityScore());</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">        if (metricCamera.getCovariance() != null) {</span>
+<span class="fc" id="L72">            result.setCovariance(scaleCameraCovariance(metricCamera.getCovariance(), scale));</span>
+        }
+<span class="fc" id="L74">        return result;</span>
+    }
+
+    /**
+     * Creates a reconstructed Euclidean point from a metric one.
+     *
+     * @param metricPoint    metric reconstructed point.
+     * @param euclideanPoint point in the Euclidean stratum.
+     * @param scale          scale used to scale the covariance, which is multiplied by its square.
+     * @return reconstructed Euclidean point.
+     */
+    static ReconstructedPoint3D createPoint(final ReconstructedPoint3D metricPoint, final Point3D euclideanPoint,
+                                            final double scale) {
+<span class="fc" id="L87">        final var result = new ReconstructedPoint3D();</span>
+<span class="fc" id="L88">        result.setId(metricPoint.getId());</span>
+<span class="fc" id="L89">        result.setPoint(euclideanPoint);</span>
+<span class="fc" id="L90">        result.setInlier(metricPoint.isInlier());</span>
+<span class="fc" id="L91">        result.setQualityScore(metricPoint.getQualityScore());</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (metricPoint.getCovariance() != null) {</span>
+<span class="fc" id="L93">            result.setCovariance(metricPoint.getCovariance().multiplyByScalarAndReturnNew(scale * scale));</span>
+        }
+<span class="fc" id="L95">        result.setColorData(metricPoint.getColorData());</span>
+<span class="fc" id="L96">        return result;</span>
+    }
+
+    /**
+     * Creates the reconstructed Euclidean points of provided metric ones.
+     *
+     * @param metricPoints   metric reconstructed points.
+     * @param transformation transformation applied to all points.
+     * @param scale          scale used to scale the covariances.
+     * @return reconstructed Euclidean points.
+     * @throws AlgebraException if points cannot be transformed.
+     */
+    static List&lt;ReconstructedPoint3D&gt; createPoints(
+            final List&lt;ReconstructedPoint3D&gt; metricPoints, final MetricTransformation3D transformation,
+            final double scale) throws AlgebraException {
+<span class="fc" id="L111">        final var numPoints = metricPoints.size();</span>
+<span class="fc" id="L112">        final var metricReconstructedPoints3D = new ArrayList&lt;Point3D&gt;();</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        for (final var reconstructedPoint : metricPoints) {</span>
+<span class="fc" id="L114">            metricReconstructedPoints3D.add(reconstructedPoint.getPoint());</span>
+<span class="fc" id="L115">        }</span>
+
+<span class="fc" id="L117">        final var euclideanReconstructedPoints3D = transformation.transformPointsAndReturnNew(</span>
+                metricReconstructedPoints3D);
+
+        // set scaled points into result
+<span class="fc" id="L121">        final var result = new ArrayList&lt;ReconstructedPoint3D&gt;();</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">        for (var i = 0; i &lt; numPoints; i++) {</span>
+<span class="fc" id="L123">            result.add(createPoint(metricPoints.get(i), euclideanReconstructedPoints3D.get(i), scale));</span>
+        }
+<span class="fc" id="L125">        return result;</span>
+    }
+
+    /**
+     * Scales in place the cameras and reconstructed points of a pair of views.
+     *
+     * @param camera1        estimated first camera, which is updated.
+     * @param camera2        estimated second camera, which is updated.
+     * @param points         reconstructed points, which are updated.
+     * @param transformation transformation applied to cameras and points.
+     * @throws AlgebraException if cameras or points cannot be transformed.
+     */
+    static void transformInPlace(final EstimatedCamera camera1, final EstimatedCamera camera2,
+                                 final List&lt;ReconstructedPoint3D&gt; points, final MetricTransformation3D transformation)
+            throws AlgebraException {
+<span class="fc" id="L140">        final var pinholeCamera1 = camera1.getCamera();</span>
+<span class="fc" id="L141">        final var pinholeCamera2 = camera2.getCamera();</span>
+
+        // update scale of cameras
+<span class="fc" id="L144">        transformation.transform(pinholeCamera1);</span>
+<span class="fc" id="L145">        transformation.transform(pinholeCamera2);</span>
+
+<span class="fc" id="L147">        camera1.setCamera(pinholeCamera1);</span>
+<span class="fc" id="L148">        camera2.setCamera(pinholeCamera2);</span>
+
+        // update scale of reconstructed points
+<span class="fc" id="L151">        final var numPoints = points.size();</span>
+<span class="fc" id="L152">        final var reconstructedPoints3D = new ArrayList&lt;Point3D&gt;();</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        for (final var reconstructedPoint : points) {</span>
+<span class="fc" id="L154">            reconstructedPoints3D.add(reconstructedPoint.getPoint());</span>
+<span class="fc" id="L155">        }</span>
+
+<span class="fc" id="L157">        transformation.transformAndOverwritePoints(reconstructedPoints3D);</span>
+
+        // set scaled points into result
+<span class="fc bfc" id="L160" title="All 2 branches covered.">        for (var i = 0; i &lt; numPoints; i++) {</span>
+<span class="fc" id="L161">            points.get(i).setPoint(reconstructedPoints3D.get(i));</span>
+        }
+<span class="fc" id="L163">    }</span>
+
+    /**
+     * Scales the camera centre within a camera covariance matrix. Elements relating two coordinates of the centre are
+     * multiplied by the squared scale, and elements relating a coordinate of the centre with any other parameter are
+     * multiplied by the scale.
+     *
+     * @param covariance camera covariance, which is not modified.
+     * @param scale      scale applied to the camera centre.
+     * @return a new scaled covariance matrix.
+     */
+    private static Matrix scaleCameraCovariance(final Matrix covariance, final double scale) {
+<span class="fc" id="L175">        final var result = covariance.multiplyByScalarAndReturnNew(1.0);</span>
+<span class="fc" id="L176">        final var size = result.getRows();</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">        for (var i = CENTRE_START; i &lt; CENTRE_END; i++) {</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">            for (var j = 0; j &lt; size; j++) {</span>
+<span class="fc" id="L179">                result.setElementAt(i, j, result.getElementAt(i, j) * scale);</span>
+<span class="fc" id="L180">                result.setElementAt(j, i, result.getElementAt(j, i) * scale);</span>
+            }
+        }
+<span class="fc" id="L183">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

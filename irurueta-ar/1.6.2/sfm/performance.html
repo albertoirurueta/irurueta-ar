@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Performance benchmarks and baseline :: Irurueta AR</title>
+    <meta name="description" content="Opt-in benchmarks of irurueta-ar, how to run and profile them, and the recorded baseline of sparse reconstruction, fundamental matrix estimation, triangulation, bundle adjustment and file storage.">
+    <meta name="keywords" content="benchmark, performance, baseline, peak heap, time per view, Java Flight Recorder, profiling, structure from motion, triangulation, bundle adjustment, fundamental matrix, temporary files">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../../_/css/site.css">
+    <link rel="stylesheet" href="../../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../../.."><img src="../../../_/img/logo.svg" alt="Irurueta AR" class="navbar-brand-logo">Irurueta AR</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-ar" data-version="1.6.2">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="../index.html">Irurueta AR</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="../index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="../whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="../installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Estimation</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="../estimation/robust-vs-nonrobust.html">Robust vs. non-robust estimation</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Epipolar geometry</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="../epipolar/fundamental-matrix.html">Fundamental matrix estimation</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="../epipolar/essential-matrix.html">Essential matrix</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="../epipolar/point-correction.html">Point correction</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="../epipolar/rectification.html">Image rectification</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Calibration</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="../calibration/self-calibration.html">Self-calibration</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="../calibration/camera-calibration.html">Pattern-based calibration and radial distortion</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Structure from Motion</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="structure-from-motion.html">Structure from Motion</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="bundle-adjustment.html">Bundle adjustment</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="uncertainty.html">Uncertainty of points and cameras</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="performance.html">Performance benchmarks and baseline</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="../reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta AR</span>
+    <span class="version">1.6.2</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="../index.html">Irurueta AR</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="../index.html">1.6.2</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="../index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="../index.html">Irurueta AR</a></li>
+    <li>Structure from Motion</li>
+    <li><a href="performance.html">Performance benchmarks and baseline</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-ar/edit/develop/docs/modules/ROOT/pages/sfm/performance.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta AR" hidden></span>
+<h1 class="page">Performance benchmarks and baseline</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>The test sources contain benchmarks of the reconstruction and of four of the operations it is made of. This page
+explains how to run them and gives the results of one run, the baseline against which later changes of memory and CPU
+use are compared.</p>
+</div>
+<div class="paragraph">
+<p>The benchmarks are opt-in: the default build reports them as skipped and writes nothing to <code>target/benchmark/</code>. They only
+check that each operation gives a result; no time or memory figure is asserted.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_running_the_benchmarks"><a class="anchor" href="#_running_the_benchmarks"></a>Running the benchmarks</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Run each class on its own, one at a time, on an idle machine. Otherwise the times cannot be compared.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">mvn test -Djacoco.skip -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=FundamentalMatrixBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=TriangulationBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=BundleAdjustmentBenchmarkTest -Dbenchmark=true -P '!extras'
+mvn test -Djacoco.skip -Dtest=FileStorageBenchmarkTest -Dbenchmark=true -P '!extras'</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>-Djacoco.skip</code> matters: without it the build attaches the JaCoCo coverage agent to the tests, and the instrumented code
+is slower. The robust estimation of the fundamental matrix took about 2.5 times longer with the agent.</p>
+</div>
+<div class="paragraph">
+<p><code>mvn test -Djacoco.skip -Dtest='*BenchmarkTest' -Dbenchmark=true -P '!extras'</code> runs all of them in one command, together
+with <code>ErrorOptimizationCameraCalibratorBenchmarkTest</code> and <code>SparseReconstructionUncertaintyBenchmarkTest</code>. On the machine
+of the <a href="#_baseline">baseline</a> it took 35 minutes, of which the default run of <code>SparseReconstructionBenchmarkTest</code>, which
+includes the recording of the profiles, took 29 minutes. Each of the other four takes about 5 to 30 s.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 42.8572%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">System property</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Minimum</th>
+<th class="tableblock halign-left valign-top">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>benchmark</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">not set</p></td>
+<td class="tableblock halign-left valign-top"></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The benchmarks only run when it is <code>true</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>benchmark.views</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>200</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>2</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of views of the sequence of <code>SparseReconstructionBenchmarkTest</code>. Each point is seen by 6 views, or by all of them
+when there are fewer.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>benchmark.points</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>5000</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8 for each view where points are first seen</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of points of the sequence of <code>SparseReconstructionBenchmarkTest</code>. The minimum is 8 × (views − views per
+point + 1): 1,560 points for the default 200 views, and 120 for 20 views.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A value of <code>benchmark.views</code> or <code>benchmark.points</code> that is not an integer, or is smaller than the minimum, makes the
+benchmark fail with a message that names the property and the minimum. For example, a short run of the reconstruction is:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">mvn test -Djacoco.skip -Dtest=SparseReconstructionBenchmarkTest -Dbenchmark=true -Dbenchmark.views=20 -Dbenchmark.points=500 -P '!extras'</code></pre>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_output_files"><a class="anchor" href="#_output_files"></a>Output files</h3>
+<div class="paragraph">
+<p>Results are logged and written under <code>target/benchmark/</code>. <code>mvn clean</code> deletes this directory, so copy what you want to
+keep before running it.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">File</th>
+<th class="tableblock halign-left valign-top">Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>sparse-reconstruction.md</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Time, peak heap and temporary file size of each variant of the reconstruction.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>sparse-reconstruction-memory.jfr</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Java Flight Recorder profile with the data in memory.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>sparse-reconstruction-files.jfr</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Java Flight Recorder profile with the data in temporary files.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fundamental-matrix.md</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Time of each robust method.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>triangulation.md</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Time per point of each triangulator and track length.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>bundle-adjustment.md</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Time of a bundle adjustment for each number of views.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>file-storage.md</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Time of the writes and reads of the temporary file storage.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_reading_the_profiles"><a class="anchor" href="#_reading_the_profiles"></a>Reading the profiles</h3>
+<div class="paragraph">
+<p>The two profiles are recorded with the <code>profile</code> settings of Java Flight Recorder. Each one covers 9 reconstructions with
+covariances and no adjustment, made after 5 warm-up reconstructions that are not recorded.</p>
+</div>
+<div class="paragraph">
+<p>Remove the events of the main thread before viewing a profile. The first allocation sample of a thread weighs everything
+that the thread has allocated since it started, which for the main thread was about 1,000 GB, about 97% of the
+allocation table. The recorded reconstructions run on a separate thread for this reason.</p>
+</div>
+<div class="paragraph">
+<p>The <code>jfr</code> tool is in the <code>bin</code> directory of the Java home:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">"$JAVA_HOME/bin/jfr" scrub --exclude-threads main target/benchmark/sparse-reconstruction-memory.jfr memory.jfr
+"$JAVA_HOME/bin/jfr" view --width 200 hot-methods memory.jfr
+"$JAVA_HOME/bin/jfr" view --width 200 allocation-by-site memory.jfr</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Use <code>sparse-reconstruction-files.jfr</code> in the same way for the profile of the file storage.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_how_the_figures_are_measured"><a class="anchor" href="#_how_the_figures_are_measured"></a>How the figures are measured</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Every benchmark reports the median of 9 measured runs. All the variants of a benchmark are run before the first one is
+measured, because they share code that the virtual machine has to compile: without this, the LMSE homogeneous
+triangulation of 2 views was measured at 4.28 µs per point instead of 0.89 µs.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The reconstruction makes 5 warm-up passes over all the variants, and then 9 measured passes over all of them in turns,
+so that a change of the load of the machine affects every variant.</p>
+</li>
+<li>
+<p>Triangulation, fundamental matrix and bundle adjustment make 5 warm-up passes over all the variants, and then each
+variant gets its own 5 warm-up and 9 measured runs.</p>
+</li>
+<li>
+<p>The file storage discards one complete first pass, and then measures each operation with 5 warm-up and 9 measured runs.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The figures of the reconstruction are defined as follows:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The <strong>total time</strong> is that of all the calls to <code>processOneView()</code>, and includes supplying the samples of the views and,
+when it is enabled, the final adjustment.</p>
+</li>
+<li>
+<p>The <strong>time per view</strong> is that of each call to <code>processOneView()</code> that processes a view. The last call, which finds no
+more views and runs the final adjustment, only counts in the total time.</p>
+</li>
+<li>
+<p>The <strong>peak heap</strong> is the sum of the peaks of the heap memory pools, which are reset after a <code>System.gc()</code> before each
+measured run. It <strong>includes garbage that has not been collected yet</strong>, so it mostly shows how much the virtual machine let
+the heap grow between collections, and it changes with the maximum heap. Do not use it to compare the memory that a
+reconstruction needs.</p>
+</li>
+<li>
+<p>The <strong>retained heap</strong> is the heap in use after a <code>System.gc()</code> once the reconstruction has finished, while its storage is
+still open, minus the heap in use before it started. It is the memory that the finished reconstruction keeps, and the
+figure to compare when a change is meant to bound memory. It does not show a higher use in the middle of a
+reconstruction, such as the working memory of an adjustment.</p>
+</li>
+<li>
+<p>A megabyte is 1,000,000 bytes.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_limits"><a class="anchor" href="#_limits"></a>Limits</h3>
+<div class="paragraph">
+<p>Results can only be compared with results of the same machine and Java version, measured without other work on the
+machine. The load matters much more than the differences between two quiet runs: two runs of the reconstruction made
+while other builds were running (load average between 4 and 11 on 10 processors) differed from the baseline, in its 16
+variants, by up to:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Figure</th>
+<th class="tableblock halign-left valign-top">Largest difference from the baseline</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Total time</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">70%</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Median time per view</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">69%</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum time per view</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">92%</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Peak heap</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">174%</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Retained heap</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1%</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>In those runs the fundamental matrix with RANSAC took 17 ms and 34 ms, against 20 ms in the baseline. Two earlier runs on
+a quiet machine, made with the coverage agent, differed from each other by 5% in total time and 4% in median time per
+view, so a smaller difference is not significant. The retained heap does not depend on the load. The peak heap is not a
+usable figure.</p>
+</div>
+<div class="paragraph">
+<p>Check the load before running (<code>uptime</code>): the baseline was recorded with a load average between 1.3 and 3.1, the
+benchmark included.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_baseline"><a class="anchor" href="#_baseline"></a>Baseline</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Recorded on 2026-12-31 with OpenJDK 21.0.10, on an Apple M5 CPU with 32 GB of RAM and 10 available processors, with a
+maximum heap of 8,589 MB, in a single run of all the benchmarks without the coverage agent and with no other work on
+the machine.</p>
+</div>
+<div class="sect2">
+<h3 id="_sparse_reconstruction"><a class="anchor" href="#_sparse_reconstruction"></a>Sparse reconstruction</h3>
+<div class="paragraph">
+<p>A <code>SparseReconstructor</code> with 200 views and 5,000 points seen by 6 views each, 0.5 px of noise, <code>ESSENTIAL_MATRIX</code> and
+EPnP. The covariances column stands for the three covariance settings together (see
+<a href="uncertainty.html#_configuration" class="xref page">Configuration</a>). With the file storage, cameras, points and samples are kept in
+temporary files.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 10%;">
+<col style="width: 10%;">
+<col style="width: 10%;">
+<col style="width: 10%;">
+<col style="width: 10%;">
+<col style="width: 10%;">
+<col style="width: 10%;">
+<col style="width: 10%;">
+<col style="width: 10%;">
+<col style="width: 10%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Storage</th>
+<th class="tableblock halign-left valign-top">Covariances</th>
+<th class="tableblock halign-left valign-top">Local adjustment</th>
+<th class="tableblock halign-left valign-top">Final adjustment</th>
+<th class="tableblock halign-left valign-top">Total time (s)</th>
+<th class="tableblock halign-left valign-top">Median time per view (ms)</th>
+<th class="tableblock halign-left valign-top">Maximum time per view (ms)</th>
+<th class="tableblock halign-left valign-top">Peak heap (MB)</th>
+<th class="tableblock halign-left valign-top">Retained heap (MB)</th>
+<th class="tableblock halign-left valign-top">Temporary files (MB)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.42</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.08</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.15</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1055.7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.00</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">18.00</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.11</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.07</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1257.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.00</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.20</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.05</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.50</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1057.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.00</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.18</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.06</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.08</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1255.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.00</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.98</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.96</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.97</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1051.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">18.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.00</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">18.58</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.95</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.85</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1259.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">18.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.00</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.02</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10.23</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12.39</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1062.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">18.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.00</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.05</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10.25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12.68</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1361.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">18.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.00</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.68</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.40</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.03</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1009.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.48</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25.50</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.39</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.66</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1234.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.48</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.95</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10.31</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12.18</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1055.7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.48</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.09</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10.31</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12.37</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1235.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.48</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.32</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.68</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.29</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1057.7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.46</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">26.29</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.70</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.28</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1238.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.47</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">no</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.90</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">15.10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.45</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1060.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.47</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">files</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.12</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">15.10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.51</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1323.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.47</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_robust_estimation_of_the_fundamental_matrix"><a class="anchor" href="#_robust_estimation_of_the_fundamental_matrix"></a>Robust estimation of the fundamental matrix</h3>
+<div class="paragraph">
+<p>500 matches with 0.5 px of noise, 100 of them outliers displaced 50 px. Each <code>RobustEstimatorMethod</code> uses its default
+settings and a fixed seed. Every match has the same quality score, so PROSAC and PROMedS do not know beforehand which matches are outliers.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Method</th>
+<th class="tableblock halign-left valign-top">Median time (ms)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">RANSAC</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">19.83</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LMEDS</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">50.38</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">MSAC</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">20.60</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PROSAC</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.02</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PROMEDS</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">429.52</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_triangulation_of_a_point"><a class="anchor" href="#_triangulation_of_a_point"></a>Triangulation of a point</h3>
+<div class="paragraph">
+<p>1,000 points with 0.5 px of noise. The LMSE triangulators allow the LMSE solution, so they use all the views of the
+track. The robust one is PROMedS with equal quality scores.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 50%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Views of the track</th>
+<th class="tableblock halign-left valign-top">Triangulator</th>
+<th class="tableblock halign-left valign-top">Median time per point (µs)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LMSE homogeneous</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.77</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LMSE inhomogeneous</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.53</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Robust (PROMedS)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">91.96</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LMSE homogeneous</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.80</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LMSE inhomogeneous</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.56</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Robust (PROMedS)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">95.03</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LMSE homogeneous</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.28</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LMSE inhomogeneous</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.77</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Robust (PROMedS)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">126.39</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_bundle_adjustment"><a class="anchor" href="#_bundle_adjustment"></a>Bundle adjustment</h3>
+<div class="paragraph">
+<p>1,000 points seen by 6 views each, 0.5 px of noise, adjusted by an <code>InMemoryBundleAdjuster</code> with its default
+configuration. The creation of the input of each run is not timed.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 25%;">
+<col style="width: 25%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Views</th>
+<th class="tableblock halign-left valign-top">Time (s)</th>
+<th class="tableblock halign-left valign-top">Passes</th>
+<th class="tableblock halign-left valign-top">Converged</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.025</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">50</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.049</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">200</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.604</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">11</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">yes</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_file_storage"><a class="anchor" href="#_file_storage"></a>File storage</h3>
+<div class="paragraph">
+<p>A <code>TemporaryFileReconstructionStorage</code> with 10,000 points with covariance and 100,000 samples in 10 views, one sample per
+point and view, and at most 10,000 points and 10,000 samples in memory. Ordered reads of points request blocks of 1,000,
+ordered reads of samples request one view at a time, and random reads request one element at a time. Reading one sample
+by its id reads its record from the file twice, to check the id and to get the sample.</p>
+</div>
+<div class="paragraph">
+<p>Reads are cold for the cache of the storage, because other elements are written before each run. The page cache of the
+operating system is not emptied, so reads do not measure the disk.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 25%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Operation</th>
+<th class="tableblock halign-left valign-top">Median time (ms)</th>
+<th class="tableblock halign-left valign-top">Time per element (µs)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">write points</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16.50</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.650</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">write samples</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">172.51</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.725</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ordered read of points</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.80</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.180</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ordered read of samples</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">13.64</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.136</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random read of points</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.98</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.798</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random read of samples</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">128.44</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.284</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../../_/js/site.js" data-ui-root-path="../../../_"></script>
+<script async src="../../../_/js/vendor/highlight.js"></script>
+<script defer src="../../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

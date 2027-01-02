@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InitialPairValidation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">InitialPairValidation.java</span></div><h1>InitialPairValidation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2027 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.CameraException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.sorting.Sorter;
+
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Validates the initial pair of cameras of a reconstruction, which is useless if the cameras or the points cannot be
+ * computed, or if the views have not enough parallax, as happens when there is only a rotation between them.
+ */
+final class InitialPairValidation {
+
+    /**
+     * Smallest median triangulation angle that is ever accepted, in radians, whatever the configured minimum is. Below
+     * it, depths of points cannot be told apart from numerical errors.
+     */
+<span class="fc" id="L38">    private static final double MIN_ANGLE = Math.toRadians(1e-4);</span>
+
+    /**
+     * Constructor.
+     */
+    private InitialPairValidation() {
+    }
+
+    /**
+     * Validates an initial pair of cameras and their points. The triangulation angle of a point is the angle between
+     * the rays going from the centres of both cameras to that point. Only finite points are taken into account. Neither
+     * the cameras nor the points are modified.
+     *
+     * @param estimation   estimated pair of cameras.
+     * @param points       points reconstructed with both cameras.
+     * @param minimumAngle minimum median triangulation angle, in radians. A smaller value than 0.0001 degrees has no
+     *                     effect.
+     * @return outcome holding the median triangulation angle in radians. It fails with
+     * {@link ReconstructionFailureReason#INITIAL_CAMERAS_ESTIMATION_FAILED} if a camera is not finite or has no finite
+     * centre, or if no point is finite, and with {@link ReconstructionFailureReason#PARALLAX_TOO_LOW} if the median
+     * angle is below the minimum.
+     */
+    static StepOutcome&lt;Double&gt; validate(final InitialCamerasEstimation.Result estimation, final List&lt;Point3D&gt; points,
+                                        final double minimumAngle) {
+        try {
+<span class="fc" id="L63">            final var center1 = finiteCenter(estimation.previousCamera().getCamera());</span>
+<span class="fc" id="L64">            final var center2 = finiteCenter(estimation.currentCamera().getCamera());</span>
+<span class="fc bfc" id="L65" title="All 4 branches covered.">            if (center1 == null || center2 == null) {</span>
+<span class="fc" id="L66">                return StepOutcome.failure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, null);</span>
+            }
+
+<span class="fc" id="L69">            final var angles = points.stream()</span>
+<span class="fc" id="L70">                    .filter(InitialPairValidation::isFinite)</span>
+<span class="fc" id="L71">                    .mapToDouble(point -&gt; angle(center1, center2, point))</span>
+<span class="fc" id="L72">                    .toArray();</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">            if (angles.length == 0) {</span>
+<span class="fc" id="L74">                return StepOutcome.failure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, null);</span>
+            }
+
+<span class="fc" id="L77">            final var median = Sorter.&lt;Double&gt;create().median(angles);</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            if (median &lt; Math.max(MIN_ANGLE, minimumAngle)) {</span>
+<span class="fc" id="L79">                return StepOutcome.failure(ReconstructionFailureReason.PARALLAX_TOO_LOW, null);</span>
+            }
+<span class="fc" id="L81">            return StepOutcome.success(median);</span>
+<span class="nc" id="L82">        } catch (final CameraException | NotAvailableException e) {</span>
+<span class="nc" id="L83">            return StepOutcome.failure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, e);</span>
+        }
+    }
+
+    /**
+     * Computes the centre of a camera. A copy of the camera is decomposed, so that the provided one is not modified.
+     *
+     * @param camera camera.
+     * @return centre of the camera, or null if the camera is not finite or its centre is at infinity.
+     * @throws CameraException       if the camera cannot be decomposed.
+     * @throws NotAvailableException if the centre is not available after decomposing the camera.
+     */
+    private static Point3D finiteCenter(final PinholeCamera camera) throws CameraException, NotAvailableException {
+        // decomposing a matrix having values that are not finite is not reliable
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        if (!Arrays.stream(camera.getInternalMatrix().getBuffer()).allMatch(Double::isFinite)) {</span>
+<span class="fc" id="L98">            return null;</span>
+        }
+
+<span class="fc" id="L101">        final var copy = camera.copy();</span>
+<span class="fc" id="L102">        copy.decompose(false, true);</span>
+<span class="fc" id="L103">        final var center = copy.getCameraCenter();</span>
+
+        // a centre at infinity can have huge but finite inhomogeneous coordinates
+<span class="pc bpc" id="L106" title="1 of 4 branches missed.">        return !center.isAtInfinity() &amp;&amp; isFinite(center) ? center : null;</span>
+    }
+
+    /**
+     * Indicates whether all inhomogeneous coordinates of a point are finite.
+     *
+     * @param point point to be checked.
+     * @return true if the point is finite, false otherwise.
+     */
+    private static boolean isFinite(final Point3D point) {
+<span class="fc bfc" id="L116" title="All 4 branches covered.">        return Double.isFinite(point.getInhomX()) &amp;&amp; Double.isFinite(point.getInhomY())</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">                &amp;&amp; Double.isFinite(point.getInhomZ());</span>
+    }
+
+    /**
+     * Computes the angle between the rays going from two camera centres to a point. The arc tangent of the norms of the
+     * cross and dot products is used because, unlike the arc cosine, it is accurate for tiny angles.
+     *
+     * @param center1 centre of the first camera.
+     * @param center2 centre of the second camera.
+     * @param point   point seen by both cameras.
+     * @return angle in radians, which is zero if the point is at one of the centres.
+     */
+    private static double angle(final Point3D center1, final Point3D center2, final Point3D point) {
+<span class="fc" id="L130">        final var ray1 = direction(center1, point);</span>
+<span class="fc" id="L131">        final var ray2 = direction(center2, point);</span>
+
+<span class="fc" id="L133">        final var crossX = ray1[1] * ray2[2] - ray1[2] * ray2[1];</span>
+<span class="fc" id="L134">        final var crossY = ray1[2] * ray2[0] - ray1[0] * ray2[2];</span>
+<span class="fc" id="L135">        final var crossZ = ray1[0] * ray2[1] - ray1[1] * ray2[0];</span>
+<span class="fc" id="L136">        final var dot = ray1[0] * ray2[0] + ray1[1] * ray2[1] + ray1[2] * ray2[2];</span>
+
+<span class="fc" id="L138">        return Math.atan2(Math.hypot(Math.hypot(crossX, crossY), crossZ), dot);</span>
+    }
+
+    /**
+     * Computes the direction of the ray going from a camera centre to a point. It has unit length, so that the products
+     * of far away points do not overflow.
+     *
+     * @param center centre of a camera.
+     * @param point  point.
+     * @return coordinates of the direction, which are zero if both points are the same.
+     */
+    private static double[] direction(final Point3D center, final Point3D point) {
+<span class="fc" id="L150">        final var x = point.getInhomX() - center.getInhomX();</span>
+<span class="fc" id="L151">        final var y = point.getInhomY() - center.getInhomY();</span>
+<span class="fc" id="L152">        final var z = point.getInhomZ() - center.getInhomZ();</span>
+<span class="fc" id="L153">        final var norm = Math.hypot(Math.hypot(x, y), z);</span>
+
+<span class="pc bpc" id="L155" title="1 of 2 branches missed.">        return norm &gt; 0.0</span>
+<span class="fc" id="L156">                ? new double[]{x / norm, y / norm, z / norm}</span>
+<span class="nc" id="L157">                : new double[Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH];</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

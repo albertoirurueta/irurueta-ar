@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TemporaryFileReconstructionStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">TemporaryFileReconstructionStorage.java</span></div><h1>TemporaryFileReconstructionStorage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * A {@link ReconstructionStorage} that can keep cameras, points and samples, each on its own choice, in temporary
+ * files, so that a large reconstruction needs less memory. The choice is made with a
+ * {@link TemporaryFileReconstructionStorageConfiguration}. With the default configuration all data is kept in memory,
+ * as an {@link InMemoryReconstructionStorage} does, and no file is created.
+ * &lt;p&gt;
+ * For each kind of data kept in files, memory only has a cache of the elements used last, which never holds more than
+ * the configured maximum, and an index. A list returned to a caller has everything the caller asked for, whatever the
+ * maximum is. {@link #getMaxPointsInMemory()} and {@link #getMaxSamplesInMemory()} tell the re-constructors to work in
+ * blocks.
+ * &lt;p&gt;
+ * For a kind of data kept in files, changing an instance after putting it does not change the stored data. Returned
+ * instances must not be modified, and {@link Sample2D#getReconstructedPoint()} is not kept. Color data must be
+ * serializable.
+ * &lt;p&gt;
+ * Files belong to the running process. They are created when the first data of their kind is stored, deleted by
+ * {@link #clear()} and {@link #close()}, and also when the virtual machine ends normally without the storage having
+ * been closed. A closed storage cannot be used again: every method but {@link #close()} throws a
+ * {@link ReconstructionStorageException}.
+ * &lt;p&gt;
+ * Interrupting a thread while it reads or writes a file closes that file, so that operation and the following ones that
+ * need to access it fail with a {@link ReconstructionStorageException} until the storage is cleared.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ */
+public final class TemporaryFileReconstructionStorage implements ReconstructionStorage {
+
+    /**
+     * Storage that keeps each kind of data.
+     */
+    private final ReconstructionStorage delegate;
+
+    /**
+     * Storage of cameras on disk, or null if cameras are kept in memory.
+     */
+    private final TemporaryFileCameraStorage cameraFiles;
+
+    /**
+     * Storage of points on disk, or null if points are kept in memory.
+     */
+    private final TemporaryFilePointStorage pointFiles;
+
+    /**
+     * Storage of samples on disk, or null if samples are kept in memory.
+     */
+    private final TemporaryFileSampleStorage sampleFiles;
+
+    /**
+     * Whether this storage has been closed.
+     */
+    private boolean closed;
+
+    /**
+     * Creates an empty storage with the default configuration, which keeps all data in memory.
+     */
+    public TemporaryFileReconstructionStorage() {
+<span class="fc" id="L77">        this(new TemporaryFileReconstructionStorageConfiguration());</span>
+<span class="fc" id="L78">    }</span>
+
+    /**
+     * Creates an empty storage. No file is created yet. Later changes of the configuration have no effect.
+     *
+     * @param configuration configuration of the storage.
+     * @throws NullPointerException if the configuration is null.
+     */
+    public TemporaryFileReconstructionStorage(final TemporaryFileReconstructionStorageConfiguration configuration) {
+<span class="fc" id="L87">        this(configuration, TemporaryFileFactory.DEFAULT);</span>
+<span class="fc" id="L88">    }</span>
+
+    /**
+     * Creates an empty storage using a given factory of files.
+     *
+     * @param configuration configuration of the storage.
+     * @param factory       creates and opens the files.
+     * @throws NullPointerException if the configuration or the factory is null.
+     */
+    TemporaryFileReconstructionStorage(final TemporaryFileReconstructionStorageConfiguration configuration,
+<span class="fc" id="L98">                                       final TemporaryFileFactory factory) {</span>
+<span class="fc" id="L99">        Objects.requireNonNull(configuration, &quot;configuration is required&quot;);</span>
+<span class="fc" id="L100">        Objects.requireNonNull(factory, &quot;factory is required&quot;);</span>
+
+<span class="fc" id="L102">        final var directory = configuration.getDirectory();</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        cameraFiles = configuration.isCamerasOnDisk()</span>
+<span class="fc" id="L104">                ? new TemporaryFileCameraStorage(directory, factory, configuration.getMaxCamerasInMemory()) : null;</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        pointFiles = configuration.isPointsOnDisk()</span>
+<span class="fc" id="L106">                ? new TemporaryFilePointStorage(directory, factory, configuration.getMaxPointsInMemory()) : null;</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">        sampleFiles = configuration.isSamplesOnDisk()</span>
+<span class="fc" id="L108">                ? new TemporaryFileSampleStorage(directory, factory, configuration.getMaxSamplesInMemory()) : null;</span>
+<span class="fc" id="L109">        delegate = new CompositeReconstructionStorage(</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">                cameraFiles != null ? cameraFiles : new InMemoryReconstructionStorage(),</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">                pointFiles != null ? pointFiles : new InMemoryReconstructionStorage(),</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">                sampleFiles != null ? sampleFiles : new InMemoryReconstructionStorage());</span>
+<span class="fc" id="L113">    }</span>
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the camera is null.
+     */
+    @Override
+    public void putCamera(final EstimatedCamera camera) {
+<span class="fc" id="L122">        open().putCamera(camera);</span>
+<span class="fc" id="L123">    }</span>
+
+    @Override
+    public EstimatedCamera getCamera(final int viewId) {
+<span class="fc" id="L127">        return open().getCamera(viewId);</span>
+    }
+
+    @Override
+    public List&lt;Integer&gt; getViewIds() {
+<span class="fc" id="L132">        return open().getViewIds();</span>
+    }
+
+    @Override
+    public void removeCamera(final int viewId) {
+<span class="fc" id="L137">        open().removeCamera(viewId);</span>
+<span class="fc" id="L138">    }</span>
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the list or any of its points is null.
+     */
+    @Override
+    public void putPoints(final List&lt;ReconstructedPoint3D&gt; points) {
+<span class="fc" id="L147">        open().putPoints(points);</span>
+<span class="fc" id="L148">    }</span>
+
+    @Override
+    public void removePoint(final String pointId) {
+<span class="fc" id="L152">        open().removePoint(pointId);</span>
+<span class="fc" id="L153">    }</span>
+
+    @Override
+    public List&lt;String&gt; getPointIds() {
+<span class="fc" id="L157">        return open().getPointIds();</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the list is null.
+     */
+    @Override
+    public List&lt;ReconstructedPoint3D&gt; getPoints(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L167">        return open().getPoints(pointIds);</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     * It is the configured maximum only when points are kept in temporary files.
+     */
+    @Override
+    public int getMaxPointsInMemory() {
+<span class="fc" id="L176">        return open().getMaxPointsInMemory();</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the list or any of its samples is null.
+     */
+    @Override
+    public void putSamples(final List&lt;Sample2D&gt; samples) {
+<span class="fc" id="L186">        open().putSamples(samples);</span>
+<span class="fc" id="L187">    }</span>
+
+    @Override
+    public Sample2D getSample(final int viewId, final String sampleId) {
+<span class="fc" id="L191">        return open().getSample(viewId, sampleId);</span>
+    }
+
+    @Override
+    public List&lt;Sample2D&gt; getViewSamples(final int viewId) {
+<span class="fc" id="L196">        return open().getViewSamples(viewId);</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the list is null.
+     */
+    @Override
+    public List&lt;List&lt;Sample2D&gt;&gt; getPointSamples(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L206">        return open().getPointSamples(pointIds);</span>
+    }
+
+    @Override
+    public void removeViewSamples(final int viewId) {
+<span class="fc" id="L211">        open().removeViewSamples(viewId);</span>
+<span class="fc" id="L212">    }</span>
+
+    /**
+     * {@inheritDoc}
+     * It is the configured maximum only when samples are kept in temporary files.
+     */
+    @Override
+    public int getMaxSamplesInMemory() {
+<span class="fc" id="L220">        return open().getMaxSamplesInMemory();</span>
+    }
+
+    /**
+     * Removes all cameras, points and samples, and deletes the files. The next data that is stored creates new ones.
+     *
+     * @throws ReconstructionStorageException if the storage is closed or a file cannot be deleted.
+     */
+    @Override
+    public void clear() {
+<span class="fc" id="L230">        open().clear();</span>
+<span class="fc" id="L231">    }</span>
+
+    /**
+     * Removes all data and deletes the files. Nothing is done if the storage is already closed. A file that cannot be
+     * deleted is tried again when the virtual machine ends.
+     *
+     * @throws ReconstructionStorageException if a file cannot be deleted.
+     */
+    @Override
+    public void close() {
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        if (closed) {</span>
+<span class="fc" id="L242">            return;</span>
+        }
+
+<span class="fc" id="L245">        closed = true;</span>
+<span class="fc" id="L246">        delegate.close();</span>
+<span class="fc" id="L247">    }</span>
+
+    /**
+     * Gets the highest number of cameras that have been cached at once.
+     *
+     * @return highest number of cameras cached, or zero if cameras are not kept in files.
+     */
+    int getHighestCachedCameras() {
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        return cameraFiles != null ? cameraFiles.getHighestCachedCount() : 0;</span>
+    }
+
+    /**
+     * Gets the highest number of points that have been cached at once.
+     *
+     * @return highest number of points cached, or zero if points are not kept in files.
+     */
+    int getHighestCachedPoints() {
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        return pointFiles != null ? pointFiles.getHighestCachedCount() : 0;</span>
+    }
+
+    /**
+     * Gets the highest number of samples that have been cached at once.
+     *
+     * @return highest number of samples cached, or zero if samples are not kept in files.
+     */
+    int getHighestCachedSamples() {
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        return sampleFiles != null ? sampleFiles.getHighestCachedCount() : 0;</span>
+    }
+
+    /**
+     * Gets the storage of the data, checking that this storage has not been closed.
+     *
+     * @return storage of the data.
+     * @throws ReconstructionStorageException if this storage is closed.
+     */
+    private ReconstructionStorage open() {
+<span class="fc bfc" id="L283" title="All 2 branches covered.">        if (closed) {</span>
+<span class="fc" id="L284">            throw new ReconstructionStorageException(&quot;storage is closed&quot;);</span>
+        }
+<span class="fc" id="L286">        return delegate;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

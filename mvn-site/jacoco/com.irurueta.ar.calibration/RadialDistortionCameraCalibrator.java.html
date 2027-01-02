@@ -1,0 +1,576 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RadialDistortionCameraCalibrator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration</a> &gt; <span class="el_source">RadialDistortionCameraCalibrator.java</span></div><h1>RadialDistortionCameraCalibrator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration;
+
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.MatrixRotation3D;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.distortion.DistortedPinholeCamera;
+import com.irurueta.geometry.distortion.DistortionException;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.distortion.estimators.LMedSRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.MSACRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.PROMedSRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.PROSACRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.RANSACRadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.RadialDistortionRobustEstimator;
+import com.irurueta.geometry.distortion.estimators.RadialDistortionRobustEstimatorListener;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Base class of the camera calibrators that estimate radial distortion using a robust estimator.
+ * It holds the radial distortion estimator and the settings shared by those calibrators.
+ * This class is not part of the public API: its public and protected members are exposed through the calibrators
+ * extending it.
+ */
+abstract class RadialDistortionCameraCalibrator extends CameraCalibrator {
+
+    /**
+     * Default robust estimator method to be used for radial distortion
+     * estimation.
+     */
+<span class="fc" id="L53">    public static final RobustEstimatorMethod DEFAULT_RADIAL_DISTORTION_METHOD = RobustEstimatorMethod.PROSAC;</span>
+
+    /**
+     * Robust estimator method to be used for radial distortion estimation.
+     */
+    protected RobustEstimatorMethod distortionMethod;
+
+    /**
+     * Robust estimator of radial distortion.
+     * By default, the estimator refines the result over the inliers.
+     */
+    protected RadialDistortionRobustEstimator distortionEstimator;
+
+    /**
+     * Listener for robust estimator of radial distortion.
+     */
+    protected RadialDistortionRobustEstimatorListener distortionEstimatorListener;
+
+    /**
+     * Indicates progress of radial distortion estimation.
+     */
+    protected float radialDistortionProgress;
+
+    /**
+     * Previously notified progress.
+     */
+    protected float previousNotifiedProgress;
+
+    /**
+     * Constructor.
+     */
+    protected RadialDistortionCameraCalibrator() {
+<span class="fc" id="L85">        super();</span>
+<span class="fc" id="L86">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern 2D pattern to use for calibration.
+     * @param samples samples of the pattern taken with the camera to calibrate.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+    protected RadialDistortionCameraCalibrator(final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples) {
+<span class="fc" id="L96">        super(pattern, samples);</span>
+<span class="fc" id="L97">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern              2D pattern to use for calibration.
+     * @param samples              samples of the pattern taken with the camera to calibrate.
+     * @param samplesQualityScores quality scores for each sample.
+     * @throws IllegalArgumentException if not enough samples are provided or both samples and quality scores do not
+     *                                  have the same size.
+     */
+    protected RadialDistortionCameraCalibrator(
+            final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples, final double[] samplesQualityScores) {
+<span class="fc" id="L110">        super(pattern, samples, samplesQualityScores);</span>
+<span class="fc" id="L111">    }</span>
+
+    /**
+     * Returns robust estimator method to be used for radial distortion
+     * estimation.
+     *
+     * @return robust estimator method to be used for radial distortion
+     * estimation.
+     */
+    public RobustEstimatorMethod getDistortionMethod() {
+<span class="fc" id="L121">        return distortionMethod;</span>
+    }
+
+    /**
+     * Sets robust estimator method to be used for radial distortion
+     * estimation.
+     *
+     * @param distortionMethod robust estimator method to be used for
+     *                         radial distortion estimation.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setDistortionMethod(final RobustEstimatorMethod distortionMethod) throws LockedException {
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L134">            throw new LockedException();</span>
+        }
+<span class="fc" id="L136">        internalSetDistortionMethod(distortionMethod);</span>
+<span class="fc" id="L137">    }</span>
+
+    /**
+     * Sets the seed of the random sampling of the robust estimators used by this calibrator.
+     * The same seed is set on the homography estimator, on the image of absolute conic estimator and on the radial
+     * distortion estimator. A null value (default) means unseeded sampling. A seeded calibration repeated on the
+     * same data gives the same result.
+     *
+     * @param seed seed to be set or null to disable seeding.
+     * @throws LockedException if this instance is locked.
+     */
+    @Override
+    public void setSeed(final Long seed) throws LockedException {
+<span class="fc" id="L150">        super.setSeed(seed);</span>
+<span class="fc" id="L151">        distortionEstimator.setSeed(seed);</span>
+<span class="fc" id="L152">    }</span>
+
+    /**
+     * Returns radial distortion estimator, which can be retrieved in case
+     * that some additional parameter needed to be adjusted.
+     * It is discouraged to directly access the distortion estimator during
+     * camera calibration, as it might interfere with the results.
+     *
+     * @return radial distortion estimator.
+     */
+    public RadialDistortionRobustEstimator getDistortionEstimator() {
+<span class="fc" id="L163">        return distortionEstimator;</span>
+    }
+
+    /**
+     * Returns threshold to robustly estimate radial distortion.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @return threshold to robustly estimate radial distortion.
+     */
+    public double getDistortionEstimatorThreshold() {
+<span class="fc bfc" id="L174" title="All 5 branches covered.">        return switch (distortionEstimator.getMethod()) {</span>
+<span class="fc" id="L175">            case LMEDS -&gt; ((LMedSRadialDistortionRobustEstimator) distortionEstimator).getStopThreshold();</span>
+<span class="fc" id="L176">            case MSAC -&gt; ((MSACRadialDistortionRobustEstimator) distortionEstimator).getThreshold();</span>
+<span class="fc" id="L177">            case PROSAC -&gt; ((PROSACRadialDistortionRobustEstimator) distortionEstimator).getThreshold();</span>
+<span class="fc" id="L178">            case PROMEDS -&gt; ((PROMedSRadialDistortionRobustEstimator) distortionEstimator).getStopThreshold();</span>
+<span class="fc" id="L179">            default -&gt; ((RANSACRadialDistortionRobustEstimator) distortionEstimator).getThreshold();</span>
+        };
+    }
+
+    /**
+     * Sets threshold to robustly estimate radial distortion.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finder adjustments.
+     *
+     * @param distortionEstimatorThreshold threshold to robustly estimate
+     *                                     radial distortion .
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setDistortionEstimatorThreshold(final double distortionEstimatorThreshold) throws LockedException {
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L195">            throw new LockedException();</span>
+        }
+
+<span class="fc bfc" id="L198" title="All 5 branches covered.">        switch (distortionEstimator.getMethod()) {</span>
+<span class="fc" id="L199">            case LMEDS -&gt; ((LMedSRadialDistortionRobustEstimator) distortionEstimator)</span>
+<span class="fc" id="L200">                    .setStopThreshold(distortionEstimatorThreshold);</span>
+<span class="fc" id="L201">            case MSAC -&gt; ((MSACRadialDistortionRobustEstimator) distortionEstimator)</span>
+<span class="fc" id="L202">                    .setThreshold(distortionEstimatorThreshold);</span>
+<span class="fc" id="L203">            case PROSAC -&gt; ((PROSACRadialDistortionRobustEstimator) distortionEstimator)</span>
+<span class="fc" id="L204">                    .setThreshold(distortionEstimatorThreshold);</span>
+<span class="fc" id="L205">            case PROMEDS -&gt; ((PROMedSRadialDistortionRobustEstimator) distortionEstimator)</span>
+<span class="fc" id="L206">                    .setStopThreshold(distortionEstimatorThreshold);</span>
+<span class="fc" id="L207">            default -&gt; ((RANSACRadialDistortionRobustEstimator) distortionEstimator)</span>
+<span class="fc" id="L208">                    .setThreshold(distortionEstimatorThreshold);</span>
+        }
+<span class="fc" id="L210">    }</span>
+
+    /**
+     * Returns confidence to robustly estimate radial distortion.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     * Confidence is expressed as a value between 0.0 (0%) and 1.0 (100%). The
+     * amount of confidence indicates the probability that the estimated
+     * homography is correct (i.e. no outliers were used for the estimation,
+     * because they were successfully discarded).
+     * Typically, this value will be close to 1.0, but not exactly 1.0, because
+     * a 100% confidence would require an infinite number of iterations.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @return confidence to robustly estimate homographies.
+     */
+    public double getDistortionEstimatorConfidence() {
+<span class="fc" id="L228">        return distortionEstimator.getConfidence();</span>
+    }
+
+    /**
+     * Sets confidence to robustly estimate radial distortion.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     * Confidence is expressed as a value between 0.0 (0%) and 1.0 (100%). The
+     * amount of confidence indicates the probability that the estimated
+     * homography is correct (i.e. no outliers were used for the estimation,
+     * because they were successfully discarded).
+     * Typically, this value will be close to 1.0, but not exactly 1.0, because
+     * a 100% confidence would require an infinite number of iterations.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @param distortionEstimatorConfidence confidence to robustly estimate
+     *                                      radial distortion.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is not between 0.0 and
+     *                                  1.0.
+     */
+    public void setDistortionEstimatorConfidence(final double distortionEstimatorConfidence) throws LockedException {
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L252">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L255">        distortionEstimator.setConfidence(distortionEstimatorConfidence);</span>
+<span class="fc" id="L256">    }</span>
+
+    /**
+     * Returns the maximum number of iterations to be done when estimating
+     * the radial distortion.
+     * If the maximum allowed number of iterations is reached, resulting
+     * estimation might not have desired confidence.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @return maximum number of iterations to be done when estimating the
+     * homographies.
+     */
+    public int getDistortionEstimatorMaxIterations() {
+<span class="fc" id="L270">        return distortionEstimator.getMaxIterations();</span>
+    }
+
+    /**
+     * Sets the maximum number of iterations to be done when estimating the
+     * radial distortion.
+     * If the maximum allowed number of iterations is reached, resulting
+     * estimation might not have desired confidence.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @param distortionEstimatorMaxIterations maximum number of iterations to
+     *                                         be done when estimating radial distortion.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is negative or zero.
+     */
+    public void setDistortionEstimatorMaxIterations(final int distortionEstimatorMaxIterations) throws LockedException {
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L288">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L291">        distortionEstimator.setMaxIterations(distortionEstimatorMaxIterations);</span>
+<span class="fc" id="L292">    }</span>
+
+    /**
+     * Refreshes listener of distortion estimator.
+     */
+    protected void refreshDistortionEstimatorListener() {
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        if (distortionEstimatorListener == null) {</span>
+<span class="fc" id="L299">            distortionEstimatorListener = new RadialDistortionRobustEstimatorListener() {</span>
+
+                @Override
+                public void onEstimateStart(final RadialDistortionRobustEstimator estimator) {
+<span class="fc" id="L303">                    radialDistortionProgress = 0.0f;</span>
+<span class="fc" id="L304">                    notifyProgress();</span>
+<span class="fc" id="L305">                }</span>
+
+                @Override
+                public void onEstimateEnd(final RadialDistortionRobustEstimator estimator) {
+<span class="fc" id="L309">                    radialDistortionProgress = 1.0f;</span>
+<span class="fc" id="L310">                    notifyProgress();</span>
+<span class="fc" id="L311">                }</span>
+
+                @Override
+                public void onEstimateNextIteration(
+                        final RadialDistortionRobustEstimator estimator, final int iteration) {
+                    // not needed
+<span class="fc" id="L317">                }</span>
+
+                @Override
+                public void onEstimateProgressChange(
+                        final RadialDistortionRobustEstimator estimator, final float progress) {
+<span class="fc" id="L322">                    radialDistortionProgress = progress;</span>
+<span class="fc" id="L323">                    notifyProgress();</span>
+<span class="fc" id="L324">                }</span>
+            };
+        }
+
+        try {
+<span class="fc" id="L329">            distortionEstimator.setListener(distortionEstimatorListener);</span>
+<span class="nc" id="L330">        } catch (final LockedException e) {</span>
+<span class="nc" id="L331">            Logger.getLogger(getClass().getName()).log(Level.WARNING,</span>
+                    &quot;Could not set radial distortion estimator listener&quot;, e);
+<span class="fc" id="L333">        }</span>
+<span class="fc" id="L334">    }</span>
+
+    /**
+     * Sets robust estimator method to be used for radial distortion estimation.
+     * If method changes, then a new radial distortion estimator is created and
+     * configured.
+     *
+     * @param newDistortionMethod robust estimator method to be used for
+     *                         radial distortion estimation.
+     */
+    void internalSetDistortionMethod(final RobustEstimatorMethod newDistortionMethod) {
+        // if method changes, recreate estimator
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        if (newDistortionMethod != this.distortionMethod) {</span>
+<span class="fc bfc" id="L347" title="All 2 branches covered.">            final var previousAvailable = this.distortionMethod != null;</span>
+<span class="fc" id="L348">            var threshold = 0.0;</span>
+<span class="fc" id="L349">            var confidence = 0.0;</span>
+<span class="fc" id="L350">            var maxIters = 0;</span>
+<span class="fc" id="L351">            Long previousSeed = null;</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">            if (previousAvailable) {</span>
+<span class="fc" id="L353">                previousSeed = distortionEstimator.getSeed();</span>
+<span class="fc" id="L354">                threshold = getDistortionEstimatorThreshold();</span>
+<span class="fc" id="L355">                confidence = getDistortionEstimatorConfidence();</span>
+<span class="fc" id="L356">                maxIters = getDistortionEstimatorMaxIterations();</span>
+            }
+
+<span class="fc" id="L359">            distortionEstimator = RadialDistortionRobustEstimator.create(newDistortionMethod);</span>
+
+            // configure new estimator
+<span class="fc" id="L362">            refreshDistortionEstimatorListener();</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">            if (previousAvailable) {</span>
+                try {
+<span class="fc" id="L365">                    setDistortionEstimatorThreshold(threshold);</span>
+<span class="fc" id="L366">                    setDistortionEstimatorConfidence(confidence);</span>
+<span class="fc" id="L367">                    setDistortionEstimatorMaxIterations(maxIters);</span>
+<span class="fc" id="L368">                    distortionEstimator.setSeed(previousSeed);</span>
+<span class="nc" id="L369">                } catch (final LockedException e) {</span>
+<span class="nc" id="L370">                    Logger.getLogger(getClass().getName()).log(Level.WARNING,</span>
+                            &quot;Could not reconfigure distortion estimator&quot;, e);
+<span class="fc" id="L372">                }</span>
+            }
+        }
+
+<span class="fc" id="L376">        this.distortionMethod = newDistortionMethod;</span>
+<span class="fc" id="L377">    }</span>
+
+    /**
+     * Computes the camera pose of a sample having a homography, using the estimated intrinsic parameters. If it
+     * cannot be computed, the rotation, center and camera of the sample are set to null.
+     *
+     * @param sample sample whose pose is computed. It must have a homography.
+     * @return true if the pose was computed, false otherwise.
+     */
+    boolean computePoseIfPossible(final CameraCalibratorSample sample) {
+        try {
+<span class="fc" id="L388">            sample.computeCameraPose(intrinsic);</span>
+<span class="fc" id="L389">            return true;</span>
+<span class="fc" id="L390">        } catch (final CalibrationException e) {</span>
+            // an override might fail before clearing the previous pose
+<span class="fc" id="L392">            sample.setRotation(null);</span>
+<span class="fc" id="L393">            sample.setCameraCenter(null);</span>
+<span class="fc" id="L394">            sample.setCamera(null);</span>
+<span class="fc" id="L395">            return false;</span>
+        }
+    }
+
+    /**
+     * Computes the camera pose of every sample having a homography. It is used when radial distortion is not
+     * estimated, since otherwise poses are computed while estimating it. Samples whose pose cannot be computed are
+     * left without it.
+     */
+    void computePoses() {
+<span class="fc bfc" id="L405" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="pc bpc" id="L406" title="1 of 2 branches missed.">            if (sample.getHomography() != null) {</span>
+<span class="fc" id="L407">                computePoseIfPossible(sample);</span>
+            }
+<span class="fc" id="L409">        }</span>
+<span class="fc" id="L410">    }</span>
+
+    /**
+     * Builds the distorted cameras of the calibrated device and of every sample having a homography and a camera, from
+     * the estimated intrinsic parameters, radial distortion and cameras. It must be called once all of them are final.
+     */
+    void publishDistortedCameras() {
+<span class="fc bfc" id="L417" title="All 2 branches covered.">        final var coefficients = distortion != null</span>
+<span class="fc" id="L418">                ? distortion.getKParams() : new double[distortionEstimator.getNumKParams()];</span>
+
+<span class="fc" id="L420">        final var deviceCamera = new PinholeCamera(new PinholeCameraIntrinsicParameters(intrinsic),</span>
+                new MatrixRotation3D(), new InhomogeneousPoint3D());
+<span class="fc" id="L422">        setEstimatedDistortedCamera(createDistortedCamera(deviceCamera, coefficients));</span>
+
+<span class="fc bfc" id="L424" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+            // a sample that lost its homography can keep the pose of an earlier iteration, which is not a result
+<span class="fc bfc" id="L426" title="All 2 branches covered.">            final var camera = sample.getHomography() != null ? sample.getCamera() : null;</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">            sample.setDistortedCamera(camera != null</span>
+<span class="fc" id="L428">                    ? createDistortedCamera(new PinholeCamera(camera), coefficients) : null);</span>
+<span class="fc" id="L429">        }</span>
+<span class="fc" id="L430">    }</span>
+
+    /**
+     * Distorts a point, if possible. Distortion cannot be computed for points that are not finite, such as the pattern
+     * markers that an inaccurate homography or camera transforms into points at infinity. A few of them are expected
+     * when samples contain outliers, so they must be skipped instead of making the calibration fail.
+     *
+     * @param distortion       radial distortion to apply.
+     * @param undistortedPoint point to be distorted.
+     * @param distortedPoint   point where the result is stored. It must not be used if this method returns false.
+     * @return true if the point was distorted, false if its distortion cannot be computed.
+     */
+    static boolean distortIfPossible(
+            final RadialDistortion distortion, final Point2D undistortedPoint, final Point2D distortedPoint) {
+        try {
+<span class="fc" id="L445">            distortion.distort(undistortedPoint, distortedPoint);</span>
+<span class="fc" id="L446">            return true;</span>
+<span class="fc" id="L447">        } catch (final DistortionException e) {</span>
+<span class="fc" id="L448">            return false;</span>
+        }
+    }
+
+    /**
+     * Undoes the distortion of a sampled marker, if possible. It cannot be done for markers that are not finite, such
+     * as the ones that could not be detected. They must be kept instead of making the calibration fail, because robust
+     * estimators discard them.
+     *
+     * @param distortion    radial distortion to undo.
+     * @param sampledMarker sampled marker.
+     * @return undistorted marker, or the sampled marker if its distortion cannot be undone.
+     */
+    static Point2D undistortIfPossible(final RadialDistortion distortion, final Point2D sampledMarker) {
+        try {
+<span class="fc" id="L463">            final var undistortedMarker = Point2D.create();</span>
+<span class="fc" id="L464">            distortion.undistort(sampledMarker, undistortedMarker);</span>
+<span class="fc" id="L465">            return undistortedMarker;</span>
+<span class="fc" id="L466">        } catch (final DistortionException e) {</span>
+<span class="fc" id="L467">            return sampledMarker;</span>
+        }
+    }
+
+    /**
+     * Gathers the distorted points (sampled markers) and undistorted points (ideal pattern markers transformed using
+     * the homography of each sample) of all the samples where a homography could be estimated, computing the camera
+     * pose of each of them using the estimated intrinsic parameters.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates. These coordinates are used as fallback
+     *                                    when a given sample does not have an associated pattern.
+     * @param distortedPoints             list where distorted points are stored.
+     * @param undistortedPoints           list where undistorted points are stored.
+     * @param totalPoints                 total number of points of the samples where a homography could be
+     *                                    estimated.
+     * @param indexToView                 array indicating to which sample (i.e. view) each point belongs to. It is
+     *                                    filled only if it is not null.
+     * @return quality scores of the points if the distortion estimator requires them, or null otherwise.
+     * @throws CalibrationException if the camera pose of a sample cannot be computed.
+     */
+    double[] gatherPoints(
+            final List&lt;Point2D&gt; idealFallbackPatternMarkers, final List&lt;Point2D&gt; distortedPoints,
+            final List&lt;Point2D&gt; undistortedPoints, final int totalPoints, final int[] indexToView)
+            throws CalibrationException {
+<span class="fc" id="L491">        double[] qualityScores = null;</span>
+<span class="fc bfc" id="L492" title="All 4 branches covered.">        if (distortionMethod == RobustEstimatorMethod.PROSAC || distortionMethod == RobustEstimatorMethod.PROMEDS) {</span>
+<span class="fc" id="L493">            qualityScores = new double[totalPoints];</span>
+        }
+
+        // estimate camera pose for each sample
+<span class="fc" id="L497">        var pointCounter = 0;</span>
+        // position of each sample, including the ones without homography
+<span class="fc" id="L499">        var view = -1;</span>
+        // number of samples having a homography, which are the ones having a quality score
+<span class="fc" id="L501">        var homographyCounter = 0;</span>
+<span class="fc bfc" id="L502" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc" id="L503">            view++;</span>
+<span class="fc bfc" id="L504" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+                // homography computation failed, so we cannot compute camera pose for this sample, or use this sample
+                // for radial distortion estimation
+<span class="fc" id="L507">                continue;</span>
+            }
+<span class="fc" id="L509">            sample.computeCameraPose(intrinsic);</span>
+
+            // transform ideal pattern markers using estimated homography
+            final List&lt;Point2D&gt; idealPatternMarkers;
+<span class="fc bfc" id="L513" title="All 2 branches covered.">            if (sample.getPattern() != null) {</span>
+                // use points generated by pattern in sample
+<span class="fc" id="L515">                idealPatternMarkers = sample.getPattern().getIdealPoints();</span>
+            } else {
+                // use fallback pattern points
+<span class="fc" id="L518">                idealPatternMarkers = idealFallbackPatternMarkers;</span>
+            }
+
+<span class="fc" id="L521">            final var transformedIdealPatternMarkers = sample.getHomography()</span>
+<span class="fc" id="L522">                    .transformPointsAndReturnNew(idealPatternMarkers);</span>
+
+            // transformedIdealPatternMarkers are considered the undistorted points, because camera follows a pure
+            // pinhole model without distortion, and we have transformed the ideal points using a pure projective
+            // homography without distortion.
+            // sample.getSampledMarkers() contains the sampled coordinates using the actual camera, which will be
+            // distorted
+
+            // the sampled markers are the ones considered to be distorted for radial distortion estimation purposes,
+            // because they are obtained directly from the camera
+
+            // stack together all distorted and undistorted points from all samples
+<span class="fc" id="L534">            distortedPoints.addAll(sample.getSampledMarkers());</span>
+<span class="fc" id="L535">            undistortedPoints.addAll(transformedIdealPatternMarkers);</span>
+
+<span class="fc" id="L537">            final var markersSize = transformedIdealPatternMarkers.size();</span>
+
+<span class="fc bfc" id="L539" title="All 2 branches covered.">            if (indexToView != null) {</span>
+                // fills array indicating to which sample (i.e. view) each point belongs to
+<span class="fc" id="L541">                Arrays.fill(indexToView, pointCounter, pointCounter + markersSize, view);</span>
+            }
+
+            // if distortion estimator requires quality scores, set them
+<span class="pc bpc" id="L545" title="1 of 6 branches missed.">            if (qualityScores != null &amp;&amp; (distortionMethod == RobustEstimatorMethod.PROSAC</span>
+                    || distortionMethod == RobustEstimatorMethod.PROMEDS)) {
+
+<span class="fc" id="L548">                final var sampleQuality = homographyQualityScores[homographyCounter];</span>
+
+                // assign to all points (markers) in the sample the same sample quality
+<span class="fc bfc" id="L551" title="All 2 branches covered.">                for (var i = pointCounter; i &lt; pointCounter + markersSize; i++) {</span>
+<span class="fc" id="L552">                    qualityScores[i] = sampleQuality;</span>
+                }
+            }
+
+<span class="fc" id="L556">            pointCounter += markersSize;</span>
+<span class="fc" id="L557">            homographyCounter++;</span>
+<span class="fc" id="L558">        }</span>
+
+<span class="fc" id="L560">        return qualityScores;</span>
+    }
+
+    /**
+     * Creates a distorted camera. The distortion keeps its default focal lengths, skew and center, so that it is
+     * expressed in normalised coordinates, and it has its own copy of the coefficients.
+     *
+     * @param camera       linear camera, which is owned by the returned instance.
+     * @param coefficients radial distortion coefficients.
+     * @return a distorted camera.
+     */
+    private static DistortedPinholeCamera createDistortedCamera(
+            final PinholeCamera camera, final double[] coefficients) {
+<span class="fc" id="L573">        return new DistortedPinholeCamera(camera, new RadialDistortion(coefficients.clone()));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

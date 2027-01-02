@@ -1,0 +1,334 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CommonReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">CommonReconstructor.java</span></div><h1>CommonReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+
+/**
+ * Base class containing the state shared by all sparse re-constructors: their configuration, their listener and
+ * the flags and counters that describe the progress of the reconstruction.
+ * This class is package-private and only exists to avoid duplicating code among the public re-constructors, whose
+ * public and protected members are inherited from it.
+ *
+ * @param &lt;C&gt; type of configuration.
+ * @param &lt;L&gt; type of listener.
+ */
+abstract class CommonReconstructor&lt;C, L&gt; {
+
+    /**
+     * Configuration for this re-constructor.
+     */
+    protected C configuration;
+
+    /**
+     * Listener in charge of handling events such as when reconstruction starts,
+     * ends, when certain data is needed or when estimation of data has been
+     * computed.
+     */
+    protected L listener;
+
+    /**
+     * Indicates whether reconstruction has failed or not.
+     */
+    protected volatile boolean failed;
+
+    /**
+     * Indicates whether reconstruction is running or not.
+     */
+    protected volatile boolean running;
+
+    /**
+     * Indicates whether reconstruction has been cancelled or not.
+     */
+    private volatile boolean cancelled;
+
+    /**
+     * Counter of number of processed views.
+     */
+<span class="fc" id="L64">    private final AtomicInteger viewCount = new AtomicInteger();</span>
+
+    /**
+     * Indicates whether reconstruction has finished or not.
+     */
+    private volatile boolean finished;
+
+    /**
+     * Why the process failed, if it has.
+     */
+    private ReconstructionFailureReason failureReason;
+
+    /**
+     * Exception that made the process fail, if any.
+     */
+    private RuntimeException failureCause;
+
+    /**
+     * Last exception thrown by the listener, if any.
+     */
+    private RuntimeException listenerFailure;
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not provided.
+     */
+<span class="fc" id="L93">    protected CommonReconstructor(final C configuration, final L listener) {</span>
+<span class="fc bfc" id="L94" title="All 4 branches covered.">        if (configuration == null || listener == null) {</span>
+<span class="fc" id="L95">            throw new NullPointerException();</span>
+        }
+<span class="fc" id="L97">        this.configuration = configuration;</span>
+<span class="fc" id="L98">        this.listener = listener;</span>
+<span class="fc" id="L99">    }</span>
+
+    /**
+     * Gets configuration for this re-constructor.
+     *
+     * @return configuration for this re-constructor.
+     */
+    public C getConfiguration() {
+<span class="fc" id="L107">        return configuration;</span>
+    }
+
+    /**
+     * Gets listener in charge of handling events such as when reconstruction starts,
+     * ends, when certain data is needed or when estimation of data has been computed.
+     *
+     * @return listener in charge of handling events.
+     */
+    public L getListener() {
+<span class="fc" id="L117">        return listener;</span>
+    }
+
+    /**
+     * Indicates whether reconstruction is running or not.
+     *
+     * @return true if reconstruction is running, false if reconstruction has stopped
+     * for any reason.
+     */
+    public boolean isRunning() {
+<span class="fc" id="L127">        return running;</span>
+    }
+
+    /**
+     * Indicates whether reconstruction has been cancelled or not.
+     *
+     * @return true if reconstruction has been cancelled, false otherwise.
+     */
+    public boolean isCancelled() {
+<span class="fc" id="L136">        return cancelled;</span>
+    }
+
+    /**
+     * Indicates whether reconstruction has failed or not.
+     *
+     * @return true if reconstruction has failed, false otherwise.
+     */
+    public boolean hasFailed() {
+<span class="fc" id="L145">        return failed;</span>
+    }
+
+    /**
+     * Indicates whether the reconstruction has finished.
+     *
+     * @return true if reconstruction has finished, false otherwise.
+     */
+    public boolean isFinished() {
+<span class="fc" id="L154">        return finished;</span>
+    }
+
+    /**
+     * Gets why the process failed.
+     *
+     * @return reason of the failure, or null if the process has not failed.
+     */
+    public ReconstructionFailureReason getFailureReason() {
+<span class="fc" id="L163">        return failureReason;</span>
+    }
+
+    /**
+     * Gets the exception that made the process fail.
+     *
+     * @return the runtime exception that made the process fail, which is a {@link ReconstructionStepException} wrapping
+     * the original one if that was a checked exception, or null if the process has not failed or failed without an
+     * exception.
+     */
+    public RuntimeException getFailureCause() {
+<span class="fc" id="L174">        return failureCause;</span>
+    }
+
+    /**
+     * Gets counter of number of processed views.
+     *
+     * @return number of processed views.
+     */
+    public int getViewCount() {
+<span class="fc" id="L183">        return viewCount.get();</span>
+    }
+
+    /**
+     * Cancels reconstruction.
+     * If reconstruction has already been cancelled, calling this method has no effect.
+     */
+    public void cancel() {
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (cancelled) {</span>
+            // already cancelled
+<span class="fc" id="L193">            return;</span>
+        }
+
+<span class="fc" id="L196">        cancelled = true;</span>
+<span class="fc" id="L197">    }</span>
+
+    /**
+     * Sets whether reconstruction has finished.
+     *
+     * @param finished true if reconstruction has finished, false otherwise.
+     */
+    void setFinished(final boolean finished) {
+<span class="fc" id="L205">        this.finished = finished;</span>
+<span class="fc" id="L206">    }</span>
+
+    /**
+     * Increments the counter of number of processed views.
+     *
+     * @param views number of views that have just been processed.
+     */
+    void addProcessedViews(final int views) {
+<span class="fc" id="L214">        viewCount.addAndGet(views);</span>
+<span class="fc" id="L215">    }</span>
+
+    /**
+     * Resets the state of the reconstruction, so that it can be started from the beginning without cancelling
+     * current one.
+     */
+    void resetState() {
+<span class="fc" id="L222">        cancelled = failed = false;</span>
+<span class="fc" id="L223">        viewCount.set(0);</span>
+<span class="fc" id="L224">        running = false;</span>
+<span class="fc" id="L225">        finished = false;</span>
+<span class="fc" id="L226">        failureReason = null;</span>
+<span class="fc" id="L227">        failureCause = listenerFailure = null;</span>
+<span class="fc" id="L228">    }</span>
+
+    /**
+     * Calls the listener, remembering the exception that it throws, so that a failure caused by it can be told apart.
+     *
+     * @param call call to the listener.
+     */
+    void notifyListener(final Runnable call) {
+<span class="fc" id="L236">        requestListener(() -&gt; {</span>
+<span class="fc" id="L237">            call.run();</span>
+<span class="fc" id="L238">            return null;</span>
+        });
+<span class="fc" id="L240">    }</span>
+
+    /**
+     * Calls a method of the listener that returns a value, remembering the exception that it throws, so that a failure
+     * caused by it can be told apart.
+     *
+     * @param call call to the listener.
+     * @param &lt;T&gt;  type of the value.
+     * @return value returned by the listener.
+     */
+    &lt;T&gt; T requestListener(final Supplier&lt;T&gt; call) {
+        try {
+<span class="fc" id="L252">            return call.get();</span>
+<span class="fc" id="L253">        } catch (final RuntimeException e) {</span>
+<span class="fc" id="L254">            listenerFailure = e;</span>
+<span class="fc" id="L255">            throw e;</span>
+        }
+    }
+
+    /**
+     * Keeps why the process fails. This must be called before {@link #failed} is set, so that another thread that sees
+     * the failure also sees its reason and cause.
+     *
+     * @param reason why the process fails.
+     * @param cause  exception that made it fail, which is wrapped if it is a checked one. Can be null.
+     */
+    void setFailure(final ReconstructionFailureReason reason, final Exception cause) {
+<span class="fc" id="L267">        failureReason = reason;</span>
+<span class="fc" id="L268">        failureCause = ReconstructionStepException.unchecked(cause);</span>
+<span class="fc" id="L269">    }</span>
+
+    /**
+     * Keeps the exception that makes the process fail, obtaining the reason from where it comes from.
+     * This must be called before {@link #failed} is set.
+     *
+     * @param exception     exception that made the process fail.
+     * @param defaultReason reason used when the exception comes neither from the storage nor from the listener.
+     */
+    void setFailure(final RuntimeException exception, final ReconstructionFailureReason defaultReason) {
+        // a failure of the storage that goes through a callback is still a failure of the storage
+        final ReconstructionFailureReason reason;
+<span class="fc bfc" id="L281" title="All 2 branches covered.">        if (exception == getStorageFailure()) {</span>
+<span class="fc" id="L282">            reason = ReconstructionFailureReason.STORAGE_EXCEPTION;</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">        } else if (exception == listenerFailure) {</span>
+<span class="fc" id="L284">            reason = ReconstructionFailureReason.LISTENER_EXCEPTION;</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">        } else if (exception instanceof ReconstructionStorageException) {</span>
+<span class="fc" id="L286">            reason = ReconstructionFailureReason.STORAGE_EXCEPTION;</span>
+        } else {
+<span class="fc" id="L288">            reason = defaultReason;</span>
+        }
+<span class="fc" id="L290">        setFailure(reason, exception);</span>
+<span class="fc" id="L291">    }</span>
+
+    /**
+     * Gets the failure of the storage of the re-constructor. Re-constructors having a storage override this.
+     *
+     * @return the failure of the storage, or null if it has not failed or there is no storage.
+     */
+    RuntimeException getStorageFailure() {
+<span class="fc" id="L299">        return null;</span>
+    }
+
+    /**
+     * Runs a post-processing step, keeping why it fails.
+     *
+     * @param step the step, which returns false if it fails. It can set a more specific reason before returning.
+     * @return the value returned by the step, or false if it throws an exception.
+     */
+    boolean runPostProcessing(final BooleanSupplier step) {
+        try {
+<span class="fc" id="L310">            final var result = step.getAsBoolean();</span>
+<span class="fc bfc" id="L311" title="All 4 branches covered.">            if (!result &amp;&amp; failureReason == null) {</span>
+<span class="fc" id="L312">                setFailure(ReconstructionFailureReason.POST_PROCESSING_FAILED, null);</span>
+            }
+<span class="fc" id="L314">            return result;</span>
+<span class="fc" id="L315">        } catch (final RuntimeException e) {</span>
+<span class="fc" id="L316">            setFailure(e, ReconstructionFailureReason.POST_PROCESSING_FAILED);</span>
+<span class="fc" id="L317">            return false;</span>
+        }
+    }
+
+    /**
+     * Classifies a failure of a post-processing step that depends on a scale.
+     *
+     * @param scale scale used by the step.
+     * @return {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE} if the scale is not a finite positive number,
+     * {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} otherwise.
+     */
+    static ReconstructionFailureReason getScaleFailureReason(final double scale) {
+<span class="fc bfc" id="L329" title="All 4 branches covered.">        return Double.isFinite(scale) &amp;&amp; scale &gt; 0.0</span>
+<span class="fc" id="L330">                ? ReconstructionFailureReason.POST_PROCESSING_FAILED</span>
+<span class="fc" id="L331">                : ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

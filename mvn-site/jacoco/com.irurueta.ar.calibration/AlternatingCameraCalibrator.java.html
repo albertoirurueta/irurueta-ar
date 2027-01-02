@@ -1,0 +1,1446 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AlternatingCameraCalibrator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration</a> &gt; <span class="el_source">AlternatingCameraCalibrator.java</span></div><h1>AlternatingCameraCalibrator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.Utils;
+import com.irurueta.ar.calibration.estimators.ImageOfAbsoluteConicEstimatorException;
+import com.irurueta.ar.calibration.estimators.LMSEImageOfAbsoluteConicEstimator;
+import com.irurueta.geometry.GeometryException;
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.ProjectiveTransformation2D;
+import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.distortion.DistortionException;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.distortion.estimators.LMSERadialDistortionEstimator;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.NumericalException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.List;
+
+/**
+ * Calibrates a camera in order to find its intrinsic parameters and radial distortion by using an alternating technique
+ * where first an initial guess of the intrinsic parameters, rotation and translation is obtained to model the camera
+ * used to sample the calibration pattern, and then the result is used to find the best possible radial distortion to
+ * account for all remaining errors. The result is then used to undo the distortion effect and calibrate again to
+ * estimate the intrinsic parameters and camera pose. This alternating process is repeated until convergence is reached.
+ * &lt;p&gt;
+ * Each of those iterations uses random minimal subsets of the data. For that reason, when radial distortion is
+ * estimated, the result is polished afterwards: the markers and views found to be inliers are frozen, and the same
+ * alternation is repeated from no distortion using least squares solutions over all of them, until the intrinsic and
+ * distortion parameters stop changing (see {@link #isPolishingConverged()}). If the polishing is not done, fails or does not
+ * converge, the intrinsic and distortion parameters of the robust iterations are kept, and the results of each view
+ * (homography and camera pose) are computed again to match them: each homography is fitted by least squares to the
+ * inlier markers of the view undistorted with the final distortion (views with 4 markers use the exact homography),
+ * and each pose is obtained from it and the final intrinsic parameters. A view whose homography or pose cannot be
+ * computed is left without them.
+ * &lt;p&gt;
+ * The covariance returned by {@link #getCovariance()} when radial distortion is estimated is the one of the polished
+ * parameters, obtained by propagating the noise of the markers, estimated from their residuals, through the point where
+ * the polishing converged. It has the 5 rows and columns of the intrinsic parameters followed by the ones of the
+ * distortion parameters, and it is null if the polishing does not converge or the covariance cannot be computed at
+ * the point where it converged, in which case the polished parameters are still the result.
+ * &lt;p&gt;
+ * This class is based on technique described at:
+ * Zhengyou Zhang. A Flexible New Technique for Camera Calibration. Technical
+ * Report. MSR-TR-98-71. December 2, 1998
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public class AlternatingCameraCalibrator extends RadialDistortionCameraCalibrator {
+
+    /**
+     * Default maximum number of times to do an alternating iteration to refine
+     * the results.
+     */
+    public static final int DEFAULT_MAX_ITERATIONS = 20;
+
+    /**
+     * Minimum allowed value to be set as max iterations.
+     */
+    public static final int MIN_MAX_ITERATIONS = 1;
+
+    /**
+     * Default threshold to determine that convergence of the result has been
+     * reached.
+     */
+    public static final double DEFAULT_CONVERGENCE_THRESHOLD = 1e-8;
+
+    /**
+     * Minimum allowed value to be set as convergence threshold.
+     */
+    public static final double MIN_CONVERGENCE_THRESHOLD = 0.0;
+
+    /**
+     * Default maximum number of iterations of the polishing of the result when radial distortion is estimated.
+     */
+    public static final int DEFAULT_MAX_POLISHING_ITERATIONS = 1000;
+
+    /**
+     * Minimum allowed value to be set as max polishing iterations.
+     */
+    public static final int MIN_MAX_POLISHING_ITERATIONS = 1;
+
+    /**
+     * Fraction of the progress taken by the robust iterations when radial distortion is estimated. The rest is taken
+     * by the polishing.
+     */
+    private static final float ROBUST_PROGRESS_FRACTION = 0.5f;
+
+    /**
+     * The polishing has converged when no parameter changes more than this value relative to its scale, which is the
+     * horizontal focal length for intrinsic parameters and 1 (or its absolute value if larger) for distortion ones.
+     */
+    private static final double POLISHING_TOLERANCE = 1e-8;
+
+    /**
+     * Number of iterations of the least squares fit of each homography while polishing.
+     */
+    private static final int POLISHING_FIT_ITERATIONS = 5;
+
+    /**
+     * Maximum number of iterations to undo the distortion of a marker while polishing.
+     */
+    private static final int UNDISTORT_ITERATIONS = 200;
+
+    /**
+     * Tolerance to undo the distortion of a marker while polishing, small enough for the result to be a smooth
+     * function of the parameters.
+     */
+    private static final double UNDISTORT_TOLERANCE = 1e-14;
+
+    /**
+     * Step, relative to the horizontal focal length, to differentiate respect to intrinsic parameters.
+     */
+    private static final double INTRINSIC_STEP = 1e-4;
+
+    /**
+     * Step, relative to the horizontal focal length, to differentiate respect to marker coordinates.
+     */
+    private static final double MARKER_STEP = 6e-5;
+
+    /**
+     * Step to differentiate respect to distortion parameters.
+     */
+    private static final double DISTORTION_STEP = 1e-4;
+
+    /**
+     * Number of parameters of each homography.
+     */
+    private static final int HOMOGRAPHY_PARAMETERS = 8;
+
+    /**
+     * Maximum number of times to do an alternating iteration to refine the
+     * results.
+     */
+    private int maxIterations;
+
+    /**
+     * Default threshold to determine that convergence of the result has been
+     * reached.
+     */
+    private double convergenceThreshold;
+
+    /**
+     * Overall progress taking into account current number of iteration.
+     */
+    private float iterProgress;
+
+    /**
+     * Maximum number of iterations of the polishing of the result.
+     */
+<span class="fc" id="L172">    private int maxPolishingIterations = DEFAULT_MAX_POLISHING_ITERATIONS;</span>
+
+    /**
+     * Indicates whether the polishing of the last calibration converged.
+     */
+    private boolean polishingConverged;
+
+    /**
+     * Progress of the polishing of the result.
+     */
+    private float polishingProgress;
+
+    /**
+     * Constructor.
+     */
+    public AlternatingCameraCalibrator() {
+<span class="fc" id="L188">        super();</span>
+<span class="fc" id="L189">        maxIterations = DEFAULT_MAX_ITERATIONS;</span>
+<span class="fc" id="L190">        convergenceThreshold = DEFAULT_CONVERGENCE_THRESHOLD;</span>
+
+<span class="fc" id="L192">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L193">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern 2D pattern to use for calibration.
+     * @param samples samples of the pattern taken with the camera to calibrate.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+    public AlternatingCameraCalibrator(final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples) {
+<span class="fc" id="L203">        super(pattern, samples);</span>
+<span class="fc" id="L204">        maxIterations = DEFAULT_MAX_ITERATIONS;</span>
+<span class="fc" id="L205">        convergenceThreshold = DEFAULT_CONVERGENCE_THRESHOLD;</span>
+
+<span class="fc" id="L207">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L208">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern              2D pattern to use for calibration.
+     * @param samples              samples of the pattern taken with the camera to calibrate.
+     * @param samplesQualityScores quality scores for each sample.
+     * @throws IllegalArgumentException if not enough samples are provided or if
+     *                                  both samples and quality scores do not have the same size.
+     */
+    public AlternatingCameraCalibrator(
+            final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples, final double[] samplesQualityScores) {
+<span class="fc" id="L221">        super(pattern, samples, samplesQualityScores);</span>
+<span class="fc" id="L222">        maxIterations = DEFAULT_MAX_ITERATIONS;</span>
+<span class="fc" id="L223">        convergenceThreshold = DEFAULT_CONVERGENCE_THRESHOLD;</span>
+
+<span class="fc" id="L225">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L226">    }</span>
+
+    /**
+     * Returns maximum number of times to do an alternating iteration to refine
+     * the results.
+     *
+     * @return maximum number of times to do an alternating iteration.
+     */
+    public int getMaxIterations() {
+<span class="fc" id="L235">        return maxIterations;</span>
+    }
+
+    /**
+     * Sets maximum number of times to do an alternating iteration to refine the
+     * results.
+     *
+     * @param maxIterations maximum number of times to do an alternating
+     *                      iteration.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setMaxIterations(final int maxIterations) throws LockedException {
+<span class="fc bfc" id="L248" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L249">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (maxIterations &lt; MIN_MAX_ITERATIONS) {</span>
+<span class="fc" id="L252">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L255">        this.maxIterations = maxIterations;</span>
+<span class="fc" id="L256">    }</span>
+
+    /**
+     * Returns threshold to determine that convergence of the result has been
+     * reached.
+     *
+     * @return threshold to determine that convergence of the result has been
+     * reached.
+     */
+    public double getConvergenceThreshold() {
+<span class="fc" id="L266">        return convergenceThreshold;</span>
+    }
+
+    /**
+     * Sets threshold to determine that convergence of the result has been
+     * reached.
+     *
+     * @param convergenceThreshold threshold to determine that convergence of
+     *                             the result has been reached.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is negative.
+     */
+    public void setConvergenceThreshold(final double convergenceThreshold) throws LockedException {
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L280">            throw new LockedException();</span>
+        }
+<span class="pc bpc" id="L282" title="1 of 2 branches missed.">        if (convergenceThreshold &lt; MIN_CONVERGENCE_THRESHOLD) {</span>
+<span class="nc" id="L283">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L286">        this.convergenceThreshold = convergenceThreshold;</span>
+<span class="fc" id="L287">    }</span>
+
+    /**
+     * Returns maximum number of iterations of the polishing of the result, which is done when radial distortion is
+     * estimated.
+     *
+     * @return maximum number of polishing iterations.
+     */
+    public int getMaxPolishingIterations() {
+<span class="fc" id="L296">        return maxPolishingIterations;</span>
+    }
+
+    /**
+     * Sets maximum number of iterations of the polishing of the result, which is done when radial distortion is
+     * estimated. If the polishing does not converge within them, the intrinsic and distortion parameters of the
+     * robust iterations are kept, and the results of each view are computed again to match them.
+     *
+     * @param maxPolishingIterations maximum number of polishing iterations.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setMaxPolishingIterations(final int maxPolishingIterations) throws LockedException {
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L310">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        if (maxPolishingIterations &lt; MIN_MAX_POLISHING_ITERATIONS) {</span>
+<span class="fc" id="L313">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L316">        this.maxPolishingIterations = maxPolishingIterations;</span>
+<span class="fc" id="L317">    }</span>
+
+    /**
+     * Indicates whether the polishing of the last calibration converged, in which case the estimated parameters are
+     * the polished ones. Otherwise, the intrinsic and distortion parameters are the ones of the robust iterations,
+     * and the results of each view are computed again to match them.
+     *
+     * @return true if the polishing converged, false if radial distortion was not estimated, if the polishing failed
+     * or did not converge, if it could not be done because there are not enough markers to estimate their noise, or
+     * if no calibration has been done.
+     */
+    public boolean isPolishingConverged() {
+<span class="fc" id="L329">        return polishingConverged;</span>
+    }
+
+    /**
+     * Starts the calibration process.
+     * Depending on the settings the following will be estimated:
+     * intrinsic pinhole camera parameters, radial distortion of lens,
+     * camera pose (rotation and translation) for each sample, and the
+     * associated homobraphy of sampled points respect to the ideal pattern
+     * samples.
+     *
+     * @throws CalibrationException if calibration fails for some reason.
+     * @throws LockedException      if this instance is locked because calibration is
+     *                              already in progress.
+     * @throws NotReadyException    if this instance does not have enough data to
+     *                              start camera calibration.
+     */
+    @Override
+    public void calibrate() throws CalibrationException, LockedException, NotReadyException {
+
+<span class="fc bfc" id="L349" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L350">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L353">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L356">        locked = true;</span>
+<span class="fc" id="L357">        clearDistortedCameras();</span>
+
+<span class="pc bpc" id="L359" title="1 of 2 branches missed.">        homographyQualityScoresRequired = (distortionEstimator.getMethod() == RobustEstimatorMethod.PROSAC</span>
+<span class="pc bnc" id="L360" title="All 2 branches missed.">                || distortionEstimator.getMethod() == RobustEstimatorMethod.PROMEDS);</span>
+
+<span class="fc bfc" id="L362" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L363">            listener.onCalibrateStart(this);</span>
+        }
+
+<span class="fc" id="L366">        reset();</span>
+<span class="fc" id="L367">        polishingConverged = false;</span>
+<span class="fc" id="L368">        radialDistortionProgress = iterProgress = polishingProgress = previousNotifiedProgress = 0.0f;</span>
+
+<span class="fc" id="L370">        final var idealFallbackPatternMarkers = pattern.getIdealPoints();</span>
+
+        try {
+            double errorDiff;
+            double previousError;
+<span class="fc" id="L375">            var currentError = Double.MAX_VALUE;</span>
+<span class="fc" id="L376">            var bestError = Double.MAX_VALUE;</span>
+<span class="fc" id="L377">            PinholeCameraIntrinsicParameters bestIntrinsic = null;</span>
+<span class="fc" id="L378">            RadialDistortion bestDistortion = null;</span>
+<span class="fc" id="L379">            ImageOfAbsoluteConic bestIac = null;</span>
+
+            // iterate until error converges
+<span class="fc" id="L382">            var iter = 0;</span>
+            do {
+<span class="fc" id="L384">                previousError = currentError;</span>
+
+                // estimate intrinsic parameters
+<span class="fc" id="L387">                estimateIntrinsicParameters(idealFallbackPatternMarkers);</span>
+
+<span class="fc bfc" id="L389" title="All 2 branches covered.">                if (!estimateRadialDistortion) {</span>
+<span class="fc" id="L390">                    computePoses();</span>
+<span class="fc" id="L391">                    break;</span>
+                }
+
+                // estimate radial distortion using estimated intrinsic
+                // parameters and camera poses and obtain average re-projection
+                // error
+<span class="fc" id="L397">                currentError = estimateRadialDistortion(idealFallbackPatternMarkers);</span>
+
+<span class="fc bfc" id="L399" title="All 2 branches covered.">                if (currentError &lt; bestError) {</span>
+<span class="fc" id="L400">                    bestError = currentError;</span>
+<span class="fc" id="L401">                    bestIntrinsic = intrinsic;</span>
+<span class="fc" id="L402">                    bestDistortion = distortion;</span>
+<span class="fc" id="L403">                    bestIac = iac;</span>
+                }
+
+<span class="fc" id="L406">                errorDiff = Math.abs(previousError - currentError);</span>
+<span class="fc" id="L407">                iter++;</span>
+<span class="fc" id="L408">                iterProgress = (float) iter / (float) maxIterations;</span>
+<span class="fc" id="L409">                notifyProgress();</span>
+
+<span class="fc bfc" id="L411" title="All 4 branches covered.">            } while (errorDiff &gt; convergenceThreshold &amp;&amp; iter &lt; maxIterations);</span>
+
+<span class="fc bfc" id="L413" title="All 2 branches covered.">            if (bestIntrinsic != null) {</span>
+<span class="fc" id="L414">                intrinsic = bestIntrinsic;</span>
+<span class="fc" id="L415">                iac = bestIac;</span>
+            }
+<span class="fc bfc" id="L417" title="All 2 branches covered.">            if (bestDistortion != null) {</span>
+<span class="fc" id="L418">                distortion = bestDistortion;</span>
+            }
+
+<span class="pc bpc" id="L421" title="1 of 4 branches missed.">            if (estimateRadialDistortion &amp;&amp; distortion != null) {</span>
+                // the covariance obtained while estimating the intrinsic parameters ignores the distortion
+<span class="fc" id="L423">                covariance = null;</span>
+<span class="fc" id="L424">                polish(idealFallbackPatternMarkers);</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">                if (!polishingConverged) {</span>
+<span class="fc" id="L426">                    refreshViews(idealFallbackPatternMarkers);</span>
+                }
+            }
+
+<span class="fc" id="L430">            publishDistortedCameras();</span>
+
+<span class="fc bfc" id="L432" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L433">                listener.onCalibrateEnd(this);</span>
+            }
+        } finally {
+<span class="fc" id="L436">            locked = false;</span>
+        }
+<span class="fc" id="L438">    }</span>
+
+    /**
+     * Returns the camera calibrator method used by this instance.
+     *
+     * @return the camera calibrator method.
+     */
+    @Override
+    public CameraCalibratorMethod getMethod() {
+<span class="fc" id="L447">        return CameraCalibratorMethod.ALTERNATING_CALIBRATOR;</span>
+    }
+
+    /**
+     * Estimates radial distortion using estimated intrinsic parameters among
+     * all samples to estimate their camera poses to find non-distorted points
+     * and compare them with the sampled ones.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates
+     *                                    These coordinates are used as fallback when a given sample does
+     *                                    not have an associated pattern.
+     * @return average re-projection error, obtained after projecting ideal
+     * pattern markers using estimated camera poses and then doing a comparison
+     * with sampled points taking into account estimated distortion to undo
+     * their corresponding distortion.
+     * @throws CalibrationException if anything fails.
+     */
+    protected double estimateRadialDistortion(final List&lt;Point2D&gt; idealFallbackPatternMarkers)
+            throws CalibrationException {
+
+<span class="fc" id="L467">        radialDistortionProgress = 0.0f;</span>
+
+<span class="fc bfc" id="L469" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L470">            listener.onRadialDistortionEstimationStarts(this);</span>
+        }
+
+<span class="fc" id="L473">        final var distortedPoints = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L474">        final var undistortedPoints = new ArrayList&lt;Point2D&gt;();</span>
+        // compute total points for samples where homography could be estimated
+<span class="fc" id="L476">        var totalPoints = 0;</span>
+<span class="fc bfc" id="L477" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L478" title="All 2 branches covered.">            if (sample.getHomography() != null) {</span>
+<span class="fc" id="L479">                totalPoints += sample.getSampledMarkers().size();</span>
+            }
+<span class="fc" id="L481">        }</span>
+
+<span class="fc" id="L483">        final var qualityScores = gatherPoints(idealFallbackPatternMarkers, distortedPoints, undistortedPoints,</span>
+                totalPoints, null);
+
+        // estimate radial distortion
+<span class="fc" id="L487">        var avgError = 0.0;</span>
+        try {
+<span class="fc" id="L489">            distortionEstimator.setIntrinsic(intrinsic);</span>
+<span class="fc" id="L490">            distortionEstimator.setPoints(distortedPoints, undistortedPoints);</span>
+<span class="fc" id="L491">            distortionEstimator.setQualityScores(qualityScores);</span>
+
+<span class="fc" id="L493">            final var distortion = distortionEstimator.estimate();</span>
+
+            // set undistorted points obtained after un-distorting sampled points
+            // to refine homography on next iteration
+<span class="fc bfc" id="L497" title="All 2 branches covered.">            for (final var sample : samples) {</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">                if (sample.getHomography() == null) {</span>
+<span class="fc" id="L499">                    continue;</span>
+                }
+
+                // undo distortion of distorted (sampled) points using estimated
+                // distortion
+<span class="fc" id="L504">                final var undistortedPoints2 = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">                for (final var sampledMarker : sample.getSampledMarkers()) {</span>
+<span class="fc" id="L506">                    undistortedPoints2.add(undistortIfPossible(distortion, sampledMarker));</span>
+<span class="fc" id="L507">                }</span>
+
+<span class="fc" id="L509">                sample.setUndistortedMarkers(undistortedPoints2);</span>
+<span class="fc" id="L510">            }</span>
+
+            // compare distortedPoints (obtained by using sampled data)
+            // with distortedPoint2 (obtained after applying homography to
+            // ideal marker points and applying distortion with estimated
+            // distortion)
+            Point2D distortedPoint1;
+<span class="fc" id="L517">            final var distortedPoint2 = Point2D.create();</span>
+<span class="fc" id="L518">            totalPoints = distortedPoints.size();</span>
+<span class="fc" id="L519">            var inlierCount = 0;</span>
+<span class="fc bfc" id="L520" title="All 2 branches covered.">            for (var i = 0; i &lt; totalPoints; i++) {</span>
+<span class="fc" id="L521">                distortedPoint1 = distortedPoints.get(i);</span>
+<span class="fc bfc" id="L522" title="All 2 branches covered.">                if (!distortIfPossible(distortion, undistortedPoints.get(i), distortedPoint2)) {</span>
+                    // point is not an inlier
+<span class="fc" id="L524">                    continue;</span>
+                }
+
+<span class="fc" id="L527">                final var distance = distortedPoint1.distanceTo(distortedPoint2);</span>
+<span class="fc bfc" id="L528" title="All 2 branches covered.">                if (distance &lt; getDistortionEstimatorThreshold()) {</span>
+<span class="fc" id="L529">                    avgError += distance;</span>
+<span class="fc" id="L530">                    inlierCount++;</span>
+                }
+            }
+
+<span class="pc bpc" id="L534" title="1 of 2 branches missed.">            if (inlierCount == 0) {</span>
+<span class="nc" id="L535">                throw new CalibrationException();</span>
+            }
+
+<span class="fc" id="L538">            avgError /= inlierCount;</span>
+
+<span class="fc" id="L540">            this.distortion = distortion;</span>
+
+<span class="nc" id="L542">        } catch (final GeometryException | NumericalException e) {</span>
+<span class="nc" id="L543">            throw new CalibrationException(e);</span>
+<span class="fc" id="L544">        }</span>
+
+<span class="fc bfc" id="L546" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L547">            listener.onRadialDistortionEstimationEnds(this, distortion);</span>
+        }
+
+<span class="fc" id="L550">        return avgError;</span>
+    }
+
+    /**
+     * Notifies progress to current listener, if needed.
+     */
+    @Override
+    protected void notifyProgress() {
+<span class="fc" id="L558">        final var lambda = 1.0f / maxIterations;</span>
+<span class="fc" id="L559">        final var partial = 0.5f * intrinsicProgress + 0.5f * radialDistortionProgress;</span>
+
+        final float progress;
+<span class="fc bfc" id="L562" title="All 2 branches covered.">        if (!estimateRadialDistortion) {</span>
+            // we do not iterate if there is no need to
+            // estimate radial distortion
+<span class="fc" id="L565">            progress = partial;</span>
+        } else {
+<span class="fc" id="L567">            progress = ROBUST_PROGRESS_FRACTION * (iterProgress + lambda * partial)</span>
+                    + (1.0f - ROBUST_PROGRESS_FRACTION) * polishingProgress;
+        }
+
+<span class="fc bfc" id="L571" title="All 4 branches covered.">        if (listener != null &amp;&amp; (progress - previousNotifiedProgress) &gt; progressDelta) {</span>
+<span class="fc" id="L572">            listener.onCalibrateProgressChange(this, progress);</span>
+<span class="fc" id="L573">            previousNotifiedProgress = progress;</span>
+        }
+<span class="fc" id="L575">    }</span>
+
+    /**
+     * Polishes the estimated intrinsic and distortion parameters, keeping the selection of markers and views made by
+     * the robust iterations. If the polishing converges, the results of this instance and of its samples are replaced
+     * by the polished ones, and the covariance is computed when it must be kept. Otherwise, nothing is changed: the
+     * intrinsic and distortion parameters of the robust iterations are kept, and the view results must then be
+     * computed again to match them.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers used by samples not having a pattern.
+     * @throws CalibrationException if the camera pose of a sample cannot be computed.
+     */
+    private void polish(final List&lt;Point2D&gt; idealFallbackPatternMarkers) throws CalibrationException {
+<span class="fc" id="L588">        final var views = polishingViews(idealFallbackPatternMarkers);</span>
+<span class="fc" id="L589">        final var polishing = new Polishing(views, distortion.getKParams().length);</span>
+        // without redundancy any distortion fits the markers, hence there is nothing to polish
+<span class="pc bpc" id="L591" title="1 of 4 branches missed.">        if (views.size() &lt; iacEstimator.getMinNumberOfRequiredHomographies() || polishing.degreesOfFreedom() &lt;= 0) {</span>
+<span class="fc" id="L592">            finishPolishingProgress();</span>
+<span class="fc" id="L593">            return;</span>
+        }
+
+<span class="fc" id="L596">        PolishingState converged = null;</span>
+        try {
+<span class="fc" id="L598">            var state = polishing.initialState();</span>
+<span class="fc bfc" id="L599" title="All 4 branches covered.">            for (var iteration = 0; iteration &lt; maxPolishingIterations &amp;&amp; !polishingConverged; iteration++) {</span>
+<span class="fc" id="L600">                final var next = polishing.step(state);</span>
+<span class="fc bfc" id="L601" title="All 2 branches covered.">                polishingConverged = polishing.change(state, next) &lt;= POLISHING_TOLERANCE;</span>
+<span class="fc" id="L602">                state = next;</span>
+
+<span class="fc" id="L604">                polishingProgress = (float) (iteration + 1) / (float) maxPolishingIterations;</span>
+<span class="fc" id="L605">                notifyProgress();</span>
+            }
+
+<span class="fc bfc" id="L608" title="All 2 branches covered.">            if (polishingConverged) {</span>
+<span class="fc" id="L609">                converged = state;</span>
+            }
+<span class="fc" id="L611">        } catch (final GeometryException | NumericalException | ImageOfAbsoluteConicEstimatorException e) {</span>
+            // the intrinsic and distortion parameters of the robust iterations are kept
+<span class="fc" id="L613">            polishingConverged = false;</span>
+<span class="fc" id="L614">        }</span>
+
+<span class="fc bfc" id="L616" title="All 2 branches covered.">        if (converged != null) {</span>
+            // the covariance is computed before replacing any result, and its failure only leaves it unavailable
+<span class="fc bfc" id="L618" title="All 2 branches covered.">            final var polishedCovariance = isCovarianceKept() ? covarianceOrNull(polishing, converged) : null;</span>
+<span class="fc" id="L619">            apply(polishing, converged, idealFallbackPatternMarkers);</span>
+<span class="fc" id="L620">            covariance = polishedCovariance;</span>
+        }
+
+<span class="fc" id="L623">        finishPolishingProgress();</span>
+<span class="fc" id="L624">    }</span>
+
+    /**
+     * Computes the covariance of the polished parameters.
+     *
+     * @param polishing polishing that has converged.
+     * @param state     state where it converged.
+     * @return the covariance, or null if it cannot be computed.
+     */
+    private static Matrix covarianceOrNull(final Polishing polishing, final PolishingState state) {
+        try {
+<span class="fc" id="L635">            return polishing.covariance(state);</span>
+<span class="fc" id="L636">        } catch (final GeometryException | NumericalException | AlgebraException</span>
+                | ImageOfAbsoluteConicEstimatorException e) {
+<span class="fc" id="L638">            return null;</span>
+        }
+    }
+
+    /**
+     * Marks the polishing as finished, whether it was done or not, and notifies the progress.
+     */
+    private void finishPolishingProgress() {
+<span class="fc" id="L646">        polishingProgress = 1.0f;</span>
+<span class="fc" id="L647">        notifyProgress();</span>
+<span class="fc" id="L648">    }</span>
+
+    /**
+     * Gets the data of the views taking part in the polishing: those having a fitted homography which were used to
+     * estimate the image of absolute conic, with their inlier markers.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers used by samples not having a pattern.
+     * @return views to be polished.
+     */
+    private List&lt;PolishingView&gt; polishingViews(final List&lt;Point2D&gt; idealFallbackPatternMarkers) {
+<span class="fc" id="L658">        final var fits = getHomographyFits();</span>
+<span class="fc" id="L659">        final var selections = getHomographyInliers();</span>
+<span class="fc" id="L660">        final var conicInliers = iacEstimator.getInliers();</span>
+
+<span class="fc" id="L662">        final var result = new ArrayList&lt;PolishingView&gt;();</span>
+        // position of each sample within the homographies given to the conic estimator
+<span class="fc" id="L664">        var homographyIndex = -1;</span>
+<span class="fc bfc" id="L665" title="All 2 branches covered.">        for (var s = 0; s &lt; samples.size(); s++) {</span>
+<span class="fc" id="L666">            final var sample = samples.get(s);</span>
+<span class="fc bfc" id="L667" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+<span class="fc" id="L668">                continue;</span>
+            }
+
+<span class="fc" id="L671">            homographyIndex++;</span>
+<span class="pc bpc" id="L672" title="1 of 6 branches missed.">            if (fits.get(s) == null || (conicInliers != null &amp;&amp; !conicInliers.get(homographyIndex))) {</span>
+<span class="fc" id="L673">                continue;</span>
+            }
+
+<span class="fc" id="L676">            final var view = polishingView(sample, idealMarkersOf(sample, idealFallbackPatternMarkers),</span>
+<span class="fc" id="L677">                    selections.get(s));</span>
+<span class="pc bpc" id="L678" title="1 of 2 branches missed.">            if (view.idealMarkers().size() &gt;= CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {</span>
+<span class="fc" id="L679">                result.add(view);</span>
+            }
+        }
+<span class="fc" id="L682">        return result;</span>
+    }
+
+    /**
+     * Gets the inlier markers of a view whose coordinates are finite.
+     *
+     * @param sample       sample of the view.
+     * @param idealMarkers ideal pattern markers of the sample.
+     * @param selection    inlier markers, or null to use all of them.
+     * @return the view.
+     */
+    private static PolishingView polishingView(
+            final CameraCalibratorSample sample, final List&lt;Point2D&gt; idealMarkers, final BitSet selection) {
+<span class="fc" id="L695">        final var sampledMarkers = sample.getSampledMarkers();</span>
+<span class="fc" id="L696">        final var ideal = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L697">        final var sampled = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc bfc" id="L698" title="All 2 branches covered.">        for (var i = 0; i &lt; sampledMarkers.size(); i++) {</span>
+<span class="fc" id="L699">            final var x = sampledMarkers.get(i).getInhomX();</span>
+<span class="fc" id="L700">            final var y = sampledMarkers.get(i).getInhomY();</span>
+<span class="pc bpc" id="L701" title="3 of 8 branches missed.">            if ((selection == null || selection.get(i)) &amp;&amp; Double.isFinite(x) &amp;&amp; Double.isFinite(y)) {</span>
+<span class="fc" id="L702">                ideal.add(idealMarkers.get(i));</span>
+<span class="fc" id="L703">                sampled.add(new InhomogeneousPoint2D(x, y));</span>
+            }
+        }
+<span class="fc" id="L706">        return new PolishingView(sample, ideal, sampled);</span>
+    }
+
+    /**
+     * Gets the ideal markers of a sample.
+     *
+     * @param sample                      a sample.
+     * @param idealFallbackPatternMarkers ideal pattern markers used by samples not having a pattern.
+     * @return ideal markers.
+     */
+    private static List&lt;Point2D&gt; idealMarkersOf(
+            final CameraCalibratorSample sample, final List&lt;Point2D&gt; idealFallbackPatternMarkers) {
+<span class="fc bfc" id="L718" title="All 2 branches covered.">        return sample.getPattern() != null ? sample.getPattern().getIdealPoints() : idealFallbackPatternMarkers;</span>
+    }
+
+    /**
+     * Replaces the results of this instance and of its samples by the polished ones.
+     *
+     * @param polishing                   polishing that has converged.
+     * @param state                       state where it converged.
+     * @param idealFallbackPatternMarkers ideal pattern markers used by samples not having a pattern.
+     * @throws CalibrationException if the camera pose of a sample cannot be computed.
+     */
+    private void apply(final Polishing polishing, final PolishingState state,
+                       final List&lt;Point2D&gt; idealFallbackPatternMarkers) throws CalibrationException {
+<span class="fc" id="L731">        intrinsic = state.intrinsic();</span>
+<span class="fc" id="L732">        distortion = state.distortion();</span>
+<span class="fc" id="L733">        iac = state.iac();</span>
+
+<span class="fc bfc" id="L735" title="All 2 branches covered.">        for (var v = 0; v &lt; polishing.views.size(); v++) {</span>
+<span class="fc" id="L736">            polishing.views.get(v).sample().setHomography(state.homographies().get(v));</span>
+        }
+
+<span class="fc bfc" id="L739" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L740" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+<span class="fc" id="L741">                continue;</span>
+            }
+
+<span class="fc" id="L744">            final var idealMarkers = idealMarkersOf(sample, idealFallbackPatternMarkers);</span>
+<span class="fc" id="L745">            final var undistortedMarkers = new ArrayList&lt;Point2D&gt;(idealMarkers.size());</span>
+<span class="fc bfc" id="L746" title="All 2 branches covered.">            for (final var sampledMarker : sample.getSampledMarkers()) {</span>
+<span class="fc" id="L747">                undistortedMarkers.add(undistortIfPossible(distortion, sampledMarker));</span>
+<span class="fc" id="L748">            }</span>
+<span class="fc" id="L749">            sample.setUndistortedMarkers(undistortedMarkers);</span>
+<span class="fc" id="L750">            sample.computeCameraPose(intrinsic);</span>
+<span class="fc" id="L751">        }</span>
+<span class="fc" id="L752">    }</span>
+
+    /**
+     * Computes again the homography and camera pose of every sample having a homography, so that they match the final
+     * intrinsic parameters and radial distortion. It is used when the polishing does not replace them. Samples whose
+     * homography or pose cannot be computed are left without them.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers used by samples not having a pattern.
+     */
+    private void refreshViews(final List&lt;Point2D&gt; idealFallbackPatternMarkers) {
+<span class="fc bfc" id="L762" title="All 2 branches covered.">        for (var s = 0; s &lt; samples.size(); s++) {</span>
+<span class="fc" id="L763">            final var sample = samples.get(s);</span>
+<span class="fc bfc" id="L764" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+<span class="fc" id="L765">                continue;</span>
+            }
+
+<span class="fc bfc" id="L768" title="All 2 branches covered.">            if (!refreshHomography(s, idealMarkersOf(sample, idealFallbackPatternMarkers))</span>
+<span class="fc bfc" id="L769" title="All 2 branches covered.">                    || !computePoseIfPossible(sample)) {</span>
+<span class="fc" id="L770">                sample.setHomography(null);</span>
+<span class="fc" id="L771">                sample.setRotation(null);</span>
+<span class="fc" id="L772">                sample.setCameraCenter(null);</span>
+<span class="fc" id="L773">                sample.setCamera(null);</span>
+            }
+        }
+<span class="fc" id="L776">    }</span>
+
+    /**
+     * Computes again the homography of a sample from its markers undistorted with the final distortion. Markers that
+     * cannot be undistorted are kept as sampled, and are not used by the fit.
+     *
+     * @param index        position of the sample, which must have a homography.
+     * @param idealMarkers ideal pattern markers of the sample.
+     * @return true if the homography was computed, false otherwise.
+     */
+    private boolean refreshHomography(final int index, final List&lt;Point2D&gt; idealMarkers) {
+<span class="fc" id="L787">        final var sample = samples.get(index);</span>
+<span class="fc" id="L788">        final var sampledMarkers = sample.getSampledMarkers();</span>
+<span class="fc" id="L789">        final var undistortedMarkers = new ArrayList&lt;Point2D&gt;(sampledMarkers.size());</span>
+<span class="fc" id="L790">        final var fitMarkers = new ArrayList&lt;Point2D&gt;(sampledMarkers.size());</span>
+<span class="fc bfc" id="L791" title="All 2 branches covered.">        for (final var sampledMarker : sampledMarkers) {</span>
+<span class="fc" id="L792">            final var undistorted = new InhomogeneousPoint2D();</span>
+            try {
+<span class="fc" id="L794">                distortion.undistort(sampledMarker, undistorted, UNDISTORT_ITERATIONS, UNDISTORT_TOLERANCE);</span>
+<span class="fc" id="L795">                undistortedMarkers.add(undistorted);</span>
+<span class="fc" id="L796">                fitMarkers.add(undistorted);</span>
+<span class="nc" id="L797">            } catch (final DistortionException e) {</span>
+<span class="nc" id="L798">                undistortedMarkers.add(sampledMarker);</span>
+                // a point that is not finite is never used by the fit
+<span class="nc" id="L800">                fitMarkers.add(new InhomogeneousPoint2D(Double.NaN, Double.NaN));</span>
+<span class="fc" id="L801">            }</span>
+<span class="fc" id="L802">        }</span>
+<span class="fc" id="L803">        sample.setUndistortedMarkers(undistortedMarkers);</span>
+
+        try {
+<span class="fc" id="L806">            var homography = sample.getHomography();</span>
+            final HomographySelection selection;
+<span class="fc bfc" id="L808" title="All 2 branches covered.">            if (sampledMarkers.size() &gt; CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {</span>
+<span class="fc" id="L809">                selection = fitAndSelectMarkers(</span>
+<span class="fc" id="L810">                        homography, idealMarkers, fitMarkers, getHomographyInliers().get(index));</span>
+<span class="fc bfc" id="L811" title="All 2 branches covered.">                if (selection.fit() == null) {</span>
+<span class="fc" id="L812">                    return false;</span>
+                }
+<span class="pc bpc" id="L814" title="1 of 2 branches missed.">                if (isHomographyFitted()) {</span>
+<span class="fc" id="L815">                    homography = selection.fit().getHomography();</span>
+                }
+            } else {
+                // the homography of the minimum number of markers is exact and no robust estimator is run
+<span class="fc" id="L819">                homography = sample.estimateHomography(homographyEstimator, idealMarkers);</span>
+<span class="fc" id="L820">                selection = fitAndSelectMarkers(homography, idealMarkers, fitMarkers, null);</span>
+            }
+
+<span class="fc" id="L823">            getHomographyFits().set(index, selection.fit());</span>
+<span class="fc" id="L824">            getHomographyInliers().set(index, selection.inliers());</span>
+<span class="fc" id="L825">            sample.setHomography(homography);</span>
+<span class="fc" id="L826">            return true;</span>
+<span class="nc" id="L827">        } catch (final NumericalException | GeometryException e) {</span>
+<span class="nc" id="L828">            return false;</span>
+        }
+    }
+
+    /**
+     * Inlier data of a view taking part in the polishing.
+     *
+     * @param sample         sample of the view.
+     * @param idealMarkers   ideal pattern markers that are inliers.
+     * @param sampledMarkers sampled markers that are inliers, in the same order.
+     */
+<span class="fc" id="L839">    private record PolishingView(</span>
+            CameraCalibratorSample sample, List&lt;Point2D&gt; idealMarkers, List&lt;Point2D&gt; sampledMarkers) {
+    }
+
+    /**
+     * State of the polishing.
+     *
+     * @param parameters   free intrinsic parameters followed by the distortion ones.
+     * @param intrinsic    intrinsic parameters.
+     * @param distortion   radial distortion.
+     * @param iac          image of absolute conic.
+     * @param homographies homography of each polished view.
+     */
+<span class="fc" id="L852">    private record PolishingState(</span>
+            double[] parameters, PinholeCameraIntrinsicParameters intrinsic, RadialDistortion distortion,
+            ImageOfAbsoluteConic iac, List&lt;Transformation2D&gt; homographies) {
+    }
+
+    /**
+     * Polishing of the intrinsic and distortion parameters. A step of it is a map {@code x = G(x, m)} of the
+     * parameters {@code x}, which also depends on the sampled markers {@code m}, and the polished parameters are its
+     * fixed point.
+     */
+    private final class Polishing {
+
+        /**
+         * Views being polished.
+         */
+        private final List&lt;PolishingView&gt; views;
+
+        /**
+         * Number of distortion parameters.
+         */
+        private final int distortionParameters;
+
+        /**
+         * Number of free intrinsic parameters.
+         */
+        private final int intrinsicParameters;
+
+        /**
+         * Constructor.
+         *
+         * @param views                views being polished.
+         * @param distortionParameters number of distortion parameters.
+         */
+<span class="fc" id="L885">        private Polishing(final List&lt;PolishingView&gt; views, final int distortionParameters) {</span>
+<span class="fc" id="L886">            this.views = views;</span>
+<span class="fc" id="L887">            this.distortionParameters = distortionParameters;</span>
+<span class="fc" id="L888">            intrinsicParameters = CalibrationCovariance.freeParameters(isZeroSkewness(), isPrincipalPointAtOrigin(),</span>
+<span class="fc" id="L889">                    isFocalDistanceAspectRatioKnown(), 0);</span>
+<span class="fc" id="L890">        }</span>
+
+        /**
+         * Gets the number of residuals of the markers minus the number of parameters fitted to them.
+         *
+         * @return degrees of freedom.
+         */
+        private int degreesOfFreedom() {
+<span class="fc" id="L898">            var markers = 0;</span>
+<span class="fc bfc" id="L899" title="All 2 branches covered.">            for (final var view : views) {</span>
+<span class="fc" id="L900">                markers += view.sampledMarkers().size();</span>
+<span class="fc" id="L901">            }</span>
+<span class="fc" id="L902">            return 2 * markers - HOMOGRAPHY_PARAMETERS * views.size() - distortionParameters;</span>
+        }
+
+        /**
+         * Gets the state where the polishing starts: the intrinsic parameters and homographies given by the robust
+         * iterations, and no distortion. The distortion of the robust iterations is not used because, being estimated
+         * from a minimal subset of markers, it can be so wrong that the polishing diverges from it.
+         *
+         * @return initial state.
+         * @throws DistortionException if the distortion cannot use the intrinsic parameters.
+         */
+        private PolishingState initialState() throws DistortionException {
+<span class="fc" id="L914">            final var homographies = new ArrayList&lt;Transformation2D&gt;(views.size());</span>
+<span class="fc bfc" id="L915" title="All 2 branches covered.">            for (final var view : views) {</span>
+<span class="fc" id="L916">                homographies.add(view.sample().getHomography());</span>
+<span class="fc" id="L917">            }</span>
+<span class="fc" id="L918">            final var noDistortion = distortionOf(new double[distortionParameters], intrinsic);</span>
+<span class="fc" id="L919">            return new PolishingState(</span>
+<span class="fc" id="L920">                    parametersOf(intrinsic, noDistortion), intrinsic, noDistortion, iac, homographies);</span>
+        }
+
+        /**
+         * Does one step of the polishing.
+         *
+         * @param state current state.
+         * @return new state.
+         * @throws GeometryException                      if a homography cannot be fitted or a distortion cannot be
+         *                                                applied.
+         * @throws NumericalException                     if intrinsic parameters cannot be obtained.
+         * @throws LockedException                        never, since estimators are new.
+         * @throws NotReadyException                      if there is not enough data.
+         * @throws ImageOfAbsoluteConicEstimatorException if the image of absolute conic cannot be estimated.
+         */
+        private PolishingState step(final PolishingState state) throws GeometryException, NumericalException,
+                LockedException, NotReadyException, ImageOfAbsoluteConicEstimatorException {
+<span class="fc" id="L937">            final var homographies = new ArrayList&lt;Transformation2D&gt;(views.size());</span>
+<span class="fc" id="L938">            final var predicted = new ArrayList&lt;List&lt;Point2D&gt;&gt;(views.size());</span>
+<span class="fc" id="L939">            final var sampled = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc bfc" id="L940" title="All 2 branches covered.">            for (var v = 0; v &lt; views.size(); v++) {</span>
+<span class="fc" id="L941">                final var view = views.get(v);</span>
+<span class="fc" id="L942">                final var homography = fit(view, undistort(state.distortion(), view.sampledMarkers()),</span>
+<span class="fc" id="L943">                        state.homographies().get(v)).getHomography();</span>
+<span class="fc" id="L944">                homographies.add(homography);</span>
+<span class="fc" id="L945">                predicted.add(transform(homography, view.idealMarkers()));</span>
+<span class="fc" id="L946">                sampled.addAll(view.sampledMarkers());</span>
+            }
+
+<span class="fc" id="L949">            return estimate(homographies, predicted, sampled);</span>
+        }
+
+        /**
+         * Estimates intrinsic parameters from the homographies, and then the distortion transforming the predicted
+         * markers into the sampled ones.
+         *
+         * @param homographies homography of each view.
+         * @param predicted    ideal markers of each view transformed by its homography.
+         * @param sampled      sampled markers of all views.
+         * @return new state.
+         * @throws GeometryException                      if the distortion cannot be estimated.
+         * @throws NumericalException                     if intrinsic parameters cannot be obtained.
+         * @throws LockedException                        never, since estimators are new.
+         * @throws NotReadyException                      if there is not enough data.
+         * @throws ImageOfAbsoluteConicEstimatorException if the image of absolute conic cannot be estimated.
+         */
+        private PolishingState estimate(
+                final List&lt;Transformation2D&gt; homographies, final List&lt;List&lt;Point2D&gt;&gt; predicted,
+                final List&lt;Point2D&gt; sampled) throws GeometryException, NumericalException, LockedException,
+                NotReadyException, ImageOfAbsoluteConicEstimatorException {
+<span class="fc" id="L970">            final var conicEstimator = new LMSEImageOfAbsoluteConicEstimator();</span>
+<span class="fc" id="L971">            conicEstimator.setLMSESolutionAllowed(true);</span>
+<span class="fc" id="L972">            conicEstimator.setZeroSkewness(isZeroSkewness());</span>
+<span class="fc" id="L973">            conicEstimator.setPrincipalPointAtOrigin(isPrincipalPointAtOrigin());</span>
+<span class="fc" id="L974">            conicEstimator.setFocalDistanceAspectRatioKnown(isFocalDistanceAspectRatioKnown());</span>
+<span class="fc" id="L975">            conicEstimator.setFocalDistanceAspectRatio(getFocalDistanceAspectRatio());</span>
+<span class="fc" id="L976">            conicEstimator.setHomographies(homographies);</span>
+<span class="fc" id="L977">            final var conic = conicEstimator.estimate();</span>
+<span class="fc" id="L978">            final var newIntrinsic = conic.getIntrinsicParameters();</span>
+
+<span class="fc" id="L980">            final var undistorted = new ArrayList&lt;Point2D&gt;(sampled.size());</span>
+<span class="fc" id="L981">            predicted.forEach(undistorted::addAll);</span>
+
+<span class="fc" id="L983">            final var estimator = new LMSERadialDistortionEstimator();</span>
+<span class="fc" id="L984">            estimator.setLMSESolutionAllowed(true);</span>
+<span class="fc" id="L985">            estimator.setNumKParams(distortionParameters);</span>
+<span class="fc" id="L986">            estimator.setIntrinsic(newIntrinsic);</span>
+<span class="fc" id="L987">            estimator.setPoints(sampled, undistorted);</span>
+<span class="fc" id="L988">            final var newDistortion = estimator.estimate();</span>
+
+<span class="fc" id="L990">            return new PolishingState(parametersOf(newIntrinsic, newDistortion), newIntrinsic, newDistortion, conic,</span>
+                    homographies);
+        }
+
+        /**
+         * Gets the largest change of the parameters between two states, relative to the scale of each one.
+         *
+         * @param previous previous state.
+         * @param next     new state.
+         * @return largest relative change.
+         */
+        private double change(final PolishingState previous, final PolishingState next) {
+<span class="fc" id="L1002">            var result = 0.0;</span>
+<span class="fc bfc" id="L1003" title="All 2 branches covered.">            for (var i = 0; i &lt; next.parameters().length; i++) {</span>
+<span class="fc bfc" id="L1004" title="All 2 branches covered.">                final var scale = i &lt; intrinsicParameters</span>
+<span class="fc" id="L1005">                        ? Math.abs(next.intrinsic().getHorizontalFocalLength())</span>
+<span class="fc" id="L1006">                        : Math.max(1.0, Math.abs(next.parameters()[i]));</span>
+<span class="fc" id="L1007">                final var change = Math.abs(next.parameters()[i] - previous.parameters()[i]) / scale;</span>
+                // a non finite value never converges
+<span class="fc" id="L1009">                result = Math.max(result, change);</span>
+            }
+<span class="fc" id="L1011">            return result;</span>
+        }
+
+        /**
+         * Computes the covariance of the parameters at the fixed point {@code x = G(x, m)}. With
+         * {@code A = dG/dx} and {@code B = dG/dm}, the covariance is
+         * {@code variance (I - A)^-1 B B' (I - A)^-T}, where the variance of the noise of each coordinate of the
+         * markers is estimated from their residuals.
+         *
+         * @param state state where the polishing converged.
+         * @return covariance of all the intrinsic and distortion parameters, or null if it is not finite.
+         * @throws GeometryException                      if a homography cannot be fitted or a distortion cannot be
+         *                                                applied.
+         * @throws NumericalException                     if intrinsic parameters cannot be obtained.
+         * @throws AlgebraException                       if the fixed point is degenerate.
+         * @throws LockedException                        never, since estimators are new.
+         * @throws NotReadyException                      if there is not enough data.
+         * @throws ImageOfAbsoluteConicEstimatorException if the image of absolute conic cannot be estimated.
+         */
+        private Matrix covariance(final PolishingState state) throws GeometryException, NumericalException,
+                AlgebraException, LockedException, NotReadyException, ImageOfAbsoluteConicEstimatorException {
+<span class="fc" id="L1032">            final var size = state.parameters().length;</span>
+<span class="fc" id="L1033">            final var focalLength = Math.abs(state.intrinsic().getHorizontalFocalLength());</span>
+
+            // I - A, where A is obtained by central differences
+<span class="fc" id="L1036">            final var system = Matrix.identity(size, size);</span>
+<span class="fc bfc" id="L1037" title="All 2 branches covered.">            for (var j = 0; j &lt; size; j++) {</span>
+<span class="fc bfc" id="L1038" title="All 2 branches covered.">                final var delta = j &lt; intrinsicParameters ? INTRINSIC_STEP * focalLength : DISTORTION_STEP;</span>
+<span class="fc" id="L1039">                final var forward = step(withParameter(state, j, delta)).parameters();</span>
+<span class="fc" id="L1040">                final var backward = step(withParameter(state, j, -delta)).parameters();</span>
+<span class="fc bfc" id="L1041" title="All 2 branches covered.">                for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc" id="L1042">                    system.setElementAt(i, j,</span>
+<span class="fc" id="L1043">                            system.getElementAt(i, j) - (forward[i] - backward[i]) / (2.0 * delta));</span>
+                }
+            }
+
+<span class="fc" id="L1047">            final var inverse = Utils.inverse(system);</span>
+<span class="fc" id="L1048">            final var free = inverse.multiplyAndReturnNew(markerProducts(state, MARKER_STEP * focalLength));</span>
+<span class="fc" id="L1049">            free.multiply(inverse.transposeAndReturnNew());</span>
+<span class="fc" id="L1050">            free.multiplyByScalar(variance(state));</span>
+
+<span class="fc" id="L1052">            return CalibrationCovariance.expand(free, isZeroSkewness(), isPrincipalPointAtOrigin(),</span>
+<span class="fc" id="L1053">                    isFocalDistanceAspectRatioKnown(), getFocalDistanceAspectRatio(), distortionParameters);</span>
+        }
+
+        /**
+         * Computes {@code B B'}, with {@code B = dG/dm}. A sampled marker takes part in a step in two ways: through
+         * the homography of its view, and as an observation of the least squares estimation of the distortion, which
+         * is linear on it. The former is differentiated with the chain rule, so that the cost of the whole matrix
+         * grows with the number of views instead of with the number of markers: the parameters are differentiated
+         * respect to the elements of the homography of the view, and these respect to the coordinates of the marker.
+         * The latter is obtained exactly from the normal equations of the distortion.
+         *
+         * @param state state where the polishing converged.
+         * @param delta step to differentiate respect to marker coordinates.
+         * @return the matrix.
+         * @throws GeometryException                      if a homography cannot be fitted or a distortion cannot be
+         *                                                applied.
+         * @throws NumericalException                     if intrinsic parameters cannot be obtained.
+         * @throws AlgebraException                       if the distortion is degenerate.
+         * @throws LockedException                        never, since estimators are new.
+         * @throws NotReadyException                      if there is not enough data.
+         * @throws ImageOfAbsoluteConicEstimatorException if the image of absolute conic cannot be estimated.
+         */
+        private Matrix markerProducts(final PolishingState state, final double delta) throws GeometryException,
+                NumericalException, AlgebraException, LockedException, NotReadyException,
+                ImageOfAbsoluteConicEstimatorException {
+<span class="fc" id="L1078">            final var size = state.parameters().length;</span>
+
+            // fits at the fixed point, and the data needed to estimate from them
+<span class="fc" id="L1081">            final var fits = new ArrayList&lt;HomographyFit&gt;(views.size());</span>
+<span class="fc" id="L1082">            final var homographies = new ArrayList&lt;Transformation2D&gt;(views.size());</span>
+<span class="fc" id="L1083">            final var predicted = new ArrayList&lt;List&lt;Point2D&gt;&gt;(views.size());</span>
+<span class="fc" id="L1084">            final var sampled = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc bfc" id="L1085" title="All 2 branches covered.">            for (var v = 0; v &lt; views.size(); v++) {</span>
+<span class="fc" id="L1086">                final var view = views.get(v);</span>
+<span class="fc" id="L1087">                final var fit = fit(view, undistort(state.distortion(), view.sampledMarkers()),</span>
+<span class="fc" id="L1088">                        state.homographies().get(v));</span>
+<span class="fc" id="L1089">                fits.add(fit);</span>
+<span class="fc" id="L1090">                homographies.add(fit.getHomography());</span>
+<span class="fc" id="L1091">                predicted.add(transform(fit.getHomography(), view.idealMarkers()));</span>
+<span class="fc" id="L1092">                sampled.addAll(view.sampledMarkers());</span>
+            }
+
+            // derivatives of the distortion of each predicted marker respect to the distortion parameters, which are
+            // the rows of the linear system of the distortion, and the inverse of its normal matrix
+<span class="fc" id="L1097">            final var rows = new ArrayList&lt;Matrix&gt;(views.size());</span>
+<span class="fc" id="L1098">            final var normal = new Matrix(distortionParameters, distortionParameters);</span>
+<span class="fc bfc" id="L1099" title="All 2 branches covered.">            for (final var points : predicted) {</span>
+<span class="fc" id="L1100">                final var viewRows = distortionRows(state.intrinsic(), points);</span>
+<span class="fc" id="L1101">                rows.add(viewRows);</span>
+<span class="fc" id="L1102">                normal.add(viewRows.transposeAndReturnNew().multiplyAndReturnNew(viewRows));</span>
+<span class="fc" id="L1103">            }</span>
+<span class="fc" id="L1104">            final var inverseNormal = Utils.inverse(normal);</span>
+
+<span class="fc" id="L1106">            final var products = new Matrix(size, size);</span>
+<span class="fc bfc" id="L1107" title="All 2 branches covered.">            for (var v = 0; v &lt; views.size(); v++) {</span>
+<span class="fc" id="L1108">                final var sensitivity = homographySensitivity(</span>
+<span class="fc" id="L1109">                        fits.get(v), v, homographies, predicted, sampled, delta);</span>
+<span class="fc" id="L1110">                final var direct = rows.get(v).multiplyAndReturnNew(inverseNormal);</span>
+<span class="fc" id="L1111">                final var view = views.get(v);</span>
+<span class="fc" id="L1112">                final var undistorted = undistort(state.distortion(), view.sampledMarkers());</span>
+<span class="fc bfc" id="L1113" title="All 2 branches covered.">                for (var i = 0; i &lt; 2 * view.sampledMarkers().size(); i++) {</span>
+<span class="fc" id="L1114">                    final var forward = elementsWithMovedMarker(</span>
+<span class="fc" id="L1115">                            state.distortion(), view, undistorted, homographies.get(v), i, delta);</span>
+<span class="fc" id="L1116">                    final var backward = elementsWithMovedMarker(</span>
+<span class="fc" id="L1117">                            state.distortion(), view, undistorted, homographies.get(v), i, -delta);</span>
+<span class="fc" id="L1118">                    final var derivative = new Matrix(HOMOGRAPHY_PARAMETERS, 1);</span>
+<span class="fc bfc" id="L1119" title="All 2 branches covered.">                    for (var k = 0; k &lt; HOMOGRAPHY_PARAMETERS; k++) {</span>
+<span class="fc" id="L1120">                        derivative.setElementAtIndex(k, (forward[k] - backward[k]) / (2.0 * delta));</span>
+                    }
+
+<span class="fc" id="L1123">                    final var column = sensitivity.multiplyAndReturnNew(derivative);</span>
+<span class="fc bfc" id="L1124" title="All 2 branches covered.">                    for (var k = 0; k &lt; distortionParameters; k++) {</span>
+<span class="fc" id="L1125">                        final var index = intrinsicParameters + k;</span>
+<span class="fc" id="L1126">                        column.setElementAtIndex(index,</span>
+<span class="fc" id="L1127">                                column.getElementAtIndex(index) + direct.getElementAt(i, k));</span>
+                    }
+<span class="fc" id="L1129">                    products.add(column.multiplyAndReturnNew(column.transposeAndReturnNew()));</span>
+                }
+            }
+<span class="fc" id="L1132">            return products;</span>
+        }
+
+        /**
+         * Computes the derivatives of the parameters given by a step respect to the elements of the homography of a
+         * view, by central differences.
+         *
+         * @param fit          fit of the homography of the view.
+         * @param view         position of the view.
+         * @param homographies homography of each view.
+         * @param predicted    ideal markers of each view transformed by its homography.
+         * @param sampled      sampled markers of all views.
+         * @param delta        size of the change of the markers which gives the steps of the elements.
+         * @return a matrix with one row per parameter and one column per element of the homography.
+         * @throws GeometryException                      if the distortion cannot be estimated.
+         * @throws NumericalException                     if intrinsic parameters cannot be obtained.
+         * @throws AlgebraException                       if a matrix cannot be created.
+         * @throws LockedException                        never, since estimators are new.
+         * @throws NotReadyException                      if there is not enough data.
+         * @throws ImageOfAbsoluteConicEstimatorException if the image of absolute conic cannot be estimated.
+         */
+        private Matrix homographySensitivity(
+                final HomographyFit fit, final int view, final List&lt;Transformation2D&gt; homographies,
+                final List&lt;List&lt;Point2D&gt;&gt; predicted, final List&lt;Point2D&gt; sampled, final double delta)
+                throws GeometryException, NumericalException, AlgebraException, LockedException, NotReadyException,
+                ImageOfAbsoluteConicEstimatorException {
+<span class="fc" id="L1158">            final var elements = elements(fit.getHomography());</span>
+<span class="fc" id="L1159">            final var covariance = fit.getUnscaledCovariance();</span>
+
+<span class="fc" id="L1161">            final var result = new Matrix(intrinsicParameters + distortionParameters, HOMOGRAPHY_PARAMETERS);</span>
+<span class="fc" id="L1162">            final var movedHomographies = new ArrayList&lt;&gt;(homographies);</span>
+<span class="fc" id="L1163">            final var movedPredicted = new ArrayList&lt;&gt;(predicted);</span>
+<span class="fc bfc" id="L1164" title="All 2 branches covered.">            for (var e = 0; e &lt; HOMOGRAPHY_PARAMETERS; e++) {</span>
+                // change of the element produced by a change of the markers of size delta
+<span class="fc" id="L1166">                final var step = delta * Math.sqrt(covariance.getElementAt(e, e));</span>
+<span class="fc" id="L1167">                final var parameters = new double[2][];</span>
+<span class="fc bfc" id="L1168" title="All 2 branches covered.">                for (var side = 0; side &lt; 2; side++) {</span>
+<span class="fc" id="L1169">                    final var moved = elements.clone();</span>
+<span class="fc bfc" id="L1170" title="All 2 branches covered.">                    moved[e] += side == 0 ? step : -step;</span>
+<span class="fc" id="L1171">                    final var homography = homographyOf(moved);</span>
+<span class="fc" id="L1172">                    movedHomographies.set(view, homography);</span>
+<span class="fc" id="L1173">                    movedPredicted.set(view, transform(homography, views.get(view).idealMarkers()));</span>
+<span class="fc" id="L1174">                    parameters[side] = estimate(movedHomographies, movedPredicted, sampled).parameters();</span>
+                }
+<span class="fc bfc" id="L1176" title="All 2 branches covered.">                for (var i = 0; i &lt; result.getRows(); i++) {</span>
+<span class="fc" id="L1177">                    result.setElementAt(i, e, (parameters[0][i] - parameters[1][i]) / (2.0 * step));</span>
+                }
+            }
+<span class="fc" id="L1180">            return result;</span>
+        }
+
+        /**
+         * Computes the elements of the homography of a view after moving one coordinate of one of its sampled
+         * markers.
+         *
+         * @param radialDistortion distortion.
+         * @param view             view of the marker.
+         * @param undistorted      undistorted markers of the view.
+         * @param initial          homography of the view.
+         * @param coordinate       coordinate to be moved within the ones of the view.
+         * @param delta            amount to move it.
+         * @return the elements of the fitted homography.
+         * @throws GeometryException if the homography cannot be fitted or the marker cannot be undistorted.
+         */
+        private double[] elementsWithMovedMarker(
+                final RadialDistortion radialDistortion, final PolishingView view, final List&lt;Point2D&gt; undistorted,
+                final Transformation2D initial, final int coordinate, final double delta) throws GeometryException {
+<span class="fc" id="L1199">            final var marker = coordinate / 2;</span>
+<span class="fc" id="L1200">            final var original = view.sampledMarkers().get(marker);</span>
+<span class="fc" id="L1201">            final var moved = new InhomogeneousPoint2D(</span>
+<span class="fc bfc" id="L1202" title="All 2 branches covered.">                    original.getInhomX() + (coordinate % 2 == 0 ? delta : 0.0),</span>
+<span class="fc bfc" id="L1203" title="All 2 branches covered.">                    original.getInhomY() + (coordinate % 2 == 0 ? 0.0 : delta));</span>
+
+<span class="fc" id="L1205">            final var movedUndistorted = new ArrayList&lt;&gt;(undistorted);</span>
+<span class="fc" id="L1206">            movedUndistorted.set(marker, undistort(radialDistortion, List.&lt;Point2D&gt;of(moved)).getFirst());</span>
+
+<span class="fc" id="L1208">            return elements(fit(view, movedUndistorted, initial).getHomography());</span>
+        }
+
+        /**
+         * Computes the derivatives of the distortion of some points respect to each distortion parameter. Since the
+         * model is linear on them, each derivative is the displacement produced by a unit value of the parameter.
+         *
+         * @param cameraIntrinsics intrinsic parameters of the camera.
+         * @param points              undistorted points.
+         * @return a matrix with two rows per point and one column per distortion parameter.
+         * @throws DistortionException if a point cannot be distorted.
+         * @throws AlgebraException    if the matrix cannot be created.
+         */
+        private Matrix distortionRows(
+                final PinholeCameraIntrinsicParameters cameraIntrinsics, final List&lt;Point2D&gt; points)
+                throws DistortionException, AlgebraException {
+<span class="fc" id="L1224">            final var result = new Matrix(2 * points.size(), distortionParameters);</span>
+<span class="fc" id="L1225">            final var distorted = new InhomogeneousPoint2D();</span>
+<span class="fc bfc" id="L1226" title="All 2 branches covered.">            for (var k = 0; k &lt; distortionParameters; k++) {</span>
+<span class="fc" id="L1227">                final var unit = new double[distortionParameters];</span>
+<span class="fc" id="L1228">                unit[k] = 1.0;</span>
+<span class="fc" id="L1229">                final var unitDistortion = distortionOf(unit, cameraIntrinsics);</span>
+<span class="fc bfc" id="L1230" title="All 2 branches covered.">                for (var i = 0; i &lt; points.size(); i++) {</span>
+<span class="fc" id="L1231">                    final var point = points.get(i);</span>
+<span class="fc" id="L1232">                    unitDistortion.distort(point, distorted);</span>
+<span class="fc" id="L1233">                    result.setElementAt(2 * i, k, distorted.getInhomX() - point.getInhomX());</span>
+<span class="fc" id="L1234">                    result.setElementAt(2 * i + 1, k, distorted.getInhomY() - point.getInhomY());</span>
+                }
+            }
+<span class="fc" id="L1237">            return result;</span>
+        }
+
+        /**
+         * Estimates the variance of the noise of each coordinate of the markers from their residuals.
+         *
+         * @param state state where the polishing converged.
+         * @return the variance.
+         * @throws DistortionException if a marker cannot be distorted.
+         */
+        private double variance(final PolishingState state) throws DistortionException {
+<span class="fc" id="L1248">            var sumOfSquares = 0.0;</span>
+<span class="fc" id="L1249">            final var distorted = new InhomogeneousPoint2D();</span>
+<span class="fc bfc" id="L1250" title="All 2 branches covered.">            for (var v = 0; v &lt; views.size(); v++) {</span>
+<span class="fc" id="L1251">                final var view = views.get(v);</span>
+<span class="fc" id="L1252">                final var predicted = transform(state.homographies().get(v), view.idealMarkers());</span>
+<span class="fc bfc" id="L1253" title="All 2 branches covered.">                for (var i = 0; i &lt; predicted.size(); i++) {</span>
+<span class="fc" id="L1254">                    state.distortion().distort(predicted.get(i), distorted);</span>
+<span class="fc" id="L1255">                    final var distance = distorted.distanceTo(view.sampledMarkers().get(i));</span>
+<span class="fc" id="L1256">                    sumOfSquares += distance * distance;</span>
+                }
+            }
+<span class="fc" id="L1259">            return sumOfSquares / degreesOfFreedom();</span>
+        }
+
+        /**
+         * Gets the elements of a homography, in row order, divided by the last one, which is excluded.
+         *
+         * @param homography a homography.
+         * @return the 8 elements.
+         */
+        private double[] elements(final ProjectiveTransformation2D homography) {
+<span class="fc" id="L1269">            final var matrix = homography.asMatrix();</span>
+<span class="fc" id="L1270">            final var size = matrix.getRows();</span>
+<span class="fc" id="L1271">            final var last = matrix.getElementAt(size - 1, size - 1);</span>
+<span class="fc" id="L1272">            final var result = new double[HOMOGRAPHY_PARAMETERS];</span>
+<span class="fc bfc" id="L1273" title="All 2 branches covered.">            for (var i = 0; i &lt; HOMOGRAPHY_PARAMETERS; i++) {</span>
+<span class="fc" id="L1274">                result[i] = matrix.getElementAt(i / size, i % size) / last;</span>
+            }
+<span class="fc" id="L1276">            return result;</span>
+        }
+
+        /**
+         * Creates a homography from its elements.
+         *
+         * @param elements elements in row order, excluding the last one, which is 1.
+         * @return the homography.
+         * @throws AlgebraException if the matrix cannot be created.
+         */
+        private ProjectiveTransformation2D homographyOf(final double[] elements) throws AlgebraException {
+<span class="fc" id="L1287">            final var size = ProjectiveTransformation2D.HOM_COORDS;</span>
+<span class="fc" id="L1288">            final var matrix = new Matrix(size, size);</span>
+<span class="fc bfc" id="L1289" title="All 2 branches covered.">            for (var i = 0; i &lt; HOMOGRAPHY_PARAMETERS; i++) {</span>
+<span class="fc" id="L1290">                matrix.setElementAt(i / size, i % size, elements[i]);</span>
+            }
+<span class="fc" id="L1292">            matrix.setElementAt(size - 1, size - 1, 1.0);</span>
+
+            // the matrix is set afterwards because the constructor taking a matrix normalizes it
+<span class="fc" id="L1295">            final var result = new ProjectiveTransformation2D();</span>
+<span class="fc" id="L1296">            result.setT(matrix);</span>
+<span class="fc" id="L1297">            return result;</span>
+        }
+
+        /**
+         * Gets a copy of a state having one parameter moved.
+         *
+         * @param state     a state.
+         * @param parameter position of the parameter.
+         * @param delta     amount to move it.
+         * @return the moved state.
+         * @throws DistortionException if the distortion cannot use the moved intrinsic parameters.
+         */
+        private PolishingState withParameter(final PolishingState state, final int parameter, final double delta)
+                throws DistortionException {
+<span class="fc" id="L1311">            final var parameters = state.parameters().clone();</span>
+<span class="fc" id="L1312">            parameters[parameter] += delta;</span>
+
+<span class="fc" id="L1314">            final var movedIntrinsic = intrinsicOf(parameters);</span>
+<span class="fc" id="L1315">            final var movedDistortion = distortionOf(</span>
+<span class="fc" id="L1316">                    Arrays.copyOfRange(parameters, intrinsicParameters, parameters.length), movedIntrinsic);</span>
+
+<span class="fc" id="L1318">            return new PolishingState(parameters, movedIntrinsic, movedDistortion, state.iac(),</span>
+<span class="fc" id="L1319">                    state.homographies());</span>
+        }
+
+        /**
+         * Creates a radial distortion.
+         *
+         * @param kParams             distortion parameters.
+         * @param cameraIntrinsics intrinsic parameters of the camera.
+         * @return radial distortion.
+         * @throws DistortionException if the distortion cannot use the intrinsic parameters.
+         */
+        private RadialDistortion distortionOf(
+                final double[] kParams, final PinholeCameraIntrinsicParameters cameraIntrinsics)
+                throws DistortionException {
+<span class="fc" id="L1333">            final var result = new RadialDistortion();</span>
+<span class="fc" id="L1334">            result.setKParams(kParams);</span>
+<span class="fc" id="L1335">            result.setIntrinsic(cameraIntrinsics);</span>
+<span class="fc" id="L1336">            return result;</span>
+        }
+
+        /**
+         * Gets the free intrinsic parameters followed by the distortion ones.
+         *
+         * @param cameraIntrinsics intrinsic parameters.
+         * @param radialDistortion    radial distortion.
+         * @return parameters.
+         */
+        private double[] parametersOf(final PinholeCameraIntrinsicParameters cameraIntrinsics,
+                                      final RadialDistortion radialDistortion) {
+<span class="fc" id="L1348">            final var result = new double[intrinsicParameters + distortionParameters];</span>
+<span class="fc" id="L1349">            var pos = 0;</span>
+<span class="fc" id="L1350">            result[pos++] = cameraIntrinsics.getHorizontalFocalLength();</span>
+<span class="fc bfc" id="L1351" title="All 2 branches covered.">            if (!isZeroSkewness()) {</span>
+<span class="fc" id="L1352">                result[pos++] = cameraIntrinsics.getVerticalFocalLength();</span>
+<span class="fc" id="L1353">                result[pos++] = cameraIntrinsics.getSkewness();</span>
+<span class="fc bfc" id="L1354" title="All 2 branches covered.">            } else if (!isFocalDistanceAspectRatioKnown()) {</span>
+<span class="fc" id="L1355">                result[pos++] = cameraIntrinsics.getVerticalFocalLength();</span>
+            }
+<span class="fc bfc" id="L1357" title="All 2 branches covered.">            if (!isPrincipalPointAtOrigin()) {</span>
+<span class="fc" id="L1358">                result[pos++] = cameraIntrinsics.getHorizontalPrincipalPoint();</span>
+<span class="fc" id="L1359">                result[pos++] = cameraIntrinsics.getVerticalPrincipalPoint();</span>
+            }
+<span class="fc" id="L1361">            System.arraycopy(radialDistortion.getKParams(), 0, result, pos, distortionParameters);</span>
+<span class="fc" id="L1362">            return result;</span>
+        }
+
+        /**
+         * Gets the intrinsic parameters given by some free parameters.
+         *
+         * @param parameters free intrinsic parameters followed by the distortion ones.
+         * @return intrinsic parameters.
+         */
+        private PinholeCameraIntrinsicParameters intrinsicOf(final double[] parameters) {
+<span class="fc" id="L1372">            var pos = 0;</span>
+<span class="fc" id="L1373">            final var horizontalFocalLength = parameters[pos++];</span>
+            final double verticalFocalLength;
+<span class="fc" id="L1375">            var skewness = 0.0;</span>
+<span class="fc bfc" id="L1376" title="All 2 branches covered.">            if (!isZeroSkewness()) {</span>
+<span class="fc" id="L1377">                verticalFocalLength = parameters[pos++];</span>
+<span class="fc" id="L1378">                skewness = parameters[pos++];</span>
+<span class="fc bfc" id="L1379" title="All 2 branches covered.">            } else if (!isFocalDistanceAspectRatioKnown()) {</span>
+<span class="fc" id="L1380">                verticalFocalLength = parameters[pos++];</span>
+            } else {
+<span class="fc" id="L1382">                verticalFocalLength = getFocalDistanceAspectRatio() * horizontalFocalLength;</span>
+            }
+<span class="fc" id="L1384">            var horizontalPrincipalPoint = 0.0;</span>
+<span class="fc" id="L1385">            var verticalPrincipalPoint = 0.0;</span>
+<span class="fc bfc" id="L1386" title="All 2 branches covered.">            if (!isPrincipalPointAtOrigin()) {</span>
+<span class="fc" id="L1387">                horizontalPrincipalPoint = parameters[pos++];</span>
+<span class="fc" id="L1388">                verticalPrincipalPoint = parameters[pos];</span>
+            }
+<span class="fc" id="L1390">            return new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,</span>
+                    horizontalPrincipalPoint, verticalPrincipalPoint, skewness);
+        }
+
+        /**
+         * Undoes the distortion of some markers.
+         *
+         * @param radialDistortion distortion.
+         * @param markers          distorted markers.
+         * @return undistorted markers.
+         * @throws DistortionException if a result is not finite.
+         */
+        private List&lt;Point2D&gt; undistort(final RadialDistortion radialDistortion, final List&lt;Point2D&gt; markers)
+                throws DistortionException {
+<span class="fc" id="L1404">            final var result = new ArrayList&lt;Point2D&gt;(markers.size());</span>
+<span class="fc bfc" id="L1405" title="All 2 branches covered.">            for (final var marker : markers) {</span>
+<span class="fc" id="L1406">                final var undistorted = new InhomogeneousPoint2D();</span>
+<span class="fc" id="L1407">                radialDistortion.undistort(marker, undistorted, UNDISTORT_ITERATIONS, UNDISTORT_TOLERANCE);</span>
+<span class="fc" id="L1408">                result.add(undistorted);</span>
+<span class="fc" id="L1409">            }</span>
+<span class="fc" id="L1410">            return result;</span>
+        }
+
+        /**
+         * Fits the homography of a view.
+         *
+         * @param view    view.
+         * @param markers undistorted markers of the view.
+         * @param initial initial guess.
+         * @return the fit of the homography.
+         * @throws GeometryException if the markers do not determine the homography.
+         */
+        private HomographyFit fit(
+                final PolishingView view, final List&lt;Point2D&gt; markers, final Transformation2D initial)
+                throws GeometryException {
+<span class="fc" id="L1425">            final var result = HomographyFit.fit(initial, view.idealMarkers(), markers, null,</span>
+                    POLISHING_FIT_ITERATIONS);
+<span class="fc bfc" id="L1427" title="All 2 branches covered.">            if (result == null) {</span>
+<span class="fc" id="L1428">                throw new GeometryException(&quot;homography cannot be fitted&quot;);</span>
+            }
+<span class="fc" id="L1430">            return result;</span>
+        }
+
+        /**
+         * Transforms some points.
+         *
+         * @param homography homography.
+         * @param points     points.
+         * @return transformed points.
+         */
+        private List&lt;Point2D&gt; transform(final Transformation2D homography, final List&lt;Point2D&gt; points) {
+<span class="fc" id="L1441">            return homography.transformPointsAndReturnNew(points);</span>
+        }
+    }
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

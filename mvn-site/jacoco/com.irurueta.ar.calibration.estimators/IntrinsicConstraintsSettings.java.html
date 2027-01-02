@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IntrinsicConstraintsSettings.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">IntrinsicConstraintsSettings.java</span></div><h1>IntrinsicConstraintsSettings.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.geometry.estimators.LockedException;
+
+/**
+ * Base class of the calibration estimators that can assume zero skewness, a principal point at the origin of
+ * coordinates and a known aspect ratio of the focal distances.
+ * This class is not part of the public API: its public members are exposed through the estimators extending it.
+ */
+abstract class IntrinsicConstraintsSettings extends AspectRatioSettings {
+
+    /**
+     * Constant defining whether zero skewness is assumed.
+     */
+    public static final boolean DEFAULT_ZERO_SKEWNESS = true;
+
+    /**
+     * Constant defining whether principal point is assumed to be at origin of
+     * coordinates.
+     */
+    public static final boolean DEFAULT_PRINCIPAL_POINT_AT_ORIGIN = true;
+
+    /**
+     * Indicates whether camera skewness is assumed to be zero or not.
+     */
+    protected boolean zeroSkewness;
+
+    /**
+     * Indicates whether principal point is assumed to be at origin of
+     * coordinates or not.
+     * If false, the principal point will be estimated, otherwise it will be
+     * assumed to be at image center (i.e. origin of coordinates).
+     */
+    protected boolean principalPointAtOrigin;
+
+    /**
+     * Constructor.
+     */
+    protected IntrinsicConstraintsSettings() {
+<span class="fc" id="L55">        super();</span>
+<span class="fc" id="L56">        zeroSkewness = DEFAULT_ZERO_SKEWNESS;</span>
+<span class="fc" id="L57">        principalPointAtOrigin = DEFAULT_PRINCIPAL_POINT_AT_ORIGIN;</span>
+<span class="fc" id="L58">    }</span>
+
+    /**
+     * Returns boolean indicating whether camera skewness is assumed to be zero
+     * or not.
+     * Skewness determines whether LCD sensor cells are properly aligned or not,
+     * where zero indicates perfect alignment.
+     * Typically, skewness is a value equal or very close to zero.
+     *
+     * @return true if camera skewness is assumed to be zero, otherwise camera
+     * skewness is estimated.
+     */
+    public boolean isZeroSkewness() {
+<span class="fc" id="L71">        return zeroSkewness;</span>
+    }
+
+    /**
+     * Sets boolean indicating whether camera skewness is assumed to be zero or
+     * not.
+     * Skewness determines whether LCD sensor cells are properly aligned or not,
+     * where zero indicates perfect alignment.
+     * Typically, skewness is a value equal or very close to zero.
+     *
+     * @param zeroSkewness true if camera skewness is assumed to be zero,
+     *                     otherwise camera skewness is estimated.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setZeroSkewness(final boolean zeroSkewness) throws LockedException {
+<span class="fc bfc" id="L86" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L87">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L90">        this.zeroSkewness = zeroSkewness;</span>
+<span class="fc" id="L91">    }</span>
+
+    /**
+     * Returns boolean indicating whether principal point is assumed to be at
+     * origin of coordinates or not.
+     * Typically principal point is located at image center (origin of
+     * coordinates), and usually matches the center of radial distortion if
+     * it is taken into account.
+     *
+     * @return true if principal point is assumed to be at origin of
+     * coordinates, false if principal point must be estimated.
+     */
+    public boolean isPrincipalPointAtOrigin() {
+<span class="fc" id="L104">        return principalPointAtOrigin;</span>
+    }
+
+    /**
+     * Sets boolean indicating whether principal point is assumed to be at
+     * origin of coordinates or not.
+     * Typically principal point is located at image center (origin of
+     * coordinates), and usually matches the center of radial distortion if it
+     * is taken into account.
+     *
+     * @param principalPointAtOrigin true if principal point is assumed to be at
+     *                               origin of coordinates, false if principal point must be estimated.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setPrincipalPointAtOrigin(final boolean principalPointAtOrigin) throws LockedException {
+<span class="fc bfc" id="L119" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L120">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L123">        this.principalPointAtOrigin = principalPointAtOrigin;</span>
+<span class="fc" id="L124">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

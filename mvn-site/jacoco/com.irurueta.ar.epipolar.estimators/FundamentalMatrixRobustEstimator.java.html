@@ -1,0 +1,648 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FundamentalMatrixRobustEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.estimators</a> &gt; <span class="el_source">FundamentalMatrixRobustEstimator.java</span></div><h1>FundamentalMatrixRobustEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.estimators;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.refiners.FundamentalMatrixRefiner;
+import com.irurueta.geometry.GeometryException;
+import com.irurueta.geometry.Line2D;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.refiners.RefinerException;
+import com.irurueta.numerical.robust.InliersData;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.List;
+
+/**
+ * This is an abstract class for algorithms to robustly find the best
+ * Fundamental matrix for provided collections of matched 2D points.
+ * Implementations of this class should be able to detect and discard outliers
+ * in order to find the best solution.
+ */
+public abstract class FundamentalMatrixRobustEstimator
+        extends RobustEstimatorBase&lt;FundamentalMatrixRobustEstimatorListener&gt; {
+
+    /**
+     * Default robust estimator method when none is provided.
+     */
+<span class="fc" id="L45">    public static final RobustEstimatorMethod DEFAULT_ROBUST_METHOD = RobustEstimatorMethod.PROSAC;</span>
+
+    /**
+     * Default non-robust method to estimate a fundamental matrix.
+     */
+<span class="fc" id="L50">    public static final FundamentalMatrixEstimatorMethod DEFAULT_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD =</span>
+            FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM;
+
+    /**
+     * Indicates that result is refined by default using Levenberg-Marquardt
+     * fitting algorithm over found inliers.
+     */
+    public static final boolean DEFAULT_REFINE_RESULT = true;
+
+    /**
+     * Indicates that covariance is not kept by default after refining result.
+     */
+    public static final boolean DEFAULT_KEEP_COVARIANCE = false;
+
+    /**
+     * Factor to compute the mean of the left and right distances.
+     */
+    private static final double MEAN_FACTOR = 0.5;
+
+    /**
+     * List of 2D points corresponding to left view.
+     */
+    protected List&lt;Point2D&gt; leftPoints;
+
+    /**
+     * List of 2D points corresponding to right view.
+     */
+    protected List&lt;Point2D&gt; rightPoints;
+
+    /**
+     * Data related to inliers found after estimation.
+     */
+    protected InliersData inliersData;
+
+    /**
+     * Indicates whether result must be refined using Levenberg-Marquardt
+     * fitting algorithm over found inliers.
+     * If true, inliers will be computed and kept in any implementation
+     * regardless of the settings.
+     */
+    protected boolean refineResult;
+
+    /**
+     * Indicates whether covariance must be kept after refining result.
+     * This setting is only taken into account if result is refined.
+     */
+    private boolean keepCovariance;
+
+    /**
+     * Estimated covariance of estimated fundamental matrix.
+     * This is only available when result has been refined and covariance is
+     * kept.
+     */
+    private Matrix covariance;
+
+    /**
+     * Test line to compute epipolar residuals.
+     */
+<span class="fc" id="L108">    private final Line2D testLine = new Line2D();</span>
+
+    /**
+     * Internal non robust estimator of fundamental matrix.
+     */
+    private FundamentalMatrixEstimator fundMatrixEstimator;
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     */
+<span class="fc" id="L121">    protected FundamentalMatrixRobustEstimator(final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod) {</span>
+<span class="fc" id="L122">        fundMatrixEstimator = FundamentalMatrixEstimator.create(fundMatrixEstimatorMethod);</span>
+<span class="fc" id="L123">        refineResult = DEFAULT_REFINE_RESULT;</span>
+<span class="fc" id="L124">        keepCovariance = DEFAULT_KEEP_COVARIANCE;</span>
+<span class="fc" id="L125">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param listener                  listener to be notified of events such as when estimation
+     *                                  starts, ends or its progress significantly changes.
+     */
+    protected FundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod,
+            final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L138">        this(fundMatrixEstimatorMethod);</span>
+<span class="fc" id="L139">        this.listener = listener;</span>
+<span class="fc" id="L140">    }</span>
+
+    /**
+     * Constructor with matched 2D points.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param leftPoints                2D points on left view.
+     * @param rightPoints               2D points on right view.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 7 points.
+     */
+    protected FundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod,
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L155">        this(fundMatrixEstimatorMethod);</span>
+<span class="fc" id="L156">        internalSetPoints(leftPoints, rightPoints);</span>
+<span class="fc" id="L157">    }</span>
+
+    /**
+     * Constructor with matched 2D points.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param leftPoints                2D points on left view.
+     * @param rightPoints               2D points on right view.
+     * @param listener                  listener to be notified of events such as when estimation
+     *                                  starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 7 points.
+     */
+    protected FundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod,
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints,
+            final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L175">        this(fundMatrixEstimatorMethod, listener);</span>
+<span class="fc" id="L176">        internalSetPoints(leftPoints, rightPoints);</span>
+<span class="fc" id="L177">    }</span>
+
+    /**
+     * Constructor.
+     */
+    protected FundamentalMatrixRobustEstimator() {
+<span class="nc" id="L183">        this(DEFAULT_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD);</span>
+<span class="nc" id="L184">    }</span>
+    
+    /**
+     * Returns non-robust method to estimate a fundamental matrix.
+     *
+     * @return non-robust method to estimate a fundamental matrix.
+     */
+    public FundamentalMatrixEstimatorMethod getNonRobustFundamentalMatrixEstimatorMethod() {
+<span class="fc" id="L192">        return fundMatrixEstimator.getMethod();</span>
+    }
+
+    /**
+     * Sets non-robust method to estimate a fundamental matrix.
+     *
+     * @param method non-robust method to estimate a fundamental matrix.
+     * @throws LockedException if this fundamental matrix estimator is locked.
+     */
+    public void setNonRobustFundamentalMatrixEstimatorMethod(final FundamentalMatrixEstimatorMethod method)
+            throws LockedException {
+<span class="fc" id="L203">        checkNotLocked();</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">        if (method != getNonRobustFundamentalMatrixEstimatorMethod()) {</span>
+            // if method changes, recreate internal non-robust fundamental matrix
+            // estimator
+<span class="fc" id="L207">            fundMatrixEstimator = FundamentalMatrixEstimator.create(method);</span>
+        }
+<span class="fc" id="L209">    }</span>
+
+    /**
+     * Returns matched 2D points on left view.
+     *
+     * @return 2D points on left view.
+     */
+    public List&lt;Point2D&gt; getLeftPoints() {
+<span class="fc" id="L217">        return leftPoints;</span>
+    }
+
+    /**
+     * Returns matched 2D points on right view.
+     *
+     * @return 2D points on right view.
+     */
+    public List&lt;Point2D&gt; getRightPoints() {
+<span class="fc" id="L226">        return rightPoints;</span>
+    }
+
+    /**
+     * Sets matched 2D points on both left and right views.
+     *
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
+     * @throws LockedException          if this fundamental matrix estimator is locked.
+     * @throws IllegalArgumentException if provided matched points on left and
+     *                                  right views do not have the same length or if their length is
+     *                                  less than 7 points.
+     */
+    public void setPoints(final List&lt;Point2D&gt; newLeftPoints, final List&lt;Point2D&gt; newRightPoints)
+            throws LockedException {
+<span class="fc" id="L241">        checkNotLocked();</span>
+<span class="fc" id="L242">        internalSetPoints(newLeftPoints, newRightPoints);</span>
+<span class="fc" id="L243">    }</span>
+
+    /**
+     * Gets data related to inliers found after estimation.
+     *
+     * @return data related to inliers found after estimation.
+     */
+    public InliersData getInliersData() {
+<span class="fc" id="L251">        return inliersData;</span>
+    }
+
+    /**
+     * Indicates whether result must be refined using Levenberg-Marquardt
+     * fitting algorithm over found inliers.
+     * If true, inliers will be computed and kept in any implementation
+     * regardless of the settings.
+     *
+     * @return true to refine result, false to simply use result found by
+     * robust estimator without further refining.
+     */
+    public boolean isResultRefined() {
+<span class="fc" id="L264">        return refineResult;</span>
+    }
+
+    /**
+     * Specifies whether result must be refined using Levenberg-Marquardt
+     * fitting algorithm over found inliers.
+     *
+     * @param newRefineResult true to refine result, false to simply use result
+     *                     found by robust estimator without further refining.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setResultRefined(final boolean newRefineResult) throws LockedException {
+<span class="fc" id="L276">        checkNotLocked();</span>
+<span class="fc" id="L277">        this.refineResult = newRefineResult;</span>
+<span class="fc" id="L278">    }</span>
+
+    /**
+     * Indicates whether covariance must be kept after refining result.
+     * This setting is only taken into account if result is refined.
+     *
+     * @return true if covariance must be kept after refining result, false
+     * otherwise.
+     */
+    public boolean isCovarianceKept() {
+<span class="fc" id="L288">        return keepCovariance;</span>
+    }
+
+    /**
+     * Specifies whether covariance must be kept after refining result.
+     * This setting is only taken into account if result is refined.
+     *
+     * @param newKeepCovariance true if covariance must be kept after refining
+     *                       result, false otherwise.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setCovarianceKept(final boolean newKeepCovariance) throws LockedException {
+<span class="fc" id="L300">        checkNotLocked();</span>
+<span class="fc" id="L301">        this.keepCovariance = newKeepCovariance;</span>
+<span class="fc" id="L302">    }</span>
+
+    /**
+     * Returns minimum number of matched pair of points required to start
+     * the estimation.
+     *
+     * @return minimum number of matched pair of points required to start
+     * the estimation.
+     */
+    public int getMinRequiredPoints() {
+<span class="fc" id="L312">        return fundMatrixEstimator.getMinRequiredPoints();</span>
+    }
+
+    /**
+     * Returns value indicating whether required data has been provided so that
+     * fundamental matrix estimation can start.
+     * If true, estimator is ready to compute a fundamental matrix, otherwise
+     * more data needs to be provided.
+     *
+     * @return true if estimator is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="pc bpc" id="L325" title="2 of 6 branches missed.">        return leftPoints != null &amp;&amp; rightPoints != null &amp;&amp; leftPoints.size() == rightPoints.size()</span>
+<span class="pc bpc" id="L326" title="1 of 2 branches missed.">                &amp;&amp; leftPoints.size() &gt;= SevenPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS;</span>
+    }
+
+    /**
+     * Returns quality scores corresponding to each pair of matched points.
+     * The larger the score value the better the quality of the pair of matched
+     * points.
+     * This implementation always returns null.
+     * Subclasses using quality scores must implement proper behaviour.
+     *
+     * @return quality scores corresponding to each pair of matched points.
+     */
+    public double[] getQualityScores() {
+<span class="fc" id="L339">        return null;</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each pair of matched points.
+     * The larger the score value the better the quality of the pair of matched
+     * points.
+     * This implementation makes no action.
+     * Subclasses using quality scores must implement proper behaviour.
+     *
+     * @param qualityScores quality scores corresponding to each pair of matched
+     *                      points.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than minimum required number of homographies.
+     */
+    public void setQualityScores(final double[] qualityScores) throws LockedException {
+<span class="fc" id="L357">    }</span>
+
+    /**
+     * Gets estimated covariance of estimated fundamental matrix if available.
+     * This is only available when result has been refined and covariance is
+     * kept.
+     *
+     * @return estimated covariance or null.
+     */
+    public Matrix getCovariance() {
+<span class="fc" id="L367">        return covariance;</span>
+    }
+
+    /**
+     * Estimates fundamental matrix.
+     *
+     * @return estimated fundamental matrix.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws NotReadyException        if provided input data is not enough to start
+     *                                  the estimation.
+     * @throws RobustEstimatorException if estimation fails for any reason
+     *                                  (i.e. numerical instability, no solution available, etc).
+     */
+    public abstract FundamentalMatrix estimate() throws LockedException, NotReadyException, RobustEstimatorException;
+
+    /**
+     * Returns method being used for robust estimation.
+     *
+     * @return method being used for robust estimation.
+     */
+    public abstract RobustEstimatorMethod getMethod();
+
+    /**
+     * Creates a fundamental matrix robust estimator using provided method.
+     *
+     * @param method method of a robust estimator algorithm to estimate the best
+     *               fundamental matrix.
+     * @return an instance of a fundamental matrix robust estimator.
+     */
+    public static FundamentalMatrixRobustEstimator create(final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L398" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L399">            case LMEDS -&gt; new LMedSFundamentalMatrixRobustEstimator();</span>
+<span class="fc" id="L400">            case MSAC -&gt; new MSACFundamentalMatrixRobustEstimator();</span>
+<span class="fc" id="L401">            case PROSAC -&gt; new PROSACFundamentalMatrixRobustEstimator();</span>
+<span class="fc" id="L402">            case PROMEDS -&gt; new PROMedSFundamentalMatrixRobustEstimator();</span>
+<span class="fc" id="L403">            default -&gt; new RANSACFundamentalMatrixRobustEstimator();</span>
+        };
+    }
+
+    /**
+     * Creates a fundamental matrix robust estimator using provided lists of
+     * matched points and provided method.
+     *
+     * @param leftPoints  2D points on left view.
+     * @param rightPoints 2D points on left view.
+     * @param method      method of a robust estimator algorithm to estimate the best
+     *                    fundamental matrix.
+     * @return an instance of a fundamental matrix robust estimator.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 7 points.
+     */
+    public static FundamentalMatrixRobustEstimator create(
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints, final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L421" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L422">            case LMEDS -&gt; new LMedSFundamentalMatrixRobustEstimator(leftPoints, rightPoints);</span>
+<span class="fc" id="L423">            case MSAC -&gt; new MSACFundamentalMatrixRobustEstimator(leftPoints, rightPoints);</span>
+<span class="fc" id="L424">            case PROSAC -&gt; new PROSACFundamentalMatrixRobustEstimator(leftPoints, rightPoints);</span>
+<span class="fc" id="L425">            case PROMEDS -&gt; new PROMedSFundamentalMatrixRobustEstimator(leftPoints, rightPoints);</span>
+<span class="fc" id="L426">            default -&gt; new RANSACFundamentalMatrixRobustEstimator(leftPoints, rightPoints);</span>
+        };
+    }
+
+    /**
+     * Creates a fundamental matrix robust estimator using provided lists of
+     * matched points and provided method.
+     *
+     * @param leftPoints    2D points on left view.
+     * @param rightPoints   2D points on left view.
+     * @param qualityScores quality scores corresponding to each pair of matched
+     *                      points.
+     * @param method        method of a robust estimator algorithm to estimate the best
+     *                      fundamental matrix.
+     * @return an instance of a fundamental matrix robust estimator.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 7 points.
+     */
+    public static FundamentalMatrixRobustEstimator create(
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints, final double[] qualityScores,
+            final RobustEstimatorMethod method) {
+<span class="fc bfc" id="L447" title="All 5 branches covered.">        return switch (method) {</span>
+<span class="fc" id="L448">            case LMEDS -&gt; new LMedSFundamentalMatrixRobustEstimator(leftPoints, rightPoints);</span>
+<span class="fc" id="L449">            case MSAC -&gt; new MSACFundamentalMatrixRobustEstimator(leftPoints, rightPoints);</span>
+<span class="fc" id="L450">            case PROSAC -&gt; new PROSACFundamentalMatrixRobustEstimator(qualityScores, leftPoints, rightPoints);</span>
+<span class="fc" id="L451">            case PROMEDS -&gt; new PROMedSFundamentalMatrixRobustEstimator(qualityScores, leftPoints, rightPoints);</span>
+<span class="fc" id="L452">            default -&gt; new RANSACFundamentalMatrixRobustEstimator(leftPoints, rightPoints);</span>
+        };
+    }
+
+    /**
+     * Creates a fundamental matrix robust estimator using default method.
+     *
+     * @return an instance of a fundamental matrix robust estimator.
+     */
+    public static FundamentalMatrixRobustEstimator create() {
+<span class="fc" id="L462">        return create(DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Creates a fundamental matrix robust estimator using provided lists of
+     * matched points and default method.
+     *
+     * @param leftPoints  2D points on left view.
+     * @param rightPoints 2D points on left view.
+     * @return an instance of a fundamental matrix robust estimator.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 7 points.
+     */
+    public static FundamentalMatrixRobustEstimator create(
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L477">        return create(leftPoints, rightPoints, DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Creates a fundamental matrix robust estimator using provided lists of
+     * matched points and default method.
+     *
+     * @param leftPoints    2D points on left view.
+     * @param rightPoints   2D points on left view.
+     * @param qualityScores quality scores corresponding to each pair of matched
+     *                      points.
+     * @return an instance of a fundamental matrix robust estimator.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 7 points.
+     */
+    public static FundamentalMatrixRobustEstimator create(
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints, final double[] qualityScores) {
+<span class="fc" id="L494">        return create(leftPoints, rightPoints, qualityScores, DEFAULT_ROBUST_METHOD);</span>
+    }
+
+    /**
+     * Computes the residual between a fundamental matrix and a pair of matched
+     * points.
+     *
+     * @param fundamentalMatrix a fundamental matrix.
+     * @param leftPoint         left 2D point.
+     * @param rightPoint        right 2D point.
+     * @return residual (distance of point to epipolar line).
+     */
+    protected double residual(
+            final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint) {
+        try {
+<span class="fc" id="L509">            leftPoint.normalize();</span>
+<span class="fc" id="L510">            rightPoint.normalize();</span>
+<span class="fc" id="L511">            fundamentalMatrix.normalize();</span>
+            // return average distance as an error residual
+<span class="fc" id="L513">            return MEAN_FACTOR * (leftDistance(fundamentalMatrix, leftPoint, rightPoint)</span>
+<span class="fc" id="L514">                    + rightDistance(fundamentalMatrix, leftPoint, rightPoint));</span>
+<span class="nc" id="L515">        } catch (final NotReadyException e) {</span>
+<span class="nc" id="L516">            return Double.MAX_VALUE;</span>
+        }
+    }
+
+    /**
+     * Estimates a fundamental matrix using a non-robust method and provided
+     * subset of matched points and stores the solution in provided array of
+     * solutions.
+     *
+     * @param solutions         list where solutions will be stored.
+     * @param subsetLeftPoints  subset of left view matched points.
+     * @param subsetRightPoints subset of right view matched points.
+     */
+    protected void nonRobustEstimate(
+            final List&lt;FundamentalMatrix&gt; solutions, final List&lt;Point2D&gt; subsetLeftPoints,
+            final List&lt;Point2D&gt; subsetRightPoints) {
+        try {
+<span class="fc" id="L533">            fundMatrixEstimator.setPoints(subsetLeftPoints, subsetRightPoints);</span>
+<span class="fc bfc" id="L534" title="All 2 branches covered.">            if (fundMatrixEstimator.getMethod() == FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM) {</span>
+<span class="fc" id="L535">                final var matrices = ((SevenPointsFundamentalMatrixEstimator) fundMatrixEstimator).estimateAll();</span>
+<span class="fc" id="L536">                solutions.addAll(matrices);</span>
+<span class="fc" id="L537">            } else {</span>
+<span class="fc" id="L538">                solutions.add(fundMatrixEstimator.estimate());</span>
+            }
+<span class="fc" id="L540">        } catch (final GeometryException ignored) {</span>
+            // if anything fails, no solution is added
+<span class="fc" id="L542">        }</span>
+<span class="fc" id="L543">    }</span>
+
+    /**
+     * Attempts to refine provided solution if refinement is requested.
+     * This method returns a refined solution or the same provided solution
+     * if refinement is not requested or has failed.
+     * If refinement is enabled, and it is requested to keep covariance, this
+     * method will also keep covariance of refined fundamental matrix.
+     *
+     * @param fundamentalMatrix fundamental matrix estimated by a robust
+     *                          estimator without refinement.
+     * @return solution after refinement (if requested) or the provided
+     * non-refined solution if not requested or if refinement failed.
+     */
+    protected FundamentalMatrix attemptRefine(final FundamentalMatrix fundamentalMatrix) {
+<span class="fc bfc" id="L558" title="All 2 branches covered.">        if (refineResult) {</span>
+<span class="fc" id="L559">            final var refiner = new FundamentalMatrixRefiner(fundamentalMatrix, keepCovariance, getInliersData(),</span>
+<span class="fc" id="L560">                    leftPoints, rightPoints, getRefinementStandardDeviation());</span>
+
+            try {
+<span class="fc" id="L563">                final var result = new FundamentalMatrix();</span>
+<span class="fc" id="L564">                final var improved = refiner.refine(result);</span>
+
+<span class="fc bfc" id="L566" title="All 2 branches covered.">                if (keepCovariance) {</span>
+                    // keep covariance
+<span class="fc" id="L568">                    covariance = refiner.getCovariance();</span>
+                }
+
+<span class="fc bfc" id="L571" title="All 2 branches covered.">                return improved ? result : fundamentalMatrix;</span>
+<span class="fc" id="L572">            } catch (final NotReadyException | LockedException | RefinerException | RuntimeException e) {</span>
+                // refinement failed, so we return input value
+<span class="fc" id="L574">                return fundamentalMatrix;</span>
+            }
+
+        } else {
+<span class="fc" id="L578">            return fundamentalMatrix;</span>
+        }
+    }
+
+    /**
+     * Gets standard deviation used for Levenberg-Marquardt fitting during
+     * refinement.
+     * Returned value gives an indication of how much variance each residual
+     * has.
+     * Typically, this value is related to the threshold used on each robust
+     * estimation, since residuals of found inliers are within the range of
+     * such threshold.
+     *
+     * @return standard deviation used for refinement.
+     */
+    protected abstract double getRefinementStandardDeviation();
+
+    /**
+     * Computes the distance of the left point to the epipolar line generated by the right point.
+     *
+     * @param fundamentalMatrix a normalized fundamental matrix.
+     * @param leftPoint         normalized left 2D point.
+     * @param rightPoint        normalized right 2D point.
+     * @return distance of the left point to its epipolar line.
+     * @throws NotReadyException if the fundamental matrix is not ready.
+     */
+    private double leftDistance(
+            final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint)
+            throws NotReadyException {
+<span class="fc" id="L607">        fundamentalMatrix.leftEpipolarLine(rightPoint, testLine);</span>
+<span class="fc" id="L608">        return Math.abs(testLine.signedDistance(leftPoint));</span>
+    }
+
+    /**
+     * Computes the distance of the right point to the epipolar line generated by the left point.
+     *
+     * @param fundamentalMatrix a normalized fundamental matrix.
+     * @param leftPoint         normalized left 2D point.
+     * @param rightPoint        normalized right 2D point.
+     * @return distance of the right point to its epipolar line.
+     * @throws NotReadyException if the fundamental matrix is not ready.
+     */
+    private double rightDistance(
+            final FundamentalMatrix fundamentalMatrix, final Point2D leftPoint, final Point2D rightPoint)
+            throws NotReadyException {
+<span class="fc" id="L623">        fundamentalMatrix.rightEpipolarLine(leftPoint, testLine);</span>
+<span class="fc" id="L624">        return Math.abs(testLine.signedDistance(rightPoint));</span>
+    }
+
+    /**
+     * Sets matched 2D points on left and right views.
+     * This method does not check whether instance is locked or not.
+     *
+     * @param newLeftPoints  matched 2D points on left view.
+     * @param newRightPoints matched 2D points on right view.
+     * @throws IllegalArgumentException if provided lists of points don't have
+     *                                  the same size.
+     */
+    private void internalSetPoints(final List&lt;Point2D&gt; newLeftPoints, final List&lt;Point2D&gt; newRightPoints) {
+<span class="fc bfc" id="L637" title="All 2 branches covered.">        if (newLeftPoints.size() != newRightPoints.size()) {</span>
+<span class="fc" id="L638">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc bfc" id="L640" title="All 2 branches covered.">        if (newLeftPoints.size() &lt; getMinRequiredPoints()) {</span>
+<span class="fc" id="L641">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L644">        this.leftPoints = newLeftPoints;</span>
+<span class="fc" id="L645">        this.rightPoints = newRightPoints;</span>
+<span class="fc" id="L646">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

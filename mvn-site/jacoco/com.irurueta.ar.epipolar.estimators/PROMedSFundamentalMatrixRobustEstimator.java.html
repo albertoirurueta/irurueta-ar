@@ -1,0 +1,525 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PROMedSFundamentalMatrixRobustEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.estimators</a> &gt; <span class="el_source">PROMedSFundamentalMatrixRobustEstimator.java</span></div><h1>PROMedSFundamentalMatrixRobustEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.estimators;
+
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.PROMedSRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.List;
+
+/**
+ * Finds the best fundamental matrix for provided collections of matched 2D
+ * points using PROMedS algorithm.
+ */
+public class PROMedSFundamentalMatrixRobustEstimator extends FundamentalMatrixRobustEstimator {
+
+    /**
+     * Default non-robust method to estimate a fundamental matrix.
+     */
+<span class="fc" id="L37">    public static final FundamentalMatrixEstimatorMethod DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD =</span>
+            FundamentalMatrixEstimatorMethod.SEVEN_POINTS_ALGORITHM;
+
+    /**
+     * Default value to be used for stop threshold. Stop threshold can be used
+     * to keep the algorithm iterating in case that best estimated threshold
+     * using median of residuals is not small enough. Once a solution is found
+     * that generates a threshold below this value, the algorithm will stop.
+     * The stop threshold can be used to prevent the LMedS algorithm iterating
+     * too many times in cases where samples have a very similar accuracy.
+     * For instance, in cases where proportion of outliers is very small (close
+     * to 0%), and samples are very accurate (i.e. 1e-6), the algorithm would
+     * iterate for a long time trying to find the best solution when indeed
+     * there is no need to do that if a reasonable threshold has already been
+     * reached.
+     * Because of this behaviour the stop threshold can be set to a value much
+     * lower than the one typically used in RANSAC, and yet the algorithm could
+     * still produce even smaller thresholds in estimated results.
+     */
+    public static final double DEFAULT_STOP_THRESHOLD = 1e-3;
+
+    /**
+     * Minimum allowed stop threshold value.
+     */
+    public static final double MIN_STOP_THRESHOLD = 0.0;
+
+    /**
+     * Threshold to be used to keep the algorithm iterating in case that best
+     * estimated threshold using median of residuals is not small enough. Once
+     * a solution is found that generates a threshold below this value, the
+     * algorithm will stop.
+     * The stop threshold can be used to prevent the LMedS algorithm iterating
+     * too many times in cases where samples have a very similar accuracy.
+     * For instance, in cases where proportion of outliers is very small (close
+     * to 0%), and samples are very accurate (i.e. 1e-6), the algorithm would
+     * iterate for a long time trying to find the best solution when indeed
+     * there is no need to do that if a reasonable threshold has already been
+     * reached.
+     * Because of this behaviour the stop threshold can be set to a value much
+     * lower than the one typically used in RANSAC, and yet the algorithm could
+     * still produce even smaller thresholds in estimated results.
+     */
+    private double stopThreshold;
+
+    /**
+     * Quality scores corresponding to each provided point.
+     * The larger the score value the better the quality of the sample.
+     */
+    private double[] qualityScores;
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod) {
+<span class="fc" id="L94">        super(fundMatrixEstimatorMethod);</span>
+<span class="fc" id="L95">        stopThreshold = DEFAULT_STOP_THRESHOLD;</span>
+<span class="fc" id="L96">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param listener                  listener to be notified of events such as when
+     *                                  estimation starts, ends or its progress significantly changes.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod,
+            final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L109">        super(fundMatrixEstimatorMethod, listener);</span>
+<span class="fc" id="L110">        stopThreshold = DEFAULT_STOP_THRESHOLD;</span>
+<span class="fc" id="L111">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param leftPoints                2D points on left view.
+     * @param rightPoints               2D points on right view.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 8 points.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod,
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L126">        super(fundMatrixEstimatorMethod, leftPoints, rightPoints);</span>
+<span class="pc bpc" id="L127" title="1 of 2 branches missed.">        if (leftPoints.size() &lt; EightPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS) {</span>
+<span class="nc" id="L128">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L130">        stopThreshold = DEFAULT_STOP_THRESHOLD;</span>
+<span class="fc" id="L131">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param leftPoints                2D points on left view.
+     * @param rightPoints               2D points on right view.
+     * @param listener                  listener to be notified of events such as when estimation
+     *                                  starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 8 points.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod,
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints,
+            final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L149">        super(fundMatrixEstimatorMethod, leftPoints, rightPoints, listener);</span>
+<span class="pc bpc" id="L150" title="1 of 2 branches missed.">        if (leftPoints.size() &lt; EightPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS) {</span>
+<span class="nc" id="L151">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L153">        stopThreshold = DEFAULT_STOP_THRESHOLD;</span>
+<span class="fc" id="L154">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param qualityScores             quality scores corresponding to each provided pair
+     *                                  of matched points.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than required size (i.e. 7 matched pair of points).
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod, final double[] qualityScores) {
+<span class="fc" id="L168">        this(fundMatrixEstimatorMethod);</span>
+<span class="fc" id="L169">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L170">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param qualityScores             quality scores corresponding to each provided pair
+     *                                  of matched points.
+     * @param listener                  listener to be notified of events such as when
+     *                                  estimation starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than required size (i.e. 7 matched pair of points).
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod, final double[] qualityScores,
+            final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L187">        this(fundMatrixEstimatorMethod, listener);</span>
+<span class="fc" id="L188">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param qualityScores             quality scores corresponding to each provided pair
+     *                                  of matched points.
+     * @param leftPoints                2D points on left view.
+     * @param rightPoints               2D points on right view.
+     * @throws IllegalArgumentException if provided list of points or quality
+     *                                  scores do not have the same length or their length is less
+     *                                  than 7 points.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod, final double[] qualityScores,
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L207">        this(fundMatrixEstimatorMethod, leftPoints, rightPoints);</span>
+<span class="fc" id="L208">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L209">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundMatrixEstimatorMethod method for non-robust fundamental matrix
+     *                                  estimator.
+     * @param qualityScores             quality scores corresponding to each provided pair
+     *                                  of matched points.
+     * @param leftPoints                2D points on left view.
+     * @param rightPoints               2D points on right view.
+     * @param listener                  listener to be notified of events such as when estimation
+     *                                  starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided list of points or quality
+     *                                  scores do not have the same length or their length is less
+     *                                  than 7 points.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final FundamentalMatrixEstimatorMethod fundMatrixEstimatorMethod, final double[] qualityScores,
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints,
+            final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L230">        this(fundMatrixEstimatorMethod, leftPoints, rightPoints, listener);</span>
+<span class="fc" id="L231">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L232">    }</span>
+
+    /**
+     * Constructor.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator() {
+<span class="fc" id="L238">        this(DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD);</span>
+<span class="fc" id="L239">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of events such as when
+     *                 estimation starts, ends or its progress significantly changes.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L248">        this(DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD, listener);</span>
+<span class="fc" id="L249">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param leftPoints  2D points on left view.
+     * @param rightPoints 2D points on right view.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 8 points.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L260">        this(DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD, leftPoints, rightPoints);</span>
+<span class="fc" id="L261">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param leftPoints  2D points on left view.
+     * @param rightPoints 2D points on right view.
+     * @param listener    listener to be notified of events such as when estimation
+     *                    starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided list of points do not have
+     *                                  the same length or their length is less than 8 points.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints,
+                                                   final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L275">        this(DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD, leftPoints, rightPoints, listener);</span>
+<span class="fc" id="L276">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param qualityScores quality scores corresponding to each provided pair
+     *                      of matched points.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than required size (i.e. 7 matched pair of points).
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(final double[] qualityScores) {
+<span class="fc" id="L287">        this(DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD, qualityScores);</span>
+<span class="fc" id="L288">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param qualityScores quality scores corresponding to each provided pair
+     *                      of matched points.
+     * @param listener      listener to be notified of events such as when
+     *                      estimation starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than required size (i.e. 7 matched pair of points).
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final double[] qualityScores, final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L302">        this(DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD, qualityScores, listener);</span>
+<span class="fc" id="L303">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param qualityScores quality scores corresponding to each provided pair
+     *                      of matched points.
+     * @param leftPoints    2D points on left view.
+     * @param rightPoints   2D points on right view.
+     * @throws IllegalArgumentException if provided list of points or quality
+     *                                  scores do not have the same length or their length is less
+     *                                  than 7 points.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final double[] qualityScores, final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) {
+<span class="fc" id="L318">        this(DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD, qualityScores, leftPoints, rightPoints);</span>
+<span class="fc" id="L319">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param qualityScores quality scores corresponding to each provided pair
+     *                      of matched points.
+     * @param leftPoints    2D points on left view.
+     * @param rightPoints   2D points on right view.
+     * @param listener      listener to be notified of events such as when estimation
+     *                      starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided list of points or quality
+     *                                  scores do not have the same length or their length is less
+     *                                  than 7 points.
+     */
+    public PROMedSFundamentalMatrixRobustEstimator(
+            final double[] qualityScores, final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints,
+            final FundamentalMatrixRobustEstimatorListener listener) {
+<span class="fc" id="L337">        this(DEFAULT_PROMEDS_FUNDAMENTAL_MATRIX_ESTIMATOR_METHOD, qualityScores, leftPoints, rightPoints, listener);</span>
+<span class="fc" id="L338">    }</span>
+
+    /**
+     * Sets matched 2D points on both left and right views.
+     *
+     * @param leftPoints  matched 2D points on left view.
+     * @param rightPoints matched 2D points on right view.
+     * @throws LockedException          if this fundamental matrix estimator is locked.
+     * @throws IllegalArgumentException if provided matched points on left and
+     *                                  right views do not have the same length or if their length is
+     *                                  less than 8 points.
+     */
+    @Override
+    public void setPoints(final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints) throws LockedException {
+<span class="fc" id="L352">        checkNotLocked();</span>
+<span class="fc bfc" id="L353" title="All 2 branches covered.">        if (leftPoints.size() &lt; EightPointsFundamentalMatrixEstimator.MIN_REQUIRED_POINTS) {</span>
+<span class="fc" id="L354">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L356">        super.setPoints(leftPoints, rightPoints);</span>
+<span class="fc" id="L357">    }</span>
+
+    /**
+     * Returns threshold to be used to keep the algorithm iterating in case that
+     * best estimated threshold using median of residuals is not small enough.
+     * Once a solution is found that generates a threshold below this value, the
+     * algorithm will stop.
+     * The stop threshold can be used to prevent the LMedS algorithm iterating
+     * too many times in cases where samples have a very similar accuracy.
+     * For instance, in cases where proportion of outliers is very small (close
+     * to 0%), and samples are very accurate (i.e. 1e-6), the algorithm would
+     * iterate for a long time trying to find the best solution when indeed
+     * there is no need to do that if a reasonable threshold has already been
+     * reached.
+     * Because of this behaviour the stop threshold can be set to a value much
+     * lower than the one typically used in RANSAC, and yet the algorithm could
+     * still produce even smaller thresholds in estimated results.
+     *
+     * @return stop threshold to stop the algorithm prematurely when a certain
+     * accuracy has been reached.
+     */
+    public double getStopThreshold() {
+<span class="fc" id="L379">        return stopThreshold;</span>
+    }
+
+    /**
+     * Sets threshold to be used to keep the algorithm iterating in case that
+     * best estimated threshold using median of residuals is not small enough.
+     * Once a solution is found that generates a threshold below this value, the
+     * algorithm will stop.
+     * The stop threshold can be used to prevent the LMedS algorithm iterating
+     * too many times in cases where samples have a very similar accuracy.
+     * For instance, in cases where proportion of outliers is very small (close
+     * to 0%), and samples are very accurate (i.e. 1e-6), the algorithm would
+     * iterate for a long time trying to find the best solution when indeed
+     * there is no need to do that if a reasonable threshold has already been
+     * reached.
+     * Because of this behaviour the stop threshold can be set to a value much
+     * lower than the one typically used in RANSAC, and yet the algorithm could
+     * still produce even smaller thresholds in estimated results.
+     *
+     * @param stopThreshold stop threshold to stop the algorithm prematurely
+     *                      when a certain accuracy has been reached.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     */
+    public void setStopThreshold(final double stopThreshold) throws LockedException {
+<span class="fc" id="L405">        this.stopThreshold = checkThreshold(stopThreshold, MIN_STOP_THRESHOLD);</span>
+<span class="fc" id="L406">    }</span>
+
+    /**
+     * Returns quality scores corresponding to each provided pair of points.
+     * The larger the score value the better the quality of the sampled matched
+     * pair of points.
+     *
+     * @return quality scores corresponding to each pair of points.
+     */
+    @Override
+    public double[] getQualityScores() {
+<span class="fc" id="L417">        return qualityScores;</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each provided pair of points.
+     * The larger the score value the better the quality of the sampled matched
+     * pair of points.
+     *
+     * @param qualityScores quality scores corresponding to each pair of points.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than MINIMUM_SIZE (i.e. 3 samples).
+     */
+    @Override
+    public void setQualityScores(final double[] qualityScores) throws LockedException {
+<span class="fc" id="L433">        checkNotLocked();</span>
+<span class="fc" id="L434">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L435">    }</span>
+
+    /**
+     * Returns value indicating whether required data has been provided so that
+     * fundamental matrix estimation can start.
+     * This is true when input data (i.e. 7 pairs of matched 2D points and their
+     * quality scores) are provided.
+     * If true, estimator is ready to compute a fundamental matrix, otherwise
+     * more data needs to be provided.
+     *
+     * @return true if estimator is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="pc bpc" id="L449" title="1 of 6 branches missed.">        return super.isReady() &amp;&amp; qualityScores != null &amp;&amp; qualityScores.length == leftPoints.size();</span>
+    }
+
+    /**
+     * Estimates a radial distortion using a robust estimator and
+     * the best set of matched 2D points found using the robust estimator.
+     *
+     * @return a radial distortion.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws NotReadyException        if provided input data is not enough to start
+     *                                  the estimation.
+     * @throws RobustEstimatorException if estimation fails for any reason
+     *                                  (i.e. numerical instability, no solution available, etc).
+     */
+    @Override
+    public FundamentalMatrix estimate() throws LockedException, NotReadyException, RobustEstimatorException {
+<span class="fc" id="L466">        return estimateLocked(() -&gt; {</span>
+<span class="fc" id="L467">            inliersData = null;</span>
+<span class="fc" id="L468">            final var innerEstimator = new PROMedSRobustEstimator&lt;FundamentalMatrix&gt;(</span>
+                    new FundamentalMatrixInnerListener(this, stopThreshold, qualityScores));
+<span class="fc" id="L470">            innerEstimator.setConfidence(confidence);</span>
+<span class="fc" id="L471">            innerEstimator.setMaxIterations(maxIterations);</span>
+<span class="fc" id="L472">            innerEstimator.setProgressDelta(progressDelta);</span>
+<span class="fc" id="L473">            innerEstimator.setSeed(seed);</span>
+<span class="fc" id="L474">            final var result = innerEstimator.estimate();</span>
+<span class="fc" id="L475">            inliersData = innerEstimator.getInliersData();</span>
+<span class="fc" id="L476">            return attemptRefine(result);</span>
+        });
+    }
+
+    /**
+     * Returns method being used for robust estimation.
+     *
+     * @return method being used for robust estimation.
+     */
+    @Override
+    public RobustEstimatorMethod getMethod() {
+<span class="fc" id="L487">        return RobustEstimatorMethod.PROMEDS;</span>
+    }
+
+    /**
+     * Gets standard deviation used for Levenberg-Marquardt fitting during
+     * refinement.
+     * Returned value gives an indication of how much variance each residual
+     * has.
+     * Typically, this value is related to the threshold used on each robust
+     * estimation, since residuals of found inliers are within the range of
+     * such threshold.
+     *
+     * @return standard deviation used for refinement.
+     */
+    @Override
+    protected double getRefinementStandardDeviation() {
+<span class="fc" id="L503">        final var inliersData = (PROMedSRobustEstimator.PROMedSInliersData) getInliersData();</span>
+<span class="fc" id="L504">        return inliersData.getEstimatedThreshold();</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each provided pair of matched
+     * points.
+     * This method is used internally and does not check whether instance is
+     * locked or not.
+     *
+     * @param newQualityScores quality scores to be set.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than 8 points.
+     */
+    private void internalSetQualityScores(final double[] newQualityScores) {
+<span class="fc bfc" id="L518" title="All 2 branches covered.">        if (newQualityScores.length &lt; getMinRequiredPoints()) {</span>
+<span class="fc" id="L519">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L522">        this.qualityScores = newQualityScores;</span>
+<span class="fc" id="L523">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

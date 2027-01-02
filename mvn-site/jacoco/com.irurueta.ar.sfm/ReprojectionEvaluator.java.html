@@ -1,0 +1,626 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReprojectionEvaluator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ReprojectionEvaluator.java</span></div><h1>ReprojectionEvaluator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.numerical.EvaluationException;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFunctionEvaluator;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupReader;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtSampleGroup;
+
+import java.util.Arrays;
+import java.util.function.IntPredicate;
+import java.util.stream.IntStream;
+
+/**
+ * Reprojection function of one bundle adjustment, as fitted by a
+ * {@link com.irurueta.numerical.fitting.BlockLevenbergMarquardtGroupFitter}, and reader of its samples.
+ * &lt;p&gt;
+ * When the problem works by blocks, the fitter has one group of samples for each group of the problem that has at least
+ * one point taking part. The samples of a group are built each time the fitter reads it, and only those of the last
+ * group read are needed. Otherwise, the fitter has a single group with all the samples, which is built once, because
+ * the fitter evaluates every sample twice in each iteration when there are several groups.
+ * &lt;p&gt;
+ * The &lt;i&gt;used samples&lt;/i&gt; are those of the selection, in the order of the problem, and sample {@code 2 i + c} of a
+ * group of the fitter is coordinate {@code c} (0 horizontal, 1 vertical) of used sample {@code i} of that group. Its
+ * measured value is the coordinate of the input sample, and its standard deviation is {@code 1 / sqrt(weight)}.
+ * &lt;p&gt;
+ * The &lt;i&gt;blocks&lt;/i&gt; of the fitter are the points that take part, in the order of the problem, with their 3 coordinates,
+ * including the points held by the caller, whose coordinates must be held in the fitter. The parameters are the common
+ * ones, placed as the views were configured by the selection, followed by those of the blocks. If the selection has no
+ * common parameters, there is a single dummy one, at position 0, that no sample uses and that must be held too, because
+ * the fitter requires at least one.
+ * &lt;p&gt;
+ * The evaluator relies on the configuration that the views of the problem have when it is built, so it must not be used
+ * after another selection is made. After {@link #accept(double[])} it can be used for another fit, which starts from
+ * the accepted state.
+ * &lt;p&gt;
+ * An evaluator created with {@link #atCurrentState} gives the function linearized at the state that the problem has
+ * when it is created: all measured and evaluated values are 0, so that a fit does not move the parameters, and the
+ * derivatives of each sample are those of its view and point at that state. It is used to obtain covariances without
+ * changing the problem.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+final class ReprojectionEvaluator
+        implements BlockLevenbergMarquardtGroupFunctionEvaluator, BlockLevenbergMarquardtGroupReader {
+
+    /**
+     * Residual, on each coordinate, of a sample whose projection is not finite for the parameters being tried. It is
+     * large enough to make the fitter reject such parameters.
+     */
+    static final double UNEVALUABLE_RESIDUAL = 1e6;
+
+    /**
+     * Number of coordinates of a 3D point, which is the size of every block.
+     */
+    private static final int POINT_SIZE = 3;
+
+    /**
+     * Number of coordinates of a 2D sample.
+     */
+    private static final int SAMPLE_SIZE = 2;
+
+    /**
+     * Maximum number of common parameters used by a sample: the intrinsic parameters and a free pose.
+     */
+    private static final int MAX_LOCAL_PARAMETERS =
+            AdjustedView.NUM_INTRINSICS + AdjustedView.NUM_FREE_POSE_PARAMETERS;
+
+    /**
+     * Value used when no projection is kept.
+     */
+    private static final int NONE = -1;
+
+    /**
+     * Problem being adjusted.
+     */
+    private final BundleAdjustmentProblem problem;
+
+    /**
+     * Callback called at the start of every pass.
+     */
+    private final PassListener listener;
+
+    /**
+     * Positions in the problem of the used views.
+     */
+    private final int[] usedViews;
+
+    /**
+     * Position in the problem of the point of each block.
+     */
+    private final int[] blockPoints;
+
+    /**
+     * Position in the problem of each used sample.
+     */
+    private final int[] usedSamples;
+
+    /**
+     * Number of common parameters of the fitter, including the dummy one if needed.
+     */
+    private final int numberOfCommonParameters;
+
+    /**
+     * Position among the used samples of the first one of each group of the fitter, followed by their number.
+     */
+    private final int[] groupSampleStarts;
+
+    /**
+     * Position of the first block of each group of the fitter, followed by the number of blocks.
+     */
+    private final int[] groupBlockStarts;
+
+    /**
+     * Samples of each group of the fitter once built, or null if the problem works by blocks.
+     */
+    private final BlockLevenbergMarquardtSampleGroup[] sampleGroups;
+
+    /**
+     * Local parameters of each used view at the state where the function is linearized, indexed by the position of the
+     * view in the problem, or null if the function is not linearized.
+     */
+    private final double[][] linearizedViews;
+
+    /**
+     * Coordinates of the point of each block where the function is linearized, or null if it is not linearized.
+     */
+    private final double[][] linearizedBlocks;
+
+    /**
+     * Image coordinates of the last projection.
+     */
+<span class="fc" id="L150">    private final double[] projection = new double[SAMPLE_SIZE];</span>
+
+    /**
+     * Derivatives of the last projection respect to the common parameters, by rows.
+     */
+<span class="fc" id="L155">    private final double[] commonJacobian = new double[SAMPLE_SIZE * MAX_LOCAL_PARAMETERS];</span>
+
+    /**
+     * Derivatives of the last projection respect to the point, by rows.
+     */
+<span class="fc" id="L160">    private final double[] pointJacobian = new double[SAMPLE_SIZE * POINT_SIZE];</span>
+
+    /**
+     * Used sample whose last projection is kept for its vertical coordinate, or {@link #NONE}.
+     */
+<span class="fc" id="L165">    private int projectedSample = NONE;</span>
+
+    /**
+     * Indicates whether the last projection is finite.
+     */
+    private boolean finite;
+
+    /**
+     * Number of passes over the samples.
+     */
+    private int numberOfPasses;
+
+    /**
+     * Constructor. When intrinsic parameters are shared, the given ones are set into all used views, so that all of
+     * them start from the same values (see {@link BundleAdjustmentProblem#setSharedIntrinsics(int, PinholeCameraIntrinsicParameters)}). No other state
+     * of the problem is modified.
+     *
+     * @param problem          problem being adjusted.
+     * @param selection        elements that take part, obtained from the current state of the problem. It must be the
+     *                         last selection made on the problem.
+     * @param sharedIntrinsics current shared intrinsic parameters, which are required when intrinsic parameters are
+     *                         shared and ignored otherwise.
+     * @param listener         callback called at the start of every pass.
+     * @throws IllegalArgumentException if the problem, the selection or the listener are null, if the selection does
+     *                                  not have enough data, or if shared intrinsic parameters are required and
+     *                                  missing.
+     */
+    ReprojectionEvaluator(
+            final BundleAdjustmentProblem problem, final ParticipationSelector.Selection selection,
+            final PinholeCameraIntrinsicParameters sharedIntrinsics, final PassListener listener) {
+<span class="fc" id="L195">        this(problem, selection, listener, false);</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">        if (problem.getNumberOfSharedIntrinsics() &gt; 0) {</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">            if (sharedIntrinsics == null) {</span>
+<span class="fc" id="L198">                throw new IllegalArgumentException(&quot;shared intrinsic parameters are required&quot;);</span>
+            }
+<span class="fc bfc" id="L200" title="All 2 branches covered.">            for (final var view : usedViews) {</span>
+<span class="fc" id="L201">                problem.setSharedIntrinsics(view, sharedIntrinsics);</span>
+            }
+        }
+<span class="fc" id="L204">    }</span>
+
+    /**
+     * Constructor which does not modify the problem.
+     *
+     * @param problem    problem being adjusted.
+     * @param selection  elements that take part. It must be the last selection made on the problem.
+     * @param listener   callback called at the start of every pass.
+     * @param linearized true to linearize the function at the current state of the problem.
+     * @throws IllegalArgumentException if the problem, the selection or the listener are null, or if the selection does
+     *                                  not have enough data.
+     */
+    private ReprojectionEvaluator(
+            final BundleAdjustmentProblem problem, final ParticipationSelector.Selection selection,
+<span class="fc" id="L218">            final PassListener listener, final boolean linearized) {</span>
+<span class="fc bfc" id="L219" title="All 6 branches covered.">        if (problem == null || selection == null || listener == null) {</span>
+<span class="fc" id="L220">            throw new IllegalArgumentException(&quot;a problem, a selection and a listener are required&quot;);</span>
+        }
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        if (!selection.isEnoughData()) {</span>
+<span class="fc" id="L223">            throw new IllegalArgumentException(&quot;there is not enough data&quot;);</span>
+        }
+
+<span class="fc" id="L226">        this.problem = problem;</span>
+<span class="fc" id="L227">        this.listener = listener;</span>
+<span class="fc" id="L228">        usedViews = positions(problem.getNumberOfViews(), selection::isViewUsed);</span>
+<span class="fc" id="L229">        blockPoints = positions(problem.getNumberOfPoints(), selection::isPointUsed);</span>
+<span class="fc" id="L230">        usedSamples = positions(problem.getNumberOfSamples(), selection::isSampleUsed);</span>
+        // the fitter requires at least one common parameter
+<span class="fc" id="L232">        numberOfCommonParameters = Math.max(1, selection.getNumberOfCommonParameters());</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">        linearizedViews = linearized ? currentViewParameters() : null;</span>
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        linearizedBlocks = linearized ? currentBlockCoordinates() : null;</span>
+
+<span class="fc" id="L236">        final var blockStarts = new int[problem.getNumberOfGroups() + 1];</span>
+<span class="fc" id="L237">        final var sampleStarts = new int[problem.getNumberOfGroups() + 1];</span>
+<span class="fc" id="L238">        var groups = 0;</span>
+<span class="fc" id="L239">        var block = 0;</span>
+<span class="fc" id="L240">        var used = 0;</span>
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        for (var group = 0; group &lt; problem.getNumberOfGroups(); group++) {</span>
+<span class="fc" id="L242">            final var endPoint = problem.getGroupFirstPoint(group + 1);</span>
+<span class="fc" id="L243">            final var firstBlock = block;</span>
+<span class="fc bfc" id="L244" title="All 4 branches covered.">            while (block &lt; blockPoints.length &amp;&amp; blockPoints[block] &lt; endPoint) {</span>
+<span class="fc" id="L245">                block++;</span>
+            }
+<span class="fc bfc" id="L247" title="All 2 branches covered.">            if (block &gt; firstBlock) {</span>
+                // used samples are sorted by point, and every used sample belongs to a used point
+<span class="fc" id="L249">                final var endSample = problem.getEndSample(blockPoints[block - 1]);</span>
+<span class="fc bfc" id="L250" title="All 4 branches covered.">                while (used &lt; usedSamples.length &amp;&amp; usedSamples[used] &lt; endSample) {</span>
+<span class="fc" id="L251">                    used++;</span>
+                }
+<span class="fc" id="L253">                groups++;</span>
+<span class="fc" id="L254">                blockStarts[groups] = block;</span>
+<span class="fc" id="L255">                sampleStarts[groups] = used;</span>
+            }
+        }
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        if (problem.isByBlocks()) {</span>
+<span class="fc" id="L259">            groupBlockStarts = Arrays.copyOf(blockStarts, groups + 1);</span>
+<span class="fc" id="L260">            groupSampleStarts = Arrays.copyOf(sampleStarts, groups + 1);</span>
+<span class="fc" id="L261">            sampleGroups = null;</span>
+        } else {
+            // all the data is in memory, and a single group lets the fitter evaluate each sample once per iteration
+<span class="fc" id="L264">            groupBlockStarts = new int[]{0, blockPoints.length};</span>
+<span class="fc" id="L265">            groupSampleStarts = new int[]{0, usedSamples.length};</span>
+<span class="fc" id="L266">            sampleGroups = new BlockLevenbergMarquardtSampleGroup[1];</span>
+        }
+<span class="fc" id="L268">    }</span>
+
+    /**
+     * Gets the number of dimensions of the input points. Samples are identified by their position, so input points have
+     * a single coordinate which is not used.
+     *
+     * @return 1.
+     */
+    @Override
+    public int getNumberOfDimensions() {
+<span class="fc" id="L278">        return 1;</span>
+    }
+
+    /**
+     * Creates the parameters of the current state of the problem: the common ones, with null rotation increments and
+     * sphere coordinates and a null dummy parameter, followed by the coordinates of the point of each block.
+     *
+     * @return a new array of parameters.
+     */
+    @Override
+    public double[] createInitialParametersArray() {
+<span class="fc" id="L289">        final var result = new double[numberOfCommonParameters + POINT_SIZE * blockPoints.length];</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        for (final var view : usedViews) {</span>
+<span class="fc" id="L291">            problem.getView(view).initialParameters(result);</span>
+        }
+
+<span class="fc bfc" id="L294" title="All 2 branches covered.">        for (var block = 0; block &lt; blockPoints.length; block++) {</span>
+<span class="fc" id="L295">            final var point = problem.getPoint(blockPoints[block]);</span>
+<span class="fc" id="L296">            final var offset = numberOfCommonParameters + POINT_SIZE * block;</span>
+<span class="fc bfc" id="L297" title="All 2 branches covered.">            for (var i = 0; i &lt; POINT_SIZE; i++) {</span>
+<span class="fc" id="L298">                result[offset + i] = point.getInhomogeneousCoordinate(i);</span>
+            }
+        }
+<span class="fc" id="L301">        return result;</span>
+    }
+
+    /**
+     * Evaluates one coordinate of the projection of a sample. Both coordinates come from one projection, so the
+     * vertical one must be evaluated right after the horizontal one with the same parameters to reuse it. The first
+     * sample of the first group starts a new pass.
+     * &lt;p&gt;
+     * If the projection is not finite, the value is the measured one plus {@link #UNEVALUABLE_RESIDUAL}, and all
+     * derivatives are zero.
+     *
+     * @param group             position of the group of the fitter.
+     * @param i                 position of the sample within the group.
+     * @param block             position of the block of the sample.
+     * @param point             input point of the sample, which is not used.
+     * @param commonParams      values of the common parameters used by the sample.
+     * @param blockParams       coordinates of the point.
+     * @param commonDerivatives array where the derivatives respect to the common parameters are stored.
+     * @param blockDerivatives  array where the derivatives respect to the point are stored.
+     * @return image coordinate of the sample.
+     * @throws EvaluationException if the listener throws it at the start of a pass.
+     */
+    @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+    @Override
+    public double evaluate(
+            final int group, final int i, final int block, final double[] point, final double[] commonParams,
+            final double[] blockParams, final double[] commonDerivatives, final double[] blockDerivatives)
+            throws EvaluationException {
+<span class="fc bfc" id="L329" title="All 4 branches covered.">        if (group == 0 &amp;&amp; i == 0) {</span>
+<span class="fc" id="L330">            numberOfPasses++;</span>
+<span class="fc" id="L331">            projectedSample = NONE;</span>
+<span class="fc" id="L332">            listener.onPass(numberOfPasses);</span>
+        }
+
+<span class="fc" id="L335">        final var used = groupSampleStarts[group] + i / SAMPLE_SIZE;</span>
+<span class="fc" id="L336">        final var coordinate = i % SAMPLE_SIZE;</span>
+<span class="fc" id="L337">        final var sample = usedSamples[used];</span>
+<span class="fc bfc" id="L338" title="All 4 branches covered.">        if (coordinate == 0 || projectedSample != used) {</span>
+<span class="fc" id="L339">            final var view = problem.getSampleView(sample);</span>
+<span class="fc" id="L340">            finite = problem.getView(view).project(</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">                    linearizedViews == null ? commonParams : linearizedViews[view],</span>
+<span class="fc bfc" id="L342" title="All 2 branches covered.">                    linearizedBlocks == null ? blockParams : linearizedBlocks[block],</span>
+                    projection, commonJacobian, pointJacobian);
+        }
+<span class="fc bfc" id="L345" title="All 2 branches covered.">        projectedSample = coordinate == 0 ? used : NONE;</span>
+
+<span class="fc bfc" id="L347" title="All 2 branches covered.">        if (!finite) {</span>
+<span class="fc" id="L348">            Arrays.fill(commonDerivatives, 0.0);</span>
+<span class="fc" id="L349">            Arrays.fill(blockDerivatives, 0.0);</span>
+<span class="fc" id="L350">            return measuredValue(sample, coordinate) + UNEVALUABLE_RESIDUAL;</span>
+        }
+
+<span class="fc" id="L353">        System.arraycopy(commonJacobian, coordinate * commonParams.length, commonDerivatives, 0, commonParams.length);</span>
+<span class="fc" id="L354">        System.arraycopy(pointJacobian, coordinate * POINT_SIZE, blockDerivatives, 0, POINT_SIZE);</span>
+<span class="fc bfc" id="L355" title="All 2 branches covered.">        return linearizedViews == null ? projection[coordinate] : 0.0;</span>
+    }
+
+    /**
+     * Gets the number of groups of the fitter.
+     *
+     * @return number of groups of the problem with at least one point taking part if it works by blocks, otherwise 1.
+     */
+    @Override
+    public int getNumberOfGroups() {
+<span class="fc" id="L365">        return groupBlockStarts.length - 1;</span>
+    }
+
+    /**
+     * Gets the number of blocks of a group of the fitter.
+     *
+     * @param group position of the group of the fitter.
+     * @return number of points of the group that take part.
+     */
+    @Override
+    public int getNumberOfBlocks(final int group) {
+<span class="fc" id="L376">        return groupBlockStarts[group + 1] - groupBlockStarts[group];</span>
+    }
+
+    /**
+     * Gets the number of blocks.
+     *
+     * @return number of points that take part.
+     */
+    int getNumberOfBlocks() {
+<span class="fc" id="L385">        return blockPoints.length;</span>
+    }
+
+    /**
+     * Gets the number of samples of a group of the fitter, which is known without reading it.
+     *
+     * @param group position of the group of the fitter.
+     * @return number of samples, two for each used sample of the group.
+     */
+    @Override
+    public int getNumberOfSamples(final int group) {
+<span class="fc" id="L396">        return SAMPLE_SIZE * (groupSampleStarts[group + 1] - groupSampleStarts[group]);</span>
+    }
+
+    /**
+     * Reads the samples of a group of the fitter.
+     *
+     * @param group position of the group of the fitter.
+     * @return group of samples.
+     * @throws EvaluationException                                    if the listener throws it.
+     * @throws IllegalArgumentException                               if a group of the problem has changed.
+     * @throws BundleAdjustmentProblem.UncheckedReconstructionException if a group of the problem cannot be read.
+     */
+    @Override
+    public BlockLevenbergMarquardtSampleGroup read(final int group) throws EvaluationException {
+<span class="fc" id="L410">        listener.onGroupRead(group);</span>
+        // samples projected for another group must not be reused
+<span class="fc" id="L412">        projectedSample = NONE;</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">        if (sampleGroups == null) {</span>
+<span class="fc" id="L414">            return createSampleGroup(group);</span>
+        }
+<span class="pc bpc" id="L416" title="1 of 2 branches missed.">        if (sampleGroups[group] == null) {</span>
+<span class="fc" id="L417">            sampleGroups[group] = createSampleGroup(group);</span>
+        }
+<span class="fc" id="L419">        return sampleGroups[group];</span>
+    }
+
+    /**
+     * Creates an evaluator of the function linearized at the current state of a problem, which is not modified: shared
+     * intrinsic parameters are not set into the views, each one keeping its own values.
+     *
+     * @param problem   problem whose state gives the point where the function is linearized.
+     * @param selection elements that take part, obtained from the current state of the problem. It must be the last
+     *                  selection made on the problem.
+     * @param listener  callback called at the start of every pass.
+     * @return the evaluator, which must not be used to accept parameters.
+     * @throws IllegalArgumentException if the problem, the selection or the listener are null, or if the selection does
+     *                                  not have enough data.
+     */
+    static ReprojectionEvaluator atCurrentState(
+            final BundleAdjustmentProblem problem, final ParticipationSelector.Selection selection,
+            final PassListener listener) {
+<span class="fc" id="L437">        return new ReprojectionEvaluator(problem, selection, listener, true);</span>
+    }
+
+    /**
+     * Gets the number of common parameters of the fitter.
+     *
+     * @return number of common parameters of the selection, or 1 if it has none.
+     */
+    int getNumberOfCommonParameters() {
+<span class="fc" id="L446">        return numberOfCommonParameters;</span>
+    }
+
+    /**
+     * Gets the sizes of the blocks.
+     *
+     * @return a new array with 3 for each block.
+     */
+    int[] getBlockSizes() {
+<span class="fc" id="L455">        final var result = new int[blockPoints.length];</span>
+<span class="fc" id="L456">        Arrays.fill(result, POINT_SIZE);</span>
+<span class="fc" id="L457">        return result;</span>
+    }
+
+    /**
+     * Gets the point of a block.
+     *
+     * @param block position of the block.
+     * @return position of its point in the problem.
+     */
+    int getBlockPoint(final int block) {
+<span class="fc" id="L467">        return blockPoints[block];</span>
+    }
+
+    /**
+     * Gets the number of passes over the samples made by all fits.
+     *
+     * @return number of passes.
+     */
+    int getNumberOfPasses() {
+<span class="fc" id="L476">        return numberOfPasses;</span>
+    }
+
+    /**
+     * Makes some fitted parameters the current state of the used views and of the points of the blocks that are not
+     * held. Since rotation increments and sphere coordinates are relative to the previous state, the same parameters
+     * must not be accepted twice.
+     *
+     * @param parameters all parameters of the fitter.
+     */
+    void accept(final double[] parameters) {
+<span class="fc bfc" id="L487" title="All 2 branches covered.">        for (final var view : usedViews) {</span>
+<span class="fc" id="L488">            problem.getView(view).accept(parameters);</span>
+        }
+
+<span class="fc bfc" id="L491" title="All 2 branches covered.">        for (var block = 0; block &lt; blockPoints.length; block++) {</span>
+<span class="fc" id="L492">            final var point = blockPoints[block];</span>
+<span class="fc bfc" id="L493" title="All 2 branches covered.">            if (!problem.isPointHeld(point)) {</span>
+<span class="fc" id="L494">                final var offset = numberOfCommonParameters + POINT_SIZE * block;</span>
+<span class="fc" id="L495">                problem.setPoint(point, new InhomogeneousPoint3D(</span>
+                        parameters[offset], parameters[offset + 1], parameters[offset + 2]));
+            }
+        }
+<span class="fc" id="L499">        projectedSample = NONE;</span>
+<span class="fc" id="L500">    }</span>
+
+    /**
+     * Creates the samples of a group of the fitter. Samples of a view share the array of its common parameters.
+     *
+     * @param group position of the group of the fitter.
+     * @return group of samples.
+     */
+    private BlockLevenbergMarquardtSampleGroup createSampleGroup(final int group) {
+<span class="fc" id="L509">        final var numberOfSamples = getNumberOfSamples(group);</span>
+<span class="fc" id="L510">        final var first = groupSampleStarts[group];</span>
+<span class="fc" id="L511">        final var sampleBlocks = new int[numberOfSamples];</span>
+<span class="fc" id="L512">        final var commonParameters = new int[numberOfSamples][];</span>
+<span class="fc" id="L513">        final var y = new double[numberOfSamples];</span>
+<span class="fc" id="L514">        final var sig = new double[numberOfSamples];</span>
+
+<span class="fc" id="L516">        var block = groupBlockStarts[group];</span>
+<span class="fc bfc" id="L517" title="All 2 branches covered.">        for (var used = first; used &lt; groupSampleStarts[group + 1]; used++) {</span>
+<span class="fc" id="L518">            final var sample = usedSamples[used];</span>
+            // samples and blocks are both sorted by point, and every used sample belongs to a used point
+<span class="fc bfc" id="L520" title="All 2 branches covered.">            while (blockPoints[block] != problem.getSamplePoint(sample)) {</span>
+<span class="fc" id="L521">                block++;</span>
+            }
+<span class="fc" id="L523">            final var positions = problem.getView(problem.getSampleView(sample)).getCommonParameterPositions();</span>
+<span class="fc" id="L524">            final var deviation = 1.0 / Math.sqrt(problem.getWeight(sample));</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">            for (var coordinate = 0; coordinate &lt; SAMPLE_SIZE; coordinate++) {</span>
+<span class="fc" id="L526">                final var i = SAMPLE_SIZE * (used - first) + coordinate;</span>
+<span class="fc" id="L527">                sampleBlocks[i] = block;</span>
+<span class="fc" id="L528">                commonParameters[i] = positions;</span>
+<span class="fc" id="L529">                y[i] = measuredValue(sample, coordinate);</span>
+<span class="fc" id="L530">                sig[i] = deviation;</span>
+            }
+        }
+
+        try {
+<span class="fc" id="L535">            return new BlockLevenbergMarquardtSampleGroup(</span>
+                    sampleBlocks, commonParameters, new Matrix(numberOfSamples, 1), y, sig);
+<span class="nc" id="L537">        } catch (final AlgebraException e) {</span>
+            // never happens, because a selection with enough data has samples
+<span class="nc" id="L539">            throw new IllegalStateException(e);</span>
+        }
+    }
+
+    /**
+     * Gets the value measured for a coordinate of a sample, which is 0 if the function is linearized.
+     *
+     * @param sample     position of the sample in the problem.
+     * @param coordinate 0 for the horizontal coordinate, 1 for the vertical one.
+     * @return the measured value.
+     */
+    private double measuredValue(final int sample, final int coordinate) {
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        if (linearizedViews != null) {</span>
+<span class="fc" id="L552">            return 0.0;</span>
+        }
+<span class="fc" id="L554">        final var observation = problem.getObservation(sample);</span>
+<span class="fc bfc" id="L555" title="All 2 branches covered.">        return coordinate == 0 ? observation.getInhomX() : observation.getInhomY();</span>
+    }
+
+    /**
+     * Gets the local parameters of the current state of each used view. Each view is asked on its own, because views
+     * sharing parameters can have different values.
+     *
+     * @return the local parameters of each view of the problem, null for those that are not used.
+     */
+    private double[][] currentViewParameters() {
+<span class="fc" id="L565">        final var result = new double[problem.getNumberOfViews()][];</span>
+<span class="fc" id="L566">        final var common = new double[numberOfCommonParameters];</span>
+<span class="fc bfc" id="L567" title="All 2 branches covered.">        for (final var view : usedViews) {</span>
+<span class="fc" id="L568">            problem.getView(view).initialParameters(common);</span>
+<span class="fc" id="L569">            result[view] = Arrays.stream(problem.getView(view).getCommonParameterPositions())</span>
+<span class="fc" id="L570">                    .mapToDouble(position -&gt; common[position])</span>
+<span class="fc" id="L571">                    .toArray();</span>
+        }
+<span class="fc" id="L573">        return result;</span>
+    }
+
+    /**
+     * Gets the current coordinates of the point of each block.
+     *
+     * @return the coordinates of each block.
+     */
+    private double[][] currentBlockCoordinates() {
+<span class="fc" id="L582">        final var result = new double[blockPoints.length][POINT_SIZE];</span>
+<span class="fc bfc" id="L583" title="All 2 branches covered.">        for (var block = 0; block &lt; blockPoints.length; block++) {</span>
+<span class="fc" id="L584">            final var point = problem.getPoint(blockPoints[block]);</span>
+<span class="fc bfc" id="L585" title="All 2 branches covered.">            for (var i = 0; i &lt; POINT_SIZE; i++) {</span>
+<span class="fc" id="L586">                result[block][i] = point.getInhomogeneousCoordinate(i);</span>
+            }
+        }
+<span class="fc" id="L589">        return result;</span>
+    }
+
+    /**
+     * Gets the positions of the selected elements.
+     *
+     * @param length   number of elements.
+     * @param selected indicates whether an element is selected.
+     * @return positions of the selected elements, in increasing order.
+     */
+    private static int[] positions(final int length, final IntPredicate selected) {
+<span class="fc" id="L600">        return IntStream.range(0, length).filter(selected).toArray();</span>
+    }
+
+    /**
+     * Callback of the passes of a fit over its samples, used to notify progress and to cancel it.
+     */
+    interface PassListener {
+
+        /**
+         * Called before the first sample of a pass is evaluated.
+         *
+         * @param pass number of passes made by the evaluator, including this one.
+         * @throws EvaluationException to stop the fit, which then fails with this exception as its cause.
+         */
+        void onPass(int pass) throws EvaluationException;
+
+        /**
+         * Called before the samples of a group of the fitter are read. It does nothing by default.
+         *
+         * @param group position of the group of the fitter.
+         * @throws EvaluationException to stop the fit, which then fails with this exception as its cause.
+         */
+        default void onGroupRead(final int group) throws EvaluationException {
+<span class="fc" id="L623">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

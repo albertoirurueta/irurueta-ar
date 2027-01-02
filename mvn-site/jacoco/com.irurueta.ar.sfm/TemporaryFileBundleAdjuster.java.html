@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TemporaryFileBundleAdjuster.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">TemporaryFileBundleAdjuster.java</span></div><h1>TemporaryFileBundleAdjuster.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+/**
+ * Bundle adjustment of cameras and 3D points that reads the points and samples of the input in blocks, for data that is
+ * kept in temporary files and does not fit in memory, such as the one of a {@link TemporaryFileReconstructionStorage}.
+ * &lt;p&gt;
+ * It gives the same cameras, points and errors as {@link InMemoryBundleAdjuster}, and behaves like it in every other
+ * respect, including the configuration, the listener, cancellation and the elements that are left undetermined. Only
+ * the number of passes over the samples can differ.
+ * &lt;p&gt;
+ * The blocks are the groups of the {@link BundleAdjusterInput}, so their size is the one of those groups, and only one
+ * of them is loaded at a time. This adjuster creates no files: the groups are read again from the input on each pass of
+ * the solver over the samples, and also on each pass made to validate the input, to decide which elements take part, to
+ * find outliers, to compute errors and to create the result. An input with a single group, such as
+ * {@link InMemoryBundleAdjusterInput}, gives no advantage, because all its data is loaded at once.
+ * &lt;p&gt;
+ * Memory still grows with the size of the data, since the following is kept: all the cameras; for every point, its
+ * initial and current coordinates, the parameters of the solver, a few marks, its copy in the result and, if
+ * covariances are kept, its covariance; for every sample, a few numbers and marks; and the samples reported as
+ * outliers. When the joint covariance of N points is requested, the covariance of each of them and its covariance with
+ * the parameters of the cameras are also kept, together with the 3N x 3N result. The
+ * equations, coordinates and objects of the samples are only kept for the group that is loaded.
+ */
+public class TemporaryFileBundleAdjuster extends BundleAdjuster {
+
+    /**
+     * Constructor with default configuration and no listener.
+     */
+    public TemporaryFileBundleAdjuster() {
+<span class="fc" id="L45">        super();</span>
+<span class="fc" id="L46">    }</span>
+
+    /**
+     * Constructor with configuration and no listener.
+     *
+     * @param configuration configuration of the adjustment.
+     * @throws IllegalArgumentException if configuration is null.
+     */
+    public TemporaryFileBundleAdjuster(final BundleAdjusterConfiguration configuration) {
+<span class="fc" id="L55">        super(configuration);</span>
+<span class="fc" id="L56">    }</span>
+
+    /**
+     * Constructor with listener and default configuration.
+     *
+     * @param listener listener to be notified of events, or null.
+     */
+    public TemporaryFileBundleAdjuster(final BundleAdjusterListener listener) {
+<span class="fc" id="L64">        super(listener);</span>
+<span class="fc" id="L65">    }</span>
+
+    /**
+     * Constructor with configuration and listener.
+     *
+     * @param configuration configuration of the adjustment.
+     * @param listener      listener to be notified of events, or null.
+     * @throws IllegalArgumentException if configuration is null.
+     */
+    public TemporaryFileBundleAdjuster(
+            final BundleAdjusterConfiguration configuration, final BundleAdjusterListener listener) {
+<span class="fc" id="L76">        super(configuration, listener);</span>
+<span class="fc" id="L77">    }</span>
+
+    /**
+     * Does the adjustment.
+     *
+     * @param input cameras, points and samples to adjust.
+     * @return result of the adjustment.
+     * @throws IllegalArgumentException if the input is not valid for the configuration, or a group of it has changed
+     *                                  since it was first read.
+     * @throws ReconstructionException  if the input cannot be read or the adjustment is cancelled.
+     */
+    @Override
+    protected BundleAdjusterResult doAdjust(final BundleAdjusterInput input) throws ReconstructionException {
+<span class="fc" id="L90">        final var problem = new BundleAdjustmentProblem(input, getConfiguration(), true);</span>
+<span class="fc" id="L91">        checkCancelled();</span>
+<span class="fc" id="L92">        return new BundleAdjustment(problem, this::notifyProgress, this::isCancelled).run();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

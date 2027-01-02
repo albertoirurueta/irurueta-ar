@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReconstructionDistanceEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ReconstructionDistanceEstimator.java</span></div><h1>ReconstructionDistanceEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.CoincidentPointsException;
+import com.irurueta.geometry.DistanceUncertainty3D;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.Point3D;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.stream.IntStream;
+
+/**
+ * Computes the distance between two reconstructed points, or the length of the path through an ordered list of them,
+ * together with its variance and standard deviation.
+ * &lt;p&gt;
+ * The variance is obtained by first-order propagation of the uncertainty of the points, as computed by
+ * {@link DistanceUncertainty3D}. How the correlation between the errors of the points is treated is chosen with a
+ * {@link ReconstructionDistanceCorrelationMode}:
+ * &lt;ul&gt;
+ * &lt;li&gt;{@link ReconstructionDistanceCorrelationMode#INDEPENDENT} uses the covariance of each point and ignores the
+ * correlation between them, even if a joint covariance is provided. A point that is repeated in a path (the same
+ * instance, or another one with the same non-null id) is a single error, not several independent ones, and the
+ * covariance of its first appearance is used.&lt;/li&gt;
+ * &lt;li&gt;{@link ReconstructionDistanceCorrelationMode#CORRELATED} uses the joint covariance of all the points. The
+ * covariance of each point is not used.&lt;/li&gt;
+ * &lt;li&gt;{@link ReconstructionDistanceCorrelationMode#AUTOMATIC}, the default, is correlated when a joint covariance is
+ * provided and independent otherwise.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * The coordinates of a joint covariance are in {@code x1, y1, z1, x2, y2, z2, ...} order, following that of the
+ * points. Points, their covariances and the joint covariance must share the same units, which are also those of the
+ * results. A joint covariance can be obtained from a {@link BundleAdjusterResult} (see
+ * {@link BundleAdjusterConfiguration#setJointCovariancePointIds(List)}) or from a re-constructor with
+ * {@link BaseSparseReconstructor#getPointsJointCovariance(List)}.
+ * &lt;p&gt;
+ * A relative error {@code e} of the scale of the reconstruction, such as the one given by
+ * {@link KnownBaselineSparseReconstructor#getRelativeScaleError()}, multiplies all distances by the same factor, so
+ * {@code (e L)^2} is added once to the variance of a length {@code L}, whatever the number of points.
+ * &lt;p&gt;
+ * The distance has no gradient when two consecutive points coincide, hence a {@link CoincidentPointsException} is
+ * thrown in that case. Points that are not consecutive can coincide, so a path can be closed.
+ * &lt;p&gt;
+ * Points and matrices provided to this class are not modified.
+ */
+public class ReconstructionDistanceEstimator {
+
+    /**
+     * Minimum number of points of a path.
+     */
+    private static final int MIN_POINTS = 2;
+
+    /**
+     * Number of inhomogeneous coordinates of a 3D point.
+     */
+    private static final int COORDINATES = Point3D.POINT3D_INHOMOGENEOUS_COORDINATES_LENGTH;
+
+    /**
+     * Mode to treat the correlation between points.
+     */
+<span class="fc" id="L77">    private ReconstructionDistanceCorrelationMode correlationMode = ReconstructionDistanceCorrelationMode.AUTOMATIC;</span>
+
+    /**
+     * Relative error of the scale of the reconstruction.
+     */
+    private double relativeScaleError;
+
+    /**
+     * Constructor. The correlation mode is {@link ReconstructionDistanceCorrelationMode#AUTOMATIC} and the relative
+     * scale error is 0.
+     */
+<span class="fc" id="L88">    public ReconstructionDistanceEstimator() {</span>
+<span class="fc" id="L89">    }</span>
+
+    /**
+     * Gets the mode to treat the correlation between points.
+     *
+     * @return mode to treat the correlation between points.
+     */
+    public ReconstructionDistanceCorrelationMode getCorrelationMode() {
+<span class="fc" id="L97">        return correlationMode;</span>
+    }
+
+    /**
+     * Sets the mode to treat the correlation between points.
+     *
+     * @param mode mode to treat the correlation between points.
+     * @return this instance.
+     * @throws IllegalArgumentException if the mode is null.
+     */
+    public ReconstructionDistanceEstimator setCorrelationMode(final ReconstructionDistanceCorrelationMode mode) {
+<span class="fc bfc" id="L108" title="All 2 branches covered.">        if (mode == null) {</span>
+<span class="fc" id="L109">            throw new IllegalArgumentException(&quot;mode cannot be null&quot;);</span>
+        }
+<span class="fc" id="L111">        correlationMode = mode;</span>
+<span class="fc" id="L112">        return this;</span>
+    }
+
+    /**
+     * Gets the relative error of the scale of the reconstruction.
+     *
+     * @return relative error of the scale of the reconstruction.
+     */
+    public double getRelativeScaleError() {
+<span class="fc" id="L121">        return relativeScaleError;</span>
+    }
+
+    /**
+     * Sets the relative error of the scale of the reconstruction, which can be obtained with
+     * {@link KnownBaselineSparseReconstructor#getRelativeScaleError()}.
+     *
+     * @param relativeScaleError relative error of the scale, or 0 to ignore it.
+     * @return this instance.
+     * @throws IllegalArgumentException if the error is negative, NaN or infinite.
+     */
+    public ReconstructionDistanceEstimator setRelativeScaleError(final double relativeScaleError) {
+<span class="fc" id="L133">        CovarianceAccuracy.checkRelativeScaleError(relativeScaleError);</span>
+<span class="fc" id="L134">        this.relativeScaleError = relativeScaleError;</span>
+<span class="fc" id="L135">        return this;</span>
+    }
+
+    /**
+     * Computes the distance between two points and its variance, without a joint covariance.
+     * &lt;p&gt;
+     * This is the same as calling {@link #estimateDistance(ReconstructedPoint3D, ReconstructedPoint3D, Matrix)} with a
+     * null joint covariance.
+     *
+     * @param point1 first point.
+     * @param point2 second point.
+     * @return distance between the points and its variance.
+     * @throws IllegalArgumentException  if a point is null or has no coordinates, if its coordinates are not finite,
+     *                                   if a covariance is not a 3 x 3 finite and symmetric matrix, or if the result
+     *                                   is not finite or has a negative variance.
+     * @throws NotAvailableException     if the mode is correlated, or if a point has no covariance.
+     * @throws CoincidentPointsException if both points coincide.
+     */
+    public ReconstructionDistance estimateDistance(
+            final ReconstructedPoint3D point1, final ReconstructedPoint3D point2)
+            throws NotAvailableException, CoincidentPointsException {
+<span class="fc" id="L156">        return estimateDistance(point1, point2, null);</span>
+    }
+
+    /**
+     * Computes the distance between two points and its variance.
+     * &lt;p&gt;
+     * This is the length of the path through both points.
+     *
+     * @param point1          first point.
+     * @param point2          second point.
+     * @param jointCovariance 6 x 6 joint covariance of both points, or null if there is none.
+     * @return distance between the points and its variance.
+     * @throws IllegalArgumentException  if a point is null or has no coordinates, if its coordinates are not finite,
+     *                                   if the joint covariance is not 6 x 6, if a covariance that is used is not
+     *                                   finite, symmetric and of the right size, or if the result is not finite or
+     *                                   has a negative variance.
+     * @throws NotAvailableException     if the mode is correlated and there is no joint covariance, or if the
+     *                                   independent mode is used and a point has no covariance.
+     * @throws CoincidentPointsException if both points coincide.
+     */
+    public ReconstructionDistance estimateDistance(
+            final ReconstructedPoint3D point1, final ReconstructedPoint3D point2, final Matrix jointCovariance)
+            throws NotAvailableException, CoincidentPointsException {
+<span class="fc" id="L179">        return estimatePathLength(Arrays.asList(point1, point2), jointCovariance);</span>
+    }
+
+    /**
+     * Computes the length of the path through an ordered list of points and its variance, without a joint covariance.
+     * &lt;p&gt;
+     * This is the same as calling {@link #estimatePathLength(List, Matrix)} with a null joint covariance.
+     *
+     * @param points points of the path, in order. At least 2 are required.
+     * @return length of the path and its variance.
+     * @throws IllegalArgumentException  if the list is null or has fewer than 2 points, if a point is null or has no
+     *                                   coordinates, if its coordinates are not finite, if a covariance is not a
+     *                                   3 x 3 finite and symmetric matrix, or if the result is not finite or has a
+     *                                   negative variance.
+     * @throws NotAvailableException     if the mode is correlated, or if a point has no covariance.
+     * @throws CoincidentPointsException if two consecutive points coincide.
+     */
+    public ReconstructionDistance estimatePathLength(final List&lt;ReconstructedPoint3D&gt; points)
+            throws NotAvailableException, CoincidentPointsException {
+<span class="fc" id="L198">        return estimatePathLength(points, null);</span>
+    }
+
+    /**
+     * Computes the length of the path through an ordered list of points and its variance.
+     *
+     * @param points          points of the path, in order. At least 2 are required.
+     * @param jointCovariance 3N x 3N joint covariance of the {@code N} points, in the same order, or null if there is
+     *                        none. Its size is checked in every mode.
+     * @return length of the path and its variance.
+     * @throws IllegalArgumentException  if the list is null or has fewer than 2 points, if a point is null or has no
+     *                                   coordinates, if its coordinates are not finite, if the joint covariance is
+     *                                   not 3N x 3N, if a covariance that is used is not finite, symmetric and of the
+     *                                   right size, or if the result is not finite or has a negative variance.
+     * @throws NotAvailableException     if the mode is correlated and there is no joint covariance, or if the
+     *                                   independent mode is used and a point has no covariance.
+     * @throws CoincidentPointsException if two consecutive points coincide.
+     */
+    public ReconstructionDistance estimatePathLength(
+            final List&lt;ReconstructedPoint3D&gt; points, final Matrix jointCovariance)
+            throws NotAvailableException, CoincidentPointsException {
+<span class="fc" id="L219">        checkArguments(points, jointCovariance);</span>
+
+<span class="fc bfc" id="L221" title="All 2 branches covered.">        final var mode = switch (correlationMode) {</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">            case AUTOMATIC -&gt; jointCovariance != null</span>
+<span class="fc" id="L223">                    ? ReconstructionDistanceCorrelationMode.CORRELATED</span>
+<span class="fc" id="L224">                    : ReconstructionDistanceCorrelationMode.INDEPENDENT;</span>
+<span class="fc" id="L225">            case INDEPENDENT, CORRELATED -&gt; correlationMode;</span>
+        };
+
+<span class="fc" id="L228">        final var coordinates = points.stream().map(ReconstructedPoint3D::getPoint).toList();</span>
+        final DistanceUncertainty3D uncertainty;
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        if (mode == ReconstructionDistanceCorrelationMode.CORRELATED) {</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">            if (jointCovariance == null) {</span>
+<span class="fc" id="L232">                throw new NotAvailableException(&quot;there is no joint covariance of the points&quot;);</span>
+            }
+<span class="fc" id="L234">            uncertainty = DistanceUncertainty3D.alongPath(coordinates, jointCovariance);</span>
+        } else {
+<span class="fc" id="L236">            uncertainty = independentUncertainty(points, coordinates);</span>
+        }
+
+<span class="fc" id="L239">        final var distance = uncertainty.getDistance();</span>
+<span class="fc" id="L240">        final var scaleDeviation = relativeScaleError * distance;</span>
+<span class="fc" id="L241">        return new ReconstructionDistance(</span>
+<span class="fc" id="L242">                distance, uncertainty.getVariance() + scaleDeviation * scaleDeviation, mode);</span>
+    }
+
+    /**
+     * Checks the arguments of a request.
+     *
+     * @param points          points of the path.
+     * @param jointCovariance joint covariance of the points, or null.
+     * @throws IllegalArgumentException if the list is null or has fewer than 2 points, if a point is null or has no
+     *                                  coordinates, or if the joint covariance has a wrong size.
+     */
+    private static void checkArguments(final List&lt;ReconstructedPoint3D&gt; points, final Matrix jointCovariance) {
+<span class="fc bfc" id="L254" title="All 4 branches covered.">        if (points == null || points.size() &lt; MIN_POINTS) {</span>
+<span class="fc" id="L255">            throw new IllegalArgumentException(&quot;at least 2 points are required&quot;);</span>
+        }
+<span class="fc bfc" id="L257" title="All 6 branches covered.">        if (points.stream().anyMatch(point -&gt; point == null || point.getPoint() == null)) {</span>
+<span class="fc" id="L258">            throw new IllegalArgumentException(&quot;points and their coordinates cannot be null&quot;);</span>
+        }
+<span class="fc" id="L260">        final var size = points.size() * COORDINATES;</span>
+<span class="fc bfc" id="L261" title="All 6 branches covered.">        if (jointCovariance != null &amp;&amp; (jointCovariance.getRows() != size || jointCovariance.getColumns() != size)) {</span>
+<span class="fc" id="L262">            throw new IllegalArgumentException(&quot;jointCovariance must be &quot; + size + &quot; x &quot; + size);</span>
+        }
+<span class="fc" id="L264">    }</span>
+
+    /**
+     * Computes the uncertainty of the length of a path taking the errors of different points as independent.
+     *
+     * @param points      points of the path.
+     * @param coordinates coordinates of the points, in the same order.
+     * @return length of the path and its variance.
+     * @throws IllegalArgumentException  if coordinates or covariances are not valid.
+     * @throws NotAvailableException     if a point has no covariance.
+     * @throws CoincidentPointsException if two consecutive points coincide.
+     */
+    private static DistanceUncertainty3D independentUncertainty(
+            final List&lt;ReconstructedPoint3D&gt; points, final List&lt;Point3D&gt; coordinates)
+            throws NotAvailableException, CoincidentPointsException {
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        if (points.stream().map(ReconstructedPoint3D::getCovariance).anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L280">            throw new NotAvailableException(&quot;there are points without covariance&quot;);</span>
+        }
+
+        // this also validates every covariance
+<span class="fc" id="L284">        final var result = DistanceUncertainty3D.alongPath(</span>
+<span class="fc" id="L285">                coordinates, points.stream().map(ReconstructedPoint3D::getCovariance).toList());</span>
+
+<span class="fc" id="L287">        final var firstAppearances = IntStream.range(0, points.size())</span>
+<span class="fc" id="L288">                .map(index -&gt; firstAppearance(points, index))</span>
+<span class="fc" id="L289">                .toArray();</span>
+<span class="fc bfc" id="L290" title="All 4 branches covered.">        if (IntStream.range(0, firstAppearances.length).allMatch(index -&gt; firstAppearances[index] == index)) {</span>
+<span class="fc" id="L291">            return result;</span>
+        }
+<span class="fc" id="L293">        return DistanceUncertainty3D.alongPath(coordinates, repeatedPointsCovariance(points, firstAppearances));</span>
+    }
+
+    /**
+     * Gets the position where a point of a path appears for the first time.
+     *
+     * @param points points of the path.
+     * @param index  position of the point.
+     * @return position of the first point that is the same instance or has the same non-null id.
+     */
+    private static int firstAppearance(final List&lt;ReconstructedPoint3D&gt; points, final int index) {
+<span class="fc" id="L304">        final var point = points.get(index);</span>
+<span class="fc" id="L305">        final var id = point.getId();</span>
+<span class="fc" id="L306">        return IntStream.range(0, index)</span>
+<span class="fc bfc" id="L307" title="All 6 branches covered.">                .filter(i -&gt; points.get(i) == point || (id != null &amp;&amp; id.equals(points.get(i).getId())))</span>
+<span class="fc" id="L308">                .findFirst()</span>
+<span class="fc" id="L309">                .orElse(index);</span>
+    }
+
+    /**
+     * Builds the joint covariance of the points of a path having repeated points, where different points are
+     * independent and all the appearances of a point share its error.
+     *
+     * @param points           points of the path, all of them having a 3 x 3 covariance.
+     * @param firstAppearances position where each point appears for the first time.
+     * @return joint covariance of the points.
+     */
+    private static Matrix repeatedPointsCovariance(
+            final List&lt;ReconstructedPoint3D&gt; points, final int[] firstAppearances) {
+<span class="fc" id="L322">        final var size = firstAppearances.length * COORDINATES;</span>
+        final Matrix result;
+        try {
+<span class="fc" id="L325">            result = new Matrix(size, size);</span>
+<span class="nc" id="L326">        } catch (final WrongSizeException e) {</span>
+            // never happens because there are at least 2 points
+<span class="nc" id="L328">            throw new IllegalStateException(e);</span>
+<span class="fc" id="L329">        }</span>
+
+<span class="fc bfc" id="L331" title="All 2 branches covered.">        for (var row = 0; row &lt; firstAppearances.length; row++) {</span>
+<span class="fc bfc" id="L332" title="All 2 branches covered.">            for (var column = 0; column &lt; firstAppearances.length; column++) {</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">                if (firstAppearances[row] == firstAppearances[column]) {</span>
+<span class="fc" id="L334">                    final var startRow = row * COORDINATES;</span>
+<span class="fc" id="L335">                    final var startColumn = column * COORDINATES;</span>
+<span class="fc" id="L336">                    result.setSubmatrix(startRow, startColumn,</span>
+                            startRow + COORDINATES - 1, startColumn + COORDINATES - 1,
+<span class="fc" id="L338">                            points.get(firstAppearances[row]).getCovariance());</span>
+                }
+            }
+        }
+<span class="fc" id="L342">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

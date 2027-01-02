@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SparseReconstructorConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">SparseReconstructorConfiguration.java</span></div><h1>SparseReconstructorConfiguration.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+
+import java.io.Serial;
+import java.io.Serializable;
+
+/**
+ * Contains configuration for a multiple view sparse re-constructor.
+ */
+public class SparseReconstructorConfiguration extends
+        BaseSparseReconstructorConfiguration&lt;SparseReconstructorConfiguration&gt; implements Serializable {
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -4011713423029593887L;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L37">    public SparseReconstructorConfiguration() {</span>
+<span class="fc" id="L38">    }</span>
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    public SparseReconstructorConfiguration(final SparseReconstructorConfiguration other) {
+<span class="fc" id="L49">        super(other);</span>
+<span class="fc" id="L50">    }</span>
+
+    /**
+     * Creates an instance of a sparse re-constructor configuration.
+     *
+     * @return configuration instance.
+     */
+    public static SparseReconstructorConfiguration make() {
+<span class="fc" id="L58">        return new SparseReconstructorConfiguration();</span>
+    }
+
+    /**
+     * Creates a deep copy of this configuration.
+     *
+     * @return a new instance having the same state as this one.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method.
+     */
+    @Override
+    public SparseReconstructorConfiguration copy() {
+<span class="fc" id="L69">        return new SparseReconstructorConfiguration(this);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

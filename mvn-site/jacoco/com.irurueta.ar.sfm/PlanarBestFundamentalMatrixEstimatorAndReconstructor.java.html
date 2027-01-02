@@ -1,0 +1,788 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PlanarBestFundamentalMatrixEstimatorAndReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">PlanarBestFundamentalMatrixEstimatorAndReconstructor.java</span></div><h1>PlanarBestFundamentalMatrixEstimatorAndReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.epipolar.Corrector;
+import com.irurueta.ar.epipolar.CorrectorType;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.ar.epipolar.estimators.FundamentalMatrixEstimatorException;
+import com.irurueta.ar.epipolar.estimators.PlanarFundamentalMatrixEstimator;
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.ProjectiveTransformation2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.estimators.PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.PointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.geometry.estimators.RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * This class takes matched pairs of 2D points corresponding to a planar scene,
+ * estimates an homography relating both sets of points, decomposes such
+ * homography induced by the 3D plane on the scene, and uses such decomposition
+ * to determine the best epipolar geometry (e.g. fundamental matrix) by using
+ * the essential matrix and provided intrinsic camera parameters on both views
+ * corresponding to both sets of points to reconstruct points and choose the
+ * solution that produces the largest amount of points located in front of both
+ * cameras.
+ * This class requires 2 sets of matched 2D points and the intrinsic parameters
+ * of the cameras in both views, hence cameras must be calibrated in some way
+ * before using this class.
+ * This class is similar to PlanarFundamentalMatrixEstimator but picks the best
+ * solution by reconstructing the 3D points in the scene and choosing the
+ * solution that produces the largest amount of points located in front of both
+ * cameras.
+ */
+public class PlanarBestFundamentalMatrixEstimatorAndReconstructor {
+
+    /**
+     * Minimum number of matched points required to find a solution.
+     */
+    public static final int MINIMUM_SIZE = 4;
+
+    /**
+     * List of matched 2D points in the left view.
+     */
+    private List&lt;Point2D&gt; leftPoints;
+
+    /**
+     * List of matched 2D points in the right view.
+     */
+    private List&lt;Point2D&gt; rightPoints;
+
+    /**
+     * Intrinsic parameters for the camera on the left view.
+     */
+    private PinholeCameraIntrinsicParameters leftIntrinsics;
+
+    /**
+     * Intrinsic parameters for the camera on the right view.
+     */
+    private PinholeCameraIntrinsicParameters rightIntrinsics;
+
+    /**
+     * Listener to attend events generated by this instance.
+     */
+    private PlanarBestFundamentalMatrixEstimatorAndReconstructorListener listener;
+
+    /**
+     * Indicates whether this instance is locked while computing a solution.
+     */
+    private boolean locked;
+
+    /**
+     * Homography estimator relating both views.
+     */
+    private PointCorrespondenceProjectiveTransformation2DRobustEstimator homographyEstimator;
+
+    /**
+     * Type of corrector to use to triangulate matched points using the
+     * corresponding essential matrix or null if no corrector needs to be used.
+     */
+<span class="fc" id="L107">    private CorrectorType essentialCameraEstimatorCorrectorType = Corrector.DEFAULT_TYPE;</span>
+
+    /**
+     * Estimated homography.
+     */
+    private ProjectiveTransformation2D homography;
+
+    /**
+     * Best estimated fundamental matrix.
+     */
+    private FundamentalMatrix fundamentalMatrix;
+
+    /**
+     * Best estimated triangulated points.
+     */
+    private List&lt;Point3D&gt; triangulatedPoints;
+
+    /**
+     * Contains booleans indicating which of the best triangulated points are
+     * valid (i.e. lie in front of both estimated cameras) or not.
+     */
+    private BitSet validTriangulatedPoints;
+
+    /**
+     * Best estimated camera for left view.
+     */
+    private PinholeCamera estimatedLeftCamera;
+
+    /**
+     * Best estimated camera for right view.
+     */
+    private PinholeCamera estimatedRightCamera;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L143">    public PlanarBestFundamentalMatrixEstimatorAndReconstructor() {</span>
+<span class="fc" id="L144">        homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create();</span>
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param leftPoints      list of matched 2D points in the left view.
+     * @param rightPoints     list of matched 2D points in the right view.
+     * @param leftIntrinsics  intrinsic parameters for the camera on the left view.
+     * @param rightIntrinsics intrinsic parameters for the camera on the right view.
+     * @throws IllegalArgumentException if provided list of matched points do
+     *                                  not contain enough points or if they have different sizes.
+     */
+    public PlanarBestFundamentalMatrixEstimatorAndReconstructor(
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints,
+            final PinholeCameraIntrinsicParameters leftIntrinsics,
+            final PinholeCameraIntrinsicParameters rightIntrinsics) {
+<span class="fc" id="L161">        this();</span>
+<span class="fc" id="L162">        internalSetLeftAndRightPoints(leftPoints, rightPoints);</span>
+<span class="fc" id="L163">        this.leftIntrinsics = leftIntrinsics;</span>
+<span class="fc" id="L164">        this.rightIntrinsics = rightIntrinsics;</span>
+<span class="fc" id="L165">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param leftPoints      list of matched 2D points in the left view.
+     * @param rightPoints     list of matched 2D points in the right view.
+     * @param leftIntrinsics  intrinsic parameters for the camera on the left view.
+     * @param rightIntrinsics intrinsic parameters for the camera on the right view.
+     * @param listener        listener to be notified of events generated by this instance.
+     * @throws IllegalArgumentException if provided list of matched points do
+     *                                  not contain enough points or if they have different sizes.
+     */
+    public PlanarBestFundamentalMatrixEstimatorAndReconstructor(
+            final List&lt;Point2D&gt; leftPoints, final List&lt;Point2D&gt; rightPoints,
+            final PinholeCameraIntrinsicParameters leftIntrinsics,
+            final PinholeCameraIntrinsicParameters rightIntrinsics,
+            final PlanarBestFundamentalMatrixEstimatorAndReconstructorListener listener) {
+<span class="fc" id="L183">        this(leftPoints, rightPoints, leftIntrinsics, rightIntrinsics);</span>
+<span class="fc" id="L184">        this.listener = listener;</span>
+<span class="fc" id="L185">    }</span>
+
+    /**
+     * Gets list of matched 2D points in the left view.
+     *
+     * @return list of matched 2D points in the left view.
+     */
+    public List&lt;Point2D&gt; getLeftPoints() {
+<span class="fc" id="L193">        return leftPoints;</span>
+    }
+
+    /**
+     * Sets list of matched 2D points in the left view.
+     *
+     * @param leftPoints list of matched 2D points in the left view.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided points do not have enough
+     *                                  points.
+     */
+    public void setLeftPoints(final List&lt;Point2D&gt; leftPoints) throws LockedException {
+<span class="fc bfc" id="L205" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L206">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (leftPoints.size() &lt; MINIMUM_SIZE) {</span>
+<span class="fc" id="L209">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L212">        this.leftPoints = leftPoints;</span>
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Gets list of matched 2D points in the right view.
+     *
+     * @return list of matched 2D points in the right view.
+     */
+    public List&lt;Point2D&gt; getRightPoints() {
+<span class="fc" id="L221">        return rightPoints;</span>
+    }
+
+    /**
+     * Sets list of matched 2D points in the right view.
+     *
+     * @param rightPoints list of matched 2D points in the right view.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided points do not have enough
+     *                                  points.
+     */
+    public void setRightPoints(final List&lt;Point2D&gt; rightPoints) throws LockedException {
+<span class="fc bfc" id="L233" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L234">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        if (rightPoints.size() &lt; MINIMUM_SIZE) {</span>
+<span class="fc" id="L237">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L240">        this.rightPoints = rightPoints;</span>
+<span class="fc" id="L241">    }</span>
+
+    /**
+     * Sets lists of matched 2D points in the left and right views.
+     *
+     * @param newLeftPoints  list of matched 2D points in the left view.
+     * @param newRightPoints list of matched 2D points in the right view.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided points do not have enough
+     *                                  points or lists have different sizes.
+     */
+    public void setLeftAndRightPoints(final List&lt;Point2D&gt; newLeftPoints, final List&lt;Point2D&gt; newRightPoints)
+            throws LockedException {
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L255">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L258">        internalSetLeftAndRightPoints(newLeftPoints, newRightPoints);</span>
+<span class="fc" id="L259">    }</span>
+
+    /**
+     * Gets intrinsic parameters for the camera on the left view.
+     *
+     * @return intrinsic parameters for the camera on the left view.
+     */
+    public PinholeCameraIntrinsicParameters getLeftIntrinsics() {
+<span class="fc" id="L267">        return leftIntrinsics;</span>
+    }
+
+    /**
+     * Sets intrinsic parameters for the camera on the left view.
+     *
+     * @param leftIntrinsics intrinsic parameters for the camera on the left
+     *                       view.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setLeftIntrinsics(final PinholeCameraIntrinsicParameters leftIntrinsics) throws LockedException {
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L279">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L282">        this.leftIntrinsics = leftIntrinsics;</span>
+<span class="fc" id="L283">    }</span>
+
+    /**
+     * Gets intrinsic parameters for the camera on the right view.
+     *
+     * @return intrinsic parameters for the camera on the right view.
+     */
+    public PinholeCameraIntrinsicParameters getRightIntrinsics() {
+<span class="fc" id="L291">        return rightIntrinsics;</span>
+    }
+
+    /**
+     * Sets intrinsic parameters for the camera on the right view.
+     *
+     * @param rightIntrinsics intrinsic parameters for the camera on the right
+     *                        view.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setRightIntrinsics(final PinholeCameraIntrinsicParameters rightIntrinsics) throws LockedException {
+<span class="fc bfc" id="L302" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L303">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L306">        this.rightIntrinsics = rightIntrinsics;</span>
+<span class="fc" id="L307">    }</span>
+
+    /**
+     * Gets internal homography estimator.
+     *
+     * @return internal homography estimator.
+     */
+    public PointCorrespondenceProjectiveTransformation2DRobustEstimator getHomographyEstimator() {
+<span class="fc" id="L315">        return homographyEstimator;</span>
+    }
+
+    /**
+     * Sets internal homography estimator.
+     *
+     * @param homographyEstimator internal homography estimator.
+     * @throws LockedException      if estimator is locked.
+     * @throws NullPointerException if provided estimator is null.
+     */
+    public void setHomographyEstimator(
+            final PointCorrespondenceProjectiveTransformation2DRobustEstimator homographyEstimator)
+            throws LockedException {
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L329">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L331" title="All 2 branches covered.">        if (homographyEstimator == null) {</span>
+<span class="fc" id="L332">            throw new NullPointerException();</span>
+        }
+
+<span class="fc" id="L335">        this.homographyEstimator = homographyEstimator;</span>
+<span class="fc" id="L336">    }</span>
+
+    /**
+     * Gets type of corrector to use to triangulate matched points using the
+     * corresponding essential matrix or null if no corrector needs to be used.
+     *
+     * @return corrector to use for triangulation or null.
+     */
+    public CorrectorType getEssentialCameraEstimatorCorrectorType() {
+<span class="fc" id="L345">        return essentialCameraEstimatorCorrectorType;</span>
+    }
+
+    /**
+     * Sets type of corrector to use to triangulate matched points using the
+     * corresponding essential matrix or null if no corrector needs to be used.
+     *
+     * @param correctorType corrector to use for triangulation or null.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setEssentialCameraEstimatorCorrectorType(final CorrectorType correctorType) throws LockedException {
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L357">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L360">        essentialCameraEstimatorCorrectorType = correctorType;</span>
+<span class="fc" id="L361">    }</span>
+
+    /**
+     * Gets amount of confidence on homography estimation expressed as a value
+     * between 0.0 and 1.0 (which is equivalent to 100%). The amount of
+     * confidence indicates the probability that the estimated result is
+     * correct. Usually this value will be close to 1.0, but not exactly 1.0.
+     *
+     * @return amount of confidence as a value between 0.0 and 1.0.
+     */
+    public double getHomographyConfidence() {
+<span class="fc" id="L372">        return homographyEstimator.getConfidence();</span>
+    }
+
+    /**
+     * Sets amount of confidence on homography estimation expressed as a value
+     * between 0.0 and 1.0 (which is equivalent to 100%). The amount of
+     * confidence indicates the probability that the estimated result is
+     * correct. Usually this value will be close to 1.0, but not exactly 1.0.
+     *
+     * @param confidence confidence to be set as a value between 0.0 and 1.0.
+     * @throws IllegalArgumentException if provided value is not between 0.0 and
+     *                                  1.0.
+     * @throws LockedException          if estimator is locked.
+     */
+    public void setHomographyConfidence(final double confidence) throws LockedException {
+<span class="fc bfc" id="L387" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L388">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L391">        homographyEstimator.setConfidence(confidence);</span>
+<span class="fc" id="L392">    }</span>
+
+    /**
+     * Returns maximum allowed number of iterations for homography estimation.
+     *
+     * @return maximum allowed number of iterations.
+     */
+    public int getHomographyMaxIterations() {
+<span class="fc" id="L400">        return homographyEstimator.getMaxIterations();</span>
+    }
+
+    /**
+     * Sets maximum allowed number of iterations for homography estimation.
+     *
+     * @param maxIterations maximum allowed number of iterations.
+     * @throws IllegalArgumentException if provided value is less than 1.
+     * @throws LockedException          if estimator is locked.
+     */
+    public void setHomographyMaxIterations(final int maxIterations) throws LockedException {
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L412">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L415">        homographyEstimator.setMaxIterations(maxIterations);</span>
+<span class="fc" id="L416">    }</span>
+
+    /**
+     * Indicates whether result of homography estimation is refined.
+     *
+     * @return true to refine homography result, false to simply use result
+     * found by robust estimation without further refining.
+     */
+    public boolean isHomographyRefined() {
+<span class="fc" id="L425">        return homographyEstimator.isResultRefined();</span>
+    }
+
+    /**
+     * Specifies whether homography estimation must be refined or not.
+     *
+     * @param refineResult true to refine homography result, false to simply use
+     *                     result found by robust estimator without further refining.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setHomographyRefined(final boolean refineResult) throws LockedException {
+<span class="fc bfc" id="L436" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L437">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L440">        homographyEstimator.setResultRefined(refineResult);</span>
+<span class="fc" id="L441">    }</span>
+
+    /**
+     * Indicates whether homography covariance must be kept after estimation.
+     * This setting is only taken into account if homography is refined.
+     *
+     * @return true if homography covariance must be kept after estimation,
+     * false otherwise.
+     */
+    public boolean isHomographyCovarianceKept() {
+<span class="fc" id="L451">        return homographyEstimator.isCovarianceKept();</span>
+    }
+
+    /**
+     * Specifies whether homography covariance must be kept after estimation.
+     * This setting is only taken into account if homography is refined.
+     *
+     * @param keepCovariance true if homography covariance must be kept after
+     *                       estimation, false otherwise.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setHomographyCovarianceKept(final boolean keepCovariance) throws LockedException {
+<span class="fc bfc" id="L463" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L464">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L467">        homographyEstimator.setCovarianceKept(keepCovariance);</span>
+<span class="fc" id="L468">    }</span>
+
+    /**
+     * Gets covariance for estimated homography if available.
+     * This is only available when homography has been refined and covariance is
+     * kept.
+     *
+     * @return estimated homography covariance or null.
+     */
+    public Matrix getHomographyCovariance() {
+<span class="fc" id="L478">        return homographyEstimator.getCovariance();</span>
+    }
+
+    /**
+     * Returns method being used for homography robust estimation.
+     *
+     * @return method being used for homography robust estimation.
+     */
+    public RobustEstimatorMethod getHomographyMethod() {
+<span class="fc" id="L487">        return homographyEstimator.getMethod();</span>
+    }
+
+    /**
+     * Returns quality scores corresponding to each pair of matched points.
+     * This is used for homography estimation.
+     * The larger the score value the better the quality of the matching.
+     *
+     * @return quality scores for each pair of matched points.
+     */
+    public double[] getQualityScores() {
+<span class="fc" id="L498">        return homographyEstimator.getQualityScores();</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each pair of matched points.
+     * This is used for homography estimation.
+     * The larger the score value the better the quality of the matching.
+     *
+     * @param qualityScore quality scores corresponding to eac pair of matched
+     *                     points.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than minimum required size (4 points).
+     */
+    public void setQualityScores(final double[] qualityScore) throws LockedException {
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L514">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L517">        homographyEstimator.setQualityScores(qualityScore);</span>
+<span class="fc" id="L518">    }</span>
+
+    /**
+     * Gets listener to attend events generated by this instance.
+     *
+     * @return listener to attend events generated by this instance.
+     */
+    public PlanarBestFundamentalMatrixEstimatorAndReconstructorListener getListener() {
+<span class="fc" id="L526">        return listener;</span>
+    }
+
+    /**
+     * Sets listener to attend events generated by this instance.
+     *
+     * @param listener listener to attend events generated by this instance.
+     */
+    public void setListener(final PlanarBestFundamentalMatrixEstimatorAndReconstructorListener listener) {
+<span class="fc" id="L535">        this.listener = listener;</span>
+<span class="fc" id="L536">    }</span>
+
+    /**
+     * Indicates whether this instance is locked while computing a solution.
+     *
+     * @return true if this instance is locked, false otherwise.
+     */
+    public boolean isLocked() {
+<span class="fc" id="L544">        return locked;</span>
+    }
+
+    /**
+     * Indicates whether this instance is ready to start the estimation when all
+     * required data has been provided.
+     *
+     * @return true if this instance is ready, false otherwise.
+     */
+    public boolean isReady() {
+<span class="pc bpc" id="L554" title="2 of 6 branches missed.">        return leftPoints != null &amp;&amp; leftPoints.size() &gt;= MINIMUM_SIZE &amp;&amp; rightPoints != null</span>
+<span class="pc bpc" id="L555" title="4 of 8 branches missed.">                &amp;&amp; rightPoints.size() &gt;= MINIMUM_SIZE &amp;&amp; leftPoints.size() == rightPoints.size()</span>
+<span class="pc bpc" id="L556" title="1 of 2 branches missed.">                &amp;&amp; leftIntrinsics != null &amp;&amp; rightIntrinsics != null &amp;&amp; homographyEstimator.isReady();</span>
+    }
+
+    /**
+     * Gets estimated homography.
+     *
+     * @return estimated homography.
+     */
+    public ProjectiveTransformation2D getHomography() {
+<span class="fc" id="L565">        return homography;</span>
+    }
+
+    /**
+     * Gets best estimated fundamental matrix.
+     *
+     * @return best estimated fundamental matrix.
+     */
+    public FundamentalMatrix getFundamentalMatrix() {
+<span class="fc" id="L574">        return fundamentalMatrix;</span>
+    }
+
+    /**
+     * Gets best estimated triangulated points.
+     *
+     * @return best estimated triangulated points.
+     */
+    public List&lt;Point3D&gt; getTriangulatedPoints() {
+<span class="fc" id="L583">        return triangulatedPoints;</span>
+    }
+
+    /**
+     * Gets set containing booleans indicating which of the best triangulated
+     * points are valid (i.e. lie in front of both estimated cameras) or not.
+     *
+     * @return set indicating which of the best triangulated points are valid.
+     */
+    public BitSet getValidTriangulatedPoints() {
+<span class="fc" id="L593">        return validTriangulatedPoints;</span>
+    }
+
+    /**
+     * Gets best estimated camera for left view.
+     *
+     * @return best estimated camera for left view.
+     */
+    public PinholeCamera getEstimatedLeftCamera() {
+<span class="fc" id="L602">        return estimatedLeftCamera;</span>
+    }
+
+    /**
+     * Gets best estimated camera for right view.
+     *
+     * @return best estimated camera for right view.
+     */
+    public PinholeCamera getEstimatedRightCamera() {
+<span class="fc" id="L611">        return estimatedRightCamera;</span>
+    }
+
+    /**
+     * Estimates homography, the best fundamental matrix, their cameras and
+     * reconstructs matched points.
+     *
+     * @throws LockedException                     if estimator is locked.
+     * @throws NotReadyException                   if estimator is not ready because required data
+     *                                             is missing.
+     * @throws FundamentalMatrixEstimatorException if something fails, typically
+     *                                             due to numerical instabilities.
+     */
+    public void estimateAndReconstruct() throws LockedException, NotReadyException,
+            FundamentalMatrixEstimatorException {
+<span class="pc bpc" id="L626" title="1 of 2 branches missed.">        if (isLocked()) {</span>
+<span class="nc" id="L627">            throw new LockedException();</span>
+        }
+<span class="pc bpc" id="L629" title="1 of 2 branches missed.">        if (!isReady()) {</span>
+<span class="nc" id="L630">            throw new NotReadyException();</span>
+        }
+
+        // always enable inlier estimation for homography
+<span class="fc" id="L634">        enableHomographyInliersEstimation();</span>
+
+        try {
+<span class="fc" id="L637">            locked = true;</span>
+
+<span class="fc bfc" id="L639" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L640">                listener.onEstimateStart(this);</span>
+            }
+
+            // estimate homography
+<span class="fc" id="L644">            homography = homographyEstimator.estimate();</span>
+
+<span class="fc" id="L646">            final var homographyInliers = homographyEstimator.getInliersData();</span>
+
+            // estimate all fundamental matrices for homography
+<span class="fc" id="L649">            final var fundamentalMatrixEstimator = new PlanarFundamentalMatrixEstimator(homography, leftIntrinsics,</span>
+                    rightIntrinsics);
+
+<span class="fc" id="L652">            final var fundamentalMatrices = fundamentalMatrixEstimator.estimate();</span>
+
+<span class="pc bpc" id="L654" title="1 of 2 branches missed.">            if (fundamentalMatrices == null) {</span>
+<span class="nc" id="L655">                throw new FundamentalMatrixEstimatorException();</span>
+            }
+
+            // select homography inlier points
+<span class="fc" id="L659">            final var lPoints = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L660">            final var rPoints = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L661">            final var bitset = homographyInliers.getInliers();</span>
+<span class="fc" id="L662">            final var bitsetLength = bitset.length();</span>
+<span class="fc bfc" id="L663" title="All 2 branches covered.">            for (var i = 0; i &lt; bitsetLength; i++) {</span>
+<span class="fc bfc" id="L664" title="All 2 branches covered.">                if (bitset.get(i)) {</span>
+                    // is inlier
+<span class="fc" id="L666">                    lPoints.add(this.leftPoints.get(i));</span>
+<span class="fc" id="L667">                    rPoints.add(this.rightPoints.get(i));</span>
+                }
+            }
+
+            // pick best fundamental matrix
+<span class="fc" id="L672">            final var essentialCamerasEstimator = new EssentialMatrixInitialCamerasEstimator(leftIntrinsics,</span>
+                    rightIntrinsics, lPoints, rPoints);
+<span class="fc" id="L674">            essentialCamerasEstimator.setCorrectorType(essentialCameraEstimatorCorrectorType);</span>
+<span class="fc" id="L675">            essentialCamerasEstimator.setPointsTriangulated(true);</span>
+<span class="fc" id="L676">            essentialCamerasEstimator.setValidTriangulatedPointsMarked(true);</span>
+
+<span class="fc" id="L678">            var numBest = 0;</span>
+<span class="fc bfc" id="L679" title="All 2 branches covered.">            for (final var fMatrix : fundamentalMatrices) {</span>
+<span class="fc" id="L680">                essentialCamerasEstimator.setFundamentalMatrix(fMatrix);</span>
+
+<span class="fc" id="L682">                essentialCamerasEstimator.estimate();</span>
+
+<span class="fc" id="L684">                final var validPoints = essentialCamerasEstimator.getValidTriangulatedPoints();</span>
+<span class="fc" id="L685">                final var num = validPoints.cardinality();</span>
+<span class="fc bfc" id="L686" title="All 2 branches covered.">                if (num &gt; numBest) {</span>
+<span class="fc" id="L687">                    numBest = num;</span>
+<span class="fc" id="L688">                    this.fundamentalMatrix = fMatrix;</span>
+<span class="fc" id="L689">                    triangulatedPoints = essentialCamerasEstimator.getTriangulatedPoints();</span>
+<span class="fc" id="L690">                    validTriangulatedPoints = validPoints;</span>
+<span class="fc" id="L691">                    estimatedLeftCamera = essentialCamerasEstimator.getEstimatedLeftCamera();</span>
+<span class="fc" id="L692">                    estimatedRightCamera = essentialCamerasEstimator.getEstimatedRightCamera();</span>
+                }
+<span class="fc" id="L694">            }</span>
+
+<span class="fc bfc" id="L696" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L697">                listener.onEstimateEnd(this);</span>
+            }
+
+<span class="fc" id="L700">        } catch (final RobustEstimatorException | InitialCamerasEstimationFailedException e) {</span>
+<span class="fc" id="L701">            throw new FundamentalMatrixEstimatorException(e);</span>
+        } finally {
+<span class="fc" id="L703">            locked = false;</span>
+        }
+<span class="fc" id="L705">    }</span>
+
+    /**
+     * Internal method that sets list of matched 2D points in the left and right
+     * views.
+     *
+     * @param newLeftPoints  list of matched 2D points in the left view.
+     * @param newRightPoints list of matched 2D points in the right view.
+     * @throws IllegalArgumentException if provided points do not have enough
+     *                                  points or lists have different sizes.
+     */
+    private void internalSetLeftAndRightPoints(final List&lt;Point2D&gt; newLeftPoints, final List&lt;Point2D&gt; newRightPoints) {
+<span class="fc bfc" id="L717" title="All 4 branches covered.">        if (newLeftPoints.size() &lt; MINIMUM_SIZE || newRightPoints.size() &lt; MINIMUM_SIZE</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">                || newLeftPoints.size() != newRightPoints.size()) {</span>
+<span class="fc" id="L719">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L722">        this.leftPoints = newLeftPoints;</span>
+<span class="fc" id="L723">        this.rightPoints = newRightPoints;</span>
+        try {
+<span class="fc" id="L725">            homographyEstimator.setPoints(newLeftPoints, newRightPoints);</span>
+
+            // a null method needs no additional settings, the same as LMedS
+<span class="fc bfc" id="L728" title="All 3 branches covered.">            switch (Objects.requireNonNullElse(homographyEstimator.getMethod(), RobustEstimatorMethod.LMEDS)) {</span>
+                case PROMEDS -&gt; {
+<span class="fc" id="L730">                    final var promedsEstimator =</span>
+                            (PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                                    homographyEstimator;
+<span class="pc bpc" id="L733" title="1 of 2 branches missed.">                    if (promedsEstimator.getQualityScores() == null) {</span>
+<span class="fc" id="L734">                        final var qualityScores = new double[newLeftPoints.size()];</span>
+<span class="fc" id="L735">                        Arrays.fill(qualityScores, 1.0);</span>
+<span class="fc" id="L736">                        promedsEstimator.setQualityScores(qualityScores);</span>
+                    }
+<span class="fc" id="L738">                }</span>
+                case PROSAC -&gt; {
+<span class="fc" id="L740">                    final var prosacEstimator =</span>
+                            (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                                    homographyEstimator;
+<span class="pc bpc" id="L743" title="1 of 2 branches missed.">                    if (prosacEstimator.getQualityScores() == null) {</span>
+<span class="fc" id="L744">                        final var qualityScores = new double[newLeftPoints.size()];</span>
+<span class="fc" id="L745">                        Arrays.fill(qualityScores, 1.0);</span>
+<span class="fc" id="L746">                        prosacEstimator.setQualityScores(qualityScores);</span>
+                    }
+<span class="fc" id="L748">                }</span>
+                default -&gt; {
+                    // no additional settings are required
+                }
+            }
+<span class="nc" id="L753">        } catch (final LockedException ignored) {</span>
+            // never happens
+<span class="fc" id="L755">        }</span>
+<span class="fc" id="L756">    }</span>
+
+    /**
+     * Ensures that inlier estimation is enabled on homography estimator.
+     */
+    private void enableHomographyInliersEstimation() {
+        try {
+            // a null method needs no additional settings, the same as LMedS
+<span class="fc bfc" id="L764" title="All 3 branches covered.">            switch (Objects.requireNonNullElse(homographyEstimator.getMethod(), RobustEstimatorMethod.LMEDS)) {</span>
+                case RANSAC -&gt; {
+<span class="fc" id="L766">                    final var ransacHomographyEstimator =</span>
+                            (RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                                    homographyEstimator;
+<span class="fc" id="L769">                    ransacHomographyEstimator.setComputeAndKeepInliersEnabled(true);</span>
+<span class="fc" id="L770">                    ransacHomographyEstimator.setComputeAndKeepResidualsEnabled(true);</span>
+<span class="fc" id="L771">                }</span>
+                case PROSAC -&gt; {
+<span class="fc" id="L773">                    final var prosacHomographyEstimator =</span>
+                            (PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator)
+                                    homographyEstimator;
+<span class="fc" id="L776">                    prosacHomographyEstimator.setComputeAndKeepInliersEnabled(true);</span>
+<span class="fc" id="L777">                    prosacHomographyEstimator.setComputeAndKeepResidualsEnabled(true);</span>
+<span class="fc" id="L778">                }</span>
+                default -&gt; {
+                    // no additional settings are required
+                }
+            }
+<span class="nc" id="L783">        } catch (final LockedException ignored) {</span>
+            // never happens
+<span class="fc" id="L785">        }</span>
+<span class="fc" id="L786">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

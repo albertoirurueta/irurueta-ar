@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RobustEstimatorBase.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">RobustEstimatorBase.java</span></div><h1>RobustEstimatorBase.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+
+/**
+ * Base class holding the settings shared by the robust estimators of this package: listener, locking and the
+ * parameters of the robust algorithms (progress delta, confidence, maximum number of iterations and seed).
+ * This class is package-private and only exists to avoid duplicating code among the public robust estimators, whose
+ * public and protected members are inherited from it.
+ * Instances are not thread-safe: they are meant to be confined to a single thread, so the settings of this
+ * class are not published to other threads and must not be changed while an estimation is running elsewhere.
+ *
+ * @param &lt;L&gt; type of listener notified of the events of the estimator.
+ */
+abstract class RobustEstimatorBase&lt;L&gt; {
+    // CPD-OFF: this class is repeated in the packages of the other robust estimators (calibration.estimators,
+    // epipolar.estimators and sfm), since a package-private base cannot be shared across packages and a shared base
+    // would have to be public API
+
+    /**
+     * Default amount of progress variation before notifying a change in
+     * estimation progress. By default, this is set to 5%.
+     */
+    public static final float DEFAULT_PROGRESS_DELTA = 0.05f;
+
+    /**
+     * Minimum allowed value for progress delta.
+     */
+    public static final float MIN_PROGRESS_DELTA = 0.0f;
+
+    /**
+     * Maximum allowed value for progress delta.
+     */
+    public static final float MAX_PROGRESS_DELTA = 1.0f;
+
+    /**
+     * Constant defining default confidence of the estimated result, which is
+     * 99%. This means that with a probability of 99% estimation will be
+     * accurate because chosen sub-samples will be inliers.
+     */
+    public static final double DEFAULT_CONFIDENCE = 0.99;
+
+    /**
+     * Default maximum allowed number of iterations.
+     */
+    public static final int DEFAULT_MAX_ITERATIONS = 5000;
+
+    /**
+     * Minimum allowed confidence value.
+     */
+    public static final double MIN_CONFIDENCE = 0.0;
+
+    /**
+     * Maximum allowed confidence value.
+     */
+    public static final double MAX_CONFIDENCE = 1.0;
+
+    /**
+     * Minimum allowed number of iterations.
+     */
+    public static final int MIN_ITERATIONS = 1;
+
+    /**
+     * Listener to be notified of events such as when estimation starts, ends or
+     * its progress significantly changes.
+     */
+    protected L listener;
+
+    /**
+     * Indicates if this estimator is locked because an estimation is being
+     * computed.
+     */
+    protected volatile boolean locked;
+
+    /**
+     * Amount of progress variation before notifying a progress change during
+     * estimation.
+     */
+    protected float progressDelta;
+
+    /**
+     * Amount of confidence expressed as a value between 0.0 and 1.0 (which is
+     * equivalent to 100%). The amount of confidence indicates the probability
+     * that the estimated result is correct. Usually this value will be close
+     * to 1.0, but not exactly 1.0.
+     */
+    protected double confidence;
+
+    /**
+     * Maximum allowed number of iterations. When the maximum number of
+     * iterations is exceeded, result will not be available, however an
+     * approximate result will be available for retrieval.
+     */
+    protected int maxIterations;
+
+    /**
+     * Seed of the random sampling of the robust algorithms, or null (default) for unseeded sampling.
+     * A non-null seed is applied again at the start of every estimation, so the same seed and data always give
+     * the same result.
+     */
+    protected Long seed;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L123">    protected RobustEstimatorBase() {</span>
+<span class="fc" id="L124">        progressDelta = DEFAULT_PROGRESS_DELTA;</span>
+<span class="fc" id="L125">        confidence = DEFAULT_CONFIDENCE;</span>
+<span class="fc" id="L126">        maxIterations = DEFAULT_MAX_ITERATIONS;</span>
+<span class="fc" id="L127">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of events such as when
+     *                 estimation starts, ends or its progress significantly changes.
+     */
+    protected RobustEstimatorBase(final L listener) {
+<span class="nc" id="L136">        this();</span>
+<span class="nc" id="L137">        this.listener = listener;</span>
+<span class="nc" id="L138">    }</span>
+
+    /**
+     * Returns reference to listener to be notified of events such as when
+     * estimation starts, ends or its progress significantly changes.
+     *
+     * @return listener to be notified of events.
+     */
+    public L getListener() {
+<span class="fc" id="L147">        return listener;</span>
+    }
+
+    /**
+     * Sets listener to be notified of events such as when estimation starts,
+     * ends or its progress significantly changes.
+     *
+     * @param listener listener to be notified of events.
+     * @throws LockedException if robust estimator is locked.
+     */
+    public void setListener(final L listener) throws LockedException {
+<span class="fc bfc" id="L158" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L159">            throw new LockedException();</span>
+        }
+<span class="fc" id="L161">        this.listener = listener;</span>
+<span class="fc" id="L162">    }</span>
+
+    /**
+     * Indicates whether listener has been provided and is available for
+     * retrieval.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isListenerAvailable() {
+<span class="fc bfc" id="L171" title="All 2 branches covered.">        return listener != null;</span>
+    }
+
+    /**
+     * Indicates if this instance is locked because estimation is being
+     * computed.
+     *
+     * @return true if locked, false otherwise.
+     */
+    public boolean isLocked() {
+<span class="fc" id="L181">        return locked;</span>
+    }
+
+    /**
+     * Returns amount of progress variation before notifying a progress change
+     * during estimation.
+     *
+     * @return amount of progress variation before notifying a progress change
+     * during estimation.
+     */
+    public float getProgressDelta() {
+<span class="fc" id="L192">        return progressDelta;</span>
+    }
+
+    /**
+     * Sets amount of progress variation before notifying a progress change
+     * during estimation.
+     *
+     * @param progressDelta amount of progress variation before notifying a
+     *                      progress change during estimation.
+     * @throws IllegalArgumentException if progress delta is less than zero or
+     *                                  greater than 1.
+     * @throws LockedException          if this estimator is locked because an estimation
+     *                                  is being computed.
+     */
+    public void setProgressDelta(final float progressDelta) throws LockedException {
+<span class="fc bfc" id="L207" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L208">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L210" title="All 4 branches covered.">        if (progressDelta &lt; MIN_PROGRESS_DELTA || progressDelta &gt; MAX_PROGRESS_DELTA) {</span>
+<span class="fc" id="L211">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L213">        this.progressDelta = progressDelta;</span>
+<span class="fc" id="L214">    }</span>
+
+    /**
+     * Returns amount of confidence expressed as a value between 0.0 and 1.0
+     * (which is equivalent to 100%). The amount of confidence indicates the
+     * probability that the estimated result is correct. Usually this value will
+     * be close to 1.0, but not exactly 1.0.
+     *
+     * @return amount of confidence as a value between 0.0 and 1.0.
+     */
+    public double getConfidence() {
+<span class="fc" id="L225">        return confidence;</span>
+    }
+
+    /**
+     * Sets amount of confidence expressed as a value between 0.0 and 1.0 (which
+     * is equivalent to 100%). The amount of confidence indicates the
+     * probability that the estimated result is correct. Usually this value will
+     * be close to 1.0, but not exactly 1.0.
+     *
+     * @param confidence confidence to be set as a value between 0.0 and 1.0.
+     * @throws IllegalArgumentException if provided value is not between 0.0 and
+     *                                  1.0.
+     * @throws LockedException          if this estimator is locked because an estimator
+     *                                  is being computed.
+     */
+    public void setConfidence(final double confidence) throws LockedException {
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L242">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L244" title="All 4 branches covered.">        if (confidence &lt; MIN_CONFIDENCE || confidence &gt; MAX_CONFIDENCE) {</span>
+<span class="fc" id="L245">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L247">        this.confidence = confidence;</span>
+<span class="fc" id="L248">    }</span>
+
+    /**
+     * Returns maximum allowed number of iterations. If maximum allowed number
+     * of iterations is achieved without converging to a result when calling
+     * estimate(), a RobustEstimatorException will be raised.
+     *
+     * @return maximum allowed number of iterations.
+     */
+    public int getMaxIterations() {
+<span class="fc" id="L258">        return maxIterations;</span>
+    }
+
+    /**
+     * Sets maximum allowed number of iterations. When the maximum number of
+     * iterations is exceeded, result will not be available, however an
+     * approximate result will be available for retrieval.
+     *
+     * @param maxIterations maximum allowed number of iterations to be set.
+     * @throws IllegalArgumentException if provided value is less than 1.
+     * @throws LockedException          if this estimator is locked because an estimation
+     *                                  is being computed.
+     */
+    public void setMaxIterations(final int maxIterations) throws LockedException {
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L273">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        if (maxIterations &lt; MIN_ITERATIONS) {</span>
+<span class="fc" id="L276">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L278">        this.maxIterations = maxIterations;</span>
+<span class="fc" id="L279">    }</span>
+
+    /**
+     * Returns the seed of the random sampling of the robust algorithms.
+     * A null value (default) means unseeded sampling. A non-null seed is applied again at the start of every
+     * estimation, so the same seed and data always give the same result.
+     *
+     * @return seed or null if sampling is not seeded.
+     */
+    public Long getSeed() {
+<span class="fc" id="L289">        return seed;</span>
+    }
+
+    /**
+     * Sets the seed of the random sampling of the robust algorithms.
+     * A null value (default) means unseeded sampling. A non-null seed is applied again at the start of every
+     * estimation, so the same seed and data always give the same result.
+     *
+     * @param seed seed to be set or null to disable seeding.
+     * @throws LockedException if this estimator is locked because an estimation is being computed.
+     */
+    public void setSeed(final Long seed) throws LockedException {
+<span class="fc" id="L301">        checkNotLocked();</span>
+<span class="fc" id="L302">        this.seed = seed;</span>
+<span class="fc" id="L303">    }</span>
+
+    /**
+     * Indicates whether required data has been provided so that estimation can start.
+     *
+     * @return true if estimator is ready, false otherwise.
+     */
+    public abstract boolean isReady();
+
+    /**
+     * Checks that this estimator is not locked, so that its settings can be changed.
+     *
+     * @throws LockedException if this estimator is locked because an estimation is being computed.
+     */
+    final void checkNotLocked() throws LockedException {
+<span class="fc bfc" id="L318" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L319">            throw new LockedException();</span>
+        }
+<span class="fc" id="L321">    }</span>
+
+    /**
+     * Checks that this estimator is not locked and that provided threshold is greater than the minimum allowed
+     * value, so that the threshold can be set.
+     *
+     * @param threshold    threshold to be checked.
+     * @param minThreshold minimum value (exclusive) that the threshold must exceed.
+     * @return provided threshold.
+     * @throws LockedException          if this estimator is locked because an estimation is being computed.
+     * @throws IllegalArgumentException if provided value is not greater than the minimum allowed value.
+     */
+    final double checkThreshold(final double threshold, final double minThreshold) throws LockedException {
+<span class="fc" id="L334">        checkNotLocked();</span>
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        if (threshold &lt;= minThreshold) {</span>
+<span class="fc" id="L336">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L338">        return threshold;</span>
+    }
+
+    /**
+     * Runs an estimation while this instance is locked, translating the exceptions of the underlying robust
+     * estimators.
+     *
+     * @param estimation estimation to be run.
+     * @param &lt;R&gt;        type of the estimated result.
+     * @return estimated result.
+     * @throws LockedException          if this estimator is already locked because an estimation is in progress.
+     * @throws NotReadyException        if provided input data is not enough to start the estimation.
+     * @throws RobustEstimatorException if estimation fails for any reason (i.e. numerical instability, no solution
+     *                                  available, etc).
+     */
+    final &lt;R&gt; R estimateLocked(final Estimation&lt;R&gt; estimation)
+            throws LockedException, NotReadyException, RobustEstimatorException {
+<span class="fc bfc" id="L355" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L356">            throw new LockedException();</span>
+        }
+<span class="pc bpc" id="L358" title="1 of 2 branches missed.">        if (!isReady()) {</span>
+<span class="nc" id="L359">            throw new NotReadyException();</span>
+        }
+
+        try {
+<span class="fc" id="L363">            locked = true;</span>
+<span class="fc" id="L364">            return estimation.estimate();</span>
+<span class="nc" id="L365">        } catch (final com.irurueta.numerical.LockedException e) {</span>
+<span class="nc" id="L366">            throw new LockedException(e);</span>
+<span class="nc" id="L367">        } catch (final com.irurueta.numerical.NotReadyException e) {</span>
+<span class="nc" id="L368">            throw new NotReadyException(e);</span>
+        } finally {
+<span class="fc" id="L370">            locked = false;</span>
+        }
+    }
+
+    /**
+     * Estimation run by a robust estimator while it is locked.
+     *
+     * @param &lt;R&gt; type of the estimated result.
+     */
+    @FunctionalInterface
+    interface Estimation&lt;R&gt; {
+        /**
+         * Runs the estimation using the underlying robust estimator.
+         *
+         * @return estimated result.
+         * @throws com.irurueta.numerical.LockedException        if the underlying estimator is locked.
+         * @throws com.irurueta.numerical.NotReadyException      if the underlying estimator is not ready.
+         * @throws RobustEstimatorException if estimation fails for any reason.
+         */
+        R estimate() throws com.irurueta.numerical.LockedException, com.irurueta.numerical.NotReadyException,
+                RobustEstimatorException;
+    }
+    // CPD-ON
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

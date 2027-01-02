@@ -1,0 +1,1816 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ErrorOptimizationCameraCalibrator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration</a> &gt; <span class="el_source">ErrorOptimizationCameraCalibrator.java</span></div><h1>ErrorOptimizationCameraCalibrator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.HomogeneousPoint2D;
+import com.irurueta.geometry.HomogeneousPoint3D;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.distortion.DistortionException;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.distortion.RadialDistortionException;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.EvaluationException;
+import com.irurueta.numerical.JacobianEstimator;
+import com.irurueta.numerical.MultiVariateFunctionEvaluatorListener;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtMultiDimensionFitter;
+import com.irurueta.numerical.fitting.BlockLevenbergMarquardtMultiDimensionFunctionEvaluator;
+import com.irurueta.numerical.fitting.FittingException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Calibrates a camera in order to find its intrinsic parameters and radial distortion by first estimating the intrinsic
+ * parameters without accounting for radial distortion and then use an optimization algorithm to minimize error and
+ * adjust estimated camera pose, intrinsic parameters and radial distortion parameters.
+ * &lt;p&gt;
+ * The optimization is a Levenberg-Marquardt fit, where the rotation of each view is parametrized as a 3-component
+ * rotation vector. If the fit does not converge (e.g. the maximum number of iterations is reached or a matrix is
+ * singular), calibration does not fail. Instead, the initial parameters or the best parameters reached by the fit are
+ * kept, whichever have the lower sum of squared re-projection distances over the fitted markers (the quantity minimized
+ * by the solver). The re-projection error reported by the calibrator is the mean distance, so in rare cases it can be
+ * slightly higher after the fit. Use {@link #isFitConverged()} to know whether the fit converged.
+ * &lt;p&gt;
+ * A converged fit may have no covariance. It is obtained from the system without damping at the solution, which is
+ * singular when the data does not determine all the parameters well enough. In that case the fit is continued
+ * without covariance from the parameters it reached, so it is still reported as converged, and {@link #getCovariance()}
+ * is null. The same is done when a system solved before converging is singular, so the covariance is also null if the
+ * continued fit then converges.
+ * &lt;p&gt;
+ * Each marker only depends on the common parameters (intrinsic and distortion parameters) and on the pose of its own
+ * view, so the fit eliminates the views with the Schur complement. The cost of each iteration grows linearly with the
+ * number of views, and no matrix having the size of all the parameters is built. Each coordinate of a marker is fitted
+ * as a separate sample, and there must be more samples than parameters.
+ * &lt;p&gt;
+ * Views with fewer than 3 usable markers (e.g. because the others are outliers) do not determine their own pose, so
+ * they are left out of the fit and keep their initial pose.
+ * &lt;p&gt;
+ * When radial distortion is estimated, {@link #getCovariance()} is obtained from the last fit: it is the covariance of
+ * the estimated intrinsic and distortion parameters, taking into account that the poses of the views are also
+ * estimated, scaled by the noise variance found in the residuals of the fitted markers. It is a square matrix whose
+ * rows and columns correspond to the horizontal focal length, vertical focal length, horizontal principal point,
+ * vertical principal point, skewness and distortion parameters. Rows and columns of parameters that are fixed are zero.
+ * It is null when the last fit does not provide it (e.g. it does not converge or the system without damping is singular)
+ * or its parameters are discarded. Without
+ * radial distortion estimation, it is the 5 x 5 covariance described at {@link CameraCalibrator#getCovariance()}.
+ * &lt;p&gt;
+ * This class is based on technique described at:
+ * Zhengyou Zhang. A Flexible New Technique for Camera Calibration. Technical
+ * Report. MSR-TR-98-71. December 2, 1998.
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public class ErrorOptimizationCameraCalibrator extends RadialDistortionCameraCalibrator {
+
+    /**
+     * Indicates whether an initial radial distortion guess is estimated based
+     * on sampled data and estimated camera poses before starting the actual
+     * radial distortion optimization process.
+     */
+    public static final boolean DEFAULT_ESTIMATE_INITIAL_RADIAL_DISTORTION = true;
+
+    /**
+     * Default maximum number of iterations to be used when adjusting parameters
+     * using Levenberg-Marquardt algorithm.
+     */
+    public static final int DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS = 1000;
+
+    /**
+     * Default tolerance to assume that Levenberg-Marquardt algorithm has
+     * reached convergence when adjusting parameters. Measured against tighter tolerances (down to 1e-12),
+     * this value gave the same accuracy with about a quarter fewer passes.
+     */
+    public static final double DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE = 1e-4;
+
+    /**
+     * Number of stages (radial distortion, intrinsic parameters and fitting) whose progress is
+     * averaged when initial radial distortion is estimated.
+     */
+    private static final float PROGRESS_STAGES = 3.0f;
+
+    /**
+     * Weight of each one of the two stages (intrinsic parameters and fitting) whose progress is
+     * averaged when initial radial distortion is not estimated.
+     */
+    private static final float HALF_PROGRESS_WEIGHT = 0.5f;
+
+    /**
+     * Share of the fitting stage given to the first fit, when it is followed by a second fit that ignores
+     * the outliers found by the first one.
+     */
+    private static final float FIRST_FIT_PROGRESS_WEIGHT = 0.7f;
+
+    /**
+     * Maximum progress of a fit while it is running, so that 1.0 is only reached when it ends.
+     */
+    private static final double MAX_RUNNING_FIT_PROGRESS = 0.99;
+
+    /**
+     * Number of rotation parameters of each homography (rotation vector, which is the rotation axis
+     * multiplied by the rotation angle).
+     */
+    private static final int ROTATION_PARAMETERS = 3;
+
+    /**
+     * Number of translation parameters of each homography.
+     */
+    private static final int TRANSLATION_PARAMETERS = 3;
+
+    /**
+     * Number of parameters of the cost function for each homography.
+     */
+    private static final int PARAMETERS_PER_HOMOGRAPHY = ROTATION_PARAMETERS + TRANSLATION_PARAMETERS;
+
+    /**
+     * Minimum number of usable markers (having 2 coordinates each) needed to determine the pose of a view.
+     */
+    private static final int MIN_MARKERS_PER_VIEW = 3;
+
+    /**
+     * Number of intrinsic parameters when no constraints are assumed (horizontal and vertical focal
+     * length, skewness, and horizontal and vertical principal point).
+     */
+    private static final int MAX_INTRINSIC_PARAMETERS = 5;
+
+    /**
+     * Residual, on each coordinate, of a marker that cannot be evaluated for the parameters being tried by the
+     * fit although it could be evaluated for the initial ones. It is large enough to make the fit reject such
+     * parameters.
+     */
+    private static final double UNEVALUABLE_RESIDUAL = 1e6;
+
+    /**
+     * Minimum step used to estimate the derivatives of the function being fitted. The step is otherwise relative to the
+     * value of the parameter, so for a parameter that is almost zero (such as the initial distortion coefficients of a
+     * view set whose homographies absorb the distortion) it underflows and the derivative is exactly zero, which makes
+     * the first system of the fit singular.
+     */
+    private static final double MIN_DERIVATIVE_STEP = 1e-8;
+
+    /**
+     * Number of robust standard deviations of the re-projection error above which a marker is considered an
+     * outlier after the first fit.
+     */
+    private static final double OUTLIER_FACTOR = 3.0;
+
+    /**
+     * Factor to convert the median of absolute values into a standard deviation.
+     */
+    private static final double MEDIAN_TO_STD = 1.4826;
+
+    /**
+     * Median re-projection error below which data is considered exact and outliers are not searched.
+     */
+    private static final double MIN_MEDIAN_ERROR = 1e-9;
+
+    /**
+     * Maximum number of iterations to be used when adjusting parameters using
+     * Levenberg-Marquardt algorithm.
+     */
+    private int levenbergMarquardtMaxIters;
+
+    /**
+     * Tolerance to assume that Levenberg-Marquardt algorithm has reached
+     * convergence when adjusting parameters.
+     */
+    private double levenbergMarquardtTolerance;
+
+    /**
+     * Indicates whether an initial radial distortion guess is estimated based
+     * on sampled data and estimated camera poses before starting the actual
+     * radial distortion optimization process.
+     */
+    private final boolean estimateInitialRadialDistortion;
+
+    /**
+     * Indicates progress of Levenberg-Marquardt fitting.
+     */
+    private float fittingProgress;
+
+    /**
+     * Indicates whether the Levenberg-Marquardt fit of the last calibration converged.
+     */
+    private boolean fitConverged;
+
+    /**
+     * Covariance of the common parameters of the last fit, scaled by the noise variance of its residuals, or null if
+     * the fit did not provide it or its parameters were discarded.
+     */
+    private Matrix fitCovariance;
+
+    /**
+     * Number of evaluation passes of the function being fitted during the current fit.
+     */
+    private int fitPasses;
+
+    /**
+     * Total number of evaluation passes of all the fits of the last calibration.
+     */
+    private int totalFitPasses;
+
+    /**
+     * Time spent by the solver in all the fits of the last calibration, in nanoseconds.
+     */
+    private long fitTimeNanos;
+
+    /**
+     * Number of parameters (unknowns) of the last fit.
+     */
+    private int numFitParameters;
+
+    /**
+     * Message of the exception that stopped the last fit, or null if it did not fail.
+     */
+    private String fitFailureMessage;
+
+    /**
+     * Sum of squared residuals of the evaluation pass being accumulated.
+     */
+    private double fitChiSq;
+
+    /**
+     * Lowest sum of squared residuals reached by the passes of the current fit.
+     */
+<span class="fc" id="L253">    private double fitBestChiSq = Double.POSITIVE_INFINITY;</span>
+
+    /**
+     * Relative decrease of the sum of squared residuals obtained by the first improving pass of the
+     * current fit, or 0.0 if there was none yet.
+     */
+    private double fitFirstDecrease;
+
+    /**
+     * Fraction of the way to convergence reached by the current fit, between 0.0 and 1.0.
+     */
+    private double fitConvergenceProgress;
+
+    /**
+     * Fitting progress at which the current fit starts.
+     */
+    private float fitProgressBase;
+
+    /**
+     * Part of the fitting progress covered by the current fit.
+     */
+<span class="fc" id="L274">    private float fitProgressSpan = 1.0f;</span>
+
+    /**
+     * Average re-projection error of the initial estimate used by the last fit.
+     */
+    private double initialReprojectionError;
+
+    /**
+     * Average re-projection error of the parameters kept by the last fit.
+     */
+    private double fittedReprojectionError;
+
+    /**
+     * Array to keep a relation between each point at index i-th and the sample
+     * (i.e. view) where it belongs to.
+     */
+    private int[] indexToView;
+
+    /**
+     * Array containing, for each sample (i.e. view), the block of parameters of that view. Blocks follow the common
+     * parameters in the parameters array. Samples without an estimated homography have a negative block.
+     */
+    private int[] viewBlock;
+
+    /**
+     * Number of common parameters (intrinsic and distortion parameters) of the function being fitted.
+     */
+    private int numCommonParameters;
+
+    /**
+     * Indicates the points that are not used by the fit: sampled markers that are not finite, markers that
+     * cannot be evaluated for the initial parameters, the outliers found for the current parameters, and the
+     * remaining markers of the views left with too few of them. It is null when no fit is being run.
+     */
+    private boolean[] ignoredPoints;
+
+    /**
+     * Indicates the points that can never be used by the fit: sampled markers that are not finite and markers
+     * that cannot be evaluated for the initial parameters. Outliers are not included, because they are searched
+     * again every time the parameters change.
+     */
+    private boolean[] unusablePoints;
+
+    /**
+     * Constructor.
+     */
+    public ErrorOptimizationCameraCalibrator() {
+<span class="fc" id="L321">        super();</span>
+<span class="fc" id="L322">        levenbergMarquardtMaxIters = DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS;</span>
+<span class="fc" id="L323">        levenbergMarquardtTolerance = DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE;</span>
+<span class="fc" id="L324">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L325">        estimateInitialRadialDistortion = DEFAULT_ESTIMATE_INITIAL_RADIAL_DISTORTION;</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern 2D pattern to use for calibration.
+     * @param samples samples of the pattern taken with the camera to calibrate.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+    public ErrorOptimizationCameraCalibrator(final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples) {
+<span class="fc" id="L336">        super(pattern, samples);</span>
+<span class="fc" id="L337">        levenbergMarquardtMaxIters = DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS;</span>
+<span class="fc" id="L338">        levenbergMarquardtTolerance = DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE;</span>
+<span class="fc" id="L339">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L340">        estimateInitialRadialDistortion = DEFAULT_ESTIMATE_INITIAL_RADIAL_DISTORTION;</span>
+<span class="fc" id="L341">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern              2D pattern to use for calibration.
+     * @param samples              samples of the pattern taken with the camera to calibrate.
+     * @param samplesQualityScores quality scores for each sample.
+     * @throws IllegalArgumentException if not enough samples are provided or
+     *                                  both samples and quality scores do not have the same size.
+     */
+    public ErrorOptimizationCameraCalibrator(
+            final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples, final double[] samplesQualityScores) {
+<span class="fc" id="L354">        super(pattern, samples, samplesQualityScores);</span>
+<span class="fc" id="L355">        levenbergMarquardtMaxIters = DEFAULT_LEVENBERG_MARQUARDT_MAX_ITERS;</span>
+<span class="fc" id="L356">        levenbergMarquardtTolerance = DEFAULT_LEVENBERG_MARQUARDT_TOLERANCE;</span>
+<span class="fc" id="L357">        internalSetDistortionMethod(DEFAULT_RADIAL_DISTORTION_METHOD);</span>
+<span class="fc" id="L358">        estimateInitialRadialDistortion = DEFAULT_ESTIMATE_INITIAL_RADIAL_DISTORTION;</span>
+<span class="fc" id="L359">    }</span>
+
+    /**
+     * Returns maximum number of iterations to be used when adjusting parameters
+     * using Levenberg-Marquardt algorithm.
+     *
+     * @return maximum number of iterations to be used when adjusting parameters
+     * using Levenberg-Marquardt algorithm.
+     */
+    public int getLevenbergMarquardtMaxIters() {
+<span class="fc" id="L369">        return levenbergMarquardtMaxIters;</span>
+    }
+
+    /**
+     * Sets maximum number of iterations to be used when adjusting parameters
+     * using Levenberg-Marquardt algorithm. If the fit does not reach convergence within this number of
+     * iterations, the best parameters are kept and {@link #isFitConverged()} returns false.
+     *
+     * @param levenbergMarquardtMaxIters maximum number of iterations to be used
+     *                                   when adjusting parameters using Levenberg-Marquardt algorithm.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     * @throws LockedException          if this instance is locked.
+     */
+    public void setLevenbergMarquardtMaxIters(final int levenbergMarquardtMaxIters) throws LockedException {
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L384">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L386" title="All 2 branches covered.">        if (levenbergMarquardtMaxIters &lt;= 0) {</span>
+<span class="fc" id="L387">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L389">        this.levenbergMarquardtMaxIters = levenbergMarquardtMaxIters;</span>
+<span class="fc" id="L390">    }</span>
+
+    /**
+     * Returns tolerance to assume that Levenberg-Marquardt algorithm has
+     * reached convergence when adjusting parameters.
+     *
+     * @return tolerance to assume that Levenberg-Marquardt algorithm has
+     * reached convergence when adjusting parameters.
+     */
+    public double getLevenbergMarquardtTolerance() {
+<span class="fc" id="L400">        return levenbergMarquardtTolerance;</span>
+    }
+
+    /**
+     * Indicates whether the Levenberg-Marquardt fit of the last calibration converged. When it does not converge, the
+     * calibrator keeps the initial or the best fitted parameters, whichever has the lower sum of squared re-projection
+     * distances over the fitted markers (the quantity the solver minimizes). The re-projection error reported by the
+     * calibrator is the mean distance, so it can in rare cases be slightly higher after the fit.
+     * &lt;p&gt;
+     * Measured with the default settings (1000 iterations and a tolerance of 1e-4) and 0.5 px noise on simulations of
+     * the circles pattern, the fit converged in all of 100 calibrations with 12 views and in all of 100 with 20 views.
+     * When a fit reaches the iteration limit because it starts from a poor initial estimate coming from the randomized
+     * robust estimators, the caller may calibrate again. A calibrator with a seed set always gives the same result for
+     * the same data, so to try again, set another seed, or null, with {@link #setSeed(Long)} before calibrating.
+     * &lt;p&gt;
+     * With harder data, it converged in 97 of 100 calibrations with a QR pattern (4 markers per view, a QR code 0.4 m
+     * wide, 20 views, 0.5 px of noise), and in 99 of 100 with 20 to 29 random views of the circles pattern taken from
+     * very far and without noise (the other calibration failed before the fit). In 61 of those 99 the system giving the
+     * covariance was singular, so {@link #getCovariance()} was null. Such scenes do not determine the focal length
+     * well: a converged fit does not imply an accurate one.
+     * &lt;p&gt;
+     * Previously, those two scenes converged in 66 and 11 of 100 calibrations, because of two limitations of the fit.
+     * The derivatives were estimated with a step relative to the value of each parameter only, so the derivatives of
+     * almost null parameters (such as the initial distortion coefficients when the homographies absorb the distortion)
+     * were exactly zero and the first system was singular. And a converged fit was reported as failed when only the
+     * system solved to obtain its covariance was singular.
+     * &lt;p&gt;
+     * The fit is not run, and this method returns false, when there are not more marker coordinates (2 per marker) than
+     * parameters, e.g. with a QR pattern seen in only 2 views and the default settings.
+     * &lt;p&gt;
+     * This value is only meaningful after calling {@link #calibrate()} with radial distortion estimation enabled.
+     *
+     * @return true if the fit converged, false otherwise or if it was not run.
+     */
+    public boolean isFitConverged() {
+<span class="fc" id="L435">        return fitConverged;</span>
+    }
+
+    /**
+     * Sets tolerance to assume that Levenberg-Marquardt algorithm has reached
+     * convergence when adjusting parameters.
+     *
+     * @param levenbergMarquardtTolerance tolerance to assume that
+     *                                    Levenberg-Marquardt algorithm has reached convergence when
+     *                                    adjusting parameter.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     * @throws LockedException          if this instance is locked.
+     */
+    public void setLevenbergMarquardtTolerance(final double levenbergMarquardtTolerance) throws LockedException {
+<span class="fc bfc" id="L449" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L450">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L452" title="All 2 branches covered.">        if (levenbergMarquardtTolerance &lt;= 0.0) {</span>
+<span class="fc" id="L453">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L455">        this.levenbergMarquardtTolerance = levenbergMarquardtTolerance;</span>
+<span class="fc" id="L456">    }</span>
+
+    /**
+     * Starts the calibration process.
+     * Depending on the settings the following will be estimated:
+     * intrinsic pinhole camera parameters, radial distortion of lens,
+     * camera pose (rotation and translation) for each sample, and the
+     * associated homobraphy of sampled points respect to the ideal pattern
+     * samples.
+     *
+     * @throws CalibrationException if calibration fails for some reason.
+     * @throws LockedException      if this instance is locked because calibration is
+     *                              already in progress.
+     * @throws NotReadyException    if this instance does not have enough data to
+     *                              start camera calibration.
+     */
+    @Override
+    public void calibrate() throws CalibrationException, LockedException, NotReadyException {
+
+<span class="fc bfc" id="L475" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L476">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L478" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L479">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L482">        locked = true;</span>
+<span class="fc" id="L483">        clearDistortedCameras();</span>
+
+<span class="pc bpc" id="L485" title="1 of 2 branches missed.">        homographyQualityScoresRequired = (distortionEstimator.getMethod() == RobustEstimatorMethod.PROSAC</span>
+<span class="pc bnc" id="L486" title="All 2 branches missed.">                || distortionEstimator.getMethod() == RobustEstimatorMethod.PROMEDS);</span>
+
+<span class="fc bfc" id="L488" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L489">            listener.onCalibrateStart(this);</span>
+        }
+
+<span class="fc" id="L492">        reset();</span>
+<span class="fc" id="L493">        radialDistortionProgress = fittingProgress = previousNotifiedProgress = 0.0f;</span>
+<span class="fc" id="L494">        fitConverged = false;</span>
+<span class="fc" id="L495">        totalFitPasses = 0;</span>
+<span class="fc" id="L496">        fitTimeNanos = 0L;</span>
+<span class="fc" id="L497">        fitFailureMessage = null;</span>
+
+<span class="fc" id="L499">        final var idealFallbackPatternMarkers = pattern.getIdealPoints();</span>
+
+        try {
+            // estimate intrinsic parameters
+<span class="fc" id="L503">            estimateIntrinsicParameters(idealFallbackPatternMarkers);</span>
+
+<span class="fc bfc" id="L505" title="All 2 branches covered.">            if (estimateRadialDistortion) {</span>
+                // estimate radial distortion
+<span class="fc" id="L507">                estimateRadialDistortion(idealFallbackPatternMarkers);</span>
+            } else {
+<span class="fc" id="L509">                computePoses();</span>
+            }
+
+<span class="fc" id="L512">            publishDistortedCameras();</span>
+
+<span class="fc bfc" id="L514" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L515">                listener.onCalibrateEnd(this);</span>
+            }
+        } finally {
+<span class="fc" id="L518">            locked = false;</span>
+        }
+<span class="fc" id="L520">    }</span>
+
+    /**
+     * Returns the camera calibrator method used by this instance.
+     *
+     * @return the camera calibrator method.
+     */
+    @Override
+    public CameraCalibratorMethod getMethod() {
+<span class="fc" id="L529">        return CameraCalibratorMethod.ERROR_OPTIMIZATION;</span>
+    }
+
+    /**
+     * Notifies progress to current listener, if needed.
+     */
+    @Override
+    protected void notifyProgress() {
+        final float progress;
+<span class="pc bpc" id="L538" title="1 of 2 branches missed.">        if (estimateInitialRadialDistortion) {</span>
+<span class="fc" id="L539">            progress = (radialDistortionProgress + intrinsicProgress + fittingProgress) / PROGRESS_STAGES;</span>
+        } else {
+<span class="nc" id="L541">            progress = HALF_PROGRESS_WEIGHT * intrinsicProgress + HALF_PROGRESS_WEIGHT * fittingProgress;</span>
+        }
+
+<span class="fc bfc" id="L544" title="All 4 branches covered.">        if (listener != null &amp;&amp; (progress - previousNotifiedProgress) &gt; progressDelta) {</span>
+<span class="fc" id="L545">            listener.onCalibrateProgressChange(this, progress);</span>
+<span class="fc" id="L546">            previousNotifiedProgress = progress;</span>
+        }
+<span class="fc" id="L548">    }</span>
+
+    /**
+     * Estimates radial distortion by minimizing the re-projection error by
+     * adjusting the camera pose and radial distortion parameters using an
+     * optimization algorithm.
+     * The initial solution for the optimization algorithm is the estimated
+     * camera pose and intrinsic parameters without accounting for radial
+     * distortion and radial distortion parameters equal to 0.0.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates.
+     *                                    These coordinates are used as fallback when a given sample
+     *                                    does not have an associated pattern.
+     * @return average re-projection error, obtained after projecting ideal
+     * pattern markers using estimated camera poses and then doing a comparison
+     * with sampled points taking into account estimated distortion to undo
+     * their corresponding distortion.
+     * @throws CalibrationException if anything fails.
+     */
+    protected double estimateRadialDistortion(final List&lt;Point2D&gt; idealFallbackPatternMarkers)
+            throws CalibrationException {
+
+<span class="fc" id="L570">        radialDistortionProgress = 0.0f;</span>
+        // the covariance found without distortion no longer applies
+<span class="fc" id="L572">        covariance = null;</span>
+
+<span class="fc bfc" id="L574" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L575">            listener.onRadialDistortionEstimationStarts(this);</span>
+        }
+
+        // compute total points for samples where homography could be estimated
+<span class="fc" id="L579">        var totalPoints = 0;</span>
+<span class="fc" id="L580">        var totalHomographies = 0;</span>
+<span class="fc bfc" id="L581" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L582" title="All 2 branches covered.">            if (sample.getHomography() != null) {</span>
+<span class="fc" id="L583">                totalPoints += sample.getSampledMarkers().size();</span>
+<span class="fc" id="L584">                totalHomographies++;</span>
+            }
+<span class="fc" id="L586">        }</span>
+
+<span class="fc" id="L588">        indexToView = new int[totalPoints];</span>
+
+<span class="pc bpc" id="L590" title="1 of 2 branches missed.">        if (estimateInitialRadialDistortion) {</span>
+<span class="fc" id="L591">            final var distortedPoints = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L592">            final var undistortedPoints = new ArrayList&lt;Point2D&gt;();</span>
+
+<span class="fc" id="L594">            final var qualityScores = gatherPoints(idealFallbackPatternMarkers, distortedPoints, undistortedPoints,</span>
+                    totalPoints, indexToView);
+
+            // estimate radial distortion
+            try {
+<span class="fc" id="L599">                distortionEstimator.setIntrinsic(intrinsic);</span>
+<span class="fc" id="L600">                distortionEstimator.setPoints(distortedPoints, undistortedPoints);</span>
+<span class="fc" id="L601">                distortionEstimator.setQualityScores(qualityScores);</span>
+
+<span class="fc" id="L603">                distortion = distortionEstimator.estimate();</span>
+<span class="nc" id="L604">            } catch (final Exception e) {</span>
+<span class="nc" id="L605">                throw new CalibrationException(e);</span>
+<span class="fc" id="L606">            }</span>
+<span class="fc" id="L607">        } else {</span>
+
+            // estimate camera pose for each sample
+<span class="nc" id="L610">            var pointCounter = 0;</span>
+<span class="nc" id="L611">            var view = -1;</span>
+<span class="nc bnc" id="L612" title="All 2 branches missed.">            for (final var sample : samples) {</span>
+<span class="nc" id="L613">                view++;</span>
+<span class="nc bnc" id="L614" title="All 2 branches missed.">                if (sample.getHomography() == null) {</span>
+                    // homography computation failed, so we cannot compute camera
+                    // pose for this sample
+<span class="nc" id="L617">                    continue;</span>
+                }
+<span class="nc" id="L619">                sample.computeCameraPose(intrinsic);</span>
+
+<span class="nc" id="L621">                final var markersSize = sample.getSampledMarkers().size();</span>
+<span class="nc" id="L622">                Arrays.fill(indexToView, pointCounter, pointCounter + markersSize, view);</span>
+<span class="nc" id="L623">                pointCounter += markersSize;</span>
+<span class="nc" id="L624">            }</span>
+
+            // set initial radial distortion as if there was no distortion
+            try {
+<span class="nc" id="L628">                distortion = new RadialDistortion(0.0, 0.0);</span>
+<span class="nc" id="L629">                distortion.setIntrinsic(intrinsic);</span>
+<span class="nc" id="L630">            } catch (final RadialDistortionException e) {</span>
+<span class="nc" id="L631">                throw new CalibrationException(e);</span>
+<span class="nc" id="L632">            }</span>
+        }
+
+        // optimize cost function to refine camera poses and radial distortion
+
+        try {
+            // compute x data (input points)
+<span class="fc" id="L639">            final var x = dataXToMatrix(idealFallbackPatternMarkers);</span>
+            // compute y data (output points)
+<span class="fc" id="L641">            final var y = dataYToMatrix();</span>
+
+<span class="fc" id="L643">            ignoredPoints = null;</span>
+<span class="fc" id="L644">            var evaluator = createEvaluator(totalHomographies, y);</span>
+
+            // sampled markers that are not finite and markers that cannot be evaluated are not fitted
+<span class="fc" id="L647">            unusablePoints = findIgnoredPoints(evaluator, x, y);</span>
+<span class="fc" id="L648">            ignoredPoints = unusablePoints.clone();</span>
+<span class="fc" id="L649">            initialReprojectionError = computeReprojectionError(idealFallbackPatternMarkers);</span>
+
+            // outliers are also looked for before the first fit: the solver minimizes the sum of squared distances,
+            // so with outliers it can move away from the initial parameters, and the residuals of the fitted
+            // parameters would then not be a reliable reference to detect them. The initial parameters can be
+            // poor, so this selection is provisional: it is made again from scratch after the fit
+<span class="fc" id="L655">            ignoreOutliers(idealFallbackPatternMarkers);</span>
+
+            // fits function
+<span class="fc" id="L658">            fitProgressBase = 0.0f;</span>
+<span class="fc" id="L659">            fitProgressSpan = FIRST_FIT_PROGRESS_WEIGHT;</span>
+<span class="fc" id="L660">            fitConverged = fit(evaluator, x, y, idealFallbackPatternMarkers);</span>
+
+<span class="fc bfc" id="L662" title="All 2 branches covered.">            if (ignoreOutliers(idealFallbackPatternMarkers)) {</span>
+                // least squares are not robust, so the fit is repeated without the outliers found for the fitted
+                // parameters (which can differ from the ones found for the initial parameters), starting from the
+                // parameters that have just been fitted
+<span class="fc" id="L666">                evaluator = createEvaluator(totalHomographies, y);</span>
+<span class="fc" id="L667">                fitProgressBase = FIRST_FIT_PROGRESS_WEIGHT;</span>
+<span class="fc" id="L668">                fitProgressSpan = 1.0f - FIRST_FIT_PROGRESS_WEIGHT;</span>
+<span class="fc" id="L669">                fitConverged = fit(evaluator, x, y, idealFallbackPatternMarkers);</span>
+            }
+
+<span class="fc" id="L672">            final var error = computeReprojectionError(idealFallbackPatternMarkers);</span>
+<span class="fc" id="L673">            fittedReprojectionError = error;</span>
+<span class="fc bfc" id="L674" title="All 2 branches covered.">            covariance = isCovarianceKept() ? CalibrationCovariance.expand(fitCovariance, isZeroSkewness(),</span>
+<span class="fc" id="L675">                    isPrincipalPointAtOrigin(), isFocalDistanceAspectRatioKnown(), getFocalDistanceAspectRatio(),</span>
+<span class="fc" id="L676">                    distortion.getKParams().length) : null;</span>
+
+<span class="fc" id="L678">            fittingProgress = 1.0f;</span>
+<span class="fc" id="L679">            notifyProgress();</span>
+
+<span class="fc bfc" id="L681" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L682">                listener.onRadialDistortionEstimationEnds(this, distortion);</span>
+            }
+
+<span class="fc" id="L685">            return error;</span>
+
+<span class="nc" id="L687">        } catch (Exception e) {</span>
+<span class="nc" id="L688">            throw new CalibrationException(e);</span>
+        }
+    }
+
+    /**
+     * Gets the number of evaluation passes of the function being fitted (solver iterations, including the ones
+     * that were rejected) in all the fits of the last calibration.
+     *
+     * @return number of passes.
+     */
+    int getFitPasses() {
+<span class="fc" id="L699">        return totalFitPasses;</span>
+    }
+
+    /**
+     * Gets the number of parameters (unknowns) of the last fit: intrinsic and distortion parameters plus 6 per
+     * view. The solver eliminates the views with the Schur complement, so it never builds a matrix of this size.
+     *
+     * @return number of parameters.
+     */
+    int getNumFitParameters() {
+<span class="fc" id="L709">        return numFitParameters;</span>
+    }
+
+    /**
+     * Gets the time spent by the solver in the fits of the last calibration.
+     *
+     * @return fit time in nanoseconds.
+     */
+    long getFitTimeNanos() {
+<span class="nc" id="L718">        return fitTimeNanos;</span>
+    }
+
+    /**
+     * Gets the message of the exception that stopped the last fit, which tells whether the iteration limit was
+     * reached or the solver found a singular matrix.
+     *
+     * @return failure message, or null if the last fit did not fail.
+     */
+    String getFitFailureMessage() {
+<span class="fc" id="L728">        return fitFailureMessage;</span>
+    }
+
+    /**
+     * Gets the average re-projection error of the initial estimate, before the fit.
+     *
+     * @return average re-projection error before fitting.
+     */
+    double getInitialReprojectionError() {
+<span class="fc" id="L737">        return initialReprojectionError;</span>
+    }
+
+    /**
+     * Gets the average re-projection error of the parameters kept after the fit.
+     *
+     * @return average re-projection error after fitting.
+     */
+    double getFittedReprojectionError() {
+<span class="fc" id="L746">        return fittedReprojectionError;</span>
+    }
+
+    /**
+     * Fits the function of provided evaluator and keeps the fitted parameters, unless the initial ones have a lower sum
+     * of squared re-projection distances over the fitted markers (the quantity the solver minimizes). Reported
+     * re-projection errors remain mean distances, so they can in rare cases be slightly higher after the fit.
+     * &lt;p&gt;
+     * Each coordinate of a marker is a separate sample of the solver, and the parameters of each view are a block of
+     * it. If the fitter cannot be created because the block structure is not valid (e.g. there are no views) or the fit
+     * fails (e.g. there are not more samples than parameters), the reason is kept in {@link #getFitFailureMessage()}.
+     * &lt;p&gt;
+     * The covariance of the common parameters is kept when the fitter provides it and the fitted parameters are kept.
+     * It is not provided when the system without damping, solved to obtain it, is singular: the fit is then continued
+     * without covariance from the parameters it reached. Neither is it provided when the fit is continued because a
+     * system solved before converging was singular.
+     *
+     * @param evaluator                   evaluator of the function to be fitted.
+     * @param x                           ideal markers, having one marker on each row.
+     * @param y                           sampled markers, having one marker on each row.
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
+     * @return true if the fit converged and its parameters were kept, false otherwise.
+     * @throws com.irurueta.numerical.NotReadyException if the fitter is not ready.
+     * @throws EvaluationException                      if the initial parameters cannot be restored.
+     */
+    boolean fit(final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator, final Matrix x,
+                final Matrix y, final List&lt;Point2D&gt; idealFallbackPatternMarkers)
+            throws com.irurueta.numerical.NotReadyException, EvaluationException {
+<span class="fc" id="L774">        fitPasses = 0;</span>
+<span class="fc" id="L775">        fitChiSq = 0.0;</span>
+<span class="fc" id="L776">        fitBestChiSq = Double.POSITIVE_INFINITY;</span>
+<span class="fc" id="L777">        fitFirstDecrease = 0.0;</span>
+<span class="fc" id="L778">        fitConvergenceProgress = 0.0;</span>
+<span class="fc" id="L779">        fitFailureMessage = null;</span>
+<span class="fc" id="L780">        fitCovariance = null;</span>
+
+        final BlockLevenbergMarquardtMultiDimensionFitter fitter;
+        try {
+<span class="fc" id="L784">            fitter = createFitter(evaluator, x, y);</span>
+<span class="fc" id="L785">        } catch (final IllegalArgumentException | WrongSizeException e) {</span>
+<span class="fc" id="L786">            fitFailureMessage = e.getMessage();</span>
+<span class="fc" id="L787">            return false;</span>
+<span class="fc" id="L788">        }</span>
+
+        // the fitter modifies the initial parameters while fitting, so they are copied first
+<span class="fc" id="L791">        final var startParams = fitter.getA().clone();</span>
+<span class="fc" id="L792">        final var startCost = computeSquaredReprojectionError(idealFallbackPatternMarkers);</span>
+
+<span class="fc" id="L794">        var converged = true;</span>
+<span class="fc" id="L795">        final var fitStart = System.nanoTime();</span>
+        try {
+<span class="fc" id="L797">            runFitter(fitter);</span>
+<span class="fc" id="L798">            fitTimeNanos += System.nanoTime() - fitStart;</span>
+<span class="fc" id="L799">        } catch (final FittingException e) {</span>
+<span class="fc" id="L800">            fitTimeNanos += System.nanoTime() - fitStart;</span>
+<span class="fc" id="L801">            fitFailureMessage = e.getMessage();</span>
+            // fit did not converge (too many iterations or numerical instability). Solver only accepts
+            // steps lowering the error, so its parameters are the best ones reached
+<span class="fc" id="L804">            converged = false;</span>
+<span class="fc" id="L805">        }</span>
+
+        // updates camera poses from the parameters reached by the fit
+<span class="fc" id="L808">        var cost = Double.NaN;</span>
+        try {
+<span class="fc" id="L810">            dataFromParams(fitter.getA());</span>
+<span class="fc" id="L811">            cost = computeSquaredReprojectionError(idealFallbackPatternMarkers);</span>
+<span class="nc" id="L812">        } catch (final EvaluationException e) {</span>
+            // parameters reached by the fit are not valid (e.g. non-finite intrinsic parameters)
+<span class="nc" id="L814">            converged = false;</span>
+<span class="fc" id="L815">        }</span>
+
+<span class="fc bfc" id="L817" title="All 2 branches covered.">        if (!(cost &lt;= startCost)) {</span>
+            // fit made things worse (or produced invalid values), so initial parameters are restored
+<span class="fc" id="L819">            converged = false;</span>
+<span class="fc" id="L820">            dataFromParams(startParams);</span>
+        } else {
+<span class="fc" id="L822">            fitCovariance = commonCovariance(fitter, cost);</span>
+        }
+
+<span class="fc" id="L825">        return converged;</span>
+    }
+
+    /**
+     * Runs the fitter. The system without damping that the solver solves after converging, only to obtain the
+     * covariance, can be singular although the fit converged. Hence, when a fit computing the covariance stops for a
+     * reason other than the iteration limit, it is continued without covariance from the parameters it reached, which
+     * are the best ones found because the solver only accepts steps lowering the error. A fit that had converged then
+     * converges again in a few passes, so that it is not reported as failed.
+     * &lt;p&gt;
+     * The cause of the failure is not known here, so a fit stopped by a singular system before converging is continued
+     * in the same way. If it then converges, it has no covariance either.
+     *
+     * @param fitter fitter to be run.
+     * @throws FittingException                         if fitting fails.
+     * @throws com.irurueta.numerical.NotReadyException if the fitter is not ready.
+     */
+    private void runFitter(final BlockLevenbergMarquardtMultiDimensionFitter fitter)
+            throws FittingException, com.irurueta.numerical.NotReadyException {
+        try {
+<span class="fc" id="L845">            fitter.fit();</span>
+<span class="fc" id="L846">        } catch (final FittingException e) {</span>
+            // a fit stopped by the iteration limit does one pass more than that limit
+<span class="pc bpc" id="L848" title="1 of 4 branches missed.">            if (!fitter.isCovarianceEnabled() || fitPasses &gt; levenbergMarquardtMaxIters) {</span>
+<span class="fc" id="L849">                throw e;</span>
+            }
+<span class="fc" id="L851">            fitter.setCovarianceEnabled(false);</span>
+<span class="fc" id="L852">            fitter.fit();</span>
+<span class="fc" id="L853">        }</span>
+<span class="fc" id="L854">    }</span>
+
+    /**
+     * Sets the view of each point. Only intended to evaluate the function to be fitted without running a full
+     * radial distortion estimation.
+     *
+     * @param indexToView index of the sample (i.e. view) each point belongs to.
+     */
+    void setIndexToView(final int[] indexToView) {
+<span class="fc" id="L863">        this.indexToView = indexToView;</span>
+<span class="fc" id="L864">    }</span>
+
+    /**
+     * Sets parameters of function to be fitted using Levenberg-Marquardt
+     * algorithm.
+     * These parameters will be used as an initial solution and on each
+     * iteration of the Levenberg-Marquardt algorithm.
+     *
+     * @param params arrays where parameters will be set using current data.
+     */
+    void paramsFromData(final double[] params) {
+<span class="fc" id="L875">        var pos = 0;</span>
+<span class="fc" id="L876">        final var quaternion = new Quaternion();</span>
+<span class="fc" id="L877">        final var rotationVector = new double[ROTATION_PARAMETERS];</span>
+
+        // common parameters (intrinsic camera parameters and radial distortion
+        // parameters)
+
+        // intrinsic parameters
+<span class="fc bfc" id="L883" title="All 2 branches covered.">        if (!isZeroSkewness()) {</span>
+            // aspect ratio is not known (2 different focal distances) and
+            // skewness is not zero
+<span class="fc" id="L886">            params[pos] = intrinsic.getHorizontalFocalLength();</span>
+<span class="fc" id="L887">            pos++;</span>
+<span class="fc" id="L888">            params[pos] = intrinsic.getVerticalFocalLength();</span>
+<span class="fc" id="L889">            pos++;</span>
+<span class="fc" id="L890">            params[pos] = intrinsic.getSkewness();</span>
+<span class="fc" id="L891">            pos++;</span>
+        } else {
+            // skewness is always zero (so it is not stored in vector)
+<span class="fc" id="L894">            params[pos] = intrinsic.getHorizontalFocalLength();</span>
+<span class="fc" id="L895">            pos++;</span>
+
+<span class="pc bpc" id="L897" title="1 of 2 branches missed.">            if (!isFocalDistanceAspectRatioKnown()) {</span>
+                // focal distances are different, so we also store vertical
+                // one
+<span class="nc" id="L900">                params[pos] = intrinsic.getVerticalFocalLength();</span>
+<span class="nc" id="L901">                pos++;</span>
+            }
+        }
+
+<span class="fc bfc" id="L905" title="All 2 branches covered.">        if (!isPrincipalPointAtOrigin()) {</span>
+            // principal point is not zero
+<span class="fc" id="L907">            params[pos] = intrinsic.getHorizontalPrincipalPoint();</span>
+<span class="fc" id="L908">            pos++;</span>
+<span class="fc" id="L909">            params[pos] = intrinsic.getVerticalPrincipalPoint();</span>
+<span class="fc" id="L910">            pos++;</span>
+        }
+
+        // radial distortion parameters
+<span class="fc" id="L914">        final var kParams = distortion.getKParams();</span>
+<span class="fc bfc" id="L915" title="All 2 branches covered.">        for (final var kParam : kParams) {</span>
+<span class="fc" id="L916">            params[pos] = kParam;</span>
+<span class="fc" id="L917">            pos++;</span>
+        }
+
+
+        // parameters for each sample (camera rotation and translation)
+<span class="fc bfc" id="L922" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L923" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+<span class="fc" id="L924">                continue;</span>
+            }
+
+            // 3 rotation parameters (rotation vector)
+<span class="fc" id="L928">            sample.getRotation().toQuaternion(quaternion);</span>
+<span class="fc" id="L929">            quaternion.toRotationVector(rotationVector);</span>
+<span class="fc bfc" id="L930" title="All 2 branches covered.">            for (final var component : rotationVector) {</span>
+<span class="fc" id="L931">                params[pos] = component;</span>
+<span class="fc" id="L932">                pos++;</span>
+            }
+
+            // 3 translation parameters (camera center)
+<span class="fc" id="L936">            final var center = sample.getCameraCenter();</span>
+<span class="fc" id="L937">            params[pos] = center.getInhomX();</span>
+<span class="fc" id="L938">            pos++;</span>
+<span class="fc" id="L939">            params[pos] = center.getInhomY();</span>
+<span class="fc" id="L940">            pos++;</span>
+<span class="fc" id="L941">            params[pos] = center.getInhomZ();</span>
+<span class="fc" id="L942">            pos++;</span>
+<span class="fc" id="L943">        }</span>
+<span class="fc" id="L944">    }</span>
+
+    /**
+     * Sets data in samples from parameters values fitted by the
+     * Levenberg-Marquardt algorithm.
+     * This updates the intrinsic parameters, the radial distortion and the camera of every view.
+     *
+     * @param params vector containing estimated parameters .
+     * @throws EvaluationException if the distortion cannot be updated from the intrinsic parameters.
+     */
+    void dataFromParams(final double[] params) throws EvaluationException {
+<span class="fc" id="L955">        var pos = commonDataFromParams(params);</span>
+
+        // sample parameters
+<span class="fc bfc" id="L958" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L959" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+<span class="fc" id="L960">                continue;</span>
+            }
+
+<span class="fc" id="L963">            viewDataFromParams(params, pos, sample);</span>
+<span class="fc" id="L964">            pos += PARAMETERS_PER_HOMOGRAPHY;</span>
+<span class="fc" id="L965">        }</span>
+<span class="fc" id="L966">    }</span>
+
+    /**
+     * Creates the evaluator of the function to be fitted by the Levenberg-Marquardt algorithm, using current data to
+     * obtain its initial parameters. Sample {@code r} of the evaluator is coordinate {@code r % 2} of marker
+     * {@code r / 2}. Markers that cannot be evaluated for some parameters, such as the ones projected at infinity,
+     * are ignored instead of making the fitting fail.
+     *
+     * @param totalHomographies number of samples where homography could be estimated.
+     * @param y                 sampled markers of those samples, having one marker on each row.
+     * @return evaluator of the function to be fitted.
+     */
+    BlockLevenbergMarquardtMultiDimensionFunctionEvaluator createEvaluator(
+            final int totalHomographies, final Matrix y) {
+        // compute initial parameters to fit a function using
+        // Levenberg-Marquardt
+<span class="fc" id="L982">        final var initParams = new double[numParameters(totalHomographies)];</span>
+<span class="fc" id="L983">        paramsFromData(initParams);</span>
+<span class="fc" id="L984">        numFitParameters = initParams.length;</span>
+
+        // block of parameters of each view
+<span class="fc" id="L987">        numCommonParameters = numIntrinsicParameters() + distortion.getKParams().length;</span>
+<span class="fc" id="L988">        viewBlock = new int[samples.size()];</span>
+<span class="fc" id="L989">        var nextBlock = 0;</span>
+<span class="fc bfc" id="L990" title="All 2 branches covered.">        for (var v = 0; v &lt; viewBlock.length; v++) {</span>
+<span class="fc bfc" id="L991" title="All 2 branches covered.">            if (samples.get(v).getHomography() == null) {</span>
+<span class="fc" id="L992">                viewBlock[v] = -1;</span>
+            } else {
+<span class="fc" id="L994">                viewBlock[v] = nextBlock;</span>
+<span class="fc" id="L995">                nextBlock++;</span>
+            }
+        }
+<span class="fc" id="L998">        final var commonParamsLength = numCommonParameters;</span>
+<span class="fc" id="L999">        final var compactLength = commonParamsLength + PARAMETERS_PER_HOMOGRAPHY;</span>
+
+        // Evaluator for Levenberg-Marquardt fitter. This is in charge of
+        // evaluating function to be fitted using current parameters and
+        // also in charge of estimating function Jacobian for each point
+        // where the function is evaluated
+<span class="fc" id="L1005">        return new BlockLevenbergMarquardtMultiDimensionFunctionEvaluator() {</span>
+
+            // marker being evaluated
+            private int marker;
+
+            // input point of the marker being evaluated
+            private double[] point;
+
+            // last evaluated marker, or -1 if none has been evaluated yet
+<span class="fc" id="L1014">            private int lastMarker = -1;</span>
+
+            // copy of the common parameters used to evaluate the last marker
+<span class="fc" id="L1017">            private final double[] lastCommonParams = new double[commonParamsLength];</span>
+
+            // copy of the view parameters used to evaluate the last marker
+<span class="fc" id="L1020">            private final double[] lastBlockParams = new double[PARAMETERS_PER_HOMOGRAPHY];</span>
+
+            // result of the evaluation of the last marker
+<span class="fc" id="L1023">            private final double[] result = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];</span>
+
+            // compact parameters (common parameters and parameters of the view of the point)
+<span class="fc" id="L1026">            private final double[] compactParams = new double[compactLength];</span>
+
+            // compact Jacobian (common parameters and parameters of the view of the point) of the last marker
+<span class="fc" id="L1029">            private final Matrix compactJacobian = createCompactJacobian();</span>
+
+            // Instance in charge of estimating Jacobian of function being
+            // fitted at current point and for provided parameters. Jacobian
+            // is computed by keeping point constant and computing the
+            // partial derivatives for each parameter
+<span class="fc" id="L1035">            private final JacobianEstimator jacobianEstimator = new JacobianEstimator(</span>
+<span class="fc" id="L1036">                    new MultiVariateFunctionEvaluatorListener() {</span>
+
+                        // We provide params so that jacobian is computed as the
+                        // partial derivatives respect parameters
+                        @Override
+                        public void evaluate(final double[] params, final double[] result)
+                                throws EvaluationException {
+                            // params is the compact vector (common parameters followed by the parameters of
+                            // the view of the point being evaluated)
+<span class="fc" id="L1045">                            evaluateFunction(marker, point, params, commonParamsLength, result);</span>
+<span class="fc" id="L1046">                        }</span>
+
+                        // Function being fitted is multi variate returning 2D points
+                        // (having horizontal and vertical inhomogeneous coordinates)
+                        @Override
+                        public int getNumberOfVariables() {
+<span class="fc" id="L1052">                            return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;</span>
+                        }
+                    }, JacobianEstimator.EPS, MIN_DERIVATIVE_STEP);
+
+            // Function being fitted has as input data 2D points (having
+            // horizontal and vertical inhomogeneous coordinates)
+            @Override
+            public int getNumberOfDimensions() {
+<span class="fc" id="L1060">                return Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;</span>
+            }
+
+            // Creates array where parameters are stored. This array is
+            // initialized with the parameter values initially used by the
+            // Levenberg-Marquardt algorithm
+            @Override
+            public double[] createInitialParametersArray() {
+<span class="fc" id="L1068">                return initParams;</span>
+            }
+
+            // Evaluates one coordinate of a marker and computes its derivatives
+            @Override
+            public double evaluate(final int r, final int block, final double[] point, final double[] commonParams,
+                                   final double[] blockParams, final double[] commonDerivatives,
+                                   final double[] blockDerivatives) {
+<span class="fc" id="L1076">                final var index = r / Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;</span>
+<span class="fc" id="L1077">                final var coordinate = r % Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;</span>
+<span class="fc bfc" id="L1078" title="All 2 branches covered.">                if (r == 0) {</span>
+                    // each pass of the solver over all samples evaluates the first one once
+<span class="fc" id="L1080">                    closeFitPass();</span>
+                }
+<span class="fc bfc" id="L1082" title="All 4 branches covered.">                if (ignoredPoints != null &amp;&amp; ignoredPoints[index]) {</span>
+                    // point is not fitted, so it provides no error and no dependency on the parameters
+<span class="fc" id="L1084">                    Arrays.fill(commonDerivatives, 0.0);</span>
+<span class="fc" id="L1085">                    Arrays.fill(blockDerivatives, 0.0);</span>
+<span class="fc" id="L1086">                    return y.getElementAt(index, coordinate);</span>
+                }
+
+                // both coordinates of a marker come from a single evaluation. The solver reuses its arrays, so the
+                // values of the parameters are compared against a copy
+<span class="fc bfc" id="L1091" title="All 4 branches covered.">                if (index != lastMarker || !Arrays.equals(commonParams, lastCommonParams)</span>
+<span class="fc bfc" id="L1092" title="All 2 branches covered.">                        || !Arrays.equals(blockParams, lastBlockParams)) {</span>
+<span class="fc" id="L1093">                    evaluateMarker(index, point, commonParams, blockParams);</span>
+                }
+<span class="fc bfc" id="L1095" title="All 2 branches covered.">                if (coordinate == 0) {</span>
+<span class="fc" id="L1096">                    accumulateChiSq(index);</span>
+                }
+
+<span class="fc bfc" id="L1099" title="All 2 branches covered.">                for (var col = 0; col &lt; commonDerivatives.length; col++) {</span>
+<span class="fc" id="L1100">                    commonDerivatives[col] = compactJacobian.getElementAt(coordinate, col);</span>
+                }
+<span class="fc bfc" id="L1102" title="All 2 branches covered.">                for (var col = 0; col &lt; blockDerivatives.length; col++) {</span>
+<span class="fc" id="L1103">                    blockDerivatives[col] = compactJacobian.getElementAt(coordinate, commonParamsLength + col);</span>
+                }
+<span class="fc" id="L1105">                return result[coordinate];</span>
+            }
+
+            // Evaluates a marker and its compact Jacobian, and keeps them
+            private void evaluateMarker(final int index, final double[] markerPoint, final double[] commonParams,
+                                        final double[] blockParams) {
+<span class="fc" id="L1111">                marker = index;</span>
+<span class="fc" id="L1112">                point = markerPoint;</span>
+<span class="fc" id="L1113">                lastMarker = index;</span>
+<span class="fc" id="L1114">                System.arraycopy(commonParams, 0, lastCommonParams, 0, commonParamsLength);</span>
+<span class="fc" id="L1115">                System.arraycopy(blockParams, 0, lastBlockParams, 0, PARAMETERS_PER_HOMOGRAPHY);</span>
+<span class="fc" id="L1116">                System.arraycopy(commonParams, 0, compactParams, 0, commonParamsLength);</span>
+<span class="fc" id="L1117">                System.arraycopy(blockParams, 0, compactParams, commonParamsLength, PARAMETERS_PER_HOMOGRAPHY);</span>
+                try {
+<span class="fc" id="L1119">                    evaluateFunction(index, markerPoint, compactParams, commonParamsLength, result);</span>
+<span class="pc bpc" id="L1120" title="2 of 4 branches missed.">                    if (!Double.isFinite(result[0]) || !Double.isFinite(result[1])) {</span>
+<span class="nc" id="L1121">                        throw new EvaluationException();</span>
+                    }
+
+                    // The point only depends on the common parameters and on the parameters of its own view, so
+                    // only those partial derivatives are computed
+<span class="fc" id="L1126">                    jacobianEstimator.jacobian(compactParams, compactJacobian);</span>
+<span class="fc" id="L1127">                } catch (final EvaluationException e) {</span>
+                    // marker cannot be evaluated (i.e. it is projected at infinity). When no fit is running it is
+                    // ignored by providing no error. During a fit the marker could be evaluated for the initial
+                    // parameters, so a large error is provided to make the fit reject the parameters being tried
+<span class="pc bpc" id="L1131" title="1 of 2 branches missed.">                    final var residual = ignoredPoints != null ? UNEVALUABLE_RESIDUAL : 0.0;</span>
+<span class="fc" id="L1132">                    result[0] = y.getElementAt(index, 0) + residual;</span>
+<span class="fc" id="L1133">                    result[1] = y.getElementAt(index, 1) + residual;</span>
+<span class="fc" id="L1134">                    compactJacobian.initialize(0.0);</span>
+<span class="fc" id="L1135">                }</span>
+<span class="fc" id="L1136">            }</span>
+
+            private void accumulateChiSq(final int index) {
+<span class="fc" id="L1139">                final var dx = y.getElementAt(index, 0) - result[0];</span>
+<span class="fc" id="L1140">                final var dy = y.getElementAt(index, 1) - result[1];</span>
+<span class="fc" id="L1141">                fitChiSq += dx * dx + dy * dy;</span>
+<span class="fc" id="L1142">            }</span>
+
+            private Matrix createCompactJacobian() {
+                try {
+<span class="fc" id="L1146">                    return new Matrix(Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH, compactLength);</span>
+<span class="nc" id="L1147">                } catch (final WrongSizeException e) {</span>
+                    // never thrown because sizes are always positive
+<span class="nc" id="L1149">                    throw new IllegalStateException(e);</span>
+                }
+            }
+        };
+    }
+
+    /**
+     * Computes re-projection error taking into account ideal pattern marker
+     * points, transforming them using estimated homography, adding to them
+     * distortion and comparing them with sampled points.
+     *
+     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
+     *                                    as fallback in case that a given sample does not have an
+     *                                    associated pattern.
+     * @return average re-projection error. Markers whose projection cannot be distorted, such as the ones projected at
+     * infinity, are ignored.
+     */
+    double computeReprojectionError(final List&lt;Point2D&gt; idealFallbackPatternMarkers) {
+<span class="fc" id="L1167">        var totalPoints = 0;</span>
+<span class="fc" id="L1168">        var avgError = 0.0;</span>
+<span class="fc bfc" id="L1169" title="All 2 branches covered.">        for (final var error : computePointErrors(idealFallbackPatternMarkers)) {</span>
+<span class="fc bfc" id="L1170" title="All 2 branches covered.">            if (Double.isFinite(error)) {</span>
+<span class="fc" id="L1171">                avgError += error;</span>
+<span class="fc" id="L1172">                totalPoints++;</span>
+            }
+        }
+
+<span class="pc bpc" id="L1176" title="1 of 2 branches missed.">        if (totalPoints == 0) {</span>
+<span class="nc" id="L1177">            avgError = Double.MAX_VALUE;</span>
+        } else {
+<span class="fc" id="L1179">            avgError /= totalPoints;</span>
+        }
+
+<span class="fc" id="L1182">        return avgError;</span>
+    }
+
+    /**
+     * Computes the sum of squared re-projection distances of the fitted markers, which is the quantity minimized
+     * by the solver (apart from its constant factor). Ignored markers, sampled markers that are not finite and
+     * markers whose projection cannot be distorted are skipped.
+     *
+     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
+     *                                    as fallback in case that a given sample does not have an
+     *                                    associated pattern.
+     * @return sum of squared re-projection distances, or {@link Double#MAX_VALUE} if no marker can be used.
+     */
+    double computeSquaredReprojectionError(final List&lt;Point2D&gt; idealFallbackPatternMarkers) {
+<span class="fc" id="L1196">        var used = 0;</span>
+<span class="fc" id="L1197">        var sum = 0.0;</span>
+<span class="fc bfc" id="L1198" title="All 2 branches covered.">        for (final var error : computePointErrors(idealFallbackPatternMarkers)) {</span>
+<span class="fc bfc" id="L1199" title="All 2 branches covered.">            if (Double.isFinite(error)) {</span>
+<span class="fc" id="L1200">                sum += error * error;</span>
+<span class="fc" id="L1201">                used++;</span>
+            }
+        }
+<span class="pc bpc" id="L1204" title="1 of 2 branches missed.">        return used == 0 ? Double.MAX_VALUE : sum;</span>
+    }
+
+    /**
+     * Creates the fitter of the function of provided evaluator, where each coordinate of each marker is a sample and
+     * the parameters of each view with an estimated homography are a block.
+     *
+     * @param evaluator evaluator of the function to be fitted.
+     * @param x         ideal markers, having one marker on each row.
+     * @param y         sampled markers, having one marker on each row.
+     * @return a fitter.
+     * @throws IllegalArgumentException if the block structure is not valid.
+     * @throws WrongSizeException       if there are no markers.
+     */
+    private BlockLevenbergMarquardtMultiDimensionFitter createFitter(
+            final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator, final Matrix x, final Matrix y)
+            throws WrongSizeException {
+<span class="fc" id="L1221">        final var coordinates = Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH;</span>
+<span class="fc" id="L1222">        final var numMarkers = y.getRows();</span>
+<span class="fc" id="L1223">        final var sampleX = new Matrix(numMarkers * coordinates, coordinates);</span>
+<span class="fc" id="L1224">        final var sampleY = new double[numMarkers * coordinates];</span>
+<span class="fc" id="L1225">        final var sampleBlocks = new int[numMarkers * coordinates];</span>
+<span class="fc" id="L1226">        var r = 0;</span>
+<span class="fc bfc" id="L1227" title="All 2 branches covered.">        for (var i = 0; i &lt; numMarkers; i++) {</span>
+<span class="fc bfc" id="L1228" title="All 2 branches covered.">            for (var coordinate = 0; coordinate &lt; coordinates; coordinate++) {</span>
+<span class="fc" id="L1229">                sampleX.setElementAt(r, 0, x.getElementAt(i, 0));</span>
+<span class="fc" id="L1230">                sampleX.setElementAt(r, 1, x.getElementAt(i, 1));</span>
+<span class="fc" id="L1231">                sampleY[r] = y.getElementAt(i, coordinate);</span>
+<span class="fc" id="L1232">                sampleBlocks[r] = viewBlock[indexToView[i]];</span>
+<span class="fc" id="L1233">                r++;</span>
+            }
+        }
+
+<span class="fc bfc" id="L1237" title="All 2 branches covered.">        final var blockSizes = new int[(int) Arrays.stream(viewBlock).filter(block -&gt; block &gt;= 0).count()];</span>
+<span class="fc" id="L1238">        Arrays.fill(blockSizes, PARAMETERS_PER_HOMOGRAPHY);</span>
+
+<span class="fc" id="L1240">        final var fitter = new BlockLevenbergMarquardtMultiDimensionFitter(evaluator, sampleX, sampleY, 1.0,</span>
+                numCommonParameters, blockSizes, sampleBlocks);
+<span class="fc" id="L1242">        fitter.setItmax(levenbergMarquardtMaxIters);</span>
+        // the covariance is scaled with the noise variance of the fitted markers instead
+<span class="fc" id="L1244">        fitter.setCovarianceAdjusted(false);</span>
+        // otherwise the solver solves once more without damping after converging only to obtain it
+<span class="fc" id="L1246">        fitter.setCovarianceEnabled(isCovarianceKept());</span>
+        // the solver compares chi square divided by (samples - parameters) with its tolerance. There are as many
+        // samples as coordinates, instead of as markers, so that value is about that many times smaller for the same
+        // data, and the tolerance is reduced accordingly to keep its meaning
+<span class="fc" id="L1250">        fitter.setTol(Math.max(Double.MIN_VALUE, levenbergMarquardtTolerance / coordinates));</span>
+<span class="fc" id="L1251">        holdUnusedViews(fitter);</span>
+<span class="fc" id="L1252">        return fitter;</span>
+    }
+
+    /**
+     * Gets the covariance of the common parameters of a fit, scaled by the noise variance of each marker coordinate,
+     * which is estimated as the sum of squared residuals of the fitted markers divided by the number of their
+     * coordinates minus the number of parameters fitted to them.
+     *
+     * @param fitter       fitter that has been run.
+     * @param sumOfSquares sum of squared residuals of the fitted markers for the parameters of the fitter.
+     * @return covariance of the common parameters, or null if the fitter does not provide it or the noise cannot be
+     * estimated because there are not more marker coordinates than parameters.
+     */
+    private Matrix commonCovariance(final BlockLevenbergMarquardtMultiDimensionFitter fitter,
+                                    final double sumOfSquares) {
+<span class="fc" id="L1267">        final var result = fitter.getCommonCovar();</span>
+<span class="fc bfc" id="L1268" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L1269">            return null;</span>
+        }
+
+<span class="fc" id="L1272">        var degreesOfFreedom = -numCommonParameters;</span>
+<span class="fc bfc" id="L1273" title="All 2 branches covered.">        for (final var usedMarkers : countUsedMarkers()) {</span>
+            // the parameters of views having no used markers are held
+<span class="fc bfc" id="L1275" title="All 2 branches covered.">            if (usedMarkers &gt; 0) {</span>
+<span class="fc" id="L1276">                degreesOfFreedom += Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH * usedMarkers</span>
+                        - PARAMETERS_PER_HOMOGRAPHY;
+            }
+        }
+<span class="pc bpc" id="L1280" title="1 of 2 branches missed.">        return degreesOfFreedom &gt; 0 ? result.multiplyByScalarAndReturnNew(sumOfSquares / degreesOfFreedom) : null;</span>
+    }
+
+    /**
+     * Holds the parameters of the views whose points are all ignored. Nothing depends on them, so their system would be
+     * singular otherwise.
+     *
+     * @param fitter fitter whose parameters are held.
+     */
+    private void holdUnusedViews(final BlockLevenbergMarquardtMultiDimensionFitter fitter) {
+<span class="fc" id="L1290">        final var usedMarkers = countUsedMarkers();</span>
+<span class="fc" id="L1291">        final var params = fitter.getA();</span>
+<span class="fc bfc" id="L1292" title="All 2 branches covered.">        for (var v = 0; v &lt; viewBlock.length; v++) {</span>
+<span class="fc bfc" id="L1293" title="All 4 branches covered.">            if (viewBlock[v] &gt;= 0 &amp;&amp; usedMarkers[v] == 0) {</span>
+<span class="fc" id="L1294">                final var viewPos = numCommonParameters + viewBlock[v] * PARAMETERS_PER_HOMOGRAPHY;</span>
+<span class="fc bfc" id="L1295" title="All 2 branches covered.">                for (var pos = viewPos; pos &lt; viewPos + PARAMETERS_PER_HOMOGRAPHY; pos++) {</span>
+<span class="fc" id="L1296">                    fitter.hold(pos, params[pos]);</span>
+                }
+            }
+        }
+<span class="fc" id="L1300">    }</span>
+
+    /**
+     * Closes the evaluation pass of the solver that has just finished (if any) and starts a new one, updating
+     * the fitting progress. Progress is the largest of the fraction of iterations used and the fraction of the
+     * way to convergence (logarithmic in the relative decrease of the sum of squared residuals, which is the
+     * quantity the solver compares with its tolerance), so a fit that converges well before the maximum number
+     * of iterations still shows a steady advance. Progress never decreases and stays below 1.0 until the fit ends.
+     */
+    private void closeFitPass() {
+<span class="fc bfc" id="L1310" title="All 4 branches covered.">        if (fitPasses &gt; 0 &amp;&amp; fitChiSq &lt; fitBestChiSq) {</span>
+<span class="fc bfc" id="L1311" title="All 2 branches covered.">            if (Double.isFinite(fitBestChiSq)) {</span>
+<span class="fc" id="L1312">                final var decrease = (fitBestChiSq - fitChiSq) / Math.max(1.0, fitChiSq);</span>
+<span class="fc bfc" id="L1313" title="All 2 branches covered.">                if (fitFirstDecrease &lt;= 0.0) {</span>
+<span class="fc" id="L1314">                    fitFirstDecrease = decrease;</span>
+                }
+<span class="fc" id="L1316">                final var range = Math.log(fitFirstDecrease / levenbergMarquardtTolerance);</span>
+<span class="pc bpc" id="L1317" title="1 of 4 branches missed.">                if (decrease &gt; 0.0 &amp;&amp; range &gt; 0.0) {</span>
+<span class="fc" id="L1318">                    final var reached = Math.log(fitFirstDecrease / decrease) / range;</span>
+<span class="fc" id="L1319">                    fitConvergenceProgress = Math.max(fitConvergenceProgress, Math.min(1.0, Math.max(0.0, reached)));</span>
+                }
+            }
+<span class="fc" id="L1322">            fitBestChiSq = fitChiSq;</span>
+        }
+<span class="fc" id="L1324">        fitChiSq = 0.0;</span>
+<span class="fc" id="L1325">        fitPasses++;</span>
+<span class="fc" id="L1326">        totalFitPasses++;</span>
+
+<span class="fc" id="L1328">        final var iterations = fitPasses / (double) (levenbergMarquardtMaxIters + 1);</span>
+<span class="fc" id="L1329">        final var local = Math.min(MAX_RUNNING_FIT_PROGRESS, Math.max(iterations, fitConvergenceProgress));</span>
+<span class="fc" id="L1330">        fittingProgress = Math.max(fittingProgress, fitProgressBase + fitProgressSpan * (float) local);</span>
+<span class="fc" id="L1331">        notifyProgress();</span>
+<span class="fc" id="L1332">    }</span>
+
+    /**
+     * Finds the points that the fit must not use: sampled markers that are not finite (their coordinates are
+     * replaced by zero in provided matrix, so that they produce no error) and markers that cannot be evaluated
+     * for the initial parameters, such as the ones projected at infinity.
+     *
+     * @param evaluator evaluator of the function to be fitted.
+     * @param x         ideal markers, having one marker on each row.
+     * @param y         sampled markers, having one marker on each row.
+     * @return array indicating the points to be ignored.
+     */
+    private boolean[] findIgnoredPoints(final BlockLevenbergMarquardtMultiDimensionFunctionEvaluator evaluator,
+                                        final Matrix x, final Matrix y) {
+<span class="fc" id="L1346">        final var numPoints = y.getRows();</span>
+<span class="fc" id="L1347">        final var ignored = new boolean[numPoints];</span>
+<span class="fc" id="L1348">        final var params = evaluator.createInitialParametersArray();</span>
+<span class="fc" id="L1349">        final var point = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];</span>
+<span class="fc" id="L1350">        final var result = new double[Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH];</span>
+<span class="fc bfc" id="L1351" title="All 2 branches covered.">        for (var i = 0; i &lt; numPoints; i++) {</span>
+<span class="pc bpc" id="L1352" title="1 of 4 branches missed.">            if (!Double.isFinite(y.getElementAt(i, 0)) || !Double.isFinite(y.getElementAt(i, 1))) {</span>
+<span class="fc" id="L1353">                y.setElementAt(i, 0, 0.0);</span>
+<span class="fc" id="L1354">                y.setElementAt(i, 1, 0.0);</span>
+<span class="fc" id="L1355">                ignored[i] = true;</span>
+<span class="fc" id="L1356">                continue;</span>
+            }
+
+<span class="fc" id="L1359">            point[0] = x.getElementAt(i, 0);</span>
+<span class="fc" id="L1360">            point[1] = x.getElementAt(i, 1);</span>
+            try {
+<span class="fc" id="L1362">                final var viewPos = numCommonParameters + viewBlock[indexToView[i]] * PARAMETERS_PER_HOMOGRAPHY;</span>
+<span class="fc" id="L1363">                evaluateFunction(i, point, params, viewPos, result);</span>
+<span class="pc bpc" id="L1364" title="2 of 4 branches missed.">                ignored[i] = !Double.isFinite(result[0]) || !Double.isFinite(result[1]);</span>
+<span class="fc" id="L1365">            } catch (final EvaluationException e) {</span>
+<span class="fc" id="L1366">                ignored[i] = true;</span>
+<span class="fc" id="L1367">            }</span>
+        }
+<span class="fc" id="L1369">        return ignored;</span>
+    }
+
+    /**
+     * Selects again, from scratch, the points whose re-projection error for current parameters is much larger than
+     * the typical one, using the median of the errors as a robust estimation of their deviation. All usable
+     * markers are evaluated, so a marker taken as an outlier for previous parameters is used again if its error
+     * is no longer large. Views left with too few markers are then left out of the fit.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates used as fallback.
+     * @return true if the points being ignored have changed, false otherwise.
+     */
+    private boolean ignoreOutliers(final List&lt;Point2D&gt; idealFallbackPatternMarkers) {
+<span class="fc" id="L1382">        final var previous = ignoredPoints;</span>
+<span class="fc" id="L1383">        ignoredPoints = unusablePoints.clone();</span>
+
+<span class="fc" id="L1385">        final var errors = computePointErrors(idealFallbackPatternMarkers);</span>
+<span class="fc" id="L1386">        final var sorted = Arrays.stream(errors).filter(Double::isFinite).sorted().toArray();</span>
+<span class="pc bpc" id="L1387" title="1 of 2 branches missed.">        if (sorted.length &gt; 0) {</span>
+<span class="fc" id="L1388">            final var median = sorted[sorted.length / 2];</span>
+<span class="fc bfc" id="L1389" title="All 2 branches covered.">            if (median &gt;= MIN_MEDIAN_ERROR) {</span>
+<span class="fc" id="L1390">                final var threshold = OUTLIER_FACTOR * MEDIAN_TO_STD * median;</span>
+<span class="fc" id="L1391">                final var numPoints = Math.min(errors.length, ignoredPoints.length);</span>
+<span class="fc bfc" id="L1392" title="All 2 branches covered.">                for (var i = 0; i &lt; numPoints; i++) {</span>
+<span class="fc bfc" id="L1393" title="All 2 branches covered.">                    if (errors[i] &gt; threshold) {</span>
+<span class="fc" id="L1394">                        ignoredPoints[i] = true;</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L1399">        ignoreUnderdeterminedViews();</span>
+<span class="fc bfc" id="L1400" title="All 2 branches covered.">        return !Arrays.equals(previous, ignoredPoints);</span>
+    }
+
+    /**
+     * Ignores all the points of the views that have fewer than {@link #MIN_MARKERS_PER_VIEW} points left. Such points
+     * do not determine the pose of their view, so they can always be fitted by it and provide no information about the
+     * common parameters, but they would make the system of the view singular.
+     */
+    private void ignoreUnderdeterminedViews() {
+<span class="fc" id="L1409">        final var usedMarkers = countUsedMarkers();</span>
+<span class="fc bfc" id="L1410" title="All 2 branches covered.">        for (var i = 0; i &lt; ignoredPoints.length; i++) {</span>
+<span class="fc bfc" id="L1411" title="All 2 branches covered.">            if (usedMarkers[indexToView[i]] &lt; MIN_MARKERS_PER_VIEW) {</span>
+<span class="fc" id="L1412">                ignoredPoints[i] = true;</span>
+            }
+        }
+<span class="fc" id="L1415">    }</span>
+
+    /**
+     * Counts the points of each view that are not ignored.
+     *
+     * @return number of points used by the fit for each sample (i.e. view).
+     */
+    private int[] countUsedMarkers() {
+<span class="fc" id="L1423">        final var usedMarkers = new int[samples.size()];</span>
+<span class="fc bfc" id="L1424" title="All 2 branches covered.">        for (var i = 0; i &lt; indexToView.length; i++) {</span>
+<span class="fc bfc" id="L1425" title="All 4 branches covered.">            if (ignoredPoints == null || !ignoredPoints[i]) {</span>
+<span class="fc" id="L1426">                usedMarkers[indexToView[i]]++;</span>
+            }
+        }
+<span class="fc" id="L1429">        return usedMarkers;</span>
+    }
+
+    /**
+     * Evaluates provided point and parameters to obtain the distorted points
+     * that would be obtained. Levenberg-Marquardt algorithm will iteratively
+     * change parameters until the obtained result approximates sampled Y data
+     *
+     * @param i       index of point among all provided data.
+     * @param point   input point to be evaluated.
+     * @param params  parameters to evaluate function: the common parameters first, and the parameters of the view of
+     *                the point starting at {@code viewPos}. They can be all the parameters or only those ones.
+     * @param viewPos position in {@code params} of the first parameter of the view of the point.
+     * @param result  result of evaluation.
+     * @throws EvaluationException if the distortion of the projected point cannot be computed.
+     */
+    private void evaluateFunction(final int i, final double[] point, final double[] params, final int viewPos,
+                                  final double[] result) throws EvaluationException {
+<span class="fc" id="L1447">        final var numView = indexToView[i];</span>
+
+        // obtain camera pose for numView
+<span class="fc" id="L1450">        final var sample = samples.get(numView);</span>
+
+        // set data from current params. Only intrinsic parameters, distortion and the view of the point are
+        // updated, since the evaluated point does not depend on anything else
+<span class="fc" id="L1454">        commonDataFromParams(params);</span>
+<span class="fc" id="L1455">        viewDataFromParams(params, viewPos, sample);</span>
+<span class="fc" id="L1456">        final var camera = sample.getCamera();</span>
+
+<span class="fc" id="L1458">        final var idealPoint3D = new HomogeneousPoint3D();</span>
+        // ideal 3D point is the marker point assumed to be at plane z = 0
+<span class="fc" id="L1460">        idealPoint3D.setInhomogeneousCoordinates(point[0], point[1], 0.0);</span>
+
+        // project ideal point using estimated camera
+<span class="fc" id="L1463">        final var undistortedPoint = camera.project(idealPoint3D);</span>
+
+        // add distortion
+<span class="fc" id="L1466">        final var distortedPoint = new HomogeneousPoint2D();</span>
+        try {
+<span class="fc" id="L1468">            distortion.distort(undistortedPoint, distortedPoint);</span>
+<span class="fc" id="L1469">        } catch (final DistortionException e) {</span>
+<span class="fc" id="L1470">            throw new EvaluationException(e);</span>
+<span class="fc" id="L1471">        }</span>
+
+<span class="fc" id="L1473">        result[0] = distortedPoint.getInhomX();</span>
+<span class="fc" id="L1474">        result[1] = distortedPoint.getInhomY();</span>
+<span class="fc" id="L1475">    }</span>
+
+    /**
+     * Converts undistorted points corresponding to ideal pattern markers into
+     * a matrix to be used by Levenberg-Marquardt as the input data to be used
+     * by the function being fitted.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates.
+     *                                    These coordinates are used as fallback when a given sample
+     *                                    does not have an associated pattern.
+     * @return a matrix.
+     * @throws WrongSizeException if no undistorted points are available.
+     */
+    private Matrix dataXToMatrix(final List&lt;Point2D&gt; idealFallbackPatternMarkers) throws WrongSizeException {
+<span class="fc" id="L1489">        final var idealPoints = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc bfc" id="L1490" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L1491" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+                // points of this sample are not used, as its camera pose is not available
+<span class="fc" id="L1493">                continue;</span>
+            }
+
+            final List&lt;Point2D&gt; idealPatternMarkers;
+<span class="fc bfc" id="L1497" title="All 2 branches covered.">            if (sample.getPattern() != null) {</span>
+                // use points generated by pattern in sample
+<span class="fc" id="L1499">                idealPatternMarkers = sample.getPattern().getIdealPoints();</span>
+            } else {
+                // use fallback pattern points
+<span class="fc" id="L1502">                idealPatternMarkers = idealFallbackPatternMarkers;</span>
+            }
+
+<span class="fc" id="L1505">            idealPoints.addAll(idealPatternMarkers);</span>
+<span class="fc" id="L1506">        }</span>
+
+<span class="fc" id="L1508">        final var nPoints = idealPoints.size();</span>
+
+<span class="fc" id="L1510">        final var m = new Matrix(nPoints, Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH);</span>
+<span class="fc" id="L1511">        var i = 0;</span>
+<span class="fc bfc" id="L1512" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L1513" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+                // points of this sample are not used, as its camera pose is not available
+<span class="fc" id="L1515">                continue;</span>
+            }
+
+            final List&lt;Point2D&gt; idealPatternMarkers;
+<span class="fc bfc" id="L1519" title="All 2 branches covered.">            if (sample.getPattern() != null) {</span>
+                // use points generated by pattern in sample
+<span class="fc" id="L1521">                idealPatternMarkers = sample.getPattern().getIdealPoints();</span>
+            } else {
+                // use fallback pattern points
+<span class="fc" id="L1524">                idealPatternMarkers = idealFallbackPatternMarkers;</span>
+            }
+
+<span class="fc bfc" id="L1527" title="All 2 branches covered.">            for (final var point : idealPatternMarkers) {</span>
+<span class="fc" id="L1528">                m.setElementAt(i, 0, point.getInhomX());</span>
+<span class="fc" id="L1529">                m.setElementAt(i, 1, point.getInhomY());</span>
+<span class="fc" id="L1530">                i++;</span>
+<span class="fc" id="L1531">            }</span>
+<span class="fc" id="L1532">        }</span>
+
+<span class="fc" id="L1534">        return m;</span>
+    }
+
+    /**
+     * Converts sampled distorted points into a matrix to be used by
+     * Levenberg-Marquardt algorithm as the sampled function evaluations.
+     *
+     * @return a matrix.
+     * @throws WrongSizeException if no sampled points are available.
+     */
+    private Matrix dataYToMatrix() throws WrongSizeException {
+<span class="fc" id="L1545">        var nPoints = 0;</span>
+<span class="fc bfc" id="L1546" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L1547" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+                // points of this sample are not used, as its camera pose is not available
+<span class="fc" id="L1549">                continue;</span>
+            }
+
+<span class="fc" id="L1552">            nPoints += sample.getSampledMarkers().size();</span>
+<span class="fc" id="L1553">        }</span>
+
+<span class="fc" id="L1555">        final var m = new Matrix(nPoints, Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH);</span>
+<span class="fc" id="L1556">        var i = 0;</span>
+<span class="fc bfc" id="L1557" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L1558" title="All 2 branches covered.">            if (sample.getHomography() == null) {</span>
+                // points of this sample are not used, as its camera pose is not available
+<span class="fc" id="L1560">                continue;</span>
+            }
+
+<span class="fc bfc" id="L1563" title="All 2 branches covered.">            for (final var point : sample.getSampledMarkers()) {</span>
+<span class="fc" id="L1564">                m.setElementAt(i, 0, point.getInhomX());</span>
+<span class="fc" id="L1565">                m.setElementAt(i, 1, point.getInhomY());</span>
+<span class="fc" id="L1566">                i++;</span>
+<span class="fc" id="L1567">            }</span>
+<span class="fc" id="L1568">        }</span>
+
+<span class="fc" id="L1570">        return m;</span>
+    }
+
+    /**
+     * Sets the intrinsic parameters and the radial distortion from parameters values fitted by the
+     * Levenberg-Marquardt algorithm. The intrinsic parameters of the distortion are also updated so that it
+     * remains consistent with them.
+     *
+     * @param params vector containing estimated parameters.
+     * @return position of the first parameter of the first view.
+     * @throws EvaluationException if the distortion cannot be updated from the intrinsic parameters.
+     */
+    private int commonDataFromParams(final double[] params) throws EvaluationException {
+<span class="fc" id="L1583">        var pos = 0;</span>
+
+        // intrinsic parameters
+        double horizontalFocalLength;
+        double verticalFocalLength;
+        double skewness;
+        double horizontalPrincipalPoint;
+        double verticalPrincipalPoint;
+<span class="fc bfc" id="L1591" title="All 2 branches covered.">        if (!isZeroSkewness()) {</span>
+            // aspect ratio is not known (2 different focal distances) and
+            // skewness is not zero
+<span class="fc" id="L1594">            horizontalFocalLength = params[pos];</span>
+<span class="fc" id="L1595">            pos++;</span>
+<span class="fc" id="L1596">            verticalFocalLength = params[pos];</span>
+<span class="fc" id="L1597">            pos++;</span>
+<span class="fc" id="L1598">            skewness = params[pos];</span>
+<span class="fc" id="L1599">            pos++;</span>
+        } else {
+            // skewness is always zero (so it is not stored in vector)
+<span class="fc" id="L1602">            skewness = 0.0;</span>
+<span class="fc" id="L1603">            horizontalFocalLength = params[pos];</span>
+<span class="fc" id="L1604">            pos++;</span>
+
+<span class="pc bpc" id="L1606" title="1 of 2 branches missed.">            if (!isFocalDistanceAspectRatioKnown()) {</span>
+                // focal distances are different
+<span class="nc" id="L1608">                verticalFocalLength = params[pos];</span>
+<span class="nc" id="L1609">                pos++;</span>
+            } else {
+                // vertical focal distance is related to horizontal one
+                // through aspect ratio
+<span class="fc" id="L1613">                verticalFocalLength = horizontalFocalLength * getFocalDistanceAspectRatio();</span>
+            }
+        }
+
+<span class="fc bfc" id="L1617" title="All 2 branches covered.">        if (!isPrincipalPointAtOrigin()) {</span>
+            // principal point is not zero
+<span class="fc" id="L1619">            horizontalPrincipalPoint = params[pos];</span>
+<span class="fc" id="L1620">            pos++;</span>
+<span class="fc" id="L1621">            verticalPrincipalPoint = params[pos];</span>
+<span class="fc" id="L1622">            pos++;</span>
+        } else {
+            // principal point is zero
+<span class="fc" id="L1625">            horizontalPrincipalPoint = verticalPrincipalPoint = 0.0;</span>
+        }
+
+        // update intrinsic parameters
+<span class="fc" id="L1629">        intrinsic.setHorizontalFocalLength(horizontalFocalLength);</span>
+<span class="fc" id="L1630">        intrinsic.setVerticalFocalLength(verticalFocalLength);</span>
+<span class="fc" id="L1631">        intrinsic.setSkewness(skewness);</span>
+<span class="fc" id="L1632">        intrinsic.setHorizontalPrincipalPoint(horizontalPrincipalPoint);</span>
+<span class="fc" id="L1633">        intrinsic.setVerticalPrincipalPoint(verticalPrincipalPoint);</span>
+
+        // radial distortion parameters
+<span class="fc" id="L1636">        final var kParams = distortion.getKParams();</span>
+<span class="fc bfc" id="L1637" title="All 2 branches covered.">        for (var i = 0; i &lt; kParams.length; i++) {</span>
+<span class="fc" id="L1638">            kParams[i] = params[pos];</span>
+<span class="fc" id="L1639">            pos++;</span>
+        }
+
+        // distortion must normalize points using the same intrinsic parameters
+        try {
+<span class="fc" id="L1644">            distortion.setIntrinsic(intrinsic);</span>
+<span class="nc" id="L1645">        } catch (final RadialDistortionException e) {</span>
+<span class="nc" id="L1646">            throw new EvaluationException(e);</span>
+<span class="fc" id="L1647">        }</span>
+
+<span class="fc" id="L1649">        return pos;</span>
+    }
+
+    /**
+     * Sets the camera rotation, center and camera of a single view from parameters values fitted by the
+     * Levenberg-Marquardt algorithm. Intrinsic parameters must have already been updated.
+     *
+     * @param params  vector containing estimated parameters.
+     * @param viewPos position of the first parameter of the view.
+     * @param sample  sample (i.e. view) to be updated.
+     */
+    private void viewDataFromParams(final double[] params, final int viewPos, final CameraCalibratorSample sample) {
+<span class="fc" id="L1661">        var pos = viewPos;</span>
+
+        // 3 rotation parameters (rotation vector)
+        final Quaternion rot;
+<span class="fc bfc" id="L1665" title="All 2 branches covered.">        if (sample.getRotation() instanceof Quaternion quaternion) {</span>
+<span class="fc" id="L1666">            rot = quaternion;</span>
+        } else {
+<span class="fc" id="L1668">            rot = new Quaternion();</span>
+            // update sample
+<span class="fc" id="L1670">            sample.setRotation(rot);</span>
+        }
+
+<span class="fc" id="L1673">        final var rotationVector = new double[ROTATION_PARAMETERS];</span>
+<span class="fc" id="L1674">        System.arraycopy(params, pos, rotationVector, 0, ROTATION_PARAMETERS);</span>
+<span class="fc" id="L1675">        pos += ROTATION_PARAMETERS;</span>
+<span class="fc" id="L1676">        rot.setFromRotationVector(rotationVector);</span>
+
+        // 3 translation parameters (camera center)
+<span class="fc" id="L1679">        final var inhomX = params[pos];</span>
+<span class="fc" id="L1680">        pos++;</span>
+<span class="fc" id="L1681">        final var inhomY = params[pos];</span>
+<span class="fc" id="L1682">        pos++;</span>
+<span class="fc" id="L1683">        final var inhomZ = params[pos];</span>
+<span class="fc" id="L1684">        final var center = sample.getCameraCenter();</span>
+<span class="fc" id="L1685">        center.setInhomogeneousCoordinates(inhomX, inhomY, inhomZ);</span>
+
+        // update camera
+<span class="fc" id="L1688">        final var camera = sample.getCamera();</span>
+<span class="fc" id="L1689">        camera.setIntrinsicAndExtrinsicParameters(intrinsic, rot, center);</span>
+<span class="fc" id="L1690">    }</span>
+
+    /**
+     * Computes the re-projection error of each marker of the samples having a camera, in the same order used by
+     * the fit: ideal pattern markers are projected using estimated cameras, distorted and compared with sampled
+     * points.
+     *
+     * @param idealFallbackPatternMarkers ideal 2D pattern marker points used
+     *                                    as fallback in case that a given sample does not have an
+     *                                    associated pattern.
+     * @return re-projection error of each marker. It is NaN for markers that are not used: the ones ignored by the
+     * fit, sampled markers that are not finite and markers whose projection cannot be distorted.
+     */
+    private double[] computePointErrors(final List&lt;Point2D&gt; idealFallbackPatternMarkers) {
+<span class="fc" id="L1704">        var numPoints = 0;</span>
+<span class="fc bfc" id="L1705" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc bfc" id="L1706" title="All 2 branches covered.">            if (sample.getCamera() != null) {</span>
+<span class="fc" id="L1707">                numPoints += markersOf(sample, idealFallbackPatternMarkers).size();</span>
+            }
+<span class="fc" id="L1709">        }</span>
+
+<span class="fc" id="L1711">        final var errors = new double[numPoints];</span>
+<span class="fc" id="L1712">        Arrays.fill(errors, Double.NaN);</span>
+
+        // distorted points are the sampled points
+        // undistorted points are the ideal pattern marker points projected
+        // using current camera pose
+<span class="fc" id="L1717">        final var marker3D = Point3D.create();</span>
+<span class="fc" id="L1718">        final var undistortedPoint = Point2D.create();</span>
+<span class="fc" id="L1719">        final var distortedPoint = Point2D.create();</span>
+<span class="fc" id="L1720">        var index = -1;</span>
+<span class="fc bfc" id="L1721" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc" id="L1722">            final var camera = sample.getCamera();</span>
+<span class="fc bfc" id="L1723" title="All 2 branches covered.">            if (camera == null) {</span>
+<span class="fc" id="L1724">                continue;</span>
+            }
+
+<span class="fc" id="L1727">            final var idealPatternMarkers = markersOf(sample, idealFallbackPatternMarkers);</span>
+<span class="fc" id="L1728">            final var pointsPerSample = idealPatternMarkers.size();</span>
+<span class="fc bfc" id="L1729" title="All 2 branches covered.">            for (var i = 0; i &lt; pointsPerSample; i++) {</span>
+<span class="fc" id="L1730">                index++;</span>
+<span class="pc bpc" id="L1731" title="1 of 6 branches missed.">                if (ignoredPoints != null &amp;&amp; index &lt; ignoredPoints.length &amp;&amp; ignoredPoints[index]) {</span>
+<span class="fc" id="L1732">                    continue;</span>
+                }
+
+<span class="fc" id="L1735">                final var marker2D = idealPatternMarkers.get(i);</span>
+<span class="fc" id="L1736">                final var sampledPoint = sample.getSampledMarkers().get(i);</span>
+<span class="pc bpc" id="L1737" title="2 of 4 branches missed.">                if (!Double.isFinite(sampledPoint.getInhomX()) || !Double.isFinite(sampledPoint.getInhomY())) {</span>
+<span class="nc" id="L1738">                    continue;</span>
+                }
+
+                // convert ideal marker point into a 3D point placed in plane
+                // z = 0
+<span class="fc" id="L1743">                marker3D.setInhomogeneousCoordinates(marker2D.getInhomX(), marker2D.getInhomY(), 0.0);</span>
+
+                // project 3D marker point using estimated camera on current
+                // sample (i.e. view)
+<span class="fc" id="L1747">                camera.project(marker3D, undistortedPoint);</span>
+
+                // add distortion to ideal projected point
+<span class="pc bpc" id="L1750" title="1 of 2 branches missed.">                if (!distortIfPossible(distortion, undistortedPoint, distortedPoint)) {</span>
+<span class="nc" id="L1751">                    continue;</span>
+                }
+
+                // obtain distance between sampled point and ideal projected
+                // point with added distortion
+<span class="fc" id="L1756">                errors[index] = sampledPoint.distanceTo(distortedPoint);</span>
+            }
+<span class="fc" id="L1758">        }</span>
+
+<span class="fc" id="L1760">        return errors;</span>
+    }
+
+    /**
+     * Gets the ideal markers of a sample.
+     *
+     * @param sample                      a sample.
+     * @param idealFallbackPatternMarkers markers to be used when the sample has no pattern.
+     * @return ideal markers of the sample.
+     */
+    private static List&lt;Point2D&gt; markersOf(
+            final CameraCalibratorSample sample, final List&lt;Point2D&gt; idealFallbackPatternMarkers) {
+<span class="fc bfc" id="L1772" title="All 2 branches covered.">        return sample.getPattern() != null ? sample.getPattern().getIdealPoints() : idealFallbackPatternMarkers;</span>
+    }
+
+    /**
+     * Returns number of parameters of cost function.
+     *
+     * @param numHomographies number of valid estimated homographies.
+     * @return number of parameters of cost function.
+     */
+    private int numParameters(final int numHomographies) {
+        // For each homography there are:
+        // - 3 rotation parameters (rotation vector)
+        // - 3 translation parameters
+        // - x intrinsic parameters (depending on settings)
+        // - x radial distortion parameters (K params length)
+
+<span class="fc" id="L1788">        return PARAMETERS_PER_HOMOGRAPHY * numHomographies + numIntrinsicParameters() + distortion.getKParams().length;</span>
+    }
+
+    /**
+     * Returns number of intrinsic parameters to be taken into account in
+     * cost function.
+     *
+     * @return number of intrinsic parameters to be taken into account in
+     * cost function.
+     */
+    private int numIntrinsicParameters() {
+        // if no constraints, there are 5 intrinsic parameters (horizontal
+        // focal length, vertical focal length, skewness, horizontal principal
+        // point and vertical principal point
+<span class="fc" id="L1802">        var num = MAX_INTRINSIC_PARAMETERS;</span>
+<span class="fc bfc" id="L1803" title="All 2 branches covered.">        if (isZeroSkewness()) {</span>
+<span class="pc bpc" id="L1804" title="1 of 2 branches missed.">            if (isFocalDistanceAspectRatioKnown()) {</span>
+<span class="fc" id="L1805">                num--;</span>
+            }
+<span class="fc" id="L1807">            num--;</span>
+        }
+<span class="fc bfc" id="L1809" title="All 2 branches covered.">        if (isPrincipalPointAtOrigin()) {</span>
+<span class="fc" id="L1810">            num -= 2;</span>
+        }
+
+<span class="fc" id="L1813">        return num;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

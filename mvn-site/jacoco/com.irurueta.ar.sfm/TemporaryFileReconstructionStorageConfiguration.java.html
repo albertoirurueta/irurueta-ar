@@ -1,0 +1,346 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TemporaryFileReconstructionStorageConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">TemporaryFileReconstructionStorageConfiguration.java</span></div><h1>TemporaryFileReconstructionStorageConfiguration.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.Copyable;
+
+import java.io.File;
+import java.io.Serial;
+import java.io.Serializable;
+import java.nio.file.Path;
+
+/**
+ * Contains configuration of a {@link TemporaryFileReconstructionStorage}: which kinds of data are kept in temporary
+ * files, where the files are created and how much of their data is kept in memory.
+ * &lt;p&gt;
+ * By default all data is kept in memory.
+ */
+public final class TemporaryFileReconstructionStorageConfiguration
+        implements Serializable, Copyable&lt;TemporaryFileReconstructionStorageConfiguration&gt; {
+
+    /**
+     * Default value of whether cameras are kept in temporary files.
+     */
+    public static final boolean DEFAULT_CAMERAS_ON_DISK = false;
+
+    /**
+     * Default value of whether points are kept in temporary files.
+     */
+    public static final boolean DEFAULT_POINTS_ON_DISK = false;
+
+    /**
+     * Default value of whether samples are kept in temporary files.
+     */
+    public static final boolean DEFAULT_SAMPLES_ON_DISK = false;
+
+    /**
+     * Default value of the maximum number of cameras kept in memory when they are kept in temporary files.
+     */
+    public static final int DEFAULT_MAX_CAMERAS_IN_MEMORY = 100;
+
+    /**
+     * Default value of the maximum number of points kept in memory when they are kept in temporary files.
+     */
+    public static final int DEFAULT_MAX_POINTS_IN_MEMORY = 10_000;
+
+    /**
+     * Default value of the maximum number of samples kept in memory when they are kept in temporary files.
+     */
+    public static final int DEFAULT_MAX_SAMPLES_IN_MEMORY = 10_000;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -5368886576651245786L;
+
+    /**
+     * Whether cameras are kept in temporary files.
+     */
+<span class="fc" id="L73">    private boolean camerasOnDisk = DEFAULT_CAMERAS_ON_DISK;</span>
+
+    /**
+     * Whether points are kept in temporary files.
+     */
+<span class="fc" id="L78">    private boolean pointsOnDisk = DEFAULT_POINTS_ON_DISK;</span>
+
+    /**
+     * Whether samples are kept in temporary files.
+     */
+<span class="fc" id="L83">    private boolean samplesOnDisk = DEFAULT_SAMPLES_ON_DISK;</span>
+
+    /**
+     * Directory of the temporary files, or null to use the temporary directory of the system. It is kept as a file
+     * because paths cannot be serialized.
+     */
+    private File directory;
+
+    /**
+     * Maximum number of cameras kept in memory when they are kept in temporary files.
+     */
+<span class="fc" id="L94">    private int maxCamerasInMemory = DEFAULT_MAX_CAMERAS_IN_MEMORY;</span>
+
+    /**
+     * Maximum number of points kept in memory when they are kept in temporary files.
+     */
+<span class="fc" id="L99">    private int maxPointsInMemory = DEFAULT_MAX_POINTS_IN_MEMORY;</span>
+
+    /**
+     * Maximum number of samples kept in memory when they are kept in temporary files.
+     */
+<span class="fc" id="L104">    private int maxSamplesInMemory = DEFAULT_MAX_SAMPLES_IN_MEMORY;</span>
+
+    /**
+     * Creates a configuration with default values.
+     */
+<span class="fc" id="L109">    public TemporaryFileReconstructionStorageConfiguration() {</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Creates a configuration copying every option of another one, as done by
+     * {@link #copyFrom(TemporaryFileReconstructionStorageConfiguration)}.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    public TemporaryFileReconstructionStorageConfiguration(
+<span class="fc" id="L120">            final TemporaryFileReconstructionStorageConfiguration other) {</span>
+<span class="fc" id="L121">        copyState(other);</span>
+<span class="fc" id="L122">    }</span>
+
+    /**
+     * Creates a configuration with default values.
+     *
+     * @return configuration instance.
+     */
+    public static TemporaryFileReconstructionStorageConfiguration make() {
+<span class="fc" id="L130">        return new TemporaryFileReconstructionStorageConfiguration();</span>
+    }
+
+    /**
+     * Creates a copy of this configuration having every option with the same value. Changing options of either instance
+     * does not affect the other one. The directory is immutable, so it is shared.
+     *
+     * @return a new configuration with the same options.
+     */
+    @Override
+    public TemporaryFileReconstructionStorageConfiguration copy() {
+<span class="fc" id="L141">        return new TemporaryFileReconstructionStorageConfiguration(this);</span>
+    }
+
+    /**
+     * Copies every option of provided configuration into this instance, replacing its whole state.
+     * &lt;p&gt;
+     * The directory is immutable, so it is shared with the other configuration.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    @Override
+    public void copyFrom(final TemporaryFileReconstructionStorageConfiguration other) {
+<span class="fc" id="L154">        copyState(other);</span>
+<span class="fc" id="L155">    }</span>
+
+    /**
+     * Copies every option of this instance into provided configuration, as done by
+     * {@link #copyFrom(TemporaryFileReconstructionStorageConfiguration)}.
+     *
+     * @param result configuration to copy into.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    @Override
+    public void copyTo(final TemporaryFileReconstructionStorageConfiguration result) {
+<span class="fc" id="L166">        result.copyFrom(this);</span>
+<span class="fc" id="L167">    }</span>
+
+    /**
+     * Gets whether cameras are kept in temporary files.
+     *
+     * @return whether cameras are kept in temporary files.
+     */
+    public boolean isCamerasOnDisk() {
+<span class="fc" id="L175">        return camerasOnDisk;</span>
+    }
+
+    /**
+     * Sets whether cameras are kept in temporary files.
+     *
+     * @param camerasOnDisk whether cameras are kept in temporary files.
+     * @return this instance so that methods can be easily chained.
+     */
+    public TemporaryFileReconstructionStorageConfiguration setCamerasOnDisk(final boolean camerasOnDisk) {
+<span class="fc" id="L185">        this.camerasOnDisk = camerasOnDisk;</span>
+<span class="fc" id="L186">        return this;</span>
+    }
+
+    /**
+     * Gets whether points are kept in temporary files.
+     *
+     * @return whether points are kept in temporary files.
+     */
+    public boolean isPointsOnDisk() {
+<span class="fc" id="L195">        return pointsOnDisk;</span>
+    }
+
+    /**
+     * Sets whether points are kept in temporary files.
+     *
+     * @param pointsOnDisk whether points are kept in temporary files.
+     * @return this instance so that methods can be easily chained.
+     */
+    public TemporaryFileReconstructionStorageConfiguration setPointsOnDisk(final boolean pointsOnDisk) {
+<span class="fc" id="L205">        this.pointsOnDisk = pointsOnDisk;</span>
+<span class="fc" id="L206">        return this;</span>
+    }
+
+    /**
+     * Gets whether samples are kept in temporary files.
+     *
+     * @return whether samples are kept in temporary files.
+     */
+    public boolean isSamplesOnDisk() {
+<span class="fc" id="L215">        return samplesOnDisk;</span>
+    }
+
+    /**
+     * Sets whether samples are kept in temporary files.
+     *
+     * @param samplesOnDisk whether samples are kept in temporary files.
+     * @return this instance so that methods can be easily chained.
+     */
+    public TemporaryFileReconstructionStorageConfiguration setSamplesOnDisk(final boolean samplesOnDisk) {
+<span class="fc" id="L225">        this.samplesOnDisk = samplesOnDisk;</span>
+<span class="fc" id="L226">        return this;</span>
+    }
+
+    /**
+     * Gets the directory where temporary files are created.
+     *
+     * @return directory of the temporary files, or null to use the temporary directory of the system.
+     */
+    public Path getDirectory() {
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        return directory != null ? directory.toPath() : null;</span>
+    }
+
+    /**
+     * Sets the directory where temporary files are created. It is not created by the storage, so it must exist when the
+     * first data is stored.
+     *
+     * @param directory directory of the default file system, or null to use the temporary directory of the system.
+     * @return this instance so that methods can be easily chained.
+     * @throws UnsupportedOperationException if the path belongs to another file system.
+     */
+    public TemporaryFileReconstructionStorageConfiguration setDirectory(final Path directory) {
+<span class="fc bfc" id="L247" title="All 2 branches covered.">        this.directory = directory != null ? directory.toFile() : null;</span>
+<span class="fc" id="L248">        return this;</span>
+    }
+
+    /**
+     * Gets the maximum number of cameras kept in memory when they are kept in temporary files.
+     *
+     * @return maximum number of cameras kept in memory.
+     */
+    public int getMaxCamerasInMemory() {
+<span class="fc" id="L257">        return maxCamerasInMemory;</span>
+    }
+
+    /**
+     * Sets the maximum number of cameras kept in memory when they are kept in temporary files. It is not used
+     * otherwise. Must be 1 or greater.
+     *
+     * @param maxCamerasInMemory maximum number of cameras kept in memory.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if it is less than 1.
+     */
+    public TemporaryFileReconstructionStorageConfiguration setMaxCamerasInMemory(final int maxCamerasInMemory) {
+<span class="fc bfc" id="L269" title="All 2 branches covered.">        if (maxCamerasInMemory &lt; 1) {</span>
+<span class="fc" id="L270">            throw new IllegalArgumentException(&quot;maxCamerasInMemory must be 1 or greater&quot;);</span>
+        }
+<span class="fc" id="L272">        this.maxCamerasInMemory = maxCamerasInMemory;</span>
+<span class="fc" id="L273">        return this;</span>
+    }
+
+    /**
+     * Gets the maximum number of points kept in memory when they are kept in temporary files.
+     *
+     * @return maximum number of points kept in memory.
+     */
+    public int getMaxPointsInMemory() {
+<span class="fc" id="L282">        return maxPointsInMemory;</span>
+    }
+
+    /**
+     * Sets the maximum number of points kept in memory when they are kept in temporary files. It is not used otherwise.
+     * Must be 1 or greater.
+     *
+     * @param maxPointsInMemory maximum number of points kept in memory.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if it is less than 1.
+     */
+    public TemporaryFileReconstructionStorageConfiguration setMaxPointsInMemory(final int maxPointsInMemory) {
+<span class="fc bfc" id="L294" title="All 2 branches covered.">        if (maxPointsInMemory &lt; 1) {</span>
+<span class="fc" id="L295">            throw new IllegalArgumentException(&quot;maxPointsInMemory must be 1 or greater&quot;);</span>
+        }
+<span class="fc" id="L297">        this.maxPointsInMemory = maxPointsInMemory;</span>
+<span class="fc" id="L298">        return this;</span>
+    }
+
+    /**
+     * Gets the maximum number of samples kept in memory when they are kept in temporary files.
+     *
+     * @return maximum number of samples kept in memory.
+     */
+    public int getMaxSamplesInMemory() {
+<span class="fc" id="L307">        return maxSamplesInMemory;</span>
+    }
+
+    /**
+     * Sets the maximum number of samples kept in memory when they are kept in temporary files. It is not used
+     * otherwise. Must be 1 or greater.
+     *
+     * @param maxSamplesInMemory maximum number of samples kept in memory.
+     * @return this instance so that methods can be easily chained.
+     * @throws IllegalArgumentException if it is less than 1.
+     */
+    public TemporaryFileReconstructionStorageConfiguration setMaxSamplesInMemory(final int maxSamplesInMemory) {
+<span class="fc bfc" id="L319" title="All 2 branches covered.">        if (maxSamplesInMemory &lt; 1) {</span>
+<span class="fc" id="L320">            throw new IllegalArgumentException(&quot;maxSamplesInMemory must be 1 or greater&quot;);</span>
+        }
+<span class="fc" id="L322">        this.maxSamplesInMemory = maxSamplesInMemory;</span>
+<span class="fc" id="L323">        return this;</span>
+    }
+
+    /**
+     * Copies every option of provided configuration into this instance. Copying a configuration into itself has no
+     * effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException if the provided configuration is {@code null}.
+     */
+    private void copyState(final TemporaryFileReconstructionStorageConfiguration other) {
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        if (other == this) {</span>
+<span class="fc" id="L335">            return;</span>
+        }
+<span class="fc" id="L337">        camerasOnDisk = other.camerasOnDisk;</span>
+<span class="fc" id="L338">        pointsOnDisk = other.pointsOnDisk;</span>
+<span class="fc" id="L339">        samplesOnDisk = other.samplesOnDisk;</span>
+<span class="fc" id="L340">        directory = other.directory;</span>
+<span class="fc" id="L341">        maxCamerasInMemory = other.maxCamerasInMemory;</span>
+<span class="fc" id="L342">        maxPointsInMemory = other.maxPointsInMemory;</span>
+<span class="fc" id="L343">        maxSamplesInMemory = other.maxSamplesInMemory;</span>
+<span class="fc" id="L344">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,1954 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CameraCalibrator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration</a> &gt; <span class="el_source">CameraCalibrator.java</span></div><h1>CameraCalibrator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.calibration.estimators.ImageOfAbsoluteConicRobustEstimator;
+import com.irurueta.ar.calibration.estimators.ImageOfAbsoluteConicRobustEstimatorListener;
+import com.irurueta.ar.calibration.estimators.LMedSImageOfAbsoluteConicRobustEstimator;
+import com.irurueta.ar.calibration.estimators.MSACImageOfAbsoluteConicRobustEstimator;
+import com.irurueta.ar.calibration.estimators.PROMedSImageOfAbsoluteConicRobustEstimator;
+import com.irurueta.ar.calibration.estimators.PROSACImageOfAbsoluteConicRobustEstimator;
+import com.irurueta.ar.calibration.estimators.RANSACImageOfAbsoluteConicRobustEstimator;
+import com.irurueta.geometry.GeometryException;
+import com.irurueta.geometry.HomogeneousPoint2D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.ProjectiveTransformation2D;
+import com.irurueta.geometry.Transformation2D;
+import com.irurueta.geometry.distortion.DistortedPinholeCamera;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.estimators.*;
+import com.irurueta.numerical.NumericalException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collections;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Calibrates a camera in order to find its intrinsic parameters and other
+ * parameters such as radial distortion.
+ * Instances are not thread-safe: they are meant to be confined to a single thread, so their settings and progress
+ * counters are not published to other threads.
+ */
+public abstract class CameraCalibrator {
+
+    /**
+     * Default robust estimator method to be used for homography estimations.
+     */
+<span class="fc" id="L57">    public static final RobustEstimatorMethod DEFAULT_HOMOGRAPHY_METHOD = RobustEstimatorMethod.PROSAC;</span>
+
+    /**
+     * Default robust estimator method to be used for IAC estimation.
+     */
+<span class="fc" id="L62">    public static final RobustEstimatorMethod DEFAULT_IAC_METHOD = RobustEstimatorMethod.PROSAC;</span>
+
+    /**
+     * Indicates whether radial distortion must be estimated or not by default.
+     */
+    public static final boolean DEFAULT_ESTIMATE_RADIAL_DISTORTION = true;
+
+    /**
+     * Default amount of progress variation before notifying a change in
+     * estimation progress. By default, this is set to 5%.
+     */
+    public static final float DEFAULT_PROGRESS_DELTA = 0.05f;
+
+    /**
+     * Minimum allowed value for progress delta.
+     */
+    public static final float MIN_PROGRESS_DELTA = 0.0f;
+
+    /**
+     * Maximum allowed value for progress delta.
+     */
+    public static final float MAX_PROGRESS_DELTA = 1.0f;
+
+    /**
+     * Indicates whether the covariance of the estimated parameters is kept by default.
+     */
+    public static final boolean DEFAULT_KEEP_COVARIANCE = true;
+
+    /**
+     * Default method used for camera calibration.
+     * The default method uses an alternating technique where first intrinsic
+     * parameters and camera pose are estimated without accounting for
+     * distortion and then the results are used to obtain an initial guess
+     * for distortion, which is then used to correct initially sampled points
+     * and repeat the whole process until convergence is achieved.
+     */
+<span class="fc" id="L98">    public static final CameraCalibratorMethod DEFAULT_METHOD = CameraCalibratorMethod.ERROR_OPTIMIZATION;</span>
+
+    /**
+     * Weight of each one of the two halves (homographies and image of absolute conic) of the
+     * intrinsic estimation progress.
+     */
+    private static final float HALF_PROGRESS_WEIGHT = 0.5f;
+
+    /**
+     * Number of iterations of the least squares fit of each homography, which starts at the robust estimate.
+     */
+    private static final int HOMOGRAPHY_FIT_ITERATIONS = 10;
+
+    /**
+     * Number of times the markers of a view are selected again with its fitted homography, fitting it again.
+     */
+    private static final int HOMOGRAPHY_SELECTIONS = 2;
+
+    /**
+     * Number of standard deviations of the distance of a marker above which it is not used to fit a homography.
+     */
+    private static final double OUTLIER_FACTOR = 3.0;
+
+    /**
+     * Factor to convert the median of absolute values into a standard deviation.
+     */
+    private static final double MEDIAN_TO_STD = 1.4826;
+
+    /**
+     * Pattern used for camera calibration. Each pattern contains a unique
+     * combination of 2D points that must be sampled using the camera to be
+     * calibrated.
+     */
+    protected Pattern2D pattern;
+
+    /**
+     * List of samples obtained from different pictures using the same camera
+     * device (or same camera model). Several samples can be used to calibrate
+     * the camera. The more samples are used, typically the better the results.
+     */
+    protected List&lt;CameraCalibratorSample&gt; samples;
+
+    /**
+     * Quality scores for samples. This can be used on certain
+     * robust estimation methods of the IAC such as PROSAC and PROMedS.
+     * If not provided, homography quality scores will be estimated based on
+     * re-projection error and this value will be ignored.
+     * Typically, this will not be provided, but it can be used in case that it
+     * can be assured by some means that one sample is better than another.
+     */
+    protected double[] samplesQualityScores;
+
+    /**
+     * Estimated homographies from provided list of samples respect to provided
+     * pattern.
+     */
+    protected List&lt;Transformation2D&gt; homographies;
+
+    /**
+     * Quality scores for estimated homographies to be used during IAC
+     * estimation when PROSAC or PROMedS robust method is used. This value
+     * is only computed when no samples quality scores are provided.
+     * Homography quality scores are obtained based on re-projection error of
+     * marker coordinates.
+     */
+    protected double[] homographyQualityScores;
+
+    /**
+     * Indicates whether homography quality scores need to be estimated if
+     * samples quality scores are not provided.
+     */
+    protected boolean homographyQualityScoresRequired;
+
+    /**
+     * Estimated image of absolute conic. This can be used to obtain intrinsic
+     * pinhole camera intrinsic parameters.
+     */
+    protected ImageOfAbsoluteConic iac;
+
+    /**
+     * Estimated intrinsic pinhole camera parameters. Intrinsic parameters
+     * contain data related to the camera sensor such as focal length,
+     * skewness or principal point. Except focal length, typically intrinsic
+     * parameters are fixed, and even in some situations such as when camera
+     * lens is fixed, focal length also remains constant. Because the latter is
+     * true in most phone cameras, it can be considered that intrinsic
+     * parameters remain constant for all phones of the same maker and model,
+     * and for that reason a calibrator can be used with pictures taken from
+     * different phones as long as they are the same phone model.
+     */
+    protected PinholeCameraIntrinsicParameters intrinsic;
+
+    /**
+     * Covariance of the estimated parameters, or null if it is not available.
+     */
+    protected Matrix covariance;
+
+    /**
+     * Estimated radial distortion. Radial distortion is inherent to the camera
+     * lens, and remains constant as long as the lens doesn't change.
+     * Because in most phone cameras the lens remains constant, lens distortion
+     * can be modeled once for each phone model, and for that reason a single
+     * calibrator can be used with pictures taken from different phones as long
+     * as they are the same phone model.
+     */
+    protected RadialDistortion distortion;
+
+    /**
+     * Indicates whether radial distortion must be estimated or not.
+     */
+    protected boolean estimateRadialDistortion;
+
+    /**
+     * Robust estimator method to be used during homography estimation.
+     * This will only be taken into account if more than 4 markers are detected
+     * on a single sample, otherwise no robust method is used and a single LMSE
+     * solution for the homography is found.
+     */
+    protected RobustEstimatorMethod homographyMethod;
+
+    /**
+     * Robust estimator method to be used during IAC estimation.
+     * This will only be taken into account if more than 1 sample is provided,
+     * otherwise no robust method is used and a single LMSE solution for the
+     * IAC is found.
+     */
+    protected RobustEstimatorMethod imageOfAbsoluteConicMethod;
+
+    /**
+     * Robust estimator of homographies between sampled markers and ideal
+     * pattern markers.
+     */
+    protected PointCorrespondenceProjectiveTransformation2DRobustEstimator homographyEstimator;
+
+    /**
+     * Robust estimator of the Image of Absolute Conic (IAC).
+     */
+    protected ImageOfAbsoluteConicRobustEstimator iacEstimator;
+
+    /**
+     * Listener for homography estimator.
+     */
+    protected ProjectiveTransformation2DRobustEstimatorListener homographyEstimatorListener;
+
+    /**
+     * Listener for image of absolute conic estimator.
+     */
+    protected ImageOfAbsoluteConicRobustEstimatorListener iacEstimatorListener;
+
+    /**
+     * Seed of the random sampling of the robust estimators used by this calibrator, or null (default) for
+     * unseeded sampling.
+     */
+    protected Long seed;
+
+    /**
+     * Indicates whether this instance is locked because calibration is in
+     * progress.
+     */
+    protected volatile boolean locked;
+
+    /**
+     * Amount of progress variation before notifying a progress change during
+     * estimation.
+     */
+    protected float progressDelta;
+
+    /**
+     * Listener to notify when calibration starts, finishes or its progress
+     * significantly changes.
+     */
+    protected CameraCalibratorListener listener;
+
+    /**
+     * Indicates progress of homography estimation.
+     */
+    protected float homographyProgress;
+
+    /**
+     * Indicates progress of homography estimation for all samples.
+     */
+    protected float sampleProgress;
+
+    /**
+     * Indicates progress of IAC estimation.
+     */
+    protected float iacProgress;
+
+    /**
+     * Indicates progress of estimation of intrinsic parameters.
+     */
+    protected float intrinsicProgress;
+
+    /**
+     * Indicates whether the covariance of the estimated parameters must be kept.
+     */
+<span class="fc" id="L294">    private volatile boolean covarianceKept = DEFAULT_KEEP_COVARIANCE;</span>
+
+    /**
+     * Indicates whether the homography of the robust estimator is replaced by its least squares fit. It is only set to
+     * false for measurements.
+     */
+<span class="fc" id="L300">    private volatile boolean homographyFitted = true;</span>
+
+    /**
+     * Least squares fit of the homography of each sample made by the last estimation of the intrinsic parameters. It
+     * has one element per sample, which is null when the sample has no homography or the fit is not determined.
+     */
+    private List&lt;HomographyFit&gt; homographyFits;
+
+    /**
+     * Markers of each sample used by its homography fit. It has one element per sample, which is null when all of
+     * them are used.
+     */
+    private List&lt;BitSet&gt; homographyInliers;
+
+    /**
+     * Estimated camera of the calibrated device followed by the radial distortion of the lens in normalised
+     * coordinates. It is only set once a calibration succeeds.
+     */
+    private DistortedPinholeCamera estimatedDistortedCamera;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L323">    protected CameraCalibrator() {</span>
+<span class="fc" id="L324">        pattern = null;</span>
+<span class="fc" id="L325">        homographies = null;</span>
+<span class="fc" id="L326">        homographyQualityScores = null;</span>
+<span class="fc" id="L327">        iac = null;</span>
+<span class="fc" id="L328">        intrinsic = null;</span>
+<span class="fc" id="L329">        distortion = null;</span>
+<span class="fc" id="L330">        estimateRadialDistortion = DEFAULT_ESTIMATE_RADIAL_DISTORTION;</span>
+
+<span class="fc" id="L332">        internalSetHomographyMethod(DEFAULT_HOMOGRAPHY_METHOD);</span>
+<span class="fc" id="L333">        internalSetImageOfAbsoluteConicMethod(DEFAULT_IAC_METHOD);</span>
+
+<span class="fc" id="L335">        samples = null;</span>
+<span class="fc" id="L336">        samplesQualityScores = null;</span>
+
+<span class="fc" id="L338">        progressDelta = DEFAULT_PROGRESS_DELTA;</span>
+<span class="fc" id="L339">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern 2D pattern to use for calibration.
+     * @param samples samples of the pattern taken with the camera to calibrate.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+<span class="fc" id="L348">    protected CameraCalibrator(final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples) {</span>
+<span class="fc" id="L349">        this.pattern = pattern;</span>
+<span class="fc" id="L350">        homographies = null;</span>
+<span class="fc" id="L351">        homographyQualityScores = null;</span>
+<span class="fc" id="L352">        iac = null;</span>
+<span class="fc" id="L353">        intrinsic = null;</span>
+<span class="fc" id="L354">        distortion = null;</span>
+<span class="fc" id="L355">        estimateRadialDistortion = DEFAULT_ESTIMATE_RADIAL_DISTORTION;</span>
+
+<span class="fc" id="L357">        internalSetHomographyMethod(DEFAULT_HOMOGRAPHY_METHOD);</span>
+<span class="fc" id="L358">        internalSetImageOfAbsoluteConicMethod(DEFAULT_IAC_METHOD);</span>
+
+<span class="fc" id="L360">        internalSetSamples(samples);</span>
+<span class="fc" id="L361">        samplesQualityScores = null;</span>
+
+<span class="fc" id="L363">        progressDelta = DEFAULT_PROGRESS_DELTA;</span>
+<span class="fc" id="L364">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pattern              2D pattern to use for calibration.
+     * @param samples              samples of the pattern taken with the camera to calibrate.
+     * @param samplesQualityScores quality scores for each sample.
+     * @throws IllegalArgumentException if not enough samples are provided or if
+     *                                  both samples and quality scores do not have the same size.
+     */
+    protected CameraCalibrator(final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples,
+<span class="fc" id="L376">                               final double[] samplesQualityScores) {</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">        if (samples.size() != samplesQualityScores.length) {</span>
+<span class="fc" id="L378">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L381">        this.pattern = pattern;</span>
+<span class="fc" id="L382">        homographies = null;</span>
+<span class="fc" id="L383">        homographyQualityScores = null;</span>
+<span class="fc" id="L384">        iac = null;</span>
+<span class="fc" id="L385">        intrinsic = null;</span>
+<span class="fc" id="L386">        distortion = null;</span>
+<span class="fc" id="L387">        estimateRadialDistortion = DEFAULT_ESTIMATE_RADIAL_DISTORTION;</span>
+
+<span class="fc" id="L389">        internalSetHomographyMethod(DEFAULT_HOMOGRAPHY_METHOD);</span>
+<span class="fc" id="L390">        internalSetImageOfAbsoluteConicMethod(DEFAULT_IAC_METHOD);</span>
+
+<span class="fc" id="L392">        internalSetSamples(samples);</span>
+<span class="fc" id="L393">        internalSetSamplesQualityScores(samplesQualityScores);</span>
+
+<span class="fc" id="L395">        progressDelta = DEFAULT_PROGRESS_DELTA;</span>
+<span class="fc" id="L396">    }</span>
+
+    /**
+     * Returns pattern used for camera calibration. Each pattern contain a
+     * unique combination of 2D points that must be sampled using the camera to
+     * be calibrated.
+     *
+     * @return pattern used for camera calibration.
+     */
+    public Pattern2D getPattern() {
+<span class="fc" id="L406">        return pattern;</span>
+    }
+
+    /**
+     * Sets pattern used for camera calibration. Each pattern contains a unique
+     * combination of 2D points that must be sampled using the camera to be
+     * calibrated.
+     *
+     * @param pattern pattern used for camera calibration.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setPattern(final Pattern2D pattern) throws LockedException {
+<span class="fc bfc" id="L418" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L419">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L422">        this.pattern = pattern;</span>
+<span class="fc" id="L423">    }</span>
+
+    /**
+     * Returns list of samples obtained from different pictures using the same
+     * camera device (or same camera model). Several samples can be used to
+     * calibrate the camera (a pinhole camera can be estimated for each sample).
+     * The more samples are used, typically the better the results.
+     *
+     * @return list of samples.
+     */
+    public List&lt;CameraCalibratorSample&gt; getSamples() {
+<span class="fc" id="L434">        return samples;</span>
+    }
+
+    /**
+     * Sets list of samples obtained from different pictures using the same
+     * camera device (or same camera model). Several samples can be used to
+     * calibrate the camera (a pinhole camera can be estimated for each sample).
+     * The more samples are used, typically the better the results.
+     *
+     * @param samples list of samples.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if not enough samples are provided to
+     *                                  estimate the intrinsic parameters. By default, the minimum is 1,
+     *                                  but depending on the settings at least 3 samples might be required.
+     */
+    public void setSamples(final List&lt;CameraCalibratorSample&gt; samples) throws LockedException {
+<span class="fc bfc" id="L450" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L451">            throw new LockedException();</span>
+        }
+<span class="fc" id="L453">        internalSetSamples(samples);</span>
+<span class="fc" id="L454">    }</span>
+
+    /**
+     * Returns quality scores assigned to each provided sample. This can be used
+     * on certain robust estimation methods of the IAC such as PROSAC and
+     * PROMedS. If not provided, homography quality scores will be estimated
+     * based on re-projection error and this value will be ignored.
+     * Typically, this will not be provided, but it can be used in case that it
+     * can be assured by some means that one sample is better than another
+     *
+     * @return quality scores assigned to each provided sample.
+     */
+    public double[] getSamplesQualityScores() {
+<span class="fc" id="L467">        return samplesQualityScores;</span>
+    }
+
+    /**
+     * Sets quality scores assigned to each provided sample. This can be used on
+     * certain robust estimation methods of the IAC such as PROSAC and PROMedS.
+     * If not provided, homography quality scores will be estimated based on
+     * re-projection error and this value will be ignored.
+     *
+     * @param samplesQualityScores quality scores assigned to each provided
+     *                             sample.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if not enough quality scores are
+     *                                  provided for the corresponding samples to estimate the intrinsic
+     *                                  parameters. By default, the minimum is 1, but depending on the
+     *                                  settings at least 3 samples might be required.
+     */
+    public void setSamplesQualityScores(final double[] samplesQualityScores) throws LockedException {
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L486">            throw new LockedException();</span>
+        }
+<span class="fc" id="L488">        internalSetSamplesQualityScores(samplesQualityScores);</span>
+<span class="fc" id="L489">    }</span>
+
+    /**
+     * Returns quality scores for estimated homographies.
+     * If samples quality scores were provided, these will be equal
+     * to those provided. If no samples quality scores were provided,
+     * these scores will be related to the estimated homography
+     * estimation error based on sampled data and ideal data.
+     * This should rarely be used. It can be used for debugging purposes
+     * teo determine whether homographies used for calibration are
+     * reliable or not.
+     *
+     * @return estimated quality scores for homographies.
+     */
+    public double[] getHomographyQualityScores() {
+<span class="fc" id="L504">        return homographyQualityScores;</span>
+    }
+
+    /**
+     * Returns estimated image of absolute conic. This can be used to obtain
+     * intrinsic pinhole camera intrinsic parameters.
+     *
+     * @return estimated image of absolute conic or null if estimation has not
+     * been completed.
+     */
+    public ImageOfAbsoluteConic getEstimatedImageOfAbsoluteConic() {
+<span class="fc" id="L515">        return iac;</span>
+    }
+
+    /**
+     * Returns estimated pinhole camera intrinsic parameters.
+     *
+     * @return estimated pinhole camera intrinsic parameters or null if
+     * estimation has not been completed.
+     */
+    public PinholeCameraIntrinsicParameters getEstimatedIntrinsicParameters() {
+<span class="fc" id="L525">        return intrinsic;</span>
+    }
+
+    /**
+     * Returns estimated radial distortion due to camera lens.
+     *
+     * @return estimated radial distortion or null if estimation has not
+     * completed or radial distortion was not requested.
+     */
+    public RadialDistortion getDistortion() {
+<span class="fc" id="L535">        return distortion;</span>
+    }
+
+    /**
+     * Returns the estimated camera of the calibrated device followed by the radial distortion of the lens, which is
+     * expressed in normalised coordinates. Its linear camera has the estimated intrinsic parameters, an identity
+     * rotation and is centred at the origin, so that it projects points expressed in the coordinates of the device
+     * into distorted pixels. When radial distortion is not estimated, all distortion coefficients are zero.
+     * &lt;p&gt;
+     * It is null before calibrating, while calibrating and after a calibration that fails. It is kept when a call to
+     * calibrate is rejected because this instance is locked or not ready. Each call returns a new independent
+     * instance, so changing it does not change the results of the calibration.
+     *
+     * @return a copy of the distorted camera of the device, or null.
+     */
+    public DistortedPinholeCamera getEstimatedDistortedCamera() {
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        return estimatedDistortedCamera != null ? estimatedDistortedCamera.copy() : null;</span>
+    }
+
+    /**
+     * Returns the covariance of the estimated parameters, obtained from the residuals of the markers. Its rows and
+     * columns correspond to the horizontal focal length, vertical focal length, horizontal principal point, vertical
+     * principal point and skewness, followed by one row and column per distortion parameter when the calibrator
+     * estimates the covariance of radial distortion. Hence it is a 5 x 5 matrix without distortion, and a
+     * (5 + d) x (5 + d) matrix with d distortion parameters.
+     * &lt;p&gt;
+     * It is null before calibrating, when it is not kept, and when it cannot be computed, e.g. when patterns only
+     * have 4 markers, so that the noise of the markers cannot be estimated. With an
+     * {@link ErrorOptimizationCameraCalibrator} estimating radial distortion, it is also null when the fit converges but
+     * the system giving the covariance is singular, because the data does not determine the parameters well enough, or
+     * when the fit had to be continued without covariance after a singular system.
+     *
+     * @return covariance of the estimated parameters, or null.
+     */
+    public Matrix getCovariance() {
+<span class="fc" id="L570">        return covariance;</span>
+    }
+
+    /**
+     * Indicates whether the covariance of the estimated parameters is computed and kept.
+     *
+     * @return true if the covariance is kept, false otherwise.
+     */
+    public boolean isCovarianceKept() {
+<span class="fc" id="L579">        return covarianceKept;</span>
+    }
+
+    /**
+     * Specifies whether the covariance of the estimated parameters must be computed and kept.
+     *
+     * @param covarianceKept true to keep the covariance, false otherwise.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setCovarianceKept(final boolean covarianceKept) throws LockedException {
+<span class="fc bfc" id="L589" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L590">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L593">        this.covarianceKept = covarianceKept;</span>
+<span class="fc" id="L594">    }</span>
+
+    /**
+     * Returns boolean indicating whether radial distortion must be estimated or
+     * not during calibration.
+     *
+     * @return true if radial distortion must be estimated, false otherwise.
+     */
+    public boolean getEstimateRadialDistortion() {
+<span class="fc" id="L603">        return estimateRadialDistortion;</span>
+    }
+
+    /**
+     * Sets boolean indicating whether radial distortion must be estimated or
+     * not during calibration.
+     *
+     * @param estimateRadialDistortion true if radial distortion must be
+     *                                 estimated, false otherwise.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setEstimateRadialDistortion(final boolean estimateRadialDistortion) throws LockedException {
+<span class="fc bfc" id="L615" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L616">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L619">        this.estimateRadialDistortion = estimateRadialDistortion;</span>
+<span class="fc" id="L620">    }</span>
+
+    /**
+     * Returns robust estimator method to be used during homography estimation.
+     * This will only be taken into account if more than 4 markers are detected
+     * on a single sample, otherwise no robust method is used and a single LMSE
+     * solution for the homography is found.
+     *
+     * @return robust estimator method to be used during homography estimation.
+     */
+    public RobustEstimatorMethod getHomographyMethod() {
+<span class="fc" id="L631">        return homographyMethod;</span>
+    }
+
+    /**
+     * Sets robust estimator method to be used during homography estimation.
+     * This will only be taken into account if more than 4 markers are detected
+     * on a single sample, otherwise no robust method is used and a single LMSE
+     * solution for the homography is found.
+     *
+     * @param homographyMethod robust estimator method to be used during
+     *                         homography estimation.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setHomographyMethod(final RobustEstimatorMethod homographyMethod) throws LockedException {
+<span class="fc bfc" id="L645" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L646">            throw new LockedException();</span>
+        }
+<span class="fc" id="L648">        internalSetHomographyMethod(homographyMethod);</span>
+<span class="fc" id="L649">    }</span>
+
+    /**
+     * Returns robust estimator method to be used during IAC estimation.
+     * This will only be taken into account if more than 1 sample is provided,
+     * otherwise no robust method is used and a single LMSE solution for the
+     * IAC is found
+     *
+     * @return robust estimator method to be used during IAC estimation
+     */
+    public RobustEstimatorMethod getImageOfAbsoluteConicMethod() {
+<span class="fc" id="L660">        return imageOfAbsoluteConicMethod;</span>
+    }
+
+    /**
+     * Sets robust estimator method to be used during IAC estimation.
+     * This will only be taken into account if more than 1 sample is provided,
+     * otherwise no robust method is used and a single LMSE solution for the
+     * IAC is found.
+     *
+     * @param imageOfAbsoluteConicMethod robust estimator method to be used
+     *                                   during IAC estimation.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setImageOfAbsoluteConicMethod(final RobustEstimatorMethod imageOfAbsoluteConicMethod)
+            throws LockedException {
+<span class="fc bfc" id="L675" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L676">            throw new LockedException();</span>
+        }
+<span class="fc" id="L678">        internalSetImageOfAbsoluteConicMethod(imageOfAbsoluteConicMethod);</span>
+<span class="fc" id="L679">    }</span>
+
+    /**
+     * Returns homography estimator, which can be retrieved in case that some
+     * additional parameter needed to be adjusted.
+     * It is discouraged to directly access the homography estimator during
+     * camera calibration, as it might interfere with the results.
+     *
+     * @return homography estimator.
+     */
+    public PointCorrespondenceProjectiveTransformation2DRobustEstimator getHomographyEstimator() {
+<span class="fc" id="L690">        return homographyEstimator;</span>
+    }
+
+    /**
+     * Returns IAC estimator, which can be retrieved in case that some
+     * additional parameter needed to be adjusted.
+     * It is discouraged to directly access the homography estimator during
+     * camera calibration, as it might interfere with the results.
+     *
+     * @return IAC estimator.
+     */
+    public ImageOfAbsoluteConicRobustEstimator getIACEstimator() {
+<span class="fc" id="L702">        return iacEstimator;</span>
+    }
+
+    /**
+     * Returns boolean indicating whether camera skewness is assumed to be zero
+     * or not.
+     * Skewness determines whether LCD sensor cells are properly aligned or not,
+     * where zero indicates perfect alignment.
+     * Typically, skewness is a value equal or very close to zero.
+     *
+     * @return true if camera skewness is assumed to be zero, otherwise camera
+     * skewness is estimated.
+     */
+    public boolean isZeroSkewness() {
+<span class="fc" id="L716">        return iacEstimator.isZeroSkewness();</span>
+    }
+
+    /**
+     * Sets boolean indicating whether camera skewness is assumed to be zero or
+     * not.
+     * Skewness determines whether LCD sensor cells are properly aligned or not,
+     * where zero indicates perfect alignment.
+     * Typically, skewness is a value equal or very close to zero.
+     *
+     * @param zeroSkewness true if camera skewness is assumed to be zero,
+     *                     otherwise camera skewness is estimated.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setZeroSkewness(final boolean zeroSkewness) throws LockedException {
+<span class="fc bfc" id="L731" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L732">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L735">        iacEstimator.setZeroSkewness(zeroSkewness);</span>
+<span class="fc" id="L736">    }</span>
+
+    /**
+     * Returns boolean indicating whether principal point is assumed to be at
+     * origin of coordinates or not.
+     * Typically principal point is located at image center (origin of
+     * coordinates), and usually matches the center of radial distortion if it
+     * is taken into account.
+     *
+     * @return true if principal point is assumed to be at origin of
+     * coordinates, false if principal point must be estimated.
+     */
+    public boolean isPrincipalPointAtOrigin() {
+<span class="fc" id="L749">        return iacEstimator.isPrincipalPointAtOrigin();</span>
+    }
+
+    /**
+     * Sets boolean indicating whether principal point is assumed to be at
+     * origin of coordinates or not.
+     * Typically principal point is located at image center (origin of
+     * coordinates), and usually matches the center of radial distortion if it
+     * is taken into account.
+     *
+     * @param principalPointAtOrigin true if principal point is assumed to bet
+     *                               at origin of coordinates, false if principal point must be estimated.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setPrincipalPointAtOrigin(final boolean principalPointAtOrigin) throws LockedException {
+<span class="fc bfc" id="L764" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L765">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L768">        iacEstimator.setPrincipalPointAtOrigin(principalPointAtOrigin);</span>
+<span class="fc" id="L769">    }</span>
+
+    /**
+     * Returns boolean indicating whether aspect ratio of focal distances (i.e.
+     * vertical focal distance divided by horizontal focal distance) is known or
+     * not.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
+     * ratio of focal distances is known and equal to 1.
+     * This value is only taken into account if skewness is assumed to be zero,
+     * otherwise it is ignored.
+     *
+     * @return true if focal distance aspect ratio is known, false otherwise.
+     */
+    public boolean isFocalDistanceAspectRatioKnown() {
+<span class="fc" id="L784">        return iacEstimator.isFocalDistanceAspectRatioKnown();</span>
+    }
+
+    /**
+     * Sets boolean indicating whether aspect ratio of focal distances (i.e.
+     * vertical focal distance divided by horizontal focal distance) is known or
+     * not.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio. Typically, LCD sensor cells are square and hence aspect
+     * ratio of focal distances is known and equal to 1.
+     * This value is only taken into account if skewness is assumed to be zero,
+     * otherwise it is ignored.
+     *
+     * @param focalDistanceAspectRatioKnown true if focal distance aspect ratio
+     *                                      is known, false otherwise.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setFocalDistanceAspectRatioKnown(final boolean focalDistanceAspectRatioKnown) throws LockedException {
+<span class="fc bfc" id="L802" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L803">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L806">        iacEstimator.setFocalDistanceAspectRatioKnown(focalDistanceAspectRatioKnown);</span>
+<span class="fc" id="L807">    }</span>
+
+    /**
+     * Returns aspect ratio of focal distances (i.e. vertical focal distance
+     * divided by horizontal focal distance).
+     * This value is only taken into account if skewness is assumed to be zero
+     * and focal distance aspect ratio is marked as known, otherwise it is
+     * ignored.
+     * By default, this is 1.0, since it is taken into account that typically
+     * LCD sensor cells are square and hence aspect ratio focal distances is
+     * known and equal to 1.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio.
+     * Notice that a negative aspect ratio indicates that vertical axis is
+     * reversed. This can be useful in some situations where image vertical
+     * coordinates are reversed respect to the physical world (i.e. in computer
+     * graphics typically image vertical coordinates go downwards, while in
+     * physical world they go upwards).
+     *
+     * @return aspect ratio of focal distances.
+     */
+    public double getFocalDistanceAspectRatio() {
+<span class="fc" id="L829">        return iacEstimator.getFocalDistanceAspectRatio();</span>
+    }
+
+    /**
+     * Sets aspect ratio of focal distances (i.e. vertical focal distance
+     * divided by horizontal focal distance).
+     * This value is only taken into account if skewness is assumed to be zero
+     * and focal distance aspect ratio is marked as known, otherwise it is
+     * ignored.
+     * By default, this is 1.0, since it is taken into account that typically
+     * LCD sensor cells are square and hence aspect ratio focal distances is
+     * known and equal to 1.
+     * Notice that focal distance aspect ratio is not related to image size
+     * aspect ratio.
+     * Notice that a negative aspect ratio indicates that vertical axis is
+     * reversed. This can be useful in some situations where image vertical
+     * coordinates are reversed respect to the physical world (i.e. in computer
+     * graphics typically image vertical coordinates go downwards, while in
+     * physical world they go upwards).
+     *
+     * @param focalDistanceAspectRatio aspect ratio of focal distances to be set.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if focal distance aspect ratio is too
+     *                                  close to zero, as it might produce numerical instabilities.
+     */
+    public void setFocalDistanceAspectRatio(final double focalDistanceAspectRatio) throws LockedException {
+<span class="fc bfc" id="L855" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L856">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L859">        iacEstimator.setFocalDistanceAspectRatio(focalDistanceAspectRatio);</span>
+<span class="fc" id="L860">    }</span>
+
+    /**
+     * Returns the seed of the random sampling of the robust estimators used by this calibrator.
+     * A null value (default) means unseeded sampling.
+     *
+     * @return seed or null if sampling is not seeded.
+     */
+    public Long getSeed() {
+<span class="fc" id="L869">        return seed;</span>
+    }
+
+    /**
+     * Sets the seed of the random sampling of the robust estimators used by this calibrator.
+     * The same seed is set on the homography estimator and on the image of absolute conic estimator (and, in
+     * subclasses that estimate radial distortion, on the radial distortion estimator). A null value (default)
+     * means unseeded sampling. A seeded calibration repeated on the same data gives the same result.
+     *
+     * @param seed seed to be set or null to disable seeding.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setSeed(final Long seed) throws LockedException {
+<span class="fc bfc" id="L882" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L883">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L886">        this.seed = seed;</span>
+<span class="fc" id="L887">        homographyEstimator.setSeed(seed);</span>
+<span class="fc" id="L888">        iacEstimator.setSeed(seed);</span>
+<span class="fc" id="L889">    }</span>
+
+    /**
+     * Indicates whether this instance is locked because calibration is in
+     * progress.
+     *
+     * @return true if this instance, false otherwise.
+     */
+    public boolean isLocked() {
+<span class="fc" id="L898">        return locked;</span>
+    }
+
+    /**
+     * Returns amount of progress variation before notifying a progress change
+     * during estimation.
+     *
+     * @return amount of progress variation before notifying a progress change
+     * during estimation.
+     */
+    public float getProgressDelta() {
+<span class="fc" id="L909">        return progressDelta;</span>
+    }
+
+    /**
+     * Sets amount of progress variation before notifying a progress change
+     * during estimation.
+     *
+     * @param progressDelta amount of progress variation before notifying a
+     *                      progress change during estimation.
+     * @throws IllegalArgumentException if progress delta is less than zero or
+     *                                  greater than 1.
+     * @throws LockedException          if this estimator is locked because an estimation
+     *                                  is being computed.
+     */
+    public void setProgressDelta(final float progressDelta) throws LockedException {
+<span class="fc bfc" id="L924" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L925">            throw new LockedException();</span>
+        }
+<span class="pc bpc" id="L927" title="2 of 4 branches missed.">        if (progressDelta &lt; MIN_PROGRESS_DELTA || progressDelta &gt; MAX_PROGRESS_DELTA) {</span>
+<span class="nc" id="L928">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L930">        this.progressDelta = progressDelta;</span>
+<span class="fc" id="L931">    }</span>
+
+    /**
+     * Indicates whether this instance is ready to start camera calibration.
+     *
+     * @return true if this instance has enough data to start camera
+     * calibration, false otherwise.
+     */
+    public boolean isReady() {
+<span class="pc bpc" id="L940" title="1 of 4 branches missed.">        return pattern != null &amp;&amp; samples != null</span>
+<span class="pc bpc" id="L941" title="1 of 2 branches missed.">                &amp;&amp; samples.size() &gt;= iacEstimator.getMinNumberOfRequiredHomographies();</span>
+    }
+
+    /**
+     * Returns threshold to robustly estimate homographies between ideal pattern
+     * markers and sampled pattern markers.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments
+     *
+     * @return threshold to robustly estimate homographies between ideal pattern
+     * markers and sampled pattern markers.
+     */
+    public double getHomographyEstimatorThreshold() {
+<span class="fc bfc" id="L954" title="All 5 branches covered.">        return switch (homographyEstimator.getMethod()) {</span>
+<span class="fc" id="L955">            case LMEDS -&gt; ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)</span>
+<span class="fc" id="L956">                    .getStopThreshold();</span>
+<span class="fc" id="L957">            case MSAC -&gt; ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)</span>
+<span class="fc" id="L958">                    .getThreshold();</span>
+<span class="fc" id="L959">            case PROSAC -&gt; ((PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)</span>
+<span class="fc" id="L960">                    .getThreshold();</span>
+<span class="fc" id="L961">            case PROMEDS -&gt; ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)</span>
+<span class="fc" id="L962">                    .getStopThreshold();</span>
+<span class="fc" id="L963">            default -&gt; ((RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator)</span>
+<span class="fc" id="L964">                    .getThreshold();</span>
+        };
+    }
+
+    /**
+     * Sets threshold to robustly estimate homographies between ideal pattern
+     * markers and sampled pattern markers.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @param homographyEstimatorThreshold threshold to robustly estimate
+     *                                     homographies between ideal pattern markers and sampled pattern markers.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setHomographyEstimatorThreshold(final double homographyEstimatorThreshold) throws LockedException {
+<span class="fc bfc" id="L980" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L981">            throw new LockedException();</span>
+        }
+
+<span class="fc bfc" id="L984" title="All 5 branches covered.">        switch (homographyEstimator.getMethod()) {</span>
+<span class="fc" id="L985">            case LMEDS -&gt; ((LMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).</span>
+<span class="fc" id="L986">                    setStopThreshold(homographyEstimatorThreshold);</span>
+<span class="fc" id="L987">            case MSAC -&gt; ((MSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).</span>
+<span class="fc" id="L988">                    setThreshold(homographyEstimatorThreshold);</span>
+<span class="fc" id="L989">            case PROSAC -&gt; ((PROSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).</span>
+<span class="fc" id="L990">                    setThreshold(homographyEstimatorThreshold);</span>
+<span class="fc" id="L991">            case PROMEDS -&gt; ((PROMedSPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).</span>
+<span class="fc" id="L992">                    setStopThreshold(homographyEstimatorThreshold);</span>
+<span class="fc" id="L993">            default -&gt; ((RANSACPointCorrespondenceProjectiveTransformation2DRobustEstimator) homographyEstimator).</span>
+<span class="fc" id="L994">                    setThreshold(homographyEstimatorThreshold);</span>
+        }
+<span class="fc" id="L996">    }</span>
+
+    /**
+     * Returns confidence to robustly estimate homographies between ideal
+     * pattern markers and sampled pattern markers.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     * Confidence is expressed as a value between 0.0 (0%) and 1.0 (100%). The
+     * amount of confidence indicates the probability that the estimated
+     * homography is correct (i.e. no outliers were used for the estimation,
+     * because they were successfully discarded).
+     * Typically, this value will be close to 1.0, but not exactly 1.0, because
+     * a 100% confidence would require an infinite number of iterations.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @return confidence to robustly estimate homographies.
+     */
+    public double getHomographyEstimatorConfidence() {
+<span class="fc" id="L1015">        return homographyEstimator.getConfidence();</span>
+    }
+
+    /**
+     * Sets confidence to robustly estimate homographies between ideal pattern
+     * markers and sampled pattern markers.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     * Confidence is expressed as a value between 0.0 (0%) and 1.0 (100%). The
+     * amount of confidence indicates the probability that the estimated
+     * homography is correct (i.e. no outliers were used for the estimation,
+     * because they were successfully discarded).
+     * Typically, this value will be close to 1.0, but not exactly 1.0, because
+     * a 100% confidence would require an infinite number of iterations.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @param homographyEstimatorConfidence confidence to robustly estimate
+     *                                      homographies.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is not between 0.0 and
+     *                                  1.0.
+     */
+    public void setHomographyEstimatorConfidence(final double homographyEstimatorConfidence) throws LockedException {
+<span class="fc bfc" id="L1039" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L1040">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L1043">        homographyEstimator.setConfidence(homographyEstimatorConfidence);</span>
+<span class="fc" id="L1044">    }</span>
+
+    /**
+     * Returns the maximum number of iterations to be done when estimating
+     * the homographies between ideal pattern markers and sampled pattern
+     * markers.
+     * If the maximum allowed number of iterations is reached, resulting
+     * estimation might not have desired confidence.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @return maximum number of iterations to be done when estimating the
+     * homographies.
+     */
+    public int getHomographyEstimatorMaxIterations() {
+<span class="fc" id="L1059">        return homographyEstimator.getMaxIterations();</span>
+    }
+
+    /**
+     * Sets the maximum number of iterations to be done when estimating the
+     * homographies between ideal pattern markers and sampled pattern markers.
+     * If the maximum allowed number of iterations is reached, resulting
+     * estimation might not have desired confidence.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @param homographyEstimatorMaxIterations maximum number of iterations to
+     *                                         be done when estimating the homographies between ideal
+     *                                         pattern markers and sampled pattern markers.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is negative or zero.
+     */
+    public void setHomographyEstimatorMaxIterations(final int homographyEstimatorMaxIterations) throws LockedException {
+<span class="fc bfc" id="L1077" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L1078">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L1081">        homographyEstimator.setMaxIterations(homographyEstimatorMaxIterations);</span>
+<span class="fc" id="L1082">    }</span>
+
+    /**
+     * Returns threshold to robustly estimate the image of absolute conic.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @return threshold to robustly estimate the image of absolute conic.
+     */
+    public double getIACEstimatorThreshold() {
+<span class="fc bfc" id="L1092" title="All 5 branches covered.">        return switch (iacEstimator.getMethod()) {</span>
+<span class="fc" id="L1093">            case LMEDS -&gt; ((LMedSImageOfAbsoluteConicRobustEstimator) iacEstimator).getStopThreshold();</span>
+<span class="fc" id="L1094">            case MSAC -&gt; ((MSACImageOfAbsoluteConicRobustEstimator) iacEstimator).getThreshold();</span>
+<span class="fc" id="L1095">            case PROSAC -&gt; ((PROSACImageOfAbsoluteConicRobustEstimator) iacEstimator).getThreshold();</span>
+<span class="fc" id="L1096">            case PROMEDS -&gt; ((PROMedSImageOfAbsoluteConicRobustEstimator) iacEstimator).getStopThreshold();</span>
+<span class="fc" id="L1097">            default -&gt; ((RANSACImageOfAbsoluteConicRobustEstimator) iacEstimator).getThreshold();</span>
+        };
+    }
+
+    /**
+     * Sets threshold to robustly estimate the image of absolute conic.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @param iacEstimatorThreshold threshold to robustly estimate the image of
+     *                              absolute conic.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setIACEstimatorThreshold(final double iacEstimatorThreshold) throws LockedException {
+<span class="fc bfc" id="L1112" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L1113">            throw new LockedException();</span>
+        }
+
+<span class="fc bfc" id="L1116" title="All 5 branches covered.">        switch (iacEstimator.getMethod()) {</span>
+<span class="fc" id="L1117">            case LMEDS -&gt; ((LMedSImageOfAbsoluteConicRobustEstimator) iacEstimator)</span>
+<span class="fc" id="L1118">                    .setStopThreshold(iacEstimatorThreshold);</span>
+<span class="fc" id="L1119">            case MSAC -&gt; ((MSACImageOfAbsoluteConicRobustEstimator) iacEstimator).setThreshold(iacEstimatorThreshold);</span>
+<span class="fc" id="L1120">            case PROSAC -&gt; ((PROSACImageOfAbsoluteConicRobustEstimator) iacEstimator)</span>
+<span class="fc" id="L1121">                    .setThreshold(iacEstimatorThreshold);</span>
+<span class="fc" id="L1122">            case PROMEDS -&gt; ((PROMedSImageOfAbsoluteConicRobustEstimator) iacEstimator)</span>
+<span class="fc" id="L1123">                    .setStopThreshold(iacEstimatorThreshold);</span>
+<span class="fc" id="L1124">            default -&gt; ((RANSACImageOfAbsoluteConicRobustEstimator) iacEstimator).setThreshold(iacEstimatorThreshold);</span>
+        }
+<span class="fc" id="L1126">    }</span>
+
+    /**
+     * Returns confidence to robustly estimate image of absolute conic
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     * Confidence is expressed as a value between 0.0 (0%) and 1.0 (100%). The
+     * amount of confidence indicates the probability that the estimated
+     * homography is correct (i.e. no outliers were used for the estimation,
+     * because they were successfully discarded).
+     * Typically, this value will be close to 1.0, but not exactly 1.0, because
+     * a 100% confidence would require an infinite number of iterations.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @return confidence to robustly estimate the IAC.
+     */
+    public double getIACEstimatorConfidence() {
+<span class="fc" id="L1144">        return iacEstimator.getConfidence();</span>
+    }
+
+    /**
+     * Sets confidence to robustly estimate image of absolute conic.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     * Confidence is expressed as a value between 0.0 (0%) and 1.0 (100%). The
+     * amount of confidence indicates the probability that the estimated
+     * homography is correct (i.e. no outliers were used for the estimation,
+     * because they were successfully discarded).
+     * Typically, this value will be close to 1.0, but not exactly 1.0, because
+     * a 100% confidence would require an infinite number of iterations.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @param iacEstimatorConfidence confidence to robustly estimate the IAC.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is not between 0.0 and
+     *                                  1.0.
+     */
+    public void setIACEstimatorConfidence(final double iacEstimatorConfidence) throws LockedException {
+<span class="fc bfc" id="L1166" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L1167">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L1170">        iacEstimator.setConfidence(iacEstimatorConfidence);</span>
+<span class="fc" id="L1171">    }</span>
+
+    /**
+     * Returns the maximum number of iterations to be done when estimating
+     * the image of absolute conic.
+     * If the maximum allowed number of iterations is reached, resulting
+     * estimation might not have desired confidence.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @return maximum number of iterations to be done when estimating the
+     * image of absolute conic.
+     */
+    public int getIACEstimatorMaxIterations() {
+<span class="fc" id="L1185">        return iacEstimator.getMaxIterations();</span>
+    }
+
+    /**
+     * Sets the maximum number of iterations to be done when estimating the
+     * image of absolute conic.
+     * If the maximum allowed number of iterations is reached, resulting
+     * estimation might not have desired confidence.
+     * Usually the default value is good enough for most situations, but this
+     * setting can be changed for finer adjustments.
+     *
+     * @param iacEstimatorMaxIterations maximum number of iterations to be done
+     *                                  when estimating the image of absolute conic.
+     * @throws LockedException          if this instance is locked.
+     * @throws IllegalArgumentException if provided value is negative or zero.
+     */
+    public void setIACEstimatorMaxIterations(final int iacEstimatorMaxIterations) throws LockedException {
+<span class="fc bfc" id="L1202" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L1203">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L1206">        iacEstimator.setMaxIterations(iacEstimatorMaxIterations);</span>
+<span class="fc" id="L1207">    }</span>
+
+    /**
+     * Returns listener to notify when calibration starts, finishes or its
+     * progress significantly changes.
+     *
+     * @return listener to notify when calibration starts, finishes or its
+     * progress significantly changes.
+     */
+    public CameraCalibratorListener getListener() {
+<span class="fc" id="L1217">        return listener;</span>
+    }
+
+    /**
+     * Sets listener to notify when calibration starts, finishes or its progress
+     * significantly changes.
+     *
+     * @param listener listener to notify when calibration starts, finishes or
+     *                 its progress significantly changes.
+     * @throws LockedException if this instance is locked.
+     */
+    public void setListener(final CameraCalibratorListener listener) throws LockedException {
+<span class="fc bfc" id="L1229" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L1230">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L1233">        this.listener = listener;</span>
+<span class="fc" id="L1234">    }</span>
+
+    /**
+     * Creates a camera calibrator using provided method.
+     *
+     * @param method a camera calibrator method.
+     * @return a camera calibrator.
+     */
+    public static CameraCalibrator create(final CameraCalibratorMethod method) {
+<span class="fc bfc" id="L1243" title="All 2 branches covered.">        return method == CameraCalibratorMethod.ERROR_OPTIMIZATION</span>
+<span class="fc" id="L1244">                ? new ErrorOptimizationCameraCalibrator() : new AlternatingCameraCalibrator();</span>
+    }
+
+    /**
+     * Creates a camera calibrator using provided pattern, samples and
+     * method.
+     *
+     * @param pattern a 2D pattern to use for calibration.
+     * @param samples samples of the 2D pattern taken with the camera to be
+     *                calibrated.
+     * @param method  a camera calibrator method.
+     * @return a camera calibrator.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+    public static CameraCalibrator create(final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples,
+                                          final CameraCalibratorMethod method) {
+<span class="fc bfc" id="L1260" title="All 2 branches covered.">        return method == CameraCalibratorMethod.ERROR_OPTIMIZATION</span>
+<span class="fc" id="L1261">                ? new ErrorOptimizationCameraCalibrator(pattern, samples)</span>
+<span class="fc" id="L1262">                : new AlternatingCameraCalibrator(pattern, samples);</span>
+    }
+
+    /**
+     * Creates a camera calibrator using provided pattern, samples and method.
+     *
+     * @param pattern              a 2D pattern to use for calibration.
+     * @param samples              samples of the 2D pattern taken with the camera to be
+     *                             calibrated.
+     * @param samplesQualityScores quality scores for each sample.
+     * @param method               a camera calibrator method.
+     * @return a camera calibrator.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+    public static CameraCalibrator create(
+            final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples, final double[] samplesQualityScores,
+            final CameraCalibratorMethod method) {
+<span class="fc bfc" id="L1279" title="All 2 branches covered.">        return method == CameraCalibratorMethod.ERROR_OPTIMIZATION</span>
+<span class="fc" id="L1280">                ? new ErrorOptimizationCameraCalibrator(pattern, samples, samplesQualityScores)</span>
+<span class="fc" id="L1281">                : new AlternatingCameraCalibrator(pattern, samples, samplesQualityScores);</span>
+    }
+
+    /**
+     * Creates a camera calibrator using default method.
+     *
+     * @return a camera calibrator.
+     */
+    public static CameraCalibrator create() {
+<span class="fc" id="L1290">        return create(DEFAULT_METHOD);</span>
+    }
+
+    /**
+     * Creates a camera calibrator using provided pattern, samples and
+     * default method.
+     *
+     * @param pattern a 2D pattern to use for calibration.
+     * @param samples samples of the 2D pattern taken with the camera to be
+     *                calibrated.
+     * @return a camera calibrator.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+    public static CameraCalibrator create(final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples) {
+<span class="fc" id="L1304">        return create(pattern, samples, DEFAULT_METHOD);</span>
+    }
+
+    /**
+     * Creates a camera calibrator using provided pattern, samples and default
+     * method.
+     *
+     * @param pattern              a 2D pattern to use for calibration.
+     * @param samples              samples of the 2D pattern taken with the camera to be
+     *                             calibrated.
+     * @param samplesQualityScores quality scores for each sample.
+     * @return a camera calibrator.
+     * @throws IllegalArgumentException if not enough samples are provided.
+     */
+    public static CameraCalibrator create(
+            final Pattern2D pattern, final List&lt;CameraCalibratorSample&gt; samples, final double[] samplesQualityScores) {
+<span class="fc" id="L1320">        return create(pattern, samples, samplesQualityScores, DEFAULT_METHOD);</span>
+    }
+
+    /**
+     * Starts the calibration process.
+     * Depending on the settings the following will be estimated:
+     * intrinsic pinhole camera parameters, radial distortion of lens,
+     * camera pose (rotation and translation) for each sample, and the
+     * associated homobraphy of sampled points respect to the ideal pattern
+     * samples.
+     *
+     * @throws CalibrationException if calibration fails for some reason.
+     * @throws LockedException      if this instance is locked because calibration is
+     *                              already in progress.
+     * @throws NotReadyException    if this instance does not have enough data to
+     *                              start camera calibration.
+     */
+    public abstract void calibrate() throws CalibrationException, LockedException, NotReadyException;
+
+    /**
+     * Returns the camera calibrator method used by this instance.
+     *
+     * @return the camera calibrator method.
+     */
+    public abstract CameraCalibratorMethod getMethod();
+
+    /**
+     * Notifies progress to current listener, if needed.
+     */
+    protected abstract void notifyProgress();
+
+    /**
+     * Computes intrinsic estimation progress.
+     */
+    protected void computeIntrinsicProgress() {
+<span class="fc" id="L1355">        final var lambda = 1.0f / samples.size();</span>
+<span class="fc" id="L1356">        intrinsicProgress = HALF_PROGRESS_WEIGHT * (sampleProgress + lambda * homographyProgress)</span>
+                + HALF_PROGRESS_WEIGHT * iacProgress;
+<span class="fc" id="L1358">    }</span>
+
+    /**
+     * Resets estimated value to their initial values.
+     */
+    protected void reset() {
+<span class="fc" id="L1364">        homographies = null;</span>
+<span class="fc bfc" id="L1365" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc" id="L1366">            sample.setUndistortedMarkers(null);</span>
+<span class="fc" id="L1367">            sample.setHomography(null);</span>
+<span class="fc" id="L1368">            sample.setRotation(null);</span>
+<span class="fc" id="L1369">            sample.setCameraCenter(null);</span>
+<span class="fc" id="L1370">            sample.setCamera(null);</span>
+<span class="fc" id="L1371">        }</span>
+<span class="fc" id="L1372">        homographyQualityScores = null;</span>
+<span class="fc" id="L1373">        iac = null;</span>
+<span class="fc" id="L1374">        intrinsic = null;</span>
+<span class="fc" id="L1375">        distortion = null;</span>
+<span class="fc" id="L1376">        covariance = null;</span>
+<span class="fc" id="L1377">        homographyFits = null;</span>
+<span class="fc" id="L1378">        homographyInliers = null;</span>
+<span class="fc" id="L1379">    }</span>
+
+    /**
+     * Estimates pinhole camera intrinsic parameters without accounting for
+     * lens radial distortion.
+     * The homography of each sample having more than 4 markers is fitted by least squares to the inlier markers, and
+     * the image of absolute conic is fitted to all inlier homographies. Also computes the covariance of the
+     * intrinsic parameters, if it is kept.
+     *
+     * @param idealFallbackPatternMarkers ideal pattern markers coordinates used
+     *                                    as fallback if pattern is not provided for a given sample.
+     * @throws CalibrationException if calibration fails for some reason.
+     */
+    protected void estimateIntrinsicParameters(final List&lt;Point2D&gt; idealFallbackPatternMarkers)
+            throws CalibrationException {
+
+<span class="fc" id="L1395">        homographyProgress = sampleProgress = iacProgress = intrinsicProgress = 0.0f;</span>
+
+<span class="fc bfc" id="L1397" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L1398">            listener.onIntrinsicParametersEstimationStarts(this);</span>
+        }
+
+        // for each sample estimate the homography between the ideal pattern
+        // markers and the sampled ones
+        List&lt;Point2D&gt; sampledPatternMarkers;
+<span class="fc" id="L1404">        final var sampleSize = samples.size();</span>
+<span class="fc" id="L1405">        covariance = null;</span>
+<span class="fc" id="L1406">        homographies = new ArrayList&lt;&gt;(sampleSize);</span>
+<span class="fc" id="L1407">        homographyFits = new ArrayList&lt;&gt;(Collections.nCopies(sampleSize, null));</span>
+<span class="fc" id="L1408">        homographyInliers = new ArrayList&lt;&gt;(Collections.nCopies(sampleSize, null));</span>
+        // fit of each element of homographies
+<span class="fc" id="L1410">        final var fits = new ArrayList&lt;HomographyFit&gt;(sampleSize);</span>
+<span class="fc" id="L1411">        final var tmpHomographyQualityScores = new double[sampleSize];</span>
+<span class="fc" id="L1412">        var index = 0;</span>
+<span class="fc" id="L1413">        var counter = 0;</span>
+        double error;
+<span class="fc bfc" id="L1415" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+            try {
+                // reset homography before estimation in case that estimation
+                // fails on current iteration
+<span class="fc" id="L1419">                sample.setHomography(null);</span>
+                final List&lt;Point2D&gt; idealPatternMarkers;
+<span class="fc bfc" id="L1421" title="All 2 branches covered.">                if (sample.getPattern() != null) {</span>
+                    // use sample pattern for homography estimation
+<span class="fc" id="L1423">                    idealPatternMarkers = sample.getPattern().getIdealPoints();</span>
+                } else {
+                    // use fallback pattern common to all samples
+<span class="fc" id="L1426">                    idealPatternMarkers = idealFallbackPatternMarkers;</span>
+                }
+<span class="fc" id="L1428">                var homography = sample.estimateHomography(homographyEstimator, idealPatternMarkers);</span>
+<span class="fc bfc" id="L1429" title="All 2 branches covered.">                sampledPatternMarkers = sample.getUndistortedMarkers() != null</span>
+<span class="fc" id="L1430">                        ? sample.getUndistortedMarkers() : sample.getSampledMarkers();</span>
+<span class="fc" id="L1431">                final var selection = fitAndSelectMarkers(homography, idealPatternMarkers, sampledPatternMarkers,</span>
+<span class="fc" id="L1432">                        robustHomographyInliers(sampledPatternMarkers));</span>
+<span class="fc" id="L1433">                final var fit = selection.fit();</span>
+                // a homography obtained from the minimum number of markers is exact and already the least squares one.
+                // It is kept, since the fit of the distortion is sensitive to the rounding errors of the fit
+<span class="fc bfc" id="L1436" title="All 4 branches covered.">                if (homographyFitted &amp;&amp; fit != null</span>
+<span class="fc bfc" id="L1437" title="All 2 branches covered.">                        &amp;&amp; sampledPatternMarkers.size() &gt; CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {</span>
+<span class="fc" id="L1438">                    homography = fit.getHomography();</span>
+                }
+<span class="fc" id="L1440">                homographyFits.set(index, fit);</span>
+<span class="fc" id="L1441">                homographyInliers.set(index, selection.inliers());</span>
+<span class="fc" id="L1442">                fits.add(fit);</span>
+<span class="fc" id="L1443">                sample.setHomography(homography);</span>
+<span class="fc" id="L1444">                homographies.add(homography);</span>
+
+<span class="fc bfc" id="L1446" title="All 2 branches covered.">                if (iacEstimator.getMethod() == RobustEstimatorMethod.PROSAC</span>
+<span class="pc bpc" id="L1447" title="3 of 4 branches missed.">                        || iacEstimator.getMethod() == RobustEstimatorMethod.PROMEDS</span>
+                        || homographyQualityScoresRequired) {
+<span class="pc bpc" id="L1449" title="1 of 2 branches missed.">                    if (samplesQualityScores != null) {</span>
+                        // pick corresponding quality score
+<span class="nc" id="L1451">                        tmpHomographyQualityScores[counter] = samplesQualityScores[index];</span>
+                    } else {
+                        // compute re-projection error
+<span class="fc" id="L1454">                        error = homographyTransformationError(homography, idealPatternMarkers, sampledPatternMarkers);</span>
+<span class="fc" id="L1455">                        tmpHomographyQualityScores[counter] = 1.0 / (1.0 + error);</span>
+                    }
+                }
+                // counter of homography estimation successes
+<span class="fc" id="L1459">                counter++;</span>
+<span class="fc" id="L1460">            } catch (final NumericalException | GeometryException ignored) {</span>
+                // homographies are attempted to be estimated. It's ok if some fail
+<span class="fc" id="L1462">            }</span>
+
+            // position index (regardless of homography estimation success)
+<span class="fc" id="L1465">            index++;</span>
+
+<span class="fc" id="L1467">            homographyProgress = 0.0f;</span>
+<span class="fc" id="L1468">            sampleProgress = (float) index / (float) sampleSize;</span>
+<span class="fc" id="L1469">            computeIntrinsicProgress();</span>
+<span class="fc" id="L1470">            notifyProgress();</span>
+<span class="fc" id="L1471">        }</span>
+
+<span class="fc bfc" id="L1473" title="All 2 branches covered.">        if (iacEstimator.getMethod() == RobustEstimatorMethod.PROSAC</span>
+<span class="pc bpc" id="L1474" title="3 of 4 branches missed.">                || iacEstimator.getMethod() == RobustEstimatorMethod.PROMEDS || homographyQualityScoresRequired) {</span>
+
+            // truncate tmpHomographyQualityScores to contain only actual number of
+            // successfully estimated homographies
+<span class="fc" id="L1478">            homographyQualityScores = Arrays.copyOf(tmpHomographyQualityScores, counter);</span>
+        }
+
+        // estimate IAC using estimated homographies
+        try {
+<span class="fc" id="L1483">            iacEstimator.setHomographies(homographies);</span>
+<span class="fc" id="L1484">            iacEstimator.setQualityScores(homographyQualityScores);</span>
+<span class="fc bfc" id="L1485" title="All 2 branches covered.">            iacEstimator.setCovariances(covarianceKept ? homographyCovariances(homographies, fits) : null);</span>
+<span class="fc" id="L1486">            iac = iacEstimator.estimate();</span>
+
+<span class="fc" id="L1488">            intrinsic = iac.getIntrinsicParameters();</span>
+<span class="fc bfc" id="L1489" title="All 2 branches covered.">            covariance = covarianceKept ? iacEstimator.getIntrinsicParametersCovariance() : null;</span>
+<span class="fc" id="L1490">        } catch (final GeometryException | NumericalException e) {</span>
+<span class="fc" id="L1491">            throw new CalibrationException(e);</span>
+<span class="fc" id="L1492">        }</span>
+
+<span class="fc bfc" id="L1494" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L1495">            listener.onIntrinsicParametersEstimationEnds(this, intrinsic);</span>
+        }
+<span class="fc" id="L1497">    }</span>
+
+    /**
+     * Computes average transformation error as a result of comparing sampled
+     * pattern markers against the transformation of ideal pattern markers using
+     * the estimated homography.
+     *
+     * @param homography            estimated homography.
+     * @param idealPatternMarkers   ideal pattern markers.
+     * @param sampledPatternMarkers sampled pattern markers.
+     * @return average re-projection error.
+     */
+    protected static double homographyTransformationError(
+            final Transformation2D homography, final List&lt;Point2D&gt; idealPatternMarkers,
+            final List&lt;Point2D&gt; sampledPatternMarkers) {
+
+<span class="fc" id="L1513">        final var transformedPoint = new HomogeneousPoint2D();</span>
+        Point2D idealPatternMarker;
+        Point2D sampledPatternMarker;
+<span class="fc" id="L1516">        var avgError = 0.0;</span>
+        double distance;
+<span class="fc" id="L1518">        final var size = sampledPatternMarkers.size();</span>
+<span class="fc bfc" id="L1519" title="All 2 branches covered.">        for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc" id="L1520">            idealPatternMarker = idealPatternMarkers.get(i);</span>
+<span class="fc" id="L1521">            sampledPatternMarker = sampledPatternMarkers.get(i);</span>
+
+<span class="fc" id="L1523">            homography.transform(idealPatternMarker, transformedPoint);</span>
+<span class="fc" id="L1524">            distance = transformedPoint.distanceTo(sampledPatternMarker);</span>
+<span class="fc" id="L1525">            avgError += distance;</span>
+        }
+
+<span class="fc" id="L1528">        avgError /= size;</span>
+
+<span class="fc" id="L1530">        return avgError;</span>
+    }
+
+    /**
+     * Refreshes listener of homography estimator.
+     */
+    protected void refreshHomographyEstimatorListener() {
+<span class="fc bfc" id="L1537" title="All 2 branches covered.">        if (homographyEstimatorListener == null) {</span>
+<span class="fc" id="L1538">            homographyEstimatorListener = new ProjectiveTransformation2DRobustEstimatorListener() {</span>
+
+                @Override
+                public void onEstimateStart(final ProjectiveTransformation2DRobustEstimator estimator) {
+<span class="fc" id="L1542">                    homographyProgress = 0.0f;</span>
+<span class="fc" id="L1543">                    computeIntrinsicProgress();</span>
+<span class="fc" id="L1544">                    notifyProgress();</span>
+<span class="fc" id="L1545">                }</span>
+
+                @Override
+                public void onEstimateEnd(final ProjectiveTransformation2DRobustEstimator estimator) {
+<span class="fc" id="L1549">                    homographyProgress = 1.0f;</span>
+<span class="fc" id="L1550">                    computeIntrinsicProgress();</span>
+<span class="fc" id="L1551">                    notifyProgress();</span>
+<span class="fc" id="L1552">                }</span>
+
+                @Override
+                public void onEstimateNextIteration(
+                        final ProjectiveTransformation2DRobustEstimator estimator, final int iteration) {
+                    // not used
+<span class="fc" id="L1558">                }</span>
+
+                @Override
+                public void onEstimateProgressChange(
+                        final ProjectiveTransformation2DRobustEstimator estimator, final float progress) {
+<span class="fc" id="L1563">                    homographyProgress = progress;</span>
+<span class="fc" id="L1564">                    computeIntrinsicProgress();</span>
+<span class="fc" id="L1565">                    notifyProgress();</span>
+<span class="fc" id="L1566">                }</span>
+            };
+        }
+
+        try {
+<span class="fc" id="L1571">            homographyEstimator.setListener(homographyEstimatorListener);</span>
+<span class="nc" id="L1572">        } catch (final LockedException e) {</span>
+<span class="nc" id="L1573">            Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,</span>
+                    &quot;Could not set homography estimator listener&quot;, e);
+<span class="fc" id="L1575">        }</span>
+<span class="fc" id="L1576">    }</span>
+
+    /**
+     * Refreshes listener of IAC estimator.
+     */
+    protected void refreshIACEstimatorListener() {
+<span class="fc bfc" id="L1582" title="All 2 branches covered.">        if (iacEstimatorListener == null) {</span>
+<span class="fc" id="L1583">            iacEstimatorListener = new ImageOfAbsoluteConicRobustEstimatorListener() {</span>
+
+                @Override
+                public void onEstimateStart(final ImageOfAbsoluteConicRobustEstimator estimator) {
+<span class="fc" id="L1587">                    iacProgress = 0.0f;</span>
+<span class="fc" id="L1588">                    computeIntrinsicProgress();</span>
+<span class="fc" id="L1589">                    notifyProgress();</span>
+<span class="fc" id="L1590">                }</span>
+
+                @Override
+                public void onEstimateEnd(final ImageOfAbsoluteConicRobustEstimator estimator) {
+<span class="fc" id="L1594">                    iacProgress = 1.0f;</span>
+<span class="fc" id="L1595">                    computeIntrinsicProgress();</span>
+<span class="fc" id="L1596">                    notifyProgress();</span>
+<span class="fc" id="L1597">                }</span>
+
+                @Override
+                public void onEstimateNextIteration(
+                        final ImageOfAbsoluteConicRobustEstimator estimator, final int iteration) {
+                    // not used
+<span class="fc" id="L1603">                }</span>
+
+                @Override
+                public void onEstimateProgressChange(
+                        final ImageOfAbsoluteConicRobustEstimator estimator, final float progress) {
+<span class="fc" id="L1608">                    iacProgress = progress;</span>
+<span class="fc" id="L1609">                    computeIntrinsicProgress();</span>
+<span class="fc" id="L1610">                    notifyProgress();</span>
+<span class="fc" id="L1611">                }</span>
+            };
+        }
+
+        try {
+<span class="fc" id="L1616">            iacEstimator.setListener(iacEstimatorListener);</span>
+<span class="nc" id="L1617">        } catch (final LockedException e) {</span>
+<span class="nc" id="L1618">            Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,</span>
+                    &quot;Could not set IAC estimator listener&quot;, e);
+<span class="fc" id="L1620">        }</span>
+<span class="fc" id="L1621">    }</span>
+
+    /**
+     * Specifies whether the homography of each sample having more than the minimum number of markers is replaced by its
+     * least squares fit, which is done by default. When false, the homography of the robust estimator is kept. It is
+     * only intended for measurements.
+     *
+     * @param homographyFitted true to replace the homography by its fit, false otherwise.
+     */
+    void setHomographyFitted(final boolean homographyFitted) {
+<span class="fc" id="L1631">        this.homographyFitted = homographyFitted;</span>
+<span class="fc" id="L1632">    }</span>
+
+    /**
+     * Indicates whether the homography of each view is replaced by its least squares fit.
+     *
+     * @return true if homographies are fitted, false if the ones of the robust estimator are kept.
+     */
+    boolean isHomographyFitted() {
+<span class="fc" id="L1640">        return homographyFitted;</span>
+    }
+
+    /**
+     * Sets the estimated camera of the calibrated device followed by the radial distortion of the lens.
+     *
+     * @param estimatedDistortedCamera distorted camera of the device, or null.
+     */
+    void setEstimatedDistortedCamera(final DistortedPinholeCamera estimatedDistortedCamera) {
+<span class="fc" id="L1649">        this.estimatedDistortedCamera = estimatedDistortedCamera;</span>
+<span class="fc" id="L1650">    }</span>
+
+    /**
+     * Sets to null the distorted camera of the device and the ones of all the samples.
+     */
+    void clearDistortedCameras() {
+<span class="fc" id="L1656">        estimatedDistortedCamera = null;</span>
+<span class="fc bfc" id="L1657" title="All 2 branches covered.">        for (final var sample : samples) {</span>
+<span class="fc" id="L1658">            sample.setDistortedCamera(null);</span>
+<span class="fc" id="L1659">        }</span>
+<span class="fc" id="L1660">    }</span>
+
+    /**
+     * Gets the least squares fit of the homography of each sample made by the last estimation of the intrinsic
+     * parameters.
+     *
+     * @return a list having one element per sample, which is null when the sample has no homography or the fit is not
+     * determined, or null if nothing has been estimated.
+     */
+    List&lt;HomographyFit&gt; getHomographyFits() {
+<span class="fc" id="L1670">        return homographyFits;</span>
+    }
+
+    /**
+     * Gets the markers of each sample used by its homography fit.
+     *
+     * @return a list having one element per sample, which is null when all markers are used, or null if nothing has
+     * been estimated.
+     */
+    List&lt;BitSet&gt; getHomographyInliers() {
+<span class="fc" id="L1680">        return homographyInliers;</span>
+    }
+
+    /**
+     * Fits a homography by least squares to the inlier markers of a view, and then selects the markers close to the
+     * fitted homography and fits it again, {@code HOMOGRAPHY_SELECTIONS} times.
+     *
+     * @param homography          initial homography. It is not modified.
+     * @param idealPatternMarkers ideal pattern markers.
+     * @param markers             markers of the view.
+     * @param inliers             initial inliers, or null to use all the markers.
+     * @return the last fit, which is null if it is not determined, and the markers used by it.
+     */
+    HomographySelection fitAndSelectMarkers(
+            final Transformation2D homography, final List&lt;Point2D&gt; idealPatternMarkers, final List&lt;Point2D&gt; markers,
+            final BitSet inliers) {
+<span class="fc" id="L1696">        var selected = inliers;</span>
+<span class="fc" id="L1697">        var fit = HomographyFit.fit(homography, idealPatternMarkers, markers, selected, HOMOGRAPHY_FIT_ITERATIONS);</span>
+<span class="fc bfc" id="L1698" title="All 4 branches covered.">        for (var i = 0; i &lt; HOMOGRAPHY_SELECTIONS &amp;&amp; fit != null; i++) {</span>
+<span class="fc" id="L1699">            selected = selectMarkers(fit.getHomography(), idealPatternMarkers, markers);</span>
+<span class="fc" id="L1700">            fit = HomographyFit.fit(fit.getHomography(), idealPatternMarkers, markers, selected,</span>
+                    HOMOGRAPHY_FIT_ITERATIONS);
+        }
+<span class="fc" id="L1703">        return new HomographySelection(fit, selected);</span>
+    }
+
+    /**
+     * Gets the inliers of the homography that has just been estimated.
+     *
+     * @param markers markers used to estimate the homography.
+     * @return the inliers, or null if all markers must be used because the robust estimator was not run or it keeps
+     * no inlier data.
+     */
+    private BitSet robustHomographyInliers(final List&lt;Point2D&gt; markers) {
+        // with the minimum number of markers the homography is exact and the robust estimator is not run
+<span class="fc bfc" id="L1715" title="All 2 branches covered.">        if (markers.size() == CameraCalibratorSample.MIN_REQUIRED_SAMPLED_MARKERS) {</span>
+<span class="fc" id="L1716">            return null;</span>
+        }
+
+<span class="fc" id="L1719">        final var inliersData = homographyEstimator.getInliersData();</span>
+<span class="pc bpc" id="L1720" title="1 of 2 branches missed.">        return inliersData != null ? inliersData.getInliers() : null;</span>
+    }
+
+    /**
+     * Selects the markers close to a fitted homography: those whose distance to their transformed ideal point is at
+     * most the largest of the threshold of the homography estimator and three times the standard deviation of the
+     * distances, estimated from their median. The inliers of the robust estimator are not enough, because they are
+     * measured against the solution of a minimal subset of markers, which discards many correct ones.
+     *
+     * @param homography          fitted homography. It is not modified.
+     * @param idealPatternMarkers ideal pattern markers.
+     * @param markers             markers of the view.
+     * @return selected markers.
+     */
+    private BitSet selectMarkers(final ProjectiveTransformation2D homography,
+                                 final List&lt;Point2D&gt; idealPatternMarkers, final List&lt;Point2D&gt; markers) {
+        // transforming points normalizes the homography, hence a copy is used
+<span class="fc" id="L1737">        final var copy = new ProjectiveTransformation2D();</span>
+<span class="fc" id="L1738">        copy.setT(homography.asMatrix());</span>
+
+<span class="fc" id="L1740">        final var transformed = new HomogeneousPoint2D();</span>
+<span class="fc" id="L1741">        final var distances = new double[markers.size()];</span>
+<span class="fc bfc" id="L1742" title="All 2 branches covered.">        for (var i = 0; i &lt; distances.length; i++) {</span>
+<span class="fc" id="L1743">            copy.transform(idealPatternMarkers.get(i), transformed);</span>
+<span class="fc" id="L1744">            distances[i] = transformed.distanceTo(markers.get(i));</span>
+        }
+
+<span class="fc" id="L1747">        final var sorted = distances.clone();</span>
+<span class="fc" id="L1748">        Arrays.sort(sorted);</span>
+<span class="fc" id="L1749">        final var limit = Math.max(getHomographyEstimatorThreshold(),</span>
+                OUTLIER_FACTOR * MEDIAN_TO_STD * sorted[sorted.length / 2]);
+
+<span class="fc" id="L1752">        final var result = new BitSet(distances.length);</span>
+<span class="fc bfc" id="L1753" title="All 2 branches covered.">        for (var i = 0; i &lt; distances.length; i++) {</span>
+<span class="fc bfc" id="L1754" title="All 2 branches covered.">            result.set(i, distances[i] &lt;= limit);</span>
+        }
+<span class="fc" id="L1756">        return result;</span>
+    }
+
+    /**
+     * Gets the covariance of each homography, using the noise variance of the markers pooled over all the fits.
+     * Homographies are normalised in place when they transform points, hence each covariance is expressed in the
+     * scale its homography currently has, while fits have the last element of their matrices equal to 1.
+     *
+     * @param homographies homographies, fitted or not.
+     * @param fits         fit of each homography, or null for homographies that could not be fitted.
+     * @return a list parallel to the fits, having a null element where there is no fit, or null if the noise cannot
+     * be estimated because the fits have no degrees of freedom.
+     */
+    private static List&lt;Matrix&gt; homographyCovariances(
+            final List&lt;Transformation2D&gt; homographies, final List&lt;HomographyFit&gt; fits) {
+<span class="fc" id="L1771">        var sumOfSquares = 0.0;</span>
+<span class="fc" id="L1772">        var degreesOfFreedom = 0;</span>
+<span class="fc bfc" id="L1773" title="All 2 branches covered.">        for (final var fit : fits) {</span>
+<span class="fc bfc" id="L1774" title="All 2 branches covered.">            if (fit != null) {</span>
+<span class="fc" id="L1775">                sumOfSquares += fit.getSumOfSquares();</span>
+<span class="fc" id="L1776">                degreesOfFreedom += fit.getDegreesOfFreedom();</span>
+            }
+<span class="fc" id="L1778">        }</span>
+<span class="fc bfc" id="L1779" title="All 2 branches covered.">        if (degreesOfFreedom &lt;= 0) {</span>
+<span class="fc" id="L1780">            return null;</span>
+        }
+
+<span class="fc" id="L1783">        final var variance = sumOfSquares / degreesOfFreedom;</span>
+<span class="fc" id="L1784">        final var result = new ArrayList&lt;Matrix&gt;(fits.size());</span>
+<span class="fc bfc" id="L1785" title="All 2 branches covered.">        for (var i = 0; i &lt; fits.size(); i++) {</span>
+<span class="fc" id="L1786">            final var fit = fits.get(i);</span>
+<span class="fc bfc" id="L1787" title="All 2 branches covered.">            if (fit == null) {</span>
+<span class="fc" id="L1788">                result.add(null);</span>
+<span class="fc" id="L1789">                continue;</span>
+            }
+
+<span class="fc" id="L1792">            final var last = homographies.get(i).asMatrix().getElementAt(2, 2);</span>
+<span class="fc" id="L1793">            result.add(fit.getUnscaledCovariance().multiplyByScalarAndReturnNew(variance * last * last));</span>
+        }
+<span class="fc" id="L1795">        return result;</span>
+    }
+
+    /**
+     * Internal method to set list of newSamples obtained from different pictures
+     * using the same camera device (or same camera model). Several newSamples can
+     * be used to calibrate the camera (a pinhole camera can be estimated for
+     * each sample). The more newSamples are used, typically the better the
+     * results.
+     * This method is for internal use only and does not check whether this
+     * instance is locked or not.
+     *
+     * @param newSamples list of newSamples.
+     * @throws IllegalArgumentException if not enough newSamples are provided to
+     *                                  estimate the intrinsic parameters. By default, the minimum is 1,
+     *                                  but depending on the settings at least 3 newSamples might be required.
+     */
+    private void internalSetSamples(final List&lt;CameraCalibratorSample&gt; newSamples) {
+<span class="fc bfc" id="L1813" title="All 2 branches covered.">        if (newSamples.size() &lt; iacEstimator.getMinNumberOfRequiredHomographies()) {</span>
+<span class="fc" id="L1814">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L1817">        this.samples = newSamples;</span>
+<span class="fc" id="L1818">    }</span>
+
+    /**
+     * Sets quality scores assigned to each provided sample. This can be used on
+     * certain robust estimation methods of the IAC such as PROSAC and PROMedS.
+     * If not provided, homography quality scores will be estimated based on
+     * re-projection error and this value will be ignored.
+     * This method is for internal use only and does not check whether this
+     * instance is locked or not.
+     *
+     * @param newSamplesQualityScores quality scores assigned to each provided
+     *                             sample.
+     * @throws IllegalArgumentException if not enough quality scores are
+     *                                  provided for the corresponding samples to estimate the intrinsic
+     *                                  parameters. By default, the minimum is 1, but depending on the
+     *                                  settings at least 3 samples might be required.
+     */
+    private void internalSetSamplesQualityScores(final double[] newSamplesQualityScores) {
+<span class="fc bfc" id="L1836" title="All 2 branches covered.">        if (newSamplesQualityScores.length &lt; iacEstimator.getMinNumberOfRequiredHomographies()) {</span>
+<span class="fc" id="L1837">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L1840">        this.samplesQualityScores = newSamplesQualityScores;</span>
+<span class="fc" id="L1841">    }</span>
+
+    /**
+     * Sets robust homography estimation method.
+     * If method changes, then a new homography robust estimator is created and
+     * configured.
+     *
+     * @param newHomographyMethod robust homography estimation method to be set.
+     */
+    private void internalSetHomographyMethod(final RobustEstimatorMethod newHomographyMethod) {
+        // if method changes, homography estimator must be recreated
+<span class="pc bpc" id="L1852" title="1 of 2 branches missed.">        if (newHomographyMethod != this.homographyMethod) {</span>
+<span class="fc bfc" id="L1853" title="All 2 branches covered.">            final var previousAvailable = homographyEstimator != null;</span>
+<span class="fc" id="L1854">            var threshold = 0.0;</span>
+<span class="fc" id="L1855">            var confidence = 0.0;</span>
+<span class="fc" id="L1856">            var maxIterations = 0;</span>
+<span class="fc" id="L1857">            Long previousSeed = null;</span>
+<span class="fc bfc" id="L1858" title="All 2 branches covered.">            if (previousAvailable) {</span>
+<span class="fc" id="L1859">                previousSeed = homographyEstimator.getSeed();</span>
+<span class="fc" id="L1860">                threshold = getHomographyEstimatorThreshold();</span>
+<span class="fc" id="L1861">                confidence = getHomographyEstimatorConfidence();</span>
+<span class="fc" id="L1862">                maxIterations = getHomographyEstimatorMaxIterations();</span>
+            }
+
+<span class="fc" id="L1865">            homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(</span>
+                    newHomographyMethod);
+
+            // configure new estimator
+<span class="fc" id="L1869">            refreshHomographyEstimatorListener();</span>
+<span class="fc bfc" id="L1870" title="All 2 branches covered.">            if (previousAvailable) {</span>
+                try {
+<span class="fc" id="L1872">                    setHomographyEstimatorThreshold(threshold);</span>
+<span class="fc" id="L1873">                    setHomographyEstimatorConfidence(confidence);</span>
+<span class="fc" id="L1874">                    setHomographyEstimatorMaxIterations(maxIterations);</span>
+<span class="fc" id="L1875">                    homographyEstimator.setSeed(previousSeed);</span>
+<span class="nc" id="L1876">                } catch (final LockedException e) {</span>
+<span class="nc" id="L1877">                    Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,</span>
+                            &quot;Could not reconfigure homography estimator&quot;, e);
+<span class="fc" id="L1879">                }</span>
+            }
+        }
+<span class="fc" id="L1882">        this.homographyMethod = newHomographyMethod;</span>
+<span class="fc" id="L1883">    }</span>
+
+    /**
+     * Sets robust IAC estimation method.
+     * IF method changes, then a new IAC robust estimator is created and
+     * configured
+     *
+     * @param newImageOfAbsoluteConicMethod robust IAC estimation method to be set
+     */
+    private void internalSetImageOfAbsoluteConicMethod(final RobustEstimatorMethod newImageOfAbsoluteConicMethod) {
+        // if method changes, iac estimator must be recreated
+<span class="fc bfc" id="L1894" title="All 2 branches covered.">        if (newImageOfAbsoluteConicMethod != this.imageOfAbsoluteConicMethod) {</span>
+<span class="fc bfc" id="L1895" title="All 2 branches covered.">            final var previousAvailable = iacEstimator != null;</span>
+<span class="fc" id="L1896">            var threshold = 0.0;</span>
+<span class="fc" id="L1897">            var confidence = 0.0;</span>
+<span class="fc" id="L1898">            var maxIterations = 0;</span>
+<span class="fc" id="L1899">            var zeroSkewness = false;</span>
+<span class="fc" id="L1900">            var principalPointAtOrigin = false;</span>
+<span class="fc" id="L1901">            var focalDistanceAspectRatioKnown = false;</span>
+<span class="fc" id="L1902">            var focalDistanceAspectRatio = 0.0;</span>
+<span class="fc" id="L1903">            Long previousSeed = null;</span>
+<span class="fc bfc" id="L1904" title="All 2 branches covered.">            if (previousAvailable) {</span>
+<span class="fc" id="L1905">                previousSeed = iacEstimator.getSeed();</span>
+<span class="fc" id="L1906">                threshold = getIACEstimatorThreshold();</span>
+<span class="fc" id="L1907">                confidence = getIACEstimatorConfidence();</span>
+<span class="fc" id="L1908">                maxIterations = getIACEstimatorMaxIterations();</span>
+<span class="fc" id="L1909">                zeroSkewness = isZeroSkewness();</span>
+<span class="fc" id="L1910">                principalPointAtOrigin = isPrincipalPointAtOrigin();</span>
+<span class="fc" id="L1911">                focalDistanceAspectRatioKnown = isFocalDistanceAspectRatioKnown();</span>
+<span class="fc" id="L1912">                focalDistanceAspectRatio = getFocalDistanceAspectRatio();</span>
+            }
+
+<span class="fc" id="L1915">            iacEstimator = ImageOfAbsoluteConicRobustEstimator.create(newImageOfAbsoluteConicMethod);</span>
+
+            // configure new estimator
+<span class="fc" id="L1918">            refreshIACEstimatorListener();</span>
+            try {
+                // the conic is fitted to all inlier homographies instead of keeping the one of a minimal subset
+<span class="fc" id="L1921">                iacEstimator.setResultRefined(true);</span>
+<span class="nc" id="L1922">            } catch (final LockedException e) {</span>
+<span class="nc" id="L1923">                Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,</span>
+                        &quot;Could not enable IAC refinement&quot;, e);
+<span class="fc" id="L1925">            }</span>
+<span class="fc bfc" id="L1926" title="All 2 branches covered.">            if (previousAvailable) {</span>
+                try {
+<span class="fc" id="L1928">                    setIACEstimatorThreshold(threshold);</span>
+<span class="fc" id="L1929">                    setIACEstimatorConfidence(confidence);</span>
+<span class="fc" id="L1930">                    setIACEstimatorMaxIterations(maxIterations);</span>
+<span class="fc" id="L1931">                    setZeroSkewness(zeroSkewness);</span>
+<span class="fc" id="L1932">                    setPrincipalPointAtOrigin(principalPointAtOrigin);</span>
+<span class="fc" id="L1933">                    setFocalDistanceAspectRatioKnown(focalDistanceAspectRatioKnown);</span>
+<span class="fc" id="L1934">                    setFocalDistanceAspectRatio(focalDistanceAspectRatio);</span>
+<span class="fc" id="L1935">                    iacEstimator.setSeed(previousSeed);</span>
+<span class="nc" id="L1936">                } catch (final LockedException e) {</span>
+<span class="nc" id="L1937">                    Logger.getLogger(CameraCalibrator.class.getName()).log(Level.WARNING,</span>
+                            &quot;Could not reconfigure IAC estimator&quot;, e);
+<span class="fc" id="L1939">                }</span>
+            }
+        }
+<span class="fc" id="L1942">        this.imageOfAbsoluteConicMethod = newImageOfAbsoluteConicMethod;</span>
+<span class="fc" id="L1943">    }</span>
+
+    /**
+     * Least squares fit of the homography of a view, along with the markers used by it.
+     *
+     * @param fit     the fit, or null if it is not determined.
+     * @param inliers markers used by the fit, or null if all of them are used.
+     */
+<span class="fc" id="L1951">    record HomographySelection(HomographyFit fit, BitSet inliers) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

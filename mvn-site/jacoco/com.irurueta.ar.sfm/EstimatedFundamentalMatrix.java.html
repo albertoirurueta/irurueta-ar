@@ -1,0 +1,378 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EstimatedFundamentalMatrix.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">EstimatedFundamentalMatrix.java</span></div><h1>EstimatedFundamentalMatrix.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2016 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.Copyable;
+
+import java.io.Serial;
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * Contains data of estimated fundamental matrix.
+ * &lt;p&gt;
+ * Instances can be copied. Copies are deep, so that they do not share the fundamental matrix, the covariance, the inliers
+ * nor the samples with the original instance. Samples and reconstructed points that are shared within the original
+ * instance, even by a left and a right sample, are copied only once, so that they are also shared within the copy. A
+ * subclass having its own state must override {@link #copy()} and {@link #copyFrom(EstimatedFundamentalMatrix)}, calling
+ * {@code super.copyFrom(other)} in the latter.
+ */
+public class EstimatedFundamentalMatrix implements Serializable, Copyable&lt;EstimatedFundamentalMatrix&gt; {
+
+    /**
+     * Default quality score value.
+     */
+    public static final double DEFAULT_QUALITY_SCORE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = 3638803471151720071L;
+
+    /**
+     * ID to identify this instance. This is useful in case that this data is
+     * stored in some sort of database and must be set externally.
+     */
+    private String id;
+
+    /**
+     * Estimated fundamental matrix.
+     */
+    private FundamentalMatrix fundamentalMatrix;
+
+    /**
+     * Quality score of estimated fundamental matrix. The larger the value,
+     * the better the quality.
+     */
+<span class="fc" id="L66">    private double qualityScore = DEFAULT_QUALITY_SCORE;</span>
+
+    /**
+     * Covariance of estimated fundamental matrix. This can be computed during
+     * estimation.
+     */
+    private Matrix covariance;
+
+    /**
+     * ID of first view related by fundamental matrix.
+     */
+    private int viewId1;
+
+    /**
+     * ID of second view related by fundamental matrix.
+     */
+    private int viewId2;
+
+    /**
+     * Indicates which samples used for fundamental matrix estimation where
+     * considered inliers.
+     */
+    private BitSet inliers;
+
+    /**
+     * Left samples used for fundamental matrix estimation.
+     */
+    private List&lt;Sample2D&gt; leftSamples;
+
+    /**
+     * Right samples used for fundamental matrix estimation.
+     */
+    private List&lt;Sample2D&gt; rightSamples;
+
+    /**
+     * Creates an instance having default values.
+     */
+<span class="fc" id="L103">    public EstimatedFundamentalMatrix() {</span>
+        // fields keep their default values
+<span class="fc" id="L105">    }</span>
+
+    /**
+     * Creates a deep copy of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as the instance being created, or if
+     *                                  any of its nested objects cannot be copied.
+     */
+<span class="fc" id="L115">    public EstimatedFundamentalMatrix(final EstimatedFundamentalMatrix other) {</span>
+<span class="fc" id="L116">        copyState(other);</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Gets id to identify this instance. This is useful in case that this data
+     * is stored in some sort of database and must be set externally.
+     *
+     * @return id to identify this instance.
+     */
+    public String getId() {
+<span class="fc" id="L126">        return id;</span>
+    }
+
+    /**
+     * Sets id to identify this instance. This is useful in case that this data
+     * is stored in some sort of database and must be set externally.
+     *
+     * @param id id to identify this instance.
+     */
+    public void setId(final String id) {
+<span class="fc" id="L136">        this.id = id;</span>
+<span class="fc" id="L137">    }</span>
+
+    /**
+     * Gets estimated fundamental matrix.
+     *
+     * @return estimated fundamental matrix.
+     */
+    public FundamentalMatrix getFundamentalMatrix() {
+<span class="fc" id="L145">        return fundamentalMatrix;</span>
+    }
+
+    /**
+     * Sets estimated fundamental matrix.
+     *
+     * @param fundamentalMatrix estimated fundamental matrix.
+     */
+    public void setFundamentalMatrix(final FundamentalMatrix fundamentalMatrix) {
+<span class="fc" id="L154">        this.fundamentalMatrix = fundamentalMatrix;</span>
+<span class="fc" id="L155">    }</span>
+
+    /**
+     * Gets quality score of estimated fundamental matrix. The larger the value,
+     * the better the quality.
+     *
+     * @return quality score of estimated fundamental matrix.
+     */
+    public double getQualityScore() {
+<span class="fc" id="L164">        return qualityScore;</span>
+    }
+
+    /**
+     * Sets quality score of estimated fundamental matrix. The larger the value,
+     * the better the quality.
+     *
+     * @param qualityScore quality score of estimated fundamental matrix.
+     */
+    public void setQualityScore(final double qualityScore) {
+<span class="fc" id="L174">        this.qualityScore = qualityScore;</span>
+<span class="fc" id="L175">    }</span>
+
+    /**
+     * Gets covariance of estimated fundamental matrix. This can be computed
+     * during estimation.
+     *
+     * @return covariance of estimated fundamental matrix.
+     */
+    public Matrix getCovariance() {
+<span class="fc" id="L184">        return covariance;</span>
+    }
+
+    /**
+     * Sets covariance of estimated fundamental matrix. This can be computed
+     * during estimation.
+     *
+     * @param covariance covariance of estimated fundamental matrix.
+     */
+    public void setCovariance(final Matrix covariance) {
+<span class="fc" id="L194">        this.covariance = covariance;</span>
+<span class="fc" id="L195">    }</span>
+
+    /**
+     * Gets id of first view related by fundamental matrix.
+     *
+     * @return id of first view related by fundamental matrix.
+     */
+    public int getViewId1() {
+<span class="fc" id="L203">        return viewId1;</span>
+    }
+
+    /**
+     * Sets id of first view related by fundamental matrix.
+     *
+     * @param viewId1 id of first view related by fundamental matrix.
+     */
+    public void setViewId1(final int viewId1) {
+<span class="fc" id="L212">        this.viewId1 = viewId1;</span>
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Gets id of second view related by fundamental matrix.
+     *
+     * @return id of second view related by fundamental matrix.
+     */
+    public int getViewId2() {
+<span class="fc" id="L221">        return viewId2;</span>
+    }
+
+    /**
+     * Sets id of second view related by fundamental matrix.
+     *
+     * @param viewId2 id of second view related by fundamental matrix.
+     */
+    public void setViewId2(final int viewId2) {
+<span class="fc" id="L230">        this.viewId2 = viewId2;</span>
+<span class="fc" id="L231">    }</span>
+
+    /**
+     * Indicates which samples used for fundamental matrix estimation where
+     * considered inliers.
+     *
+     * @return which samples used for fundamental matrix estimation where
+     * considered inliers.
+     */
+    public BitSet getInliers() {
+<span class="fc" id="L241">        return inliers;</span>
+    }
+
+    /**
+     * Specifies which samples used for fundamental matrix estimation where
+     * considered inliers.
+     *
+     * @param inliers which samples used for fundamental matrix estimation where
+     *                considered inliers.
+     */
+    public void setInliers(final BitSet inliers) {
+<span class="fc" id="L252">        this.inliers = inliers;</span>
+<span class="fc" id="L253">    }</span>
+
+    /**
+     * Gets left samples used for fundamental matrix estimation.
+     *
+     * @return left samples used for fundamental matrix estimation.
+     */
+    public List&lt;Sample2D&gt; getLeftSamples() {
+<span class="fc" id="L261">        return leftSamples;</span>
+    }
+
+    /**
+     * Sets left samples used for fundamental matrix estimation.
+     *
+     * @param leftSamples left samples used for fundamental matrix estimation.
+     */
+    public void setLeftSamples(final List&lt;Sample2D&gt; leftSamples) {
+<span class="fc" id="L270">        this.leftSamples = leftSamples;</span>
+<span class="fc" id="L271">    }</span>
+
+    /**
+     * Gets right samples used for fundamental matrix estimation.
+     *
+     * @return right samples used for fundamental matrix estimation.
+     */
+    public List&lt;Sample2D&gt; getRightSamples() {
+<span class="fc" id="L279">        return rightSamples;</span>
+    }
+
+    /**
+     * Sets right samples used for fundamental matrix estimation.
+     *
+     * @param rightSamples right samples used for fundamental matrix estimation.
+     */
+    public void setRightSamples(final List&lt;Sample2D&gt; rightSamples) {
+<span class="fc" id="L288">        this.rightSamples = rightSamples;</span>
+<span class="fc" id="L289">    }</span>
+
+    /**
+     * Creates a deep copy of this instance.
+     *
+     * @return a new instance having the same state.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method, or if
+     *                                  any of its nested objects cannot be copied.
+     */
+    @Override
+    public EstimatedFundamentalMatrix copy() {
+<span class="fc" id="L300">        return new EstimatedFundamentalMatrix(this);</span>
+    }
+
+    /**
+     * Replaces the state of this instance with a deep copy of the state of the provided instance.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance, or if any of its
+     *                                  nested objects cannot be copied.
+     */
+    @Override
+    public void copyFrom(final EstimatedFundamentalMatrix other) {
+<span class="fc" id="L313">        copyState(other);</span>
+<span class="fc" id="L314">    }</span>
+
+    /**
+     * Replaces the state of the provided instance with a deep copy of the state of this instance.
+     *
+     * @param result instance to copy to.
+     * @throws NullPointerException     if {@code result} is {@code null}.
+     * @throws IllegalArgumentException if {@code result} is not of the same class as this instance, or if any of the
+     *                                  nested objects of this instance cannot be copied.
+     */
+    @Override
+    public void copyTo(final EstimatedFundamentalMatrix result) {
+<span class="fc" id="L326">        result.copyFrom(this);</span>
+<span class="fc" id="L327">    }</span>
+
+    /**
+     * Copies a list of samples into a new list.
+     *
+     * @param samples samples to copy, or null.
+     * @param copier  copier shared by all the lists of a copy.
+     * @return a new list having the copies of the samples, or null if there is no list.
+     * @throws IllegalArgumentException if any of the samples cannot be copied.
+     */
+    private static List&lt;Sample2D&gt; copySamples(final List&lt;Sample2D&gt; samples, final SampleCopier copier) {
+<span class="fc bfc" id="L338" title="All 2 branches covered.">        return samples == null ? null : samples.stream().map(copier::copy)</span>
+<span class="fc" id="L339">                .collect(Collectors.toCollection(ArrayList::new));</span>
+    }
+
+    /**
+     * Replaces the state defined by this class with a deep copy of the state of the provided instance. It is private so
+     * that the copy constructor does not call any overridable method.
+     *
+     * @param other instance to copy from.
+     * @throws NullPointerException     if {@code other} is {@code null}.
+     * @throws IllegalArgumentException if {@code other} is not of the same class as this instance, or if any of its
+     *                                  nested objects cannot be copied.
+     */
+    private void copyState(final EstimatedFundamentalMatrix other) {
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        if (other.getClass() != getClass()) {</span>
+<span class="fc" id="L353">            throw new IllegalArgumentException(&quot;Instances must be of the same class&quot;);</span>
+        }
+<span class="fc bfc" id="L355" title="All 2 branches covered.">        if (other == this) {</span>
+<span class="fc" id="L356">            return;</span>
+        }
+
+        // every nested copy is built before any field is assigned, so that a failure leaves this instance unmodified
+<span class="fc" id="L360">        final var copier = new SampleCopier();</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        final var fundamentalMatrixCopy = other.fundamentalMatrix == null ? null : other.fundamentalMatrix.copy();</span>
+<span class="fc bfc" id="L362" title="All 2 branches covered.">        final var covarianceCopy = other.covariance == null ? null : new Matrix(other.covariance);</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">        final var inliersCopy = other.inliers == null ? null : (BitSet) other.inliers.clone();</span>
+<span class="fc" id="L364">        final var leftSamplesCopy = copySamples(other.leftSamples, copier);</span>
+<span class="fc" id="L365">        final var rightSamplesCopy = copySamples(other.rightSamples, copier);</span>
+
+<span class="fc" id="L367">        id = other.id;</span>
+<span class="fc" id="L368">        fundamentalMatrix = fundamentalMatrixCopy;</span>
+<span class="fc" id="L369">        qualityScore = other.qualityScore;</span>
+<span class="fc" id="L370">        covariance = covarianceCopy;</span>
+<span class="fc" id="L371">        viewId1 = other.viewId1;</span>
+<span class="fc" id="L372">        viewId2 = other.viewId2;</span>
+<span class="fc" id="L373">        inliers = inliersCopy;</span>
+<span class="fc" id="L374">        leftSamples = leftSamplesCopy;</span>
+<span class="fc" id="L375">        rightSamples = rightSamplesCopy;</span>
+<span class="fc" id="L376">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

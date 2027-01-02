@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TemporaryFilePointStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">TemporaryFilePointStorage.java</span></div><h1>TemporaryFilePointStorage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Keeps reconstructed points in temporary files, with a cache of the ones used last. The ids of the points are kept in
+ * memory besides the cache.
+ * &lt;p&gt;
+ * Returned instances must not be modified. Any method can throw {@link ReconstructionStorageException}.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ */
+final class TemporaryFilePointStorage implements PointStorage {
+
+    /**
+     * Converts points.
+     */
+<span class="fc" id="L37">    private static final CachedRecords.Format&lt;ReconstructedPoint3D&gt; FORMAT = new CachedRecords.Format&lt;&gt;() {</span>
+        @Override
+        public byte[] encode(final ReconstructedPoint3D point, final int colorPosition) {
+<span class="fc" id="L40">            return ReconstructionCodec.encode(point, colorPosition);</span>
+        }
+
+        @Override
+        public ReconstructedPoint3D decode(final byte[] data) {
+<span class="fc" id="L45">            return ReconstructionCodec.decodePoint(data);</span>
+        }
+
+        @Override
+        public int getColorPosition(final byte[] data) {
+<span class="fc" id="L50">            return ReconstructionCodec.getColorPosition(data);</span>
+        }
+
+        @Override
+        public PointColorData getColorData(final ReconstructedPoint3D point) {
+<span class="fc" id="L55">            return point.getColorData();</span>
+        }
+
+        @Override
+        public void setColorData(final ReconstructedPoint3D point, final PointColorData colorData) {
+<span class="fc" id="L60">            point.setColorData(colorData);</span>
+<span class="fc" id="L61">        }</span>
+    };
+
+    /**
+     * Number of removed records for which there is room before the array grows for the first time.
+     */
+    private static final int INITIAL_REMOVED = 16;
+
+    /**
+     * Record of each point by id, in the order points were first put.
+     */
+<span class="fc" id="L72">    private final Map&lt;String, Integer&gt; index = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Points.
+     */
+    private final CachedRecords&lt;ReconstructedPoint3D&gt; points;
+
+    /**
+     * Records of removed points, which are reused by new points.
+     */
+<span class="fc" id="L82">    private int[] removed = new int[INITIAL_REMOVED];</span>
+
+    /**
+     * Number of records of removed points.
+     */
+    private int removedCount;
+
+    /**
+     * Creates an empty storage without creating any file.
+     *
+     * @param directory directory of the files, or null to use the temporary directory of the system.
+     * @param factory   creates and opens the files.
+     * @param maxSize   maximum number of points kept in memory, which must be 1 or greater.
+     */
+<span class="fc" id="L96">    TemporaryFilePointStorage(final Path directory, final TemporaryFileFactory factory, final int maxSize) {</span>
+<span class="fc" id="L97">        points = new CachedRecords&lt;&gt;(FORMAT, directory, &quot;points&quot;, factory, maxSize);</span>
+<span class="fc" id="L98">    }</span>
+
+    /**
+     * {@inheritDoc}
+     * Nothing is stored if any point has no id.
+     *
+     * @throws NullPointerException           if the list or any of its points is null.
+     * @throws ReconstructionStorageException if a point has no id or cannot be written.
+     */
+    @Override
+    public void putPoints(final List&lt;ReconstructedPoint3D&gt; newPoints) {
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        for (final var point : newPoints) {</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            if (point.getId() == null) {</span>
+<span class="fc" id="L111">                throw new ReconstructionStorageException(&quot;point without id&quot;);</span>
+            }
+<span class="fc" id="L113">        }</span>
+
+<span class="fc" id="L115">        newPoints.forEach(this::putPoint);</span>
+<span class="fc" id="L116">    }</span>
+
+    @Override
+    public void removePoint(final String pointId) {
+<span class="fc" id="L120">        final var record = index.remove(pointId);</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (record == null) {</span>
+<span class="fc" id="L122">            return;</span>
+        }
+
+<span class="fc" id="L125">        points.evict(record);</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        if (removedCount == removed.length) {</span>
+<span class="fc" id="L127">            removed = Arrays.copyOf(removed, 2 * removedCount);</span>
+        }
+<span class="fc" id="L129">        removed[removedCount++] = record;</span>
+<span class="fc" id="L130">    }</span>
+
+    @Override
+    public List&lt;String&gt; getPointIds() {
+<span class="fc" id="L134">        return List.copyOf(index.keySet());</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the list is null.
+     */
+    @Override
+    public List&lt;ReconstructedPoint3D&gt; getPoints(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L144">        return points.get(pointIds.stream()</span>
+<span class="fc" id="L145">                .mapToInt(id -&gt; index.getOrDefault(id, CachedRecords.NO_RECORD))</span>
+<span class="fc" id="L146">                .toArray());</span>
+    }
+
+    @Override
+    public int getMaxPointsInMemory() {
+<span class="fc" id="L151">        return points.getMaxCachedCount();</span>
+    }
+
+    @Override
+    public void clear() {
+<span class="fc" id="L156">        index.clear();</span>
+<span class="fc" id="L157">        removed = new int[INITIAL_REMOVED];</span>
+<span class="fc" id="L158">        removedCount = 0;</span>
+<span class="fc" id="L159">        points.clear();</span>
+<span class="fc" id="L160">    }</span>
+
+    /**
+     * Removes all points and deletes the files.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L167">        clear();</span>
+<span class="fc" id="L168">    }</span>
+
+    /**
+     * Gets the highest number of points that have been kept in memory at once.
+     *
+     * @return highest number of points kept in memory.
+     */
+    int getHighestCachedCount() {
+<span class="fc" id="L176">        return points.getHighestCachedCount();</span>
+    }
+
+    /**
+     * Stores a point, reusing the record of a removed one if the point is new.
+     *
+     * @param point point to be stored, having an id.
+     * @throws ReconstructionStorageException if the point cannot be written.
+     */
+    private void putPoint(final ReconstructedPoint3D point) {
+<span class="fc" id="L186">        final var id = point.getId();</span>
+<span class="fc" id="L187">        final var record = index.get(id);</span>
+<span class="fc bfc" id="L188" title="All 2 branches covered.">        if (record != null) {</span>
+<span class="fc" id="L189">            points.set(record, point);</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        } else if (removedCount &gt; 0) {</span>
+<span class="fc" id="L191">            final var reused = removed[removedCount - 1];</span>
+<span class="fc" id="L192">            points.set(reused, point);</span>
+<span class="fc" id="L193">            removedCount--;</span>
+<span class="fc" id="L194">            index.put(id, reused);</span>
+<span class="fc" id="L195">        } else {</span>
+<span class="fc" id="L196">            index.put(id, points.add(point));</span>
+        }
+<span class="fc" id="L198">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

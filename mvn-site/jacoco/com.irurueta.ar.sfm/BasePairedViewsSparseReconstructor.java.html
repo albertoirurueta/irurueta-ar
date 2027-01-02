@@ -1,0 +1,902 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BasePairedViewsSparseReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BasePairedViewsSparseReconstructor.java</span></div><h1>BasePairedViewsSparseReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.geometry.*;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Base class in charge of estimating cameras and 3D reconstructed points from sparse
+ * image point correspondences in pairs of views.
+ * Views are processed in pairs so that fundamental matrix is estimated and pairs of
+ * cameras and reconstructed points are computed.
+ * Because view pairs are processed separately, the scale of each view pair is
+ * estimated individually, hence the scale will need to be adjusted.
+ * &lt;p&gt;
+ * A failure is terminal: {@code onFail} of the listener is called once, and no more view pairs are processed until
+ * {@link #reset()} is called. Rejected view pairs and failures have a {@link ReconstructionFailureReason} and, when an
+ * exception was involved, its cause.
+ *
+ * @param &lt;C&gt; type of configuration.
+ * @param &lt;R&gt; type of re-constructor.
+ * @param &lt;L&gt; type of listener.
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public abstract class BasePairedViewsSparseReconstructor&lt;
+        C extends BasePairedViewsSparseReconstructorConfiguration&lt;C&gt;,
+        R extends BasePairedViewsSparseReconstructor&lt;C, R, L&gt;,
+        L extends BasePairedViewsSparseReconstructorListener&lt;R&gt;&gt;
+        extends CommonReconstructor&lt;C, L&gt; {
+    /**
+     * Minimum required number of views.
+     */
+    public static final int MIN_NUMBER_OF_VIEWS = 2;
+
+    /**
+     * Default scale.
+     */
+    protected static final double DEFAULT_SCALE = 1.0;
+
+    /**
+     * Current estimated camera in a metric stratum (i.e. up to scale).
+     */
+    protected EstimatedCamera currentMetricEstimatedCamera;
+
+    /**
+     * Previous estimated camera in a metric stratum (i.e. up to scale).
+     */
+    protected EstimatedCamera previousMetricEstimatedCamera;
+
+    /**
+     * Reconstructed 3D points for current pair of views in a metric stratum (i.e. up to scale).
+     */
+    protected List&lt;ReconstructedPoint3D&gt; metricReconstructedPoints;
+
+    /**
+     * Transformation to set reference frame on estimated pair of Euclidean cameras.
+     * This is used when estimating a new pair of Euclidean cameras to transform such pair to
+     * the location and rotation of the last estimated Euclidean camera so that the first camera
+     * of the pair is not referred to the world origin.
+     */
+    protected MetricTransformation3D referenceEuclideanTransformation;
+
+    /**
+     * Current estimated scale. This will typically converge to a constant value as more views are
+     * processed.
+     * The smaller the variance of estimated scale, the more accurate the scale will be.
+     */
+<span class="fc" id="L85">    protected double currentScale = DEFAULT_SCALE;</span>
+
+    /**
+     * Current estimated camera in euclidean stratum (i.e. with actual scale).
+     */
+    protected EstimatedCamera currentEuclideanEstimatedCamera;
+
+    /**
+     * Previous estimated camera in Euclidean stratum (i.e. with actual scale).
+     */
+    protected EstimatedCamera previousEuclideanEstimatedCamera;
+
+    /**
+     * Reconstructed 3D points for current pair of views in Euclidean stratum (i.e. with actual
+     * scale).
+     */
+    protected List&lt;ReconstructedPoint3D&gt; euclideanReconstructedPoints;
+
+    /**
+     * ID of previous view.
+     */
+    protected int previousViewId;
+
+    /**
+     * ID of current view.
+     */
+    protected int currentViewId;
+
+    /**
+     * Center of current Euclidean camera on last view pair.
+     */
+<span class="fc" id="L116">    protected Point3D lastEuclideanCameraCenter = new InhomogeneousPoint3D();</span>
+
+    /**
+     * Rotation of current Euclidean camera on last view pair.
+     */
+    protected Rotation3D lastEuclideanCameraRotation;
+
+    /**
+     * Center of current metric camera on last view pair.
+     */
+    private Point3D lastMetricCameraCenter;
+
+    /**
+     * Rotation of current metric camera on last view pair.
+     */
+    private Rotation3D mLastMetricCameraRotation;
+
+    /**
+     * Inverse metric camera rotation. This is reused for memory efficiency.
+     */
+    private Rotation3D invMetricCameraRotation;
+
+    /**
+     * Current estimated fundamental matrix.
+     */
+    private EstimatedFundamentalMatrix currentEstimatedFundamentalMatrix;
+
+    /**
+     * Samples on previous view.
+     */
+    private List&lt;Sample2D&gt; previousViewSamples;
+
+    /**
+     * Samples on last processed view (i.e. current view).
+     */
+    private List&lt;Sample2D&gt; currentViewSamples;
+
+    /**
+     * Matches between first and current view.
+     * Views are always processed in pairs.
+     */
+<span class="fc" id="L157">    private final List&lt;MatchedSamples&gt; matches = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Transformation to set reference frame on estimated pair of metric cameras.
+     * This is used when estimating a new pair of metric cameras to transform such pair to
+     * the location and rotation of last estimated metric camera so that the first camera of
+     * the pair is not referred to the world origin.
+     */
+    private EuclideanTransformation3D referenceMetricTransformation;
+
+    /**
+     * Indicates that a view pair is being processed, to ignore reentrant calls made by the listener.
+     */
+    private boolean processing;
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not provided.
+     */
+    protected BasePairedViewsSparseReconstructor(final C configuration, final L listener) {
+<span class="fc" id="L180">        super(configuration, listener);</span>
+<span class="fc" id="L181">    }</span>
+
+    /**
+     * Gets estimated fundamental matrix for current view.
+     * This fundamental matrix relates current view with the previously processed one.
+     *
+     * @return current estimated fundamental matrix.
+     */
+    public EstimatedFundamentalMatrix getCurrentEstimatedFundamentalMatrix() {
+<span class="fc" id="L190">        return currentEstimatedFundamentalMatrix;</span>
+    }
+
+    /**
+     * Gets estimated euclidean camera for current view (i.e. with actual scale).
+     *
+     * @return current estimated euclidean camera.
+     */
+    public EstimatedCamera getCurrentEuclideanEstimatedCamera() {
+<span class="fc" id="L199">        return currentEuclideanEstimatedCamera;</span>
+    }
+
+    /**
+     * Gets estimated Euclidean camera for previous view (i.e. with actual scale).
+     *
+     * @return previous estimated euclidean camera.
+     */
+    public EstimatedCamera getPreviousEuclideanEstimatedCamera() {
+<span class="fc" id="L208">        return previousEuclideanEstimatedCamera;</span>
+    }
+
+    /**
+     * Gets Euclidean reconstructed 3D points (i.e. with actual scale) for current
+     * pair of views.
+     *
+     * @return active euclidean reconstructed 3D points.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getEuclideanReconstructedPoints() {
+<span class="fc" id="L218">        return euclideanReconstructedPoints;</span>
+    }
+
+    /**
+     * Gets current estimated scale. This will typically converge to a constant value as more views are
+     * processed.
+     * The smaller the variance of estimated scale, the more accurate the scale will be.
+     *
+     * @return current estimated scale.
+     */
+    public double getCurrentScale() {
+<span class="fc" id="L229">        return currentScale;</span>
+    }
+
+    /**
+     * Gets samples on previous view.
+     *
+     * @return samples on previous view.
+     */
+    public List&lt;Sample2D&gt; getPreviousViewSamples() {
+<span class="fc" id="L238">        return previousViewSamples;</span>
+    }
+
+    /**
+     * Gets samples on current view.
+     *
+     * @return samples on current view.
+     */
+    public List&lt;Sample2D&gt; getCurrentViewSamples() {
+<span class="fc" id="L247">        return currentViewSamples;</span>
+    }
+
+    /**
+     * Process one view-pair of all the available data during the reconstruction.
+     * This method can be called multiple times instead of {@link #start()} to build the
+     * reconstruction step by step, one view pair at a time.
+     * This method is useful when data is gathered on real time from a camera and the
+     * number of views is unknown.
+     * &lt;p&gt;
+     * Once the process has failed, this method does nothing until {@link #reset()} is called. A call made by the
+     * listener while a view pair is being processed does nothing either.
+     *
+     * @return true if more views can be processed, false when reconstruction has finished or failed. A call made by the
+     * listener while a view pair is being processed returns true.
+     */
+    public boolean processOneViewPair() {
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        if (processing) {</span>
+            // reentrant call made by the listener
+<span class="fc" id="L266">            return true;</span>
+        }
+<span class="fc bfc" id="L268" title="All 2 branches covered.">        if (hasFailed()) {</span>
+<span class="fc" id="L269">            return false;</span>
+        }
+
+<span class="fc" id="L272">        processing = true;</span>
+        Step step;
+        try {
+<span class="fc" id="L275">            step = processStep();</span>
+<span class="fc" id="L276">        } catch (final RuntimeException e) {</span>
+            // the cause is kept, so that the failure can be diagnosed
+<span class="fc" id="L278">            setFailure(e, ReconstructionFailureReason.OTHER);</span>
+<span class="fc" id="L279">            step = Step.FAIL;</span>
+        } finally {
+<span class="fc" id="L281">            processing = false;</span>
+        }
+
+<span class="fc bfc" id="L284" title="All 3 branches covered.">        return switch (step) {</span>
+            case FAIL -&gt; {
+<span class="fc" id="L286">                fail();</span>
+<span class="fc" id="L287">                yield false;</span>
+            }
+            case FINISH -&gt; {
+                //noinspection unchecked
+<span class="fc" id="L291">                listener.onFinish((R) this);</span>
+<span class="fc" id="L292">                running = false;</span>
+<span class="fc" id="L293">                setFinished(true);</span>
+<span class="fc" id="L294">                yield false;</span>
+            }
+            case CONTINUE -&gt; {
+<span class="fc bfc" id="L297" title="All 2 branches covered.">                if (isCancelled()) {</span>
+                    //noinspection unchecked
+<span class="fc" id="L299">                    listener.onCancel((R) this);</span>
+                }
+<span class="pc bpc" id="L301" title="1 of 2 branches missed.">                yield !isFinished();</span>
+            }
+        };
+    }
+
+    /**
+     * Indicates whether current view pair is the first one.
+     *
+     * @return true if current view pair is the first one, false otherwise.
+     */
+    public boolean isFirstViewPair() {
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        return getViewCount() == 0;</span>
+    }
+
+    /**
+     * Indicates whether current view pair is an additional one.
+     *
+     * @return true if current view pair is an additional one, false otherwise.
+     */
+    public boolean isAdditionalViewPair() {
+<span class="fc bfc" id="L321" title="All 2 branches covered.">        return !isFirstViewPair();</span>
+    }
+
+    /**
+     * Starts reconstruction of all available data to reconstruct the whole scene.
+     * If reconstruction has already started and is running, or it has failed, calling this method
+     * has no effect.
+     * This method is useful when all data is available before starting the reconstruction.
+     */
+    public void start() {
+<span class="pc bpc" id="L331" title="1 of 6 branches missed.">        if (running || processing || hasFailed()) {</span>
+            // already started, or failed
+<span class="fc" id="L333">            return;</span>
+        }
+
+<span class="fc bfc" id="L336" title="All 2 branches covered.">        while (processOneViewPair()) {</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">            if (isCancelled()) {</span>
+<span class="fc" id="L338">                break;</span>
+            }
+        }
+<span class="fc" id="L341">    }</span>
+
+    /**
+     * Resets this instance so that a reconstruction can be started from the beginning without cancelling
+     * current one.
+     */
+    public void reset() {
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        if (previousViewSamples != null) {</span>
+<span class="fc" id="L349">            previousViewSamples.clear();</span>
+        }
+<span class="fc bfc" id="L351" title="All 2 branches covered.">        if (currentViewSamples != null) {</span>
+<span class="fc" id="L352">            currentViewSamples.clear();</span>
+        }
+
+<span class="fc" id="L355">        matches.clear();</span>
+
+<span class="fc" id="L357">        resetState();</span>
+
+<span class="fc" id="L359">        currentEstimatedFundamentalMatrix = null;</span>
+<span class="fc" id="L360">        currentMetricEstimatedCamera = previousMetricEstimatedCamera = null;</span>
+<span class="fc" id="L361">        metricReconstructedPoints = null;</span>
+<span class="fc" id="L362">        currentScale = DEFAULT_SCALE;</span>
+<span class="fc" id="L363">        currentEuclideanEstimatedCamera = previousEuclideanEstimatedCamera = null;</span>
+<span class="fc" id="L364">        euclideanReconstructedPoints = null;</span>
+
+<span class="fc" id="L366">        previousViewId = 0;</span>
+<span class="fc" id="L367">        currentViewId = 0;</span>
+
+<span class="fc" id="L369">    }</span>
+
+    /**
+     * Gets estimated metric camera for current view (i.e. up to scale).
+     *
+     * @return current estimated metric camera.
+     */
+    protected EstimatedCamera getCurrentMetricEstimatedCamera() {
+<span class="fc" id="L377">        return currentMetricEstimatedCamera;</span>
+    }
+
+    /**
+     * Gets estimated camera for previous view (i.e. up to scale).
+     *
+     * @return previous estimated metric camera.
+     */
+    protected EstimatedCamera getPreviousMetricEstimatedCamera() {
+<span class="fc" id="L386">        return previousMetricEstimatedCamera;</span>
+    }
+
+    /**
+     * Gets metric reconstructed 3D points (i.e. up to scale) for current pair of views.
+     *
+     * @return active metric reconstructed 3D points.
+     */
+    protected List&lt;ReconstructedPoint3D&gt; getMetricReconstructedPoints() {
+<span class="fc" id="L395">        return metricReconstructedPoints;</span>
+    }
+
+    /**
+     * Transforms cameras on current pair of views so that they are referred to
+     * last kept location and rotation and upgrades cameras from metric stratum to
+     * Euclidean stratum.
+     * &lt;p&gt;
+     * Implementations must not notify failures to the listener: when this method returns false or throws an exception,
+     * the re-constructor fails and notifies the listener itself. A class out of this package cannot choose the reason:
+     * returning false gives {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} without a cause, and throwing a
+     * {@link RuntimeException} gives the same reason with that exception as the cause.
+     *
+     * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
+     * @return true if cameras were successfully transformed.
+     */
+    protected boolean transformPairOfCamerasAndPoints(final boolean isInitialPairOfViews) {
+<span class="fc bfc" id="L412" title="All 2 branches covered.">        if (isInitialPairOfViews) {</span>
+            // initial pair does not need transformation
+<span class="fc" id="L414">            return true;</span>
+        }
+
+<span class="pc bpc" id="L417" title="1 of 4 branches missed.">        if (previousMetricEstimatedCamera == null || currentMetricEstimatedCamera == null) {</span>
+<span class="fc" id="L418">            return false;</span>
+        }
+
+<span class="fc" id="L421">        final var previousMetricCamera = previousMetricEstimatedCamera.getCamera();</span>
+<span class="fc" id="L422">        final var currentMetricCamera = currentMetricEstimatedCamera.getCamera();</span>
+<span class="pc bpc" id="L423" title="1 of 4 branches missed.">        if (previousMetricCamera == null || currentMetricCamera == null) {</span>
+<span class="fc" id="L424">            return false;</span>
+        }
+
+<span class="pc bpc" id="L427" title="1 of 2 branches missed.">        if (invMetricCameraRotation == null) {</span>
+<span class="fc" id="L428">            invMetricCameraRotation = mLastMetricCameraRotation.inverseRotationAndReturnNew();</span>
+        } else {
+<span class="nc" id="L430">            mLastMetricCameraRotation.inverseRotation(invMetricCameraRotation);</span>
+        }
+
+<span class="pc bpc" id="L433" title="1 of 2 branches missed.">        if (referenceMetricTransformation == null) {</span>
+<span class="fc" id="L434">            referenceMetricTransformation = new EuclideanTransformation3D(invMetricCameraRotation);</span>
+        } else {
+<span class="nc" id="L436">            referenceMetricTransformation.setRotation(invMetricCameraRotation);</span>
+        }
+<span class="fc" id="L438">        referenceMetricTransformation.setTranslation(lastMetricCameraCenter);</span>
+
+        try {
+<span class="fc" id="L441">            referenceMetricTransformation.transform(previousMetricCamera);</span>
+<span class="fc" id="L442">            referenceMetricTransformation.transform(currentMetricCamera);</span>
+
+            Point3D p;
+<span class="fc bfc" id="L445" title="All 2 branches covered.">            for (final var metricReconstructedPoint : metricReconstructedPoints) {</span>
+<span class="fc" id="L446">                p = metricReconstructedPoint.getPoint();</span>
+<span class="fc" id="L447">                referenceMetricTransformation.transform(p, p);</span>
+<span class="fc" id="L448">            }</span>
+<span class="fc" id="L449">            return true;</span>
+<span class="nc" id="L450">        } catch (final AlgebraException e) {</span>
+<span class="nc" id="L451">            setFailure(ReconstructionFailureReason.POST_PROCESSING_FAILED, e);</span>
+<span class="nc" id="L452">            return false;</span>
+        }
+    }
+
+    /**
+     * Upgrades the metric cameras and reconstructed points of current pair of views to the Euclidean stratum,
+     * using the reference Euclidean transformation.
+     *
+     * @param scale scale used to scale covariances.
+     * @return true if cameras and points were successfully upgraded, false otherwise.
+     */
+    boolean upgradeToEuclidean(final double scale) {
+        try {
+            // transform cameras
+<span class="fc" id="L466">            final var previousEuclideanCamera = referenceEuclideanTransformation.transformAndReturnNew(</span>
+<span class="fc" id="L467">                    previousMetricEstimatedCamera.getCamera());</span>
+<span class="fc" id="L468">            final var currentEuclideanCamera = referenceEuclideanTransformation.transformAndReturnNew(</span>
+<span class="fc" id="L469">                    currentMetricEstimatedCamera.getCamera());</span>
+
+<span class="fc" id="L471">            previousEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(previousMetricEstimatedCamera,</span>
+                    previousEuclideanCamera, scale);
+<span class="fc" id="L473">            currentEuclideanEstimatedCamera = EuclideanReconstruction.createCamera(currentMetricEstimatedCamera,</span>
+                    currentEuclideanCamera, scale);
+
+            // transform points
+<span class="fc" id="L477">            euclideanReconstructedPoints = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L478" title="All 2 branches covered.">            for (final var metricReconstructedPoint : metricReconstructedPoints) {</span>
+<span class="fc" id="L479">                final var metricPoint = metricReconstructedPoint.getPoint();</span>
+<span class="fc" id="L480">                final var euclideanPoint = referenceEuclideanTransformation.transformAndReturnNew(metricPoint);</span>
+<span class="fc" id="L481">                euclideanReconstructedPoints.add(EuclideanReconstruction.createPoint(metricReconstructedPoint,</span>
+                        euclideanPoint, scale));
+<span class="fc" id="L483">            }</span>
+
+<span class="fc" id="L485">            return true;</span>
+<span class="fc" id="L486">        } catch (final AlgebraException e) {</span>
+<span class="fc" id="L487">            setFailure(getScaleFailureReason(scale), e);</span>
+<span class="fc" id="L488">            return false;</span>
+        }
+    }
+
+    /**
+     * Starts the process if needed, and either processes one view pair or detects that there are no more views.
+     *
+     * @return what must be done next.
+     */
+    private Step processStep() {
+<span class="fc bfc" id="L498" title="All 4 branches covered.">        if (getViewCount() == 0 &amp;&amp; !running) {</span>
+
+<span class="fc" id="L500">            reset();</span>
+<span class="fc" id="L501">            running = true;</span>
+
+            //noinspection unchecked
+<span class="fc" id="L504">            notifyListener(() -&gt; listener.onStart((R) this));</span>
+        }
+
+        //noinspection unchecked
+<span class="fc bfc" id="L508" title="All 2 branches covered.">        if (!requestListener(() -&gt; listener.hasMoreViewsAvailable((R) this))) {</span>
+<span class="fc" id="L509">            return Step.FINISH;</span>
+        }
+
+<span class="fc" id="L512">        previousViewSamples = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L513">        currentViewSamples = new ArrayList&lt;&gt;();</span>
+        //noinspection unchecked
+<span class="fc" id="L515">        notifyListener(() -&gt; listener.onRequestSamplesForCurrentViewPair((R) this, getViewCount(), getViewCount() + 1,</span>
+                previousViewSamples, currentViewSamples));
+
+<span class="fc" id="L518">        currentEstimatedFundamentalMatrix = null;</span>
+        // for first view we simply keep samples (if enough are provided)
+<span class="fc bfc" id="L520" title="All 2 branches covered.">        final var outcome = isFirstViewPair() ? processFirstViewPair() : processAdditionalViewPair();</span>
+<span class="fc bfc" id="L521" title="All 2 branches covered.">        if (outcome == PairOutcome.FAILED) {</span>
+<span class="fc" id="L522">            return Step.FAIL;</span>
+        }
+
+<span class="fc bfc" id="L525" title="All 2 branches covered.">        if (outcome == PairOutcome.ACCEPTED) {</span>
+<span class="fc" id="L526">            addProcessedViews(2);</span>
+        }
+
+<span class="fc" id="L529">        return Step.CONTINUE;</span>
+    }
+
+    /**
+     * Ends the process because of a failure and notifies the listener.
+     */
+    private void fail() {
+<span class="fc" id="L536">        running = false;</span>
+
+        // read before notifying, since the listener can reset this instance
+<span class="fc" id="L539">        final var reason = getFailureReason();</span>
+<span class="fc" id="L540">        final var cause = getFailureCause();</span>
+<span class="fc" id="L541">        failed = true;</span>
+        //noinspection unchecked
+<span class="fc" id="L543">        listener.onFail((R) this);</span>
+        //noinspection unchecked
+<span class="fc" id="L545">        listener.onFail((R) this, reason, cause);</span>
+<span class="fc" id="L546">    }</span>
+
+    /**
+     * Processes data for the first view pair.
+     *
+     * @return outcome of the view pair.
+     */
+    private PairOutcome processFirstViewPair() {
+<span class="fc" id="L554">        return processViewPair(true);</span>
+    }
+
+    /**
+     * Processes data for an additional view pair.
+     *
+     * @return outcome of the view pair.
+     */
+    private PairOutcome processAdditionalViewPair() {
+<span class="fc" id="L563">        return processViewPair(false);</span>
+    }
+
+    /**
+     * Processed data for a view pair.
+     *
+     * @param isInitialPairOfViews true if initial pair of views is being processed,
+     *                             false otherwise.
+     * @return outcome of the view pair.
+     */
+    private PairOutcome processViewPair(final boolean isInitialPairOfViews) {
+        // for second view, check that we have enough samples
+<span class="fc bfc" id="L575" title="All 2 branches covered.">        if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewSamples)) {</span>
+<span class="fc" id="L576">            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,</span>
+                    ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), null);
+        }
+
+        // find matches
+<span class="fc" id="L581">        matches.clear();</span>
+<span class="fc" id="L582">        final var viewId1 = getViewCount();</span>
+<span class="fc" id="L583">        final var viewId2 = getViewCount() + 1;</span>
+        //noinspection unchecked
+<span class="fc" id="L585">        notifyListener(() -&gt; listener.onRequestMatches((R) this, viewId1, viewId2, previousViewSamples,</span>
+                currentViewSamples, matches));
+
+<span class="fc bfc" id="L588" title="All 2 branches covered.">        if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {</span>
+<span class="fc" id="L589">            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,</span>
+                    ReconstructionFailureReason.NOT_ENOUGH_MATCHES), null);
+        }
+
+        // if enough matches are retrieved, attempt to compute fundamental matrix
+<span class="fc" id="L594">        final var fundamentalMatrix = estimateFundamentalMatrix(matches, viewId1, viewId2);</span>
+<span class="fc bfc" id="L595" title="All 2 branches covered.">        if (fundamentalMatrix.isFailure()) {</span>
+            // estimation of fundamental matrix failed
+<span class="fc" id="L597">            return reject(fundamentalMatrix.reason(), fundamentalMatrix.cause());</span>
+        }
+
+        // fundamental matrix could be estimated
+<span class="fc" id="L601">        currentEstimatedFundamentalMatrix = fundamentalMatrix.value();</span>
+        //noinspection unchecked
+<span class="fc" id="L603">        notifyListener(() -&gt; listener.onSamplesAccepted((R) this, viewId1, viewId2, previousViewSamples,</span>
+                currentViewSamples));
+<span class="fc" id="L605">        previousViewId = viewId1;</span>
+<span class="fc" id="L606">        currentViewId = viewId2;</span>
+
+        //noinspection unchecked
+<span class="fc" id="L609">        notifyListener(() -&gt; listener.onFundamentalMatrixEstimated((R) this, viewId1, viewId2,</span>
+                currentEstimatedFundamentalMatrix));
+
+<span class="fc bfc" id="L612" title="All 2 branches covered.">        if (!estimatePairOfCamerasAndPoints(isInitialPairOfViews)) {</span>
+            // pair of cameras estimation failed
+<span class="fc" id="L614">            return PairOutcome.FAILED;</span>
+        }
+
+        //noinspection unchecked
+<span class="fc" id="L618">        notifyListener(() -&gt; listener.onEuclideanCameraPairEstimated((R) this, previousViewId, currentViewId,</span>
+                currentScale, previousEuclideanEstimatedCamera, currentEuclideanEstimatedCamera));
+        //noinspection unchecked
+<span class="fc" id="L621">        notifyListener(() -&gt; listener.onEuclideanReconstructedPointsEstimated((R) this, previousViewId, currentViewId,</span>
+                currentScale, euclideanReconstructedPoints));
+<span class="fc" id="L623">        return PairOutcome.ACCEPTED;</span>
+    }
+
+    /**
+     * Notifies that samples of current view pair have been rejected.
+     *
+     * @param reason why the view pair is rejected.
+     * @param cause  exception that made the view pair be rejected, or null if no exception was involved.
+     * @return outcome of a rejected view pair.
+     */
+    private PairOutcome reject(final ReconstructionFailureReason reason, final RuntimeException cause) {
+        // read before notifying, since the listener can reset this instance
+<span class="fc" id="L635">        final var lastViewId1 = previousViewId;</span>
+<span class="fc" id="L636">        final var lastViewId2 = currentViewId;</span>
+<span class="fc" id="L637">        final var viewId1 = getViewCount();</span>
+<span class="fc" id="L638">        final var viewId2 = getViewCount() + 1;</span>
+<span class="fc" id="L639">        final var samples1 = previousViewSamples;</span>
+<span class="fc" id="L640">        final var samples2 = currentViewSamples;</span>
+        // this method receives the ids of the last accepted pair
+        //noinspection unchecked
+<span class="fc" id="L643">        notifyListener(() -&gt; listener.onSamplesRejected((R) this, lastViewId1, lastViewId2, samples1, samples2));</span>
+        //noinspection unchecked
+<span class="fc" id="L645">        notifyListener(() -&gt; listener.onSamplesRejected((R) this, viewId1, viewId2, samples1, samples2, reason,</span>
+                cause));
+<span class="fc" id="L647">        return PairOutcome.REJECTED;</span>
+    }
+
+    /**
+     * Estimates a fundamental matrix for provided newMatches, trying a general scene and a planar one, as allowed by
+     * the configuration.
+     *
+     * @param newMatches pairs of newMatches to find fundamental matrix.
+     * @param viewId1 id of first view.
+     * @param viewId2 id of second view.
+     * @return outcome of the estimation.
+     */
+    private StepOutcome&lt;EstimatedFundamentalMatrix&gt; estimateFundamentalMatrix(
+            final List&lt;MatchedSamples&gt; newMatches, final int viewId1, final int viewId2) {
+<span class="fc" id="L661">        return FundamentalMatrixEstimation.estimate(configuration, collectMatches(newMatches), viewId1, viewId2,</span>
+                () -&gt; {
+<span class="fc" id="L663">                    final var intrinsics = new PinholeCameraIntrinsicParameters[2];</span>
+<span class="fc bfc" id="L664" title="All 2 branches covered.">                    if (configuration.areIntrinsicParametersKnown()) {</span>
+                        //noinspection unchecked
+<span class="fc" id="L666">                        intrinsics[0] = requestListener(</span>
+<span class="fc" id="L667">                                () -&gt; listener.onIntrinsicParametersRequested((R) this, viewId1));</span>
+                        //noinspection unchecked
+<span class="fc" id="L669">                        intrinsics[1] = requestListener(</span>
+<span class="fc" id="L670">                                () -&gt; listener.onIntrinsicParametersRequested((R) this, viewId2));</span>
+                    }
+<span class="fc" id="L672">                    return intrinsics;</span>
+                });
+    }
+
+    /**
+     * Gathers the samples and points of provided newMatches.
+     *
+     * @param newMatches pairs of newMatches to find fundamental matrix.
+     * @return gathered data or null if it cannot be gathered.
+     */
+    private FundamentalMatrixEstimation.Input collectMatches(final List&lt;MatchedSamples&gt; newMatches) {
+        final double principalPointX;
+        final double principalPointY;
+<span class="fc bfc" id="L685" title="All 2 branches covered.">        if (FundamentalMatrixEstimation.isPrincipalPointUsed(configuration.getPairedCamerasEstimatorMethod())) {</span>
+<span class="fc" id="L686">            principalPointX = configuration.getPrincipalPointX();</span>
+<span class="fc" id="L687">            principalPointY = configuration.getPrincipalPointY();</span>
+        } else {
+<span class="fc" id="L689">            principalPointX = principalPointY = 0.0;</span>
+        }
+
+<span class="fc" id="L692">        return FundamentalMatrixEstimation.collectPairs(newMatches, principalPointX, principalPointY);</span>
+    }
+
+    /**
+     * Estimates a pair of cameras and reconstructed points.
+     *
+     * @param isInitialPairOfViews true if initial pair of views is being processed,
+     *                             false otherwise.
+     * @return true if cameras and points could be estimated, false if something
+     * failed.
+     */
+    private boolean estimatePairOfCamerasAndPoints(final boolean isInitialPairOfViews) {
+        // for non-initial view, keep last center and rotation
+<span class="fc bfc" id="L705" title="All 4 branches covered.">        if (!isInitialPairOfViews &amp;&amp; keepLastCenterAndRotation()) {</span>
+<span class="fc" id="L706">            return false;</span>
+        }
+
+<span class="fc" id="L709">        final var settings = new InitialCamerasEstimation.Settings(configuration.getPairedCamerasAspectRatio(),</span>
+<span class="fc" id="L710">                configuration.getPrincipalPointX(), configuration.getPrincipalPointY(),</span>
+<span class="fc" id="L711">                configuration.getPairedCamerasCorrectorType(),</span>
+<span class="fc" id="L712">                configuration.getPairedCamerasMarkValidTriangulatedPoints(),</span>
+<span class="fc" id="L713">                configuration.getDaqUseHomogeneousPointTriangulator());</span>
+<span class="fc" id="L714">        final var wiring = new InitialCamerasEstimation.Wiring(null, null, null);</span>
+
+<span class="fc bfc" id="L716" title="All 2 branches covered.">        if (configuration.getPairedCamerasEstimatorMethod() == InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX) {</span>
+<span class="fc" id="L717">            return estimateWithEssentialMatrix(isInitialPairOfViews, settings, wiring);</span>
+        }
+
+<span class="fc bfc" id="L720" title="All 3 branches covered.">        final var outcome = switch (configuration.getPairedCamerasEstimatorMethod()) {</span>
+            case DUAL_IMAGE_OF_ABSOLUTE_CONIC -&gt;
+<span class="fc" id="L722">                    InitialCamerasEstimation.estimateDIAC(currentEstimatedFundamentalMatrix, settings, wiring);</span>
+            case DUAL_ABSOLUTE_QUADRIC -&gt;
+<span class="fc" id="L724">                    InitialCamerasEstimation.estimateDAQ(currentEstimatedFundamentalMatrix, settings, wiring);</span>
+<span class="fc" id="L725">            default -&gt; InitialCamerasEstimation.estimateDAQAndEssential(currentEstimatedFundamentalMatrix,</span>
+                    settings, wiring);
+        };
+<span class="fc" id="L728">        return completePairOfCameras(isInitialPairOfViews, outcome);</span>
+    }
+
+    /**
+     * Estimates initial cameras and reconstructed points using the essential
+     * matrix and intrinsic parameters that must have been set during
+     * offline calibration.
+     *
+     * @param isInitialPairOfViews true if initial pair of views is being processed,
+     *                             false otherwise.
+     * @param settings             settings of the estimation.
+     * @param wiring               indicates where the result is wired to.
+     * @return true if cameras and points could be estimated, false if something
+     * failed.
+     */
+    private boolean estimateWithEssentialMatrix(
+            final boolean isInitialPairOfViews, final InitialCamerasEstimation.Settings settings,
+            final InitialCamerasEstimation.Wiring wiring) {
+<span class="fc" id="L746">        PinholeCameraIntrinsicParameters intrinsic1 = null;</span>
+<span class="fc" id="L747">        PinholeCameraIntrinsicParameters intrinsic2 = null;</span>
+<span class="pc bpc" id="L748" title="1 of 2 branches missed.">        if (configuration.areIntrinsicParametersKnown()) {</span>
+            //noinspection unchecked
+<span class="fc" id="L750">            intrinsic1 = requestListener(() -&gt; listener.onIntrinsicParametersRequested((R) this, previousViewId));</span>
+            //noinspection unchecked
+<span class="fc" id="L752">            intrinsic2 = requestListener(() -&gt; listener.onIntrinsicParametersRequested((R) this, currentViewId));</span>
+        }
+
+<span class="pc bpc" id="L755" title="1 of 4 branches missed.">        if (intrinsic1 == null || intrinsic2 == null) {</span>
+<span class="fc" id="L756">            setFailure(ReconstructionFailureReason.MISSING_INTRINSIC_PARAMETERS, null);</span>
+<span class="fc" id="L757">            return false;</span>
+        }
+
+<span class="fc" id="L760">        return completePairOfCameras(isInitialPairOfViews, InitialCamerasEstimation.estimateEssential(</span>
+                currentEstimatedFundamentalMatrix, intrinsic1, intrinsic2, settings, wiring));
+    }
+
+    /**
+     * Stores the estimated initial cameras and reconstructed points, and transforms them.
+     *
+     * @param isInitialPairOfViews true if initial pair of views is being processed,
+     *                             false otherwise.
+     * @param outcome              outcome of the estimation of the initial cameras.
+     * @return true if cameras and points could be estimated and transformed, false if something failed, in which case
+     * the reason of the failure is kept.
+     */
+    private boolean completePairOfCameras(
+            final boolean isInitialPairOfViews, final StepOutcome&lt;InitialCamerasEstimation.Result&gt; outcome) {
+<span class="fc bfc" id="L775" title="All 2 branches covered.">        if (!storeEstimation(outcome.value())) {</span>
+<span class="fc" id="L776">            setFailure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, outcome.cause());</span>
+<span class="fc" id="L777">            return false;</span>
+        }
+
+<span class="fc" id="L780">        return runPostProcessing(() -&gt; transformPairOfCamerasAndPoints(isInitialPairOfViews));</span>
+    }
+
+    /**
+     * Stores the result of estimating initial cameras and reconstructed points.
+     *
+     * @param result result to be stored. Can be null if estimation failed.
+     * @return true if result was stored, false if estimation failed.
+     */
+    private boolean storeEstimation(final InitialCamerasEstimation.Result result) {
+<span class="fc bfc" id="L790" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L791">            return false;</span>
+        }
+
+<span class="fc" id="L794">        previousMetricEstimatedCamera = result.previousCamera();</span>
+<span class="fc" id="L795">        currentMetricEstimatedCamera = result.currentCamera();</span>
+<span class="fc" id="L796">        metricReconstructedPoints = result.points();</span>
+<span class="fc" id="L797">        return true;</span>
+    }
+
+    /**
+     * Keeps center and rotation of last camera (current camera on previous view pair).
+     *
+     * @return false if camera and rotation were successfully kept, true otherwise, in which case the reason of the
+     * failure is kept.
+     */
+    private boolean keepLastCenterAndRotation() {
+        // keep last metric center and rotation
+<span class="pc bpc" id="L808" title="1 of 4 branches missed.">        if (currentMetricEstimatedCamera == null || currentEuclideanEstimatedCamera == null) {</span>
+<span class="fc" id="L809">            return failToKeepLastCenterAndRotation(null);</span>
+        }
+
+<span class="fc" id="L812">        final var metricCamera = currentMetricEstimatedCamera.getCamera();</span>
+<span class="pc bpc" id="L813" title="1 of 2 branches missed.">        if (metricCamera == null) {</span>
+<span class="nc" id="L814">            return failToKeepLastCenterAndRotation(null);</span>
+        }
+
+        try {
+            // decompose camera if needed
+<span class="pc bpc" id="L819" title="3 of 4 branches missed.">            if (!metricCamera.isCameraCenterAvailable() || !metricCamera.isCameraRotationAvailable()) {</span>
+<span class="fc" id="L820">                metricCamera.decompose();</span>
+            }
+
+<span class="fc" id="L823">            lastMetricCameraCenter = metricCamera.getCameraCenter();</span>
+<span class="fc" id="L824">            mLastMetricCameraRotation = metricCamera.getCameraRotation();</span>
+
+<span class="nc" id="L826">        } catch (final GeometryException e) {</span>
+<span class="nc" id="L827">            return failToKeepLastCenterAndRotation(e);</span>
+<span class="fc" id="L828">        }</span>
+
+        // keep last Euclidean center and rotation
+<span class="fc" id="L831">        final var euclideanCamera = currentEuclideanEstimatedCamera.getCamera();</span>
+<span class="pc bpc" id="L832" title="1 of 2 branches missed.">        if (euclideanCamera == null) {</span>
+<span class="nc" id="L833">            return failToKeepLastCenterAndRotation(null);</span>
+        }
+
+        try {
+            // decompose camera if needed
+<span class="pc bpc" id="L838" title="3 of 4 branches missed.">            if (!euclideanCamera.isCameraCenterAvailable() || !euclideanCamera.isCameraRotationAvailable()) {</span>
+<span class="fc" id="L839">                euclideanCamera.decompose();</span>
+            }
+
+<span class="fc" id="L842">            lastEuclideanCameraCenter = euclideanCamera.getCameraCenter();</span>
+<span class="fc" id="L843">            lastEuclideanCameraRotation = euclideanCamera.getCameraRotation();</span>
+
+<span class="fc" id="L845">            return false;</span>
+<span class="nc" id="L846">        } catch (final GeometryException e) {</span>
+<span class="nc" id="L847">            return failToKeepLastCenterAndRotation(e);</span>
+        }
+    }
+
+    /**
+     * Keeps that the center and rotation of the last camera could not be kept.
+     *
+     * @param cause exception that prevented it, or null if no exception was involved.
+     * @return true, which is the value indicating the failure.
+     */
+    private boolean failToKeepLastCenterAndRotation(final Exception cause) {
+<span class="fc" id="L858">        setFailure(ReconstructionFailureReason.POST_PROCESSING_FAILED, cause);</span>
+<span class="fc" id="L859">        return true;</span>
+    }
+
+    /**
+     * What must be done after a step of the process.
+     */
+<span class="fc" id="L865">    private enum Step {</span>
+        /**
+         * More view pairs can be processed.
+         */
+<span class="fc" id="L869">        CONTINUE,</span>
+
+        /**
+         * There are no more views.
+         */
+<span class="fc" id="L874">        FINISH,</span>
+
+        /**
+         * The process has failed.
+         */
+<span class="fc" id="L879">        FAIL</span>
+    }
+
+    /**
+     * Outcome of processing a view pair.
+     */
+<span class="fc" id="L885">    private enum PairOutcome {</span>
+        /**
+         * The view pair has been accepted.
+         */
+<span class="fc" id="L889">        ACCEPTED,</span>
+
+        /**
+         * The view pair has been rejected.
+         */
+<span class="fc" id="L894">        REJECTED,</span>
+
+        /**
+         * The process has failed while processing the view pair.
+         */
+<span class="fc" id="L899">        FAILED</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

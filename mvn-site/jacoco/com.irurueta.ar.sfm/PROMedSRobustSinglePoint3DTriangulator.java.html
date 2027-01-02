@@ -1,0 +1,346 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PROMedSRobustSinglePoint3DTriangulator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">PROMedSRobustSinglePoint3DTriangulator.java</span></div><h1>PROMedSRobustSinglePoint3DTriangulator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.PinholeCamera;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.robust.PROMedSRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+
+import java.util.List;
+
+/**
+ * Robustly triangulates 3D points from matched 2D points and their
+ * corresponding cameras on several views using PROMedS algorithm.
+ */
+public class PROMedSRobustSinglePoint3DTriangulator extends RobustSinglePoint3DTriangulator {
+
+    /**
+     * Default value to be used for stop threshold. Stop threshold can be used
+     * to keep the algorithm iterating in case that best estimated threshold
+     * using median of residuals is not small enough. Once a solution is found
+     * that generates a threshold below this value, the algorithm will stop.
+     * The stop threshold can be used to prevent the LMedS algorithm iterating
+     * too many times in cases where samples have a very similar accuracy.
+     * For instance, in cases where proportion of outliers is very small (close
+     * to 0%), and samples are very accurate (i.e. 1e-6), the algorithm would
+     * iterate for a long time trying to find the best solution when indeed
+     * there is no need to do that if a reasonable threshold has already been
+     * reached.
+     * Because of this behaviour the stop threshold can be set to a value much
+     * lower than the one typically used in RANSAC, and yet the algorithm could
+     * still produce even smaller thresholds in estimated results.
+     */
+    public static final double DEFAULT_STOP_THRESHOLD = 1e-3;
+
+    /**
+     * Minimum allowed stop threshold value.
+     */
+    public static final double MIN_STOP_THRESHOLD = 0.0;
+
+    /**
+     * Threshold to be used to keep the algorithm iterating in case that best
+     * estimated threshold using median of residuals is not small enough. Once
+     * a solution is found that generates a threshold below this value, the
+     * algorithm will stop.
+     * The stop threshold can be used to prevent the LMedS algorithm iterating
+     * too many times in cases where samples have a very similar accuracy.
+     * For instance, in cases where proportion of outliers is very small (close
+     * to 0%), and samples are very accurate (i.e. 1e-6), the algorithm would
+     * iterate for a long time trying to find the best solution when indeed
+     * there is no need to do that if a reasonable threshold has already been
+     * reached.
+     * Because of this behaviour the stop threshold can be set to a value much
+     * lower than the one typically used in RANSAC, and yet the algorithm could
+     * still produce even smaller thresholds in estimated results.
+     */
+    private double stopThreshold;
+
+    /**
+     * Quality scores corresponding to each provided point.
+     * The larger the score value the better the quality of the sample.
+     */
+    private double[] qualityScores;
+
+    /**
+     * Constructor.
+     */
+    public PROMedSRobustSinglePoint3DTriangulator() {
+<span class="fc" id="L86">        super();</span>
+<span class="fc" id="L87">        stopThreshold = DEFAULT_STOP_THRESHOLD;</span>
+<span class="fc" id="L88">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of events such as when estimation
+     *                 starts, ends or its progress significantly changes.
+     */
+    public PROMedSRobustSinglePoint3DTriangulator(final RobustSinglePoint3DTriangulatorListener listener) {
+<span class="fc" id="L97">        super(listener);</span>
+<span class="fc" id="L98">        stopThreshold = DEFAULT_STOP_THRESHOLD;</span>
+<span class="fc" id="L99">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param points  Matched 2D points. Each point in the list is assumed to be
+     *                projected by the corresponding camera in the list.
+     * @param cameras List of cameras associated to the matched 2D point on the
+     *                same position as the camera on the list.
+     * @throws IllegalArgumentException if provided lists don't have the same
+     *                                  length or their length is less than 2 views, which is the minimum
+     *                                  required to compute triangulation.
+     */
+    public PROMedSRobustSinglePoint3DTriangulator(final List&lt;Point2D&gt; points, final List&lt;PinholeCamera&gt; cameras) {
+<span class="fc" id="L113">        super(points, cameras);</span>
+<span class="fc" id="L114">        stopThreshold = DEFAULT_STOP_THRESHOLD;</span>
+<span class="fc" id="L115">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param points   Matched 2D points. Each point in the list is assumed to be
+     *                 projected by the corresponding camera in the list.
+     * @param cameras  List of cameras associated to the matched 2D point on the
+     *                 same position as the camera on the list.
+     * @param listener listener to be notified of events such as when estimation
+     *                 starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided lists don't have the same
+     *                                  length or their length is less than 2 views, which is the minimum
+     *                                  required to compute triangulation.
+     */
+    public PROMedSRobustSinglePoint3DTriangulator(
+            final List&lt;Point2D&gt; points, final List&lt;PinholeCamera&gt; cameras,
+            final RobustSinglePoint3DTriangulatorListener listener) {
+<span class="fc" id="L133">        super(points, cameras, listener);</span>
+<span class="fc" id="L134">        stopThreshold = DEFAULT_STOP_THRESHOLD;</span>
+<span class="fc" id="L135">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param qualityScores quality scores corresponding to each provided view.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than required size (i.e. 2 views).
+     */
+    public PROMedSRobustSinglePoint3DTriangulator(final double[] qualityScores) {
+<span class="fc" id="L145">        this();</span>
+<span class="fc" id="L146">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L147">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param qualityScores quality scores corresponding to each provided view.
+     * @param listener      listener to be notified of events such as when estimation
+     *                      starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than required size (i.e. 2 views).
+     */
+    public PROMedSRobustSinglePoint3DTriangulator(final double[] qualityScores,
+                                                  final RobustSinglePoint3DTriangulatorListener listener) {
+<span class="fc" id="L160">        this(listener);</span>
+<span class="fc" id="L161">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L162">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param points        Matched 2D points. Each point in the list is assumed to be
+     *                      projected by the corresponding camera in the list.
+     * @param cameras       List of cameras associated to the matched 2D point on the
+     *                      same position as the camera on the list.
+     * @param qualityScores quality scores corresponding to each provided view.
+     * @throws IllegalArgumentException if provided lists or quality scores
+     *                                  don't have the same length or their length is less than 2 views,
+     *                                  which is the minimum required to compute triangulation.
+     */
+    public PROMedSRobustSinglePoint3DTriangulator(
+            final List&lt;Point2D&gt; points, final List&lt;PinholeCamera&gt; cameras, final double[] qualityScores) {
+<span class="fc" id="L178">        this(points, cameras);</span>
+<span class="fc" id="L179">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L180">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param points        Matched 2D points. Each point in the list is assumed to be
+     *                      projected by the corresponding camera in the list.
+     * @param cameras       List of cameras associated to the matched 2D point on the
+     *                      same position as the camera on the list.
+     * @param qualityScores quality scores corresponding to each provided view.
+     * @param listener      listener to be notified of events such as when estimation
+     *                      starts, ends or its progress significantly changes.
+     * @throws IllegalArgumentException if provided lists or quality scores
+     *                                  don't have the same length or their length is less than 2 views,
+     *                                  which is the minimum required to compute triangulation.
+     */
+    public PROMedSRobustSinglePoint3DTriangulator(final List&lt;Point2D&gt; points,
+                                                  final List&lt;PinholeCamera&gt; cameras,
+                                                  final double[] qualityScores,
+                                                  final RobustSinglePoint3DTriangulatorListener listener) {
+<span class="fc" id="L200">        this(points, cameras, listener);</span>
+<span class="fc" id="L201">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L202">    }</span>
+
+    /**
+     * Returns threshold to be used to keep the algorithm iterating in case that
+     * best estimated threshold using median of residuals is not small enough.
+     * Once a solution is found that generates a threshold below this value, the
+     * algorithm will stop.
+     * The stop threshold can be used to prevent the LMedS algorithm iterating
+     * too many times in cases where samples have a very similar accuracy.
+     * For instance, in cases where proportion of outliers is very small (close
+     * to 0%), and samples are very accurate (i.e. 1e-6), the algorithm would
+     * iterate for a long time trying to find the best solution when indeed
+     * there is no need to do that if a reasonable threshold has already been
+     * reached.
+     * Because of this behaviour the stop threshold can be set to a value much
+     * lower than the one typically used in RANSAC, and yet the algorithm could
+     * still produce even smaller thresholds in estimated results.
+     *
+     * @return stop threshold to stop the algorithm prematurely when a certain
+     * accuracy has been reached.
+     */
+    public double getStopThreshold() {
+<span class="fc" id="L224">        return stopThreshold;</span>
+    }
+
+    /**
+     * Sets threshold to be used to keep the algorithm iterating in case that
+     * best estimated threshold using median of residuals is not small enough.
+     * Once a solution is found that generates a threshold below this value, the
+     * algorithm will stop.
+     * The stop threshold can be used to prevent the LMedS algorithm iterating
+     * too many times in cases where samples have a very similar accuracy.
+     * For instance, in cases where proportion of outliers is very small (close
+     * to 0%), and samples are very accurate (i.e. 1e-6), the algorithm would
+     * iterate for a long time trying to find the best solution when indeed
+     * there is no need to do that if a reasonable threshold has already been
+     * reached.
+     * Because of this behaviour the stop threshold can be set to a value much
+     * lower than the one typically used in RANSAC, and yet the algorithm could
+     * still produce even smaller thresholds in estimated results.
+     *
+     * @param stopThreshold stop threshold to stop the algorithm prematurely
+     *                      when a certain accuracy has been reached.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     */
+    public void setStopThreshold(final double stopThreshold) throws LockedException {
+<span class="fc" id="L250">        this.stopThreshold = checkThreshold(stopThreshold, MIN_STOP_THRESHOLD);</span>
+<span class="fc" id="L251">    }</span>
+
+    /**
+     * Returns quality scores corresponding to each provided view.
+     * The larger the score value the better the quality of the sampled view.
+     *
+     * @return quality scores corresponding to each view.
+     */
+    @Override
+    public double[] getQualityScores() {
+<span class="fc" id="L261">        return qualityScores;</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each provided view.
+     * The larger the score value the better the quality of the sampled view.
+     *
+     * @param qualityScores quality scores corresponding to each view.
+     * @throws LockedException          if robust estimator is locked because an
+     *                                  estimation is already in progress.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than MIN_REQUIRED_VIEWS (i.e. 2 views).
+     */
+    @Override
+    public void setQualityScores(final double[] qualityScores) throws LockedException {
+<span class="fc" id="L276">        checkNotLocked();</span>
+<span class="fc" id="L277">        internalSetQualityScores(qualityScores);</span>
+<span class="fc" id="L278">    }</span>
+
+    /**
+     * Indicates if triangulator is ready to start the 3D point triangulation.
+     * This is true when input data (i.e. 2D points, cameras and quality scores)
+     * are provided and a minimum of 2 views are available.
+     *
+     * @return true if estimator is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="pc bpc" id="L289" title="1 of 6 branches missed.">        return super.isReady() &amp;&amp; qualityScores != null &amp;&amp; qualityScores.length == points2D.size();</span>
+    }
+
+    /**
+     * Triangulates provided matched 2D points being projected by each
+     * corresponding camera into a single 3D point.
+     * At least 2 matched 2D points and their corresponding 2 cameras are
+     * required to compute triangulation. If more views are provided, an
+     * averaged solution can be found.
+     *
+     * @return computed triangulated 3D point.
+     * @throws LockedException          if this instance is locked.
+     * @throws NotReadyException        if lists of points and cameras don't have the
+     *                                  same length or less than 2 views are provided.
+     * @throws RobustEstimatorException if estimation fails for any reason
+     *                                  (i.e. numerical instability, no solution available, etc).
+     */
+    @Override
+    public Point3D triangulate() throws LockedException, NotReadyException, RobustEstimatorException {
+<span class="fc" id="L308">        return estimateLocked(() -&gt; {</span>
+<span class="fc" id="L309">            final var innerEstimator = new PROMedSRobustEstimator&lt;Point3D&gt;(</span>
+                    new RobustSinglePoint3DTriangulatorInnerListener(this, stopThreshold, qualityScores));
+<span class="fc" id="L311">            innerEstimator.setConfidence(confidence);</span>
+<span class="fc" id="L312">            innerEstimator.setMaxIterations(maxIterations);</span>
+<span class="fc" id="L313">            innerEstimator.setProgressDelta(progressDelta);</span>
+<span class="fc" id="L314">            innerEstimator.setSeed(seed);</span>
+<span class="fc" id="L315">            return innerEstimator.estimate();</span>
+        });
+    }
+
+    /**
+     * Returns method being used for robust estimation.
+     *
+     * @return method being used for robust estimation.
+     */
+    @Override
+    public RobustEstimatorMethod getMethod() {
+<span class="fc" id="L326">        return RobustEstimatorMethod.PROMEDS;</span>
+    }
+
+    /**
+     * Sets quality scores corresponding to each provided view.
+     * This method is used internally and does not check whether instance is
+     * locked or not.
+     *
+     * @param newQualityScores quality scores to be set.
+     * @throws IllegalArgumentException if provided quality scores length is
+     *                                  smaller than MINIMUM_SIZE.
+     */
+    private void internalSetQualityScores(final double[] newQualityScores) {
+<span class="fc bfc" id="L339" title="All 2 branches covered.">        if (newQualityScores.length &lt; MIN_REQUIRED_VIEWS) {</span>
+<span class="fc" id="L340">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L343">        this.qualityScores = newQualityScores;</span>
+<span class="fc" id="L344">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

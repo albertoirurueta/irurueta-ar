@@ -1,0 +1,525 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FundamentalMatrixRefiner.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.epipolar.refiners</a> &gt; <span class="el_source">FundamentalMatrixRefiner.java</span></div><h1>FundamentalMatrixRefiner.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.epipolar.refiners;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.AxisRotation3D;
+import com.irurueta.geometry.Line2D;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.geometry.refiners.PairMatchesAndInliersDataRefiner;
+import com.irurueta.geometry.refiners.RefinerException;
+import com.irurueta.numerical.EvaluationException;
+import com.irurueta.numerical.JacobianEstimator;
+import com.irurueta.numerical.MultiVariateFunctionEvaluatorListener;
+import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFitter;
+import com.irurueta.numerical.fitting.LevenbergMarquardtMultiDimensionFunctionEvaluator;
+import com.irurueta.numerical.robust.InliersData;
+
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.List;
+
+/**
+ * Refines a fundamental matrix by taking into account an initial estimation,
+ * inlier matches and their residuals.
+ * This class can be used to find a solution that minimizes error of inliers
+ * in LMSE terms.
+ * &lt;p&gt;
+ * The fit keeps the matrix at rank 2 by construction. Given the singular value decomposition of the initial matrix,
+ * the refined matrix is {@code U0 exp(a) diag(cos t, sin t, 0) (V0 exp(b))^T}, where the 7 fitted parameters are the
+ * rotation vectors {@code a} and {@code b}, and the increment of the angle {@code t}. Each inlier contributes its
+ * mean distance to the epipolar lines, with the sign of its algebraic epipolar error.
+ * &lt;p&gt;
+ * Typically, a refiner is used by a robust estimator, however it can also be
+ * useful in some other situations.
+ */
+public class FundamentalMatrixRefiner extends PairMatchesAndInliersDataRefiner&lt;FundamentalMatrix, Point2D, Point2D&gt; {
+
+    /**
+     * Number of fitted parameters: two rotation vectors and one angle.
+     */
+    private static final int PARAMETERS = 7;
+
+    /**
+     * Position of the right rotation vector within the fitted parameters.
+     */
+    private static final int RIGHT_ROTATION_POSITION = 3;
+
+    /**
+     * Position of the angle of the singular values within the fitted parameters.
+     */
+    private static final int ANGLE_POSITION = 6;
+
+    /**
+     * Number of elements of a fundamental matrix.
+     */
+    private static final int ELEMENTS = FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS
+            * FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS;
+
+    /**
+     * Convergence tolerance of Levenberg-Marquardt fitting.
+     */
+    private static final double TOLERANCE = 1e-8;
+
+    /**
+     * Factor to compute the mean of the left and right distances.
+     */
+    private static final double MEAN_FACTOR = 0.5;
+
+    /**
+     * Step used to differentiate the matrix respect to its parameters. It is absolute because parameters are zero
+     * at the initial matrix, where a step relative to their value would vanish.
+     */
+    private static final double DIFFERENCE_STEP = 1e-7;
+
+    /**
+     * Test line to compute epipolar residuals.
+     */
+<span class="fc" id="L96">    private final Line2D testLine = new Line2D();</span>
+
+    /**
+     * Standard deviation used for Levenberg-Marquardt fitting during
+     * refinement.
+     * Returned value gives an indication of how much variance each residual
+     * has.
+     * Typically, this value is related to the threshold used on each robust
+     * estimation, since residuals of found inliers are within the range of
+     * such threshold.
+     */
+    private double refinementStandardDeviation;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L112">    public FundamentalMatrixRefiner() {</span>
+<span class="fc" id="L113">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param initialEstimation           initial estimation to be set.
+     * @param keepCovariance              true if covariance of estimation must be kept after
+     *                                    refinement, false otherwise.
+     * @param inliers                     set indicating which of the provided matches are inliers.
+     * @param residuals                   residuals for matched samples.
+     * @param numInliers                  number of inliers on initial estimation.
+     * @param samples1                    1st set of paired samples.
+     * @param samples2                    2nd set of paired samples.
+     * @param refinementStandardDeviation standard deviation used for
+     *                                    Levenberg-Marquardt fitting.
+     */
+    @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+    public FundamentalMatrixRefiner(
+            final FundamentalMatrix initialEstimation, final boolean keepCovariance, final BitSet inliers,
+            final double[] residuals, final int numInliers, final List&lt;Point2D&gt; samples1, final List&lt;Point2D&gt; samples2,
+            final double refinementStandardDeviation) {
+<span class="fc" id="L134">        super(initialEstimation, keepCovariance, inliers, residuals, numInliers, samples1, samples2);</span>
+<span class="fc" id="L135">        this.refinementStandardDeviation = refinementStandardDeviation;</span>
+<span class="fc" id="L136">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param initialEstimation           initial estimation to be set.
+     * @param keepCovariance              true if covariance of estimation must be kept after
+     *                                    refinement, false otherwise.
+     * @param inliersData                 inlier data, typically obtained from a robust
+     *                                    estimator.
+     * @param samples1                    1st set of paired samples.
+     * @param samples2                    2nd set of paired samples.
+     * @param refinementStandardDeviation standard deviation used for
+     *                                    Levenberg-Marquardt fitting.
+     */
+    public FundamentalMatrixRefiner(
+            final FundamentalMatrix initialEstimation, final boolean keepCovariance, final InliersData inliersData,
+            final List&lt;Point2D&gt; samples1, final List&lt;Point2D&gt; samples2, final double refinementStandardDeviation) {
+<span class="fc" id="L154">        super(initialEstimation, keepCovariance, inliersData, samples1, samples2);</span>
+<span class="fc" id="L155">        this.refinementStandardDeviation = refinementStandardDeviation;</span>
+<span class="fc" id="L156">    }</span>
+
+    /**
+     * Gets standard deviation used for Levenberg-Marquardt fitting during
+     * refinement.
+     * Returned value gives an indication of how much variance each residual
+     * has.
+     * Typically, this value is related to the threshold used on each robust
+     * estimation, since residuals of found inliers are within the range of such
+     * threshold.
+     *
+     * @return standard deviation used for refinement.
+     */
+    public double getRefinementStandardDeviation() {
+<span class="fc" id="L170">        return refinementStandardDeviation;</span>
+    }
+
+    /**
+     * Sets standard deviation used for Levenberg-Marquardt fitting during
+     * refinement.
+     * Returned value gives an indication of how much variance each residual
+     * has.
+     * Typically, this value is related to the threshold used on each robust
+     * estimation, since residuals of found inliers are within the range of such
+     * threshold.
+     *
+     * @param refinementStandardDeviation standard deviation used for
+     *                                    refinement.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setRefinementStandardDeviation(final double refinementStandardDeviation) throws LockedException {
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L188">            throw new LockedException();</span>
+        }
+<span class="fc" id="L190">        this.refinementStandardDeviation = refinementStandardDeviation;</span>
+<span class="fc" id="L191">    }</span>
+
+    /**
+     * Refines provided initial estimation.
+     *
+     * @return refined estimation.
+     * @throws NotReadyException if not enough input data has been provided.
+     * @throws LockedException   if estimator is locked because refinement is
+     *                           already in progress.
+     * @throws RefinerException  if refinement fails for some reason (e.g. unable
+     *                           to converge to a result).
+     */
+    @Override
+    public FundamentalMatrix refine() throws NotReadyException, LockedException, RefinerException {
+<span class="fc" id="L205">        final var result = new FundamentalMatrix();</span>
+<span class="fc" id="L206">        refine(result);</span>
+<span class="fc" id="L207">        return result;</span>
+    }
+
+    /**
+     * Refines provided initial estimation.
+     * This method always sets a value into provided result instance regardless
+     * of the fact that error has actually improved in LMSE terms or not.
+     *
+     * @param result instance where refined estimation will be stored.
+     * @return true if result improves (decreases) in LMSE terms respect to
+     * initial estimation, false if no improvement has been achieved.
+     * @throws NotReadyException if not enough input data has been provided.
+     * @throws LockedException   if estimator is locked because refinement is
+     *                           already in progress.
+     * @throws RefinerException  if refinement fails for some reason (e.g. unable
+     *                           to converge to a result).
+     */
+    @Override
+    public boolean refine(final FundamentalMatrix result) throws NotReadyException, LockedException, RefinerException {
+<span class="fc bfc" id="L226" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L227">            throw new LockedException();</span>
+        }
+<span class="pc bpc" id="L229" title="1 of 2 branches missed.">        if (!isReady()) {</span>
+<span class="nc" id="L230">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L233">        locked = true;</span>
+
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L236">            listener.onRefineStart(this, initialEstimation);</span>
+        }
+
+<span class="fc" id="L239">        initialEstimation.normalize();</span>
+
+<span class="fc" id="L241">        final var initialTotalResidual = totalResidual(initialEstimation);</span>
+
+        try {
+<span class="fc" id="L244">            final var parameterization = new Parameterization(initialEstimation.getInternalMatrix());</span>
+
+            // input values will contain 2 points to compute residuals
+<span class="fc" id="L247">            final var nDims = 2 * Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH;</span>
+<span class="fc" id="L248">            final var x = new Matrix(numInliers, nDims);</span>
+<span class="fc" id="L249">            final var y = new double[numInliers];</span>
+<span class="fc" id="L250">            RefinementSupport.fillInliers(inliers, samples1, samples2, residuals, true, x, y);</span>
+            // the fitted values are the signed epipolar distances, which must vanish
+<span class="fc" id="L252">            Arrays.fill(y, 0.0);</span>
+
+<span class="fc" id="L254">            final var fitter = new LevenbergMarquardtMultiDimensionFitter(new Evaluator(parameterization), x, y,</span>
+<span class="fc" id="L255">                    getRefinementStandardDeviation());</span>
+<span class="fc" id="L256">            fitter.setTol(TOLERANCE);</span>
+<span class="fc" id="L257">            fitter.fit();</span>
+
+            // obtain estimated params
+<span class="fc" id="L260">            final var params = fitter.getA();</span>
+
+            // update fundamental matrix
+<span class="fc" id="L263">            result.setInternalMatrix(parameterization.matrix(params));</span>
+
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            if (keepCovariance) {</span>
+                // keep covariance, propagated from the fitted parameters to the elements of the matrix
+<span class="fc" id="L267">                final var jacobian = parameterization.jacobian(params);</span>
+<span class="fc" id="L268">                covariance = jacobian.multiplyAndReturnNew(fitter.getCovar())</span>
+<span class="fc" id="L269">                        .multiplyAndReturnNew(jacobian.transposeAndReturnNew());</span>
+            }
+
+<span class="fc" id="L272">            final var finalTotalResidual = totalResidual(result);</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">            final var errorDecreased = finalTotalResidual &lt; initialTotalResidual;</span>
+
+<span class="fc bfc" id="L275" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L276">                listener.onRefineEnd(this, initialEstimation, result, errorDecreased);</span>
+            }
+
+<span class="fc" id="L279">            return errorDecreased;</span>
+
+<span class="fc" id="L281">        } catch (final Exception e) {</span>
+<span class="fc" id="L282">            throw new RefinerException(e);</span>
+        } finally {
+<span class="fc" id="L284">            locked = false;</span>
+        }
+    }
+
+    /**
+     * Computes total residual among all provided inlier samples.
+     *
+     * @param fundamentalMatrix a fundamental matrix.
+     * @return total residual.
+     */
+    private double totalResidual(final FundamentalMatrix fundamentalMatrix) {
+<span class="fc" id="L295">        return RefinementSupport.totalResidual(fundamentalMatrix, inliers, samples1, samples2, testLine);</span>
+    }
+
+    /**
+     * Fundamental matrices of rank 2 and unit Frobenius norm around an initial one, as a function of 7 parameters
+     * which are all zero at the initial matrix.
+     */
+    private static final class Parameterization implements MultiVariateFunctionEvaluatorListener {
+
+        /**
+         * Left singular vectors of the initial matrix.
+         */
+        private final Matrix u;
+
+        /**
+         * Right singular vectors of the initial matrix.
+         */
+        private final Matrix v;
+
+        /**
+         * Angle whose cosine and sine are proportional to the two non-zero singular values of the initial matrix.
+         */
+        private final double angle;
+
+        /**
+         * Computes the derivatives of the elements of the matrix respect to the parameters.
+         */
+<span class="fc" id="L322">        private final JacobianEstimator jacobianEstimator = new JacobianEstimator(</span>
+                this, JacobianEstimator.EPS, DIFFERENCE_STEP);
+
+        /**
+         * Constructor.
+         *
+         * @param initialMatrix internal matrix of the initial fundamental matrix.
+         * @throws AlgebraException if the matrix cannot be decomposed.
+         */
+<span class="fc" id="L331">        private Parameterization(final Matrix initialMatrix) throws AlgebraException {</span>
+<span class="fc" id="L332">            final var decomposer = new SingularValueDecomposer(initialMatrix);</span>
+<span class="fc" id="L333">            decomposer.decompose();</span>
+<span class="fc" id="L334">            u = decomposer.getU();</span>
+<span class="fc" id="L335">            v = decomposer.getV();</span>
+<span class="fc" id="L336">            final var singularValues = decomposer.getSingularValues();</span>
+<span class="fc" id="L337">            angle = Math.atan2(singularValues[1], singularValues[0]);</span>
+<span class="fc" id="L338">        }</span>
+
+        @Override
+        public int getNumberOfVariables() {
+<span class="fc" id="L342">            return ELEMENTS;</span>
+        }
+
+        @Override
+        public void evaluate(final double[] point, final double[] result) throws EvaluationException {
+            try {
+<span class="fc" id="L348">                final var buffer = matrix(point).getBuffer();</span>
+<span class="fc" id="L349">                System.arraycopy(buffer, 0, result, 0, ELEMENTS);</span>
+<span class="nc" id="L350">            } catch (final AlgebraException e) {</span>
+<span class="nc" id="L351">                throw new EvaluationException(e);</span>
+<span class="fc" id="L352">            }</span>
+<span class="fc" id="L353">        }</span>
+
+        /**
+         * Builds the matrix corresponding to some parameters.
+         *
+         * @param params 7 parameters.
+         * @return a 3x3 matrix of rank 2.
+         * @throws AlgebraException if matrices cannot be operated.
+         */
+        private Matrix matrix(final double[] params) throws AlgebraException {
+<span class="fc" id="L363">            final var singularValues = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,</span>
+                    FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
+<span class="fc" id="L365">            final var t = angle + params[ANGLE_POSITION];</span>
+<span class="fc" id="L366">            singularValues.setElementAt(0, 0, Math.cos(t));</span>
+<span class="fc" id="L367">            singularValues.setElementAt(1, 1, Math.sin(t));</span>
+
+<span class="fc" id="L369">            final var left = u.multiplyAndReturnNew(rotation(params, 0));</span>
+<span class="fc" id="L370">            final var right = v.multiplyAndReturnNew(rotation(params, RIGHT_ROTATION_POSITION));</span>
+<span class="fc" id="L371">            return left.multiplyAndReturnNew(singularValues).multiplyAndReturnNew(right.transposeAndReturnNew());</span>
+        }
+
+        /**
+         * Computes the derivatives of the elements of the matrix, in the order of its internal buffer, respect to the
+         * parameters.
+         *
+         * @param params 7 parameters.
+         * @return a 9x7 matrix.
+         * @throws EvaluationException if the matrix cannot be evaluated.
+         */
+        private Matrix jacobian(final double[] params) throws EvaluationException {
+<span class="fc" id="L383">            return jacobianEstimator.jacobian(params);</span>
+        }
+
+        /**
+         * Builds the rotation matrix of a rotation vector contained in the parameters.
+         *
+         * @param params   7 parameters.
+         * @param position position of the first coordinate of the rotation vector.
+         * @return a 3x3 rotation matrix.
+         * @throws AlgebraException if the matrix cannot be created.
+         */
+        private static Matrix rotation(final double[] params, final int position) throws AlgebraException {
+<span class="fc" id="L395">            final var x = params[position];</span>
+<span class="fc" id="L396">            final var y = params[position + 1];</span>
+<span class="fc" id="L397">            final var z = params[position + 2];</span>
+<span class="fc" id="L398">            final var theta = Math.sqrt(x * x + y * y + z * z);</span>
+<span class="fc bfc" id="L399" title="All 2 branches covered.">            if (theta == 0.0) {</span>
+<span class="fc" id="L400">                return Matrix.identity(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,</span>
+                        FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
+            }
+<span class="fc" id="L403">            return new AxisRotation3D(x / theta, y / theta, z / theta, theta).asInhomogeneousMatrix();</span>
+        }
+    }
+
+    /**
+     * Model fitted by Levenberg-Marquardt: the signed mean distance of a pair of matched points to their epipolar
+     * lines. Its absolute value is the residual of the pair, and unlike the latter it is differentiable at zero.
+     */
+    private static final class Evaluator implements LevenbergMarquardtMultiDimensionFunctionEvaluator {
+
+        /**
+         * Matrices being fitted.
+         */
+        private final Parameterization parameterization;
+
+        /**
+         * Parameters of the last built matrix, or null if none has been built yet.
+         */
+        private double[] lastParams;
+
+        /**
+         * Elements of the matrix for the last parameters.
+         */
+        private double[] elements;
+
+        /**
+         * Derivatives of the elements of the matrix for the last parameters.
+         */
+        private Matrix jacobian;
+
+        /**
+         * Constructor.
+         *
+         * @param parameterization matrices being fitted.
+         */
+<span class="fc" id="L438">        private Evaluator(final Parameterization parameterization) {</span>
+<span class="fc" id="L439">            this.parameterization = parameterization;</span>
+<span class="fc" id="L440">        }</span>
+
+        @Override
+        public int getNumberOfDimensions() {
+<span class="fc" id="L444">            return 2 * Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH;</span>
+        }
+
+        @Override
+        public double[] createInitialParametersArray() {
+<span class="fc" id="L449">            return new double[PARAMETERS];</span>
+        }
+
+        @Override
+        public double evaluate(final int i, final double[] point, final double[] params, final double[] derivatives)
+                throws EvaluationException {
+<span class="fc" id="L455">            update(params);</span>
+
+            // epipolar line of the left point on the right view, and vice versa
+<span class="fc" id="L458">            final var rightLine = new double[Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH];</span>
+<span class="fc" id="L459">            final var leftLine = new double[Point2D.POINT2D_HOMOGENEOUS_COORDINATES_LENGTH];</span>
+<span class="fc bfc" id="L460" title="All 2 branches covered.">            for (var r = 0; r &lt; FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS; r++) {</span>
+<span class="fc bfc" id="L461" title="All 2 branches covered.">                for (var c = 0; c &lt; FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS; c++) {</span>
+<span class="fc" id="L462">                    final var element = elements[r + c * FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS];</span>
+<span class="fc" id="L463">                    rightLine[r] += element * point[c];</span>
+<span class="fc" id="L464">                    leftLine[c] += element * point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX + r];</span>
+                }
+            }
+
+<span class="fc" id="L468">            var error = 0.0;</span>
+<span class="fc bfc" id="L469" title="All 2 branches covered.">            for (var r = 0; r &lt; FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS; r++) {</span>
+<span class="fc" id="L470">                error += point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX + r] * rightLine[r];</span>
+            }
+
+            // the distance of each point to its line is the error divided by these values
+<span class="fc" id="L474">            final var rightW = point[RefinementSupport.RIGHT_HOMOGENEOUS_W_INDEX];</span>
+<span class="fc" id="L475">            final var leftW = point[2];</span>
+<span class="fc" id="L476">            final var rightScale = Math.abs(rightW) * Math.hypot(rightLine[0], rightLine[1]);</span>
+<span class="fc" id="L477">            final var leftScale = Math.abs(leftW) * Math.hypot(leftLine[0], leftLine[1]);</span>
+<span class="fc" id="L478">            final var inverseScales = 1.0 / rightScale + 1.0 / leftScale;</span>
+<span class="fc" id="L479">            final var rightFactor = rightW * rightW / (rightScale * rightScale * rightScale);</span>
+<span class="fc" id="L480">            final var leftFactor = leftW * leftW / (leftScale * leftScale * leftScale);</span>
+
+<span class="fc" id="L482">            Arrays.fill(derivatives, 0.0);</span>
+<span class="fc bfc" id="L483" title="All 2 branches covered.">            for (var r = 0; r &lt; FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS; r++) {</span>
+<span class="fc bfc" id="L484" title="All 2 branches covered.">                for (var c = 0; c &lt; FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS; c++) {</span>
+<span class="fc" id="L485">                    final var right = point[RefinementSupport.RIGHT_HOMOGENEOUS_X_INDEX + r];</span>
+<span class="fc" id="L486">                    var scaleDerivative = 0.0;</span>
+                    // only the first 2 coordinates of a line take part in its norm
+<span class="fc bfc" id="L488" title="All 2 branches covered.">                    if (r &lt; Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH) {</span>
+<span class="fc" id="L489">                        scaleDerivative += rightFactor * rightLine[r] * point[c];</span>
+                    }
+<span class="fc bfc" id="L491" title="All 2 branches covered.">                    if (c &lt; Point2D.POINT2D_INHOMOGENEOUS_COORDINATES_LENGTH) {</span>
+<span class="fc" id="L492">                        scaleDerivative += leftFactor * leftLine[c] * right;</span>
+                    }
+<span class="fc" id="L494">                    final var elementDerivative = MEAN_FACTOR</span>
+                            * (right * point[c] * inverseScales - error * scaleDerivative);
+
+<span class="fc" id="L497">                    final var element = r + c * FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS;</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">                    for (var k = 0; k &lt; PARAMETERS; k++) {</span>
+<span class="fc" id="L499">                        derivatives[k] += elementDerivative * jacobian.getElementAt(element, k);</span>
+                    }
+                }
+            }
+
+<span class="fc" id="L504">            return MEAN_FACTOR * error * inverseScales;</span>
+        }
+
+        /**
+         * Builds the matrix and its derivatives when parameters change.
+         *
+         * @param params parameters of the model.
+         * @throws EvaluationException if the matrix cannot be built.
+         */
+        private void update(final double[] params) throws EvaluationException {
+<span class="fc bfc" id="L514" title="All 4 branches covered.">            if (lastParams != null &amp;&amp; Arrays.equals(lastParams, params)) {</span>
+<span class="fc" id="L515">                return;</span>
+            }
+
+<span class="fc" id="L518">            elements = new double[ELEMENTS];</span>
+<span class="fc" id="L519">            parameterization.evaluate(params, elements);</span>
+<span class="fc" id="L520">            jacobian = parameterization.jacobian(params);</span>
+<span class="fc" id="L521">            lastParams = params.clone();</span>
+<span class="fc" id="L522">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

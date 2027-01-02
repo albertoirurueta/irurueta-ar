@@ -1,0 +1,1339 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BundleAdjustmentProblem.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BundleAdjustmentProblem.java</span></div><h1>BundleAdjustmentProblem.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Validated copy of the input of a bundle adjustment, keeping both the initial and the current values of
+ * cameras and points.
+ * &lt;p&gt;
+ * Views are identified by their position in the list of cameras, and points by their position in the input, counted
+ * along all groups. Only samples of positive weight are kept, and they are numbered consecutively, so that the samples
+ * of a point are contiguous. The weight of a sample is its quality score if quality scores are used, and 1 otherwise.
+ * &lt;p&gt;
+ * Coordinates of points and samples are copied into inhomogeneous points of {@code irurueta-geometry}, and accessors
+ * return copies of them.
+ * &lt;p&gt;
+ * The problem works in one of two modes, which give the same values:
+ * &lt;ul&gt;
+ * &lt;li&gt;In memory, all the groups of the input are read once, when the problem is created, and their points and samples
+ * are kept.&lt;/li&gt;
+ * &lt;li&gt;By blocks, only the input points and the samples of one group are kept, and the accessors by sample, as well as
+ * {@link #getSourcePoint(int)}, read the group of the requested element when it is another one. Going through samples
+ * or points in increasing order reads each group once. The coordinates of the points and the position of the first
+ * sample of each point are always kept.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * The input is validated when the problem is created. A group that later does not have the same number of points and
+ * samples is rejected with an {@link IllegalArgumentException}. If a group cannot be read again, accessors throw an
+ * {@link UncheckedReconstructionException} with the exception of the input.
+ * &lt;p&gt;
+ * This class does not decide which elements take part in an adjustment. It is not thread safe, and the input objects
+ * are not modified.
+ */
+final class BundleAdjustmentProblem {
+
+    /**
+     * Minimum number of views of an adjustment.
+     */
+    static final int MIN_VIEWS = 2;
+
+    /**
+     * Minimum number of views when each one has its own refined intrinsic parameters.
+     */
+    static final int MIN_VIEWS_PER_VIEW_INTRINSICS = 8;
+
+    /**
+     * Minimum number of samples of a point that is not held.
+     */
+    static final int MIN_SAMPLES_PER_POINT = 2;
+
+    /**
+     * Minimum number of samples of a held point.
+     */
+    static final int MIN_SAMPLES_PER_HELD_POINT = 1;
+
+    /**
+     * Minimum number of samples of different points of a view.
+     */
+    static final int MIN_SAMPLES_PER_VIEW = 6;
+
+    /**
+     * Number of coordinates of a 3D point.
+     */
+    private static final int POINT_SIZE = 3;
+
+    /**
+     * Number of coordinates of a 2D sample.
+     */
+    private static final int SAMPLE_SIZE = 2;
+
+    /**
+     * Two positions closer than this distance, relative to their distance to the origin (or absolute if they are closer
+     * than 1 to it), are the same one.
+     */
+    private static final double SAME_POSITION_TOLERANCE = 1e-9;
+
+    /**
+     * Start of the messages of the errors of a group of the input.
+     */
+    private static final String GROUP = &quot;group &quot;;
+
+    /**
+     * Configuration of the adjustment.
+     */
+    private final BundleAdjusterConfiguration configuration;
+
+    /**
+     * Input of the problem, which is only read again by blocks.
+     */
+    private final BundleAdjusterInput input;
+
+    /**
+     * Indicates whether only the data of one group is kept.
+     */
+    private final boolean byBlocks;
+
+    /**
+     * Views, in the order of the input cameras.
+     */
+    private final AdjustedView[] views;
+
+    /**
+     * Indicates which views are held by the caller.
+     */
+    private final boolean[] heldViews;
+
+    /**
+     * Position of each view id.
+     */
+    private final Map&lt;Integer, Integer&gt; viewPositions;
+
+    /**
+     * Position of the first point of each group, followed by the number of points.
+     */
+    private final int[] groupFirstPoints;
+
+    /**
+     * Position of the first sample of each group, followed by the number of samples.
+     */
+    private final int[] groupFirstSamples;
+
+    /**
+     * Number of samples of each group that the input declares, including those of null weight.
+     */
+    private final int[] groupSizes;
+
+    /**
+     * Input points that are loaded, which are never modified.
+     */
+    private final ReconstructedPoint3D[] sourcePoints;
+
+    /**
+     * Indicates which points are held by the caller.
+     */
+    private final boolean[] heldPoints;
+
+    /**
+     * Position of each point whose joint covariance is requested, by id. A point has no position until it is read.
+     */
+<span class="fc" id="L163">    private final Map&lt;String, Integer&gt; jointCovariancePositions = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Positions of the points whose joint covariance is requested, in the order requested.
+     */
+    private final int[] jointCovariancePoints;
+
+    /**
+     * Initial inhomogeneous coordinates of all points.
+     */
+    private final InhomogeneousPoint3D[] initialPoints;
+
+    /**
+     * Current inhomogeneous coordinates of all points.
+     */
+    private final InhomogeneousPoint3D[] points;
+
+    /**
+     * Position of the first sample of each point, followed by the number of samples.
+     */
+    private final int[] pointStarts;
+
+    /**
+     * Input samples that are loaded, which are never modified.
+     */
+    private final Sample2D[] samples;
+
+    /**
+     * View of each loaded sample.
+     */
+    private final int[] sampleViews;
+
+    /**
+     * Point of each loaded sample.
+     */
+    private final int[] samplePoints;
+
+    /**
+     * Coordinates of the loaded samples.
+     */
+    private final InhomogeneousPoint2D[] observations;
+
+    /**
+     * Weight of each loaded sample.
+     */
+    private final double[] weights;
+
+    /**
+     * Reused point for a projection.
+     */
+<span class="fc" id="L213">    private final InhomogeneousPoint2D projection = new InhomogeneousPoint2D();</span>
+
+    /**
+     * Reused point for the camera centre of a view.
+     */
+<span class="fc" id="L218">    private final InhomogeneousPoint3D centreBuffer = new InhomogeneousPoint3D();</span>
+
+    /**
+     * Origin of coordinates, which is never modified.
+     */
+<span class="fc" id="L223">    private final InhomogeneousPoint3D worldOrigin = new InhomogeneousPoint3D();</span>
+
+    /**
+     * Number of samples of positive weight.
+     */
+    private int numberOfSamples;
+
+    /**
+     * Position of the first loaded point.
+     */
+    private int loadedFirstPoint;
+
+    /**
+     * Position following the one of the last loaded point.
+     */
+    private int loadedEndPoint;
+
+    /**
+     * Position of the first loaded sample.
+     */
+    private int loadedFirstSample;
+
+    /**
+     * Position following the one of the last loaded sample.
+     */
+    private int loadedEndSample;
+
+    /**
+     * Reads and validates an input, keeping all its data in memory.
+     *
+     * @param input         cameras, points and samples to adjust.
+     * @param configuration configuration of the adjustment.
+     * @throws IllegalArgumentException if the input or the configuration are not valid for an adjustment.
+     * @throws ReconstructionException  if the input cannot be read.
+     */
+    BundleAdjustmentProblem(final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration)
+            throws ReconstructionException {
+<span class="fc" id="L260">        this(input, configuration, false);</span>
+<span class="fc" id="L261">    }</span>
+
+    /**
+     * Reads and validates an input.
+     *
+     * @param input         cameras, points and samples to adjust.
+     * @param configuration configuration of the adjustment.
+     * @param byBlocks      true to keep only the data of one group, which requires the input to be read again when the
+     *                      data of another group is needed, false to keep all the data.
+     * @throws IllegalArgumentException if the input or the configuration are not valid for an adjustment.
+     * @throws ReconstructionException  if the input cannot be read.
+     */
+    BundleAdjustmentProblem(final BundleAdjusterInput input, final BundleAdjusterConfiguration configuration,
+<span class="fc" id="L274">                            final boolean byBlocks) throws ReconstructionException {</span>
+<span class="fc" id="L275">        this.input = input;</span>
+<span class="fc" id="L276">        this.configuration = configuration;</span>
+<span class="fc" id="L277">        this.byBlocks = byBlocks;</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        if (configuration.isSkewnessRefined()</span>
+<span class="fc bfc" id="L279" title="All 2 branches covered.">                &amp;&amp; configuration.getIntrinsicsMode() != BundleAdjusterIntrinsicsMode.SHARED) {</span>
+<span class="fc" id="L280">            throw new IllegalArgumentException(&quot;skewness can only be refined with shared intrinsics&quot;);</span>
+        }
+
+<span class="fc" id="L283">        final var cameras = input.getCameras();</span>
+<span class="fc" id="L284">        checkNumberOfViews(cameras);</span>
+<span class="fc" id="L285">        views = new AdjustedView[cameras.size()];</span>
+<span class="fc" id="L286">        heldViews = new boolean[views.length];</span>
+<span class="fc" id="L287">        viewPositions = readViews(cameras);</span>
+
+<span class="fc" id="L289">        final var numberOfGroups = input.getNumberOfGroups();</span>
+<span class="fc" id="L290">        groupFirstPoints = new int[numberOfGroups + 1];</span>
+<span class="fc" id="L291">        groupFirstSamples = new int[numberOfGroups + 1];</span>
+<span class="fc" id="L292">        groupSizes = new int[numberOfGroups];</span>
+<span class="fc" id="L293">        var pointCapacity = 0;</span>
+<span class="fc" id="L294">        var sampleCapacity = 0;</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        for (var group = 0; group &lt; numberOfGroups; group++) {</span>
+<span class="fc" id="L296">            final var groupPoints = input.getNumberOfPoints(group);</span>
+<span class="fc" id="L297">            groupSizes[group] = input.getNumberOfSamples(group);</span>
+<span class="fc" id="L298">            groupFirstPoints[group + 1] = groupFirstPoints[group] + groupPoints;</span>
+<span class="fc bfc" id="L299" title="All 2 branches covered.">            pointCapacity = byBlocks ? Math.max(pointCapacity, groupPoints) : pointCapacity + groupPoints;</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">            sampleCapacity = byBlocks</span>
+<span class="fc" id="L301">                    ? Math.max(sampleCapacity, groupSizes[group]) : sampleCapacity + groupSizes[group];</span>
+        }
+<span class="fc" id="L303">        final var numberOfPoints = groupFirstPoints[numberOfGroups];</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        if (numberOfPoints == 0) {</span>
+<span class="fc" id="L305">            throw new IllegalArgumentException(&quot;there are no points&quot;);</span>
+        }
+
+<span class="fc" id="L308">        sourcePoints = new ReconstructedPoint3D[pointCapacity];</span>
+<span class="fc" id="L309">        heldPoints = readHeldPoints(numberOfPoints);</span>
+<span class="fc" id="L310">        initialPoints = new InhomogeneousPoint3D[numberOfPoints];</span>
+<span class="fc" id="L311">        points = new InhomogeneousPoint3D[numberOfPoints];</span>
+<span class="fc" id="L312">        pointStarts = new int[numberOfPoints + 1];</span>
+<span class="fc" id="L313">        samples = new Sample2D[sampleCapacity];</span>
+<span class="fc" id="L314">        sampleViews = new int[sampleCapacity];</span>
+<span class="fc" id="L315">        samplePoints = new int[sampleCapacity];</span>
+<span class="fc" id="L316">        observations = new InhomogeneousPoint2D[sampleCapacity];</span>
+<span class="fc" id="L317">        weights = new double[sampleCapacity];</span>
+<span class="fc" id="L318">        configuration.getJointCovariancePointIds().forEach(id -&gt; jointCovariancePositions.put(id, null));</span>
+<span class="fc" id="L319">        readGroups();</span>
+<span class="fc" id="L320">        jointCovariancePoints = findJointCovariancePoints();</span>
+
+        try {
+<span class="fc" id="L323">            checkEnoughCoordinates();</span>
+<span class="fc" id="L324">        } catch (final UncheckedReconstructionException e) {</span>
+<span class="fc" id="L325">            throw e.getCause();</span>
+<span class="fc" id="L326">        }</span>
+<span class="fc" id="L327">    }</span>
+
+    /**
+     * Gets the configuration of the adjustment.
+     *
+     * @return configuration.
+     */
+    BundleAdjusterConfiguration getConfiguration() {
+<span class="fc" id="L335">        return configuration;</span>
+    }
+
+    /**
+     * Gets the number of views.
+     *
+     * @return number of views.
+     */
+    int getNumberOfViews() {
+<span class="fc" id="L344">        return views.length;</span>
+    }
+
+    /**
+     * Gets a view, which holds the current state of a camera.
+     *
+     * @param view position of the view.
+     * @return the view.
+     */
+    AdjustedView getView(final int view) {
+<span class="fc" id="L354">        return views[view];</span>
+    }
+
+    /**
+     * Indicates whether a view is held by the caller.
+     *
+     * @param view position of the view.
+     * @return true if it is held.
+     */
+    boolean isViewHeld(final int view) {
+<span class="fc" id="L364">        return heldViews[view];</span>
+    }
+
+    /**
+     * Gets the number of points.
+     *
+     * @return number of points.
+     */
+    int getNumberOfPoints() {
+<span class="fc" id="L373">        return heldPoints.length;</span>
+    }
+
+    /**
+     * Gets the points whose joint covariance is requested by the configuration.
+     *
+     * @return a new array with their positions, in the order requested, which is empty if nothing is requested. A
+     * position is repeated if its id is.
+     */
+    int[] getJointCovariancePoints() {
+<span class="fc" id="L383">        return jointCovariancePoints.clone();</span>
+    }
+
+    /**
+     * Gets an input point, to copy the data that an adjustment does not change. It must not be modified.
+     *
+     * @param point position of the point.
+     * @return the input point.
+     * @throws IllegalArgumentException       if the group of the point has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the point has to be read and it cannot.
+     */
+    ReconstructedPoint3D getSourcePoint(final int point) {
+<span class="fc bfc" id="L395" title="All 4 branches covered.">        if (point &lt; loadedFirstPoint || point &gt;= loadedEndPoint) {</span>
+<span class="fc" id="L396">            loadGroup(findGroup(groupFirstPoints, Objects.checkIndex(point, heldPoints.length)));</span>
+        }
+<span class="fc" id="L398">        return sourcePoints[point - loadedFirstPoint];</span>
+    }
+
+    /**
+     * Indicates whether a point is held by the caller.
+     *
+     * @param point position of the point.
+     * @return true if it is held.
+     */
+    boolean isPointHeld(final int point) {
+<span class="fc" id="L408">        return heldPoints[point];</span>
+    }
+
+    /**
+     * Indicates whether a point cannot be determined because its coordinates are not finite, as happens with a point at
+     * infinity.
+     *
+     * @param point position of the point.
+     * @return true if it cannot be determined.
+     */
+    boolean isUndetermined(final int point) {
+<span class="fc" id="L419">        return initialPoints[point].isAtInfinity();</span>
+    }
+
+    /**
+     * Gets the initial coordinates of a point.
+     *
+     * @param point position of the point.
+     * @return a copy of the initial coordinates.
+     */
+    Point3D getInitialPoint(final int point) {
+<span class="fc" id="L429">        return new InhomogeneousPoint3D(initialPoints[point]);</span>
+    }
+
+    /**
+     * Gets the current coordinates of a point.
+     *
+     * @param point position of the point.
+     * @return a copy of the current coordinates.
+     */
+    Point3D getPoint(final int point) {
+<span class="fc" id="L439">        return new InhomogeneousPoint3D(points[point]);</span>
+    }
+
+    /**
+     * Replaces the current coordinates of a point.
+     *
+     * @param point       position of the point.
+     * @param coordinates new coordinates. They are copied.
+     */
+    void setPoint(final int point, final Point3D coordinates) {
+<span class="fc" id="L449">        points[point].setInhomogeneousCoordinates(</span>
+<span class="fc" id="L450">                coordinates.getInhomX(), coordinates.getInhomY(), coordinates.getInhomZ());</span>
+<span class="fc" id="L451">    }</span>
+
+    /**
+     * Restores the initial values of all cameras and points.
+     */
+    void reset() {
+<span class="fc" id="L457">        Arrays.stream(views).forEach(AdjustedView::reset);</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="fc" id="L459">            setPoint(point, initialPoints[point]);</span>
+        }
+<span class="fc" id="L461">    }</span>
+
+    /**
+     * Gets the distance between the initial camera centres of two views.
+     *
+     * @param first  position of a view.
+     * @param second position of another view.
+     * @return distance between their initial centres.
+     */
+    double initialCentreDistance(final int first, final int second) {
+<span class="fc" id="L471">        return centreDistance(first, second, true);</span>
+    }
+
+    /**
+     * Gets the distance between the current camera centres of two views.
+     *
+     * @param first  position of a view.
+     * @param second position of another view.
+     * @return distance between their current centres.
+     */
+    double currentCentreDistance(final int first, final int second) {
+<span class="fc" id="L482">        return centreDistance(first, second, false);</span>
+    }
+
+    /**
+     * Scales the current camera centres and points around the current camera centre of a view, which keeps every
+     * projection among the scaled elements. Views and points held by the caller are never moved.
+     *
+     * @param reference  position of the view whose centre does not move.
+     * @param factor     factor applied to the distances to that centre.
+     * @param keptViews  indicates which other views are not moved.
+     * @param keptPoints indicates which other points are not moved.
+     */
+    void scaleAround(final int reference, final double factor, final boolean[] keptViews, final boolean[] keptPoints) {
+<span class="fc" id="L495">        final var around = views[reference].getCenter();</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="pc bpc" id="L497" title="2 of 6 branches missed.">            if (view != reference &amp;&amp; !heldViews[view] &amp;&amp; !keptViews[view]) {</span>
+<span class="fc" id="L498">                views[view].scaleCenter(around, factor);</span>
+            }
+        }
+<span class="fc bfc" id="L501" title="All 2 branches covered.">        for (var point = 0; point &lt; points.length; point++) {</span>
+<span class="pc bpc" id="L502" title="2 of 4 branches missed.">            if (!heldPoints[point] &amp;&amp; !keptPoints[point]) {</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">                for (var i = 0; i &lt; POINT_SIZE; i++) {</span>
+<span class="fc" id="L504">                    final var origin = around.getInhomogeneousCoordinate(i);</span>
+<span class="fc" id="L505">                    final var coordinate = points[point].getInhomogeneousCoordinate(i);</span>
+<span class="fc" id="L506">                    points[point].setInhomogeneousCoordinate(i, origin + factor * (coordinate - origin));</span>
+                }
+            }
+        }
+<span class="fc" id="L510">    }</span>
+
+    /**
+     * Indicates whether only the data of one group is kept.
+     *
+     * @return true if the problem works by blocks.
+     */
+    boolean isByBlocks() {
+<span class="fc" id="L518">        return byBlocks;</span>
+    }
+
+    /**
+     * Gets the number of groups of the input.
+     *
+     * @return number of groups.
+     */
+    int getNumberOfGroups() {
+<span class="fc" id="L527">        return groupSizes.length;</span>
+    }
+
+    /**
+     * Gets the position of the first point of a group.
+     *
+     * @param group position of the group.
+     * @return position of its first point.
+     */
+    int getGroupFirstPoint(final int group) {
+<span class="fc" id="L537">        return groupFirstPoints[group];</span>
+    }
+
+    /**
+     * Gets the number of samples of positive weight.
+     *
+     * @return number of samples.
+     */
+    int getNumberOfSamples() {
+<span class="fc" id="L546">        return numberOfSamples;</span>
+    }
+
+    /**
+     * Gets the position of the first sample of a point.
+     *
+     * @param point position of the point.
+     * @return position of its first sample.
+     */
+    int getFirstSample(final int point) {
+<span class="fc" id="L556">        return pointStarts[point];</span>
+    }
+
+    /**
+     * Gets the position following the one of the last sample of a point. It is equal to the position of the first
+     * sample if the point has no samples.
+     *
+     * @param point position of the point.
+     * @return end, exclusive, of the samples of the point.
+     */
+    int getEndSample(final int point) {
+<span class="fc" id="L567">        return pointStarts[point + 1];</span>
+    }
+
+    /**
+     * Gets an input sample. It must not be modified.
+     *
+     * @param sample position of the sample.
+     * @return the input sample.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
+     */
+    Sample2D getSample(final int sample) {
+<span class="fc" id="L579">        final var index = load(sample);</span>
+<span class="fc" id="L580">        return samples[index];</span>
+    }
+
+    /**
+     * Gets the view of a sample.
+     *
+     * @param sample position of the sample.
+     * @return position of its view.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
+     */
+    int getSampleView(final int sample) {
+<span class="fc" id="L592">        final var index = load(sample);</span>
+<span class="fc" id="L593">        return sampleViews[index];</span>
+    }
+
+    /**
+     * Gets the point of a sample.
+     *
+     * @param sample position of the sample.
+     * @return position of its point.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
+     */
+    int getSamplePoint(final int sample) {
+<span class="fc" id="L605">        final var index = load(sample);</span>
+<span class="fc" id="L606">        return samplePoints[index];</span>
+    }
+
+    /**
+     * Gets the coordinates of a sample.
+     *
+     * @param sample position of the sample.
+     * @return a copy of its coordinates.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
+     */
+    Point2D getObservation(final int sample) {
+<span class="fc" id="L618">        final var index = load(sample);</span>
+<span class="fc" id="L619">        return new InhomogeneousPoint2D(observations[index]);</span>
+    }
+
+    /**
+     * Gets the weight of a sample.
+     *
+     * @param sample position of the sample.
+     * @return its weight, greater than 0.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
+     */
+    double getWeight(final int sample) {
+<span class="fc" id="L631">        final var index = load(sample);</span>
+<span class="fc" id="L632">        return weights[index];</span>
+    }
+
+    /**
+     * Gets the distance, in pixels, between a sample and the projection of its point with the initial values.
+     *
+     * @param sample position of the sample.
+     * @return the distance, or positive infinity if the projection is not finite.
+     */
+    double initialDistance(final int sample) {
+<span class="fc" id="L642">        return Math.sqrt(squaredDistance(sample, true));</span>
+    }
+
+    /**
+     * Gets the distance, in pixels, between a sample and the projection of its point with the current values.
+     *
+     * @param sample position of the sample.
+     * @return the distance, or positive infinity if the projection is not finite.
+     */
+    double currentDistance(final int sample) {
+<span class="fc" id="L652">        return Math.sqrt(squaredDistance(sample, false));</span>
+    }
+
+    /**
+     * Gets the weighted sum of squared distances of some samples with the initial values.
+     *
+     * @param selected indicates which samples are added, with one element for each sample.
+     * @return the weighted sum of squared distances.
+     */
+    double initialSumOfSquares(final boolean[] selected) {
+<span class="fc" id="L662">        return sumOfSquares(selected, true);</span>
+    }
+
+    /**
+     * Gets the weighted sum of squared distances of some samples with the current values.
+     *
+     * @param selected indicates which samples are added, with one element for each sample.
+     * @return the weighted sum of squared distances.
+     */
+    double currentSumOfSquares(final boolean[] selected) {
+<span class="fc" id="L672">        return sumOfSquares(selected, false);</span>
+    }
+
+    /**
+     * Gets the root mean square error per coordinate of some samples with the initial values, as defined by
+     * {@link BundleAdjusterResult}.
+     *
+     * @param selected indicates which samples are used, with one element for each sample.
+     * @return the error, or 0 if no sample is selected.
+     */
+    double initialError(final boolean[] selected) {
+<span class="fc" id="L683">        return error(selected, true);</span>
+    }
+
+    /**
+     * Gets the root mean square error per coordinate of some samples with the current values, as defined by
+     * {@link BundleAdjusterResult}.
+     *
+     * @param selected indicates which samples are used, with one element for each sample.
+     * @return the error, or 0 if no sample is selected.
+     */
+    double currentError(final boolean[] selected) {
+<span class="fc" id="L694">        return error(selected, false);</span>
+    }
+
+    /**
+     * Gets the initial values of the intrinsic parameters shared by all views: the ones of the configuration if it has
+     * them, or otherwise the average of the initial ones of the views that take part.
+     *
+     * @param takingPart indicates which views take part, with one element for each view.
+     * @return new intrinsic parameters, not shared with the configuration or the views.
+     * @throws IllegalArgumentException if they are not in the configuration and no view takes part.
+     */
+    PinholeCameraIntrinsicParameters initialSharedIntrinsics(final boolean[] takingPart) {
+<span class="fc" id="L706">        final var given = configuration.getInitialIntrinsics();</span>
+<span class="fc bfc" id="L707" title="All 2 branches covered.">        if (given != null) {</span>
+<span class="fc" id="L708">            return new PinholeCameraIntrinsicParameters(given);</span>
+        }
+
+<span class="fc" id="L711">        var horizontalFocalLength = 0.0;</span>
+<span class="fc" id="L712">        var verticalFocalLength = 0.0;</span>
+<span class="fc" id="L713">        var horizontalPrincipalPoint = 0.0;</span>
+<span class="fc" id="L714">        var verticalPrincipalPoint = 0.0;</span>
+<span class="fc" id="L715">        var skewness = 0.0;</span>
+<span class="fc" id="L716">        var count = 0;</span>
+<span class="fc bfc" id="L717" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">            if (takingPart[view]) {</span>
+<span class="fc" id="L719">                final var intrinsics = views[view].getInitialIntrinsics();</span>
+<span class="fc" id="L720">                horizontalFocalLength += intrinsics.getHorizontalFocalLength();</span>
+<span class="fc" id="L721">                verticalFocalLength += intrinsics.getVerticalFocalLength();</span>
+<span class="fc" id="L722">                horizontalPrincipalPoint += intrinsics.getHorizontalPrincipalPoint();</span>
+<span class="fc" id="L723">                verticalPrincipalPoint += intrinsics.getVerticalPrincipalPoint();</span>
+<span class="fc" id="L724">                skewness += intrinsics.getSkewness();</span>
+<span class="fc" id="L725">                count++;</span>
+            }
+        }
+<span class="fc bfc" id="L728" title="All 2 branches covered.">        if (count == 0) {</span>
+<span class="fc" id="L729">            throw new IllegalArgumentException(&quot;at least one view must take part&quot;);</span>
+        }
+<span class="fc" id="L731">        return new PinholeCameraIntrinsicParameters(horizontalFocalLength / count, verticalFocalLength / count,</span>
+                horizontalPrincipalPoint / count, verticalPrincipalPoint / count, skewness / count);
+    }
+
+    /**
+     * Makes a view start from the shared intrinsic parameters. A skewness that is not refined is not shared, and the
+     * view keeps its own one, unless the configuration provides the initial intrinsic parameters.
+     *
+     * @param view   position of the view.
+     * @param shared shared intrinsic parameters. They are not modified.
+     */
+    void setSharedIntrinsics(final int view, final PinholeCameraIntrinsicParameters shared) {
+<span class="fc" id="L743">        final var intrinsics = new PinholeCameraIntrinsicParameters(shared);</span>
+<span class="fc bfc" id="L744" title="All 4 branches covered.">        if (!configuration.isSkewnessRefined() &amp;&amp; configuration.getInitialIntrinsics() == null) {</span>
+<span class="fc" id="L745">            intrinsics.setSkewness(views[view].getIntrinsics().getSkewness());</span>
+        }
+<span class="fc" id="L747">        views[view].setIntrinsics(intrinsics);</span>
+<span class="fc" id="L748">    }</span>
+
+    /**
+     * Indicates whether two views have the same current camera centre.
+     *
+     * @param first  position of a view.
+     * @param second position of another view.
+     * @return true if both centres are the same one.
+     */
+    boolean isSameCentre(final int first, final int second) {
+<span class="fc" id="L758">        return isCentre(first, views[second].getCenter());</span>
+    }
+
+    /**
+     * Indicates whether the current coordinates of a point are the current camera centre of a view.
+     *
+     * @param view  position of the view.
+     * @param point position of the point.
+     * @return true if the point is at the centre.
+     */
+    boolean isPointAtCentre(final int view, final int point) {
+<span class="fc" id="L769">        return isCentre(view, points[point]);</span>
+    }
+
+    /**
+     * Indicates whether some held elements fix the scale, which happens with two held cameras with different centres,
+     * or with a held camera and a held point away from its centre.
+     *
+     * @param viewsHeld  indicates which views are held, with one element for each view.
+     * @param pointsHeld indicates which points are held, with one element for each point.
+     * @return true if the scale is fixed.
+     */
+    boolean fixesScale(final boolean[] viewsHeld, final boolean[] pointsHeld) {
+<span class="fc" id="L781">        var first = 0;</span>
+<span class="fc bfc" id="L782" title="All 4 branches covered.">        while (first &lt; viewsHeld.length &amp;&amp; !viewsHeld[first]) {</span>
+<span class="fc" id="L783">            first++;</span>
+        }
+<span class="fc bfc" id="L785" title="All 2 branches covered.">        if (first == viewsHeld.length) {</span>
+<span class="fc" id="L786">            return false;</span>
+        }
+
+        // any held camera with a different centre differs from the first held one
+<span class="fc bfc" id="L790" title="All 2 branches covered.">        for (var view = first + 1; view &lt; viewsHeld.length; view++) {</span>
+<span class="pc bpc" id="L791" title="1 of 4 branches missed.">            if (viewsHeld[view] &amp;&amp; !isSameCentre(first, view)) {</span>
+<span class="fc" id="L792">                return true;</span>
+            }
+        }
+<span class="fc bfc" id="L795" title="All 2 branches covered.">        for (var point = 0; point &lt; pointsHeld.length; point++) {</span>
+<span class="fc bfc" id="L796" title="All 4 branches covered.">            if (pointsHeld[point] &amp;&amp; !isPointAtCentre(first, point)) {</span>
+<span class="fc" id="L797">                return true;</span>
+            }
+        }
+<span class="fc" id="L800">        return false;</span>
+    }
+
+    /**
+     * Gets the number of intrinsic parameters shared by all views.
+     *
+     * @return 4, or 5 with skewness, when intrinsic parameters are shared, and 0 otherwise.
+     */
+    int getNumberOfSharedIntrinsics() {
+<span class="fc bfc" id="L809" title="All 2 branches covered.">        if (configuration.getIntrinsicsMode() != BundleAdjusterIntrinsicsMode.SHARED) {</span>
+<span class="fc" id="L810">            return 0;</span>
+        }
+<span class="fc bfc" id="L812" title="All 2 branches covered.">        return configuration.isSkewnessRefined()</span>
+<span class="fc" id="L813">                ? AdjustedView.NUM_INTRINSICS : AdjustedView.NUM_INTRINSICS_WITHOUT_SKEWNESS;</span>
+    }
+
+    /**
+     * Gets the number of intrinsic parameters that each view has on its own.
+     *
+     * @return 4 when intrinsic parameters are refined per view, and 0 otherwise.
+     */
+    int getNumberOfViewIntrinsics() {
+<span class="fc bfc" id="L822" title="All 2 branches covered.">        return configuration.getIntrinsicsMode() == BundleAdjusterIntrinsicsMode.PER_VIEW</span>
+<span class="fc" id="L823">                ? AdjustedView.NUM_INTRINSICS_WITHOUT_SKEWNESS : 0;</span>
+    }
+
+    /**
+     * Counts the parameters of an adjustment, as the solver does.
+     *
+     * @param freeViews   number of views with a free pose.
+     * @param sphereViews number of views whose centre moves on a sphere.
+     * @param allViews    number of views taking part, including the held ones.
+     * @param allPoints   number of points taking part, including the held ones.
+     * @return number of parameters.
+     */
+    int countParameters(final int freeViews, final int sphereViews, final int allViews, final int allPoints) {
+<span class="fc" id="L836">        return AdjustedView.NUM_FREE_POSE_PARAMETERS * freeViews</span>
+                + AdjustedView.NUM_SPHERE_POSE_PARAMETERS * sphereViews
+<span class="fc" id="L838">                + getNumberOfSharedIntrinsics()</span>
+<span class="fc" id="L839">                + getNumberOfViewIntrinsics() * allViews</span>
+                + POINT_SIZE * allPoints;
+    }
+
+    /**
+     * Checks the number of views.
+     *
+     * @param cameras input cameras.
+     * @throws IllegalArgumentException if there are not enough cameras.
+     */
+    private void checkNumberOfViews(final List&lt;EstimatedCamera&gt; cameras) {
+<span class="fc bfc" id="L850" title="All 4 branches covered.">        if (cameras == null || cameras.size() &lt; MIN_VIEWS) {</span>
+<span class="fc" id="L851">            throw new IllegalArgumentException(&quot;at least 2 views are required&quot;);</span>
+        }
+<span class="fc bfc" id="L853" title="All 2 branches covered.">        if (configuration.getIntrinsicsMode() == BundleAdjusterIntrinsicsMode.PER_VIEW</span>
+<span class="fc bfc" id="L854" title="All 2 branches covered.">                &amp;&amp; cameras.size() &lt; MIN_VIEWS_PER_VIEW_INTRINSICS) {</span>
+<span class="fc" id="L855">            throw new IllegalArgumentException(&quot;at least 8 views are required to refine intrinsics per view&quot;);</span>
+        }
+<span class="fc" id="L857">    }</span>
+
+    /**
+     * Reads the cameras.
+     *
+     * @param cameras input cameras.
+     * @return position of each view id.
+     * @throws IllegalArgumentException if a camera is not valid, a view id is repeated, or a held view is unknown.
+     */
+    private Map&lt;Integer, Integer&gt; readViews(final List&lt;EstimatedCamera&gt; cameras) {
+<span class="fc" id="L867">        final var positions = new HashMap&lt;Integer, Integer&gt;();</span>
+<span class="fc" id="L868">        var view = 0;</span>
+<span class="fc bfc" id="L869" title="All 2 branches covered.">        for (final var camera : cameras) {</span>
+<span class="fc" id="L870">            views[view] = new AdjustedView(camera);</span>
+<span class="fc bfc" id="L871" title="All 2 branches covered.">            if (positions.put(views[view].getViewId(), view) != null) {</span>
+<span class="fc" id="L872">                throw new IllegalArgumentException(&quot;repeated view id: &quot; + views[view].getViewId());</span>
+            }
+<span class="fc" id="L874">            view++;</span>
+<span class="fc" id="L875">        }</span>
+
+<span class="fc bfc" id="L877" title="All 2 branches covered.">        for (final var viewId : configuration.getHeldViewIds()) {</span>
+<span class="fc" id="L878">            final var position = positions.get(viewId);</span>
+<span class="fc bfc" id="L879" title="All 2 branches covered.">            if (position == null) {</span>
+<span class="fc" id="L880">                throw new IllegalArgumentException(&quot;unknown held view: &quot; + viewId);</span>
+            }
+<span class="fc" id="L882">            heldViews[position] = true;</span>
+<span class="fc" id="L883">        }</span>
+<span class="fc" id="L884">        return positions;</span>
+    }
+
+    /**
+     * Gets which points are held by the caller.
+     *
+     * @param numberOfPoints number of points.
+     * @return indicates which points are held.
+     * @throws IllegalArgumentException if a held point is unknown.
+     */
+    private boolean[] readHeldPoints(final int numberOfPoints) {
+<span class="fc" id="L895">        final var result = new boolean[numberOfPoints];</span>
+<span class="fc bfc" id="L896" title="All 2 branches covered.">        for (final var point : configuration.getHeldPoints()) {</span>
+<span class="fc bfc" id="L897" title="All 2 branches covered.">            if (point &gt;= numberOfPoints) {</span>
+<span class="fc" id="L898">                throw new IllegalArgumentException(&quot;unknown held point: &quot; + point);</span>
+            }
+<span class="fc" id="L900">            result[point] = true;</span>
+<span class="fc" id="L901">        }</span>
+<span class="fc" id="L902">        return result;</span>
+    }
+
+    /**
+     * Gets the positions of the points whose joint covariance is requested, once all points have been read.
+     *
+     * @return the positions, in the order requested.
+     * @throws IllegalArgumentException if an id is unknown or its point is held.
+     */
+    private int[] findJointCovariancePoints() {
+<span class="fc" id="L912">        final var ids = configuration.getJointCovariancePointIds();</span>
+<span class="fc" id="L913">        final var result = new int[ids.size()];</span>
+<span class="fc bfc" id="L914" title="All 2 branches covered.">        for (var i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L915">            final var id = ids.get(i);</span>
+<span class="fc" id="L916">            final var position = jointCovariancePositions.get(id);</span>
+<span class="fc bfc" id="L917" title="All 2 branches covered.">            if (position == null) {</span>
+<span class="fc" id="L918">                throw new IllegalArgumentException(&quot;unknown point of joint covariance: &quot; + id);</span>
+            }
+<span class="fc bfc" id="L920" title="All 2 branches covered.">            if (heldPoints[position]) {</span>
+<span class="fc" id="L921">                throw new IllegalArgumentException(&quot;joint covariance of a held point: &quot; + id);</span>
+            }
+<span class="fc" id="L923">            result[i] = position;</span>
+        }
+<span class="fc" id="L925">        return result;</span>
+    }
+
+    /**
+     * Reads the points and samples of all groups for the first time.
+     *
+     * @throws IllegalArgumentException if a group, a point or a sample is not valid.
+     * @throws ReconstructionException  if a group cannot be read.
+     */
+    private void readGroups() throws ReconstructionException {
+<span class="fc" id="L935">        var point = 0;</span>
+<span class="fc bfc" id="L936" title="All 2 branches covered.">        for (var group = 0; group &lt; groupSizes.length; group++) {</span>
+<span class="fc" id="L937">            final var data = readGroup(group);</span>
+<span class="fc" id="L938">            groupFirstSamples[group] = numberOfSamples;</span>
+<span class="fc bfc" id="L939" title="All 2 branches covered.">            if (byBlocks) {</span>
+<span class="fc" id="L940">                loadedFirstPoint = point;</span>
+<span class="fc" id="L941">                loadedFirstSample = numberOfSamples;</span>
+            }
+
+<span class="fc bfc" id="L944" title="All 2 branches covered.">            for (var i = 0; i &lt; data.points().size(); i++) {</span>
+<span class="fc" id="L945">                readPoint(point, data.points().get(i));</span>
+<span class="fc bfc" id="L946" title="All 2 branches covered.">                for (final var sample : data.samples().get(i)) {</span>
+<span class="fc bfc" id="L947" title="All 2 branches covered.">                    if (readSample(numberOfSamples, point, sample)) {</span>
+<span class="fc" id="L948">                        numberOfSamples++;</span>
+                    }
+<span class="fc" id="L950">                }</span>
+<span class="fc" id="L951">                point++;</span>
+<span class="fc" id="L952">                pointStarts[point] = numberOfSamples;</span>
+            }
+        }
+<span class="fc" id="L955">        groupFirstSamples[groupSizes.length] = numberOfSamples;</span>
+<span class="fc" id="L956">        loadedEndPoint = point;</span>
+<span class="fc" id="L957">        loadedEndSample = numberOfSamples;</span>
+<span class="fc" id="L958">    }</span>
+
+    /**
+     * Reads a group of the input, and checks that it has the declared number of points and samples.
+     *
+     * @param group position of the group.
+     * @return the data of the group.
+     * @throws IllegalArgumentException if the group does not have the declared sizes.
+     * @throws ReconstructionException  if the group cannot be read.
+     */
+    private BundleAdjusterPointGroup readGroup(final int group) throws ReconstructionException {
+<span class="fc" id="L969">        final var data = input.read(group);</span>
+<span class="fc bfc" id="L970" title="All 4 branches covered.">        if (data == null || data.points().size() != groupFirstPoints[group + 1] - groupFirstPoints[group]</span>
+<span class="fc bfc" id="L971" title="All 2 branches covered.">                || data.samples().stream().mapToInt(List::size).sum() != groupSizes[group]) {</span>
+<span class="fc" id="L972">            throw new IllegalArgumentException(</span>
+                    GROUP + group + &quot; does not have the declared number of points and samples&quot;);
+        }
+<span class="fc" id="L975">        return data;</span>
+    }
+
+    /**
+     * Loads the points and samples of a group again, replacing those of the group that was loaded.
+     *
+     * @param group position of the group.
+     * @throws IllegalArgumentException       if the group is not valid or has changed.
+     * @throws UncheckedReconstructionException if the group cannot be read.
+     */
+    private void loadGroup(final int group) {
+        // nothing is loaded until the whole group has been read
+<span class="fc" id="L987">        loadedFirstPoint = 0;</span>
+<span class="fc" id="L988">        loadedEndPoint = 0;</span>
+<span class="fc" id="L989">        loadedFirstSample = 0;</span>
+<span class="fc" id="L990">        loadedEndSample = 0;</span>
+
+        final BundleAdjusterPointGroup data;
+        try {
+<span class="fc" id="L994">            data = readGroup(group);</span>
+<span class="fc" id="L995">        } catch (final ReconstructionException e) {</span>
+<span class="fc" id="L996">            throw new UncheckedReconstructionException(e);</span>
+<span class="fc" id="L997">        }</span>
+
+<span class="fc" id="L999">        final var firstPoint = groupFirstPoints[group];</span>
+<span class="fc" id="L1000">        final var firstSample = groupFirstSamples[group];</span>
+<span class="fc" id="L1001">        loadedFirstSample = firstSample;</span>
+<span class="fc bfc" id="L1002" title="All 2 branches covered.">        for (var i = 0; i &lt; data.points().size(); i++) {</span>
+<span class="fc" id="L1003">            final var point = firstPoint + i;</span>
+<span class="fc" id="L1004">            sourcePoints[i] = data.points().get(i);</span>
+<span class="fc" id="L1005">            var next = pointStarts[point];</span>
+<span class="fc bfc" id="L1006" title="All 2 branches covered.">            for (final var sample : data.samples().get(i)) {</span>
+                // there is room for all the declared samples, even if more than before have positive weight
+<span class="fc bfc" id="L1008" title="All 2 branches covered.">                if (readSample(next, point, sample)) {</span>
+<span class="fc" id="L1009">                    next++;</span>
+                }
+<span class="fc" id="L1011">            }</span>
+<span class="fc bfc" id="L1012" title="All 2 branches covered.">            if (next != pointStarts[point + 1]) {</span>
+<span class="fc" id="L1013">                throw new IllegalArgumentException(GROUP + group + &quot; has changed since it was first read&quot;);</span>
+            }
+        }
+<span class="fc" id="L1016">        loadedFirstPoint = firstPoint;</span>
+<span class="fc" id="L1017">        loadedEndPoint = groupFirstPoints[group + 1];</span>
+<span class="fc" id="L1018">        loadedEndSample = groupFirstSamples[group + 1];</span>
+<span class="fc" id="L1019">    }</span>
+
+    /**
+     * Makes sure that a sample is loaded.
+     *
+     * @param sample position of the sample.
+     * @return position of the sample in the arrays of the loaded samples.
+     * @throws IllegalArgumentException       if the group of the sample has to be read and has changed.
+     * @throws UncheckedReconstructionException if the group of the sample has to be read and it cannot.
+     */
+    private int load(final int sample) {
+<span class="fc bfc" id="L1030" title="All 4 branches covered.">        if (sample &lt; loadedFirstSample || sample &gt;= loadedEndSample) {</span>
+<span class="fc" id="L1031">            loadGroup(findGroup(groupFirstSamples, Objects.checkIndex(sample, numberOfSamples)));</span>
+        }
+<span class="fc" id="L1033">        return sample - loadedFirstSample;</span>
+    }
+
+    /**
+     * Reads a point for the first time.
+     *
+     * @param position position of the point.
+     * @param source   input point.
+     * @throws IllegalArgumentException if it has no coordinates, or a previous point has the same id and the joint
+     *                                  covariance of that id is requested.
+     */
+    private void readPoint(final int position, final ReconstructedPoint3D source) {
+<span class="fc" id="L1045">        final var point = source.getPoint();</span>
+<span class="fc bfc" id="L1046" title="All 2 branches covered.">        if (point == null) {</span>
+<span class="fc" id="L1047">            throw new IllegalArgumentException(&quot;point &quot; + position + &quot; has no coordinates&quot;);</span>
+        }
+
+<span class="fc" id="L1050">        final var id = source.getId();</span>
+<span class="fc bfc" id="L1051" title="All 4 branches covered.">        if (jointCovariancePositions.containsKey(id) &amp;&amp; jointCovariancePositions.put(id, position) != null) {</span>
+<span class="fc" id="L1052">            throw new IllegalArgumentException(&quot;several points have the id of joint covariance: &quot; + id);</span>
+        }
+
+<span class="fc" id="L1055">        sourcePoints[position - loadedFirstPoint] = source;</span>
+<span class="fc" id="L1056">        initialPoints[position] = new InhomogeneousPoint3D(point.getInhomX(), point.getInhomY(), point.getInhomZ());</span>
+<span class="fc" id="L1057">        points[position] = new InhomogeneousPoint3D(initialPoints[position]);</span>
+<span class="fc" id="L1058">    }</span>
+
+    /**
+     * Reads a sample, which is kept only if its weight is positive.
+     *
+     * @param position position that the sample has if it is kept.
+     * @param point    position of its point.
+     * @param sample   input sample.
+     * @return true if the sample has been kept.
+     * @throws IllegalArgumentException if its view is unknown, or its coordinates or weight are not valid.
+     */
+    private boolean readSample(final int position, final int point, final Sample2D sample) {
+<span class="fc" id="L1070">        final var view = viewPositions.get(sample.getViewId());</span>
+<span class="fc bfc" id="L1071" title="All 2 branches covered.">        if (view == null) {</span>
+<span class="fc" id="L1072">            throw new IllegalArgumentException(&quot;sample of an unknown view: &quot; + sample.getViewId());</span>
+        }
+<span class="fc" id="L1074">        final var coordinates = sample.getPoint();</span>
+<span class="fc bfc" id="L1075" title="All 4 branches covered.">        if (coordinates == null || !Double.isFinite(coordinates.getInhomX())</span>
+<span class="fc bfc" id="L1076" title="All 2 branches covered.">                || !Double.isFinite(coordinates.getInhomY())) {</span>
+<span class="fc" id="L1077">            throw new IllegalArgumentException(&quot;sample without finite coordinates&quot;);</span>
+        }
+<span class="fc bfc" id="L1079" title="All 2 branches covered.">        final var weight = configuration.isQualityScoresUsed() ? sample.getQualityScore() : 1.0;</span>
+<span class="fc bfc" id="L1080" title="All 4 branches covered.">        if (!Double.isFinite(weight) || weight &lt; 0.0) {</span>
+<span class="fc" id="L1081">            throw new IllegalArgumentException(&quot;sample with a negative or non-finite weight: &quot; + weight);</span>
+        }
+
+<span class="fc bfc" id="L1084" title="All 2 branches covered.">        if (weight &lt;= 0.0) {</span>
+<span class="fc" id="L1085">            return false;</span>
+        }
+<span class="fc" id="L1087">        final var index = position - loadedFirstSample;</span>
+<span class="fc" id="L1088">        samples[index] = sample;</span>
+<span class="fc" id="L1089">        sampleViews[index] = view;</span>
+<span class="fc" id="L1090">        samplePoints[index] = point;</span>
+<span class="fc" id="L1091">        observations[index] = new InhomogeneousPoint2D(coordinates.getInhomX(), coordinates.getInhomY());</span>
+<span class="fc" id="L1092">        weights[index] = weight;</span>
+<span class="fc" id="L1093">        return true;</span>
+    }
+
+    /**
+     * Checks that there are more coordinates than parameters, counting only the points and the views that have enough
+     * samples to take part, and the samples that join them. Views are held and moved on a sphere as the references of
+     * an adjustment require. If fewer than 2 views have enough samples, all views and all samples of the counted points
+     * are counted, since nothing can be adjusted anyway.
+     *
+     * @throws IllegalArgumentException if there are not more coordinates than parameters.
+     */
+    private void checkEnoughCoordinates() {
+<span class="fc" id="L1105">        final var countedPoints = new boolean[heldPoints.length];</span>
+<span class="fc" id="L1106">        var numberOfPoints = 0;</span>
+<span class="fc bfc" id="L1107" title="All 2 branches covered.">        for (var point = 0; point &lt; heldPoints.length; point++) {</span>
+<span class="fc" id="L1108">            final var count = getEndSample(point) - getFirstSample(point);</span>
+<span class="fc bfc" id="L1109" title="All 2 branches covered.">            final var minimum = heldPoints[point] ? MIN_SAMPLES_PER_HELD_POINT : MIN_SAMPLES_PER_POINT;</span>
+<span class="fc bfc" id="L1110" title="All 4 branches covered.">            if (count &gt;= minimum &amp;&amp; !isUndetermined(point)) {</span>
+<span class="fc" id="L1111">                countedPoints[point] = true;</span>
+<span class="fc" id="L1112">                numberOfPoints++;</span>
+            }
+        }
+
+<span class="fc" id="L1116">        final var countedViews = findViewsWithEnoughSamples(countedPoints);</span>
+<span class="fc" id="L1117">        var numberOfViews = 0;</span>
+<span class="fc bfc" id="L1118" title="All 2 branches covered.">        for (final var counted : countedViews) {</span>
+<span class="fc bfc" id="L1119" title="All 2 branches covered.">            if (counted) {</span>
+<span class="fc" id="L1120">                numberOfViews++;</span>
+            }
+        }
+<span class="fc bfc" id="L1123" title="All 2 branches covered.">        if (numberOfViews &lt; MIN_VIEWS) {</span>
+<span class="fc" id="L1124">            Arrays.fill(countedViews, true);</span>
+<span class="fc" id="L1125">            numberOfViews = views.length;</span>
+        }
+
+<span class="fc" id="L1128">        var coordinates = 0;</span>
+<span class="fc bfc" id="L1129" title="All 2 branches covered.">        for (var sample = 0; sample &lt; numberOfSamples; sample++) {</span>
+<span class="fc bfc" id="L1130" title="All 4 branches covered.">            if (countedViews[getSampleView(sample)] &amp;&amp; countedPoints[getSamplePoint(sample)]) {</span>
+<span class="fc" id="L1131">                coordinates += SAMPLE_SIZE;</span>
+            }
+        }
+
+<span class="fc" id="L1135">        final var references = new boolean[views.length];</span>
+<span class="fc" id="L1136">        var numberOfHeldViews = 0;</span>
+<span class="fc" id="L1137">        var firstView = -1;</span>
+<span class="fc bfc" id="L1138" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="fc bfc" id="L1139" title="All 2 branches covered.">            if (countedViews[view]) {</span>
+<span class="fc bfc" id="L1140" title="All 2 branches covered.">                firstView = firstView &lt; 0 ? view : firstView;</span>
+<span class="fc" id="L1141">                references[view] = heldViews[view];</span>
+<span class="fc bfc" id="L1142" title="All 2 branches covered.">                if (heldViews[view]) {</span>
+<span class="fc" id="L1143">                    numberOfHeldViews++;</span>
+                }
+            }
+        }
+<span class="fc bfc" id="L1147" title="All 2 branches covered.">        if (numberOfHeldViews == 0) {</span>
+<span class="fc" id="L1148">            references[firstView] = true;</span>
+<span class="fc" id="L1149">            numberOfHeldViews = 1;</span>
+        }
+<span class="fc" id="L1151">        final var countedHeldPoints = new boolean[heldPoints.length];</span>
+<span class="fc bfc" id="L1152" title="All 2 branches covered.">        for (var point = 0; point &lt; heldPoints.length; point++) {</span>
+<span class="pc bpc" id="L1153" title="1 of 4 branches missed.">            countedHeldPoints[point] = heldPoints[point] &amp;&amp; countedPoints[point];</span>
+        }
+<span class="fc" id="L1155">        final var movingViews = numberOfViews - numberOfHeldViews;</span>
+<span class="fc bfc" id="L1156" title="All 4 branches covered.">        final var sphereViews = movingViews &gt; 0 &amp;&amp; !fixesScale(references, countedHeldPoints) ? 1 : 0;</span>
+
+<span class="fc" id="L1158">        final var parameters = countParameters(movingViews - sphereViews, sphereViews, numberOfViews, numberOfPoints);</span>
+<span class="fc bfc" id="L1159" title="All 2 branches covered.">        if (coordinates &lt;= parameters) {</span>
+<span class="fc" id="L1160">            throw new IllegalArgumentException(&quot;there must be more coordinates than parameters, but there are &quot;</span>
+                    + coordinates + &quot; coordinates and &quot; + parameters + &quot; parameters&quot;);
+        }
+<span class="fc" id="L1163">    }</span>
+
+    /**
+     * Finds the views that have samples of enough different points to take part: 6, or 1 for a view held by the
+     * caller whose own intrinsic parameters are not refined.
+     *
+     * @param countedPoints indicates which points have enough samples.
+     * @return a new array indicating which views have enough samples.
+     */
+    private boolean[] findViewsWithEnoughSamples(final boolean[] countedPoints) {
+<span class="fc" id="L1173">        final var counts = new int[views.length];</span>
+<span class="fc" id="L1174">        final var lastPoints = new int[views.length];</span>
+<span class="fc" id="L1175">        Arrays.fill(lastPoints, -1);</span>
+        // samples of a point are contiguous, so remembering the last one counted is enough to count different points
+<span class="fc bfc" id="L1177" title="All 2 branches covered.">        for (var sample = 0; sample &lt; numberOfSamples; sample++) {</span>
+<span class="fc" id="L1178">            final var view = getSampleView(sample);</span>
+<span class="fc" id="L1179">            final var point = getSamplePoint(sample);</span>
+<span class="fc bfc" id="L1180" title="All 4 branches covered.">            if (countedPoints[point] &amp;&amp; lastPoints[view] != point) {</span>
+<span class="fc" id="L1181">                lastPoints[view] = point;</span>
+<span class="fc" id="L1182">                counts[view]++;</span>
+            }
+        }
+
+<span class="fc" id="L1186">        final var result = new boolean[views.length];</span>
+<span class="fc bfc" id="L1187" title="All 2 branches covered.">        for (var view = 0; view &lt; views.length; view++) {</span>
+<span class="fc bfc" id="L1188" title="All 4 branches covered.">            final var needsOne = heldViews[view] &amp;&amp; getNumberOfViewIntrinsics() == 0;</span>
+<span class="fc bfc" id="L1189" title="All 4 branches covered.">            result[view] = counts[view] &gt;= (needsOne ? 1 : MIN_SAMPLES_PER_VIEW);</span>
+        }
+<span class="fc" id="L1191">        return result;</span>
+    }
+
+    /**
+     * Gets the distance between the camera centres of two views.
+     *
+     * @param first   position of a view.
+     * @param second  position of another view.
+     * @param initial true to use the initial centres, false to use the current ones.
+     * @return distance between both centres.
+     */
+    private double centreDistance(final int first, final int second, final boolean initial) {
+<span class="fc bfc" id="L1203" title="All 2 branches covered.">        if (initial) {</span>
+<span class="fc" id="L1204">            return views[first].getInitialCenter().distanceTo(views[second].getInitialCenter());</span>
+        }
+<span class="fc" id="L1206">        return views[first].getCenter().distanceTo(views[second].getCenter());</span>
+    }
+
+    /**
+     * Gets the weighted sum of squared distances of some samples.
+     *
+     * @param selected indicates which samples are added.
+     * @param initial  true to use the initial values, false to use the current ones.
+     * @return the weighted sum of squared distances.
+     */
+    private double sumOfSquares(final boolean[] selected, final boolean initial) {
+<span class="fc" id="L1217">        var sum = 0.0;</span>
+<span class="fc bfc" id="L1218" title="All 2 branches covered.">        for (var sample = 0; sample &lt; numberOfSamples; sample++) {</span>
+<span class="fc bfc" id="L1219" title="All 2 branches covered.">            if (selected[sample]) {</span>
+<span class="fc" id="L1220">                sum += getWeight(sample) * squaredDistance(sample, initial);</span>
+            }
+        }
+<span class="fc" id="L1223">        return sum;</span>
+    }
+
+    /**
+     * Gets the root mean square error per coordinate of some samples.
+     *
+     * @param selected indicates which samples are used.
+     * @param initial  true to use the initial values, false to use the current ones.
+     * @return the error, or 0 if no sample is selected.
+     */
+    private double error(final boolean[] selected, final boolean initial) {
+<span class="fc" id="L1234">        var sumOfWeights = 0.0;</span>
+<span class="fc" id="L1235">        var sum = 0.0;</span>
+        // both sums are computed at once, so that samples are gone through only once
+<span class="fc bfc" id="L1237" title="All 2 branches covered.">        for (var sample = 0; sample &lt; numberOfSamples; sample++) {</span>
+<span class="fc bfc" id="L1238" title="All 2 branches covered.">            if (selected[sample]) {</span>
+<span class="fc" id="L1239">                final var weight = getWeight(sample);</span>
+<span class="fc" id="L1240">                sumOfWeights += weight;</span>
+<span class="fc" id="L1241">                sum += weight * squaredDistance(sample, initial);</span>
+            }
+        }
+<span class="fc bfc" id="L1244" title="All 2 branches covered.">        if (sumOfWeights == 0.0) {</span>
+<span class="fc" id="L1245">            return 0.0;</span>
+        }
+<span class="fc" id="L1247">        return Math.sqrt(sum / (SAMPLE_SIZE * sumOfWeights));</span>
+    }
+
+    /**
+     * Gets the squared distance between a sample and the projection of its point.
+     *
+     * @param sample  position of the sample.
+     * @param initial true to use the initial values, false to use the current ones.
+     * @return the squared distance, or positive infinity if the projection is not finite.
+     */
+    private double squaredDistance(final int sample, final boolean initial) {
+<span class="fc" id="L1258">        final var index = load(sample);</span>
+<span class="fc" id="L1259">        final var view = views[sampleViews[index]];</span>
+        final boolean finite;
+<span class="fc bfc" id="L1261" title="All 2 branches covered.">        if (initial) {</span>
+<span class="fc" id="L1262">            finite = view.projectInitial(initialPoints[samplePoints[index]], projection);</span>
+        } else {
+<span class="fc" id="L1264">            finite = view.project(points[samplePoints[index]], projection);</span>
+        }
+<span class="fc bfc" id="L1266" title="All 2 branches covered.">        if (!finite) {</span>
+<span class="fc" id="L1267">            return Double.POSITIVE_INFINITY;</span>
+        }
+
+<span class="fc" id="L1270">        return projection.sqrDistanceTo(observations[index]);</span>
+    }
+
+    /**
+     * Indicates whether a position is the current camera centre of a view.
+     *
+     * @param view     position of the view.
+     * @param position position to compare with.
+     * @return true if both are the same one.
+     */
+    private boolean isCentre(final int view, final Point3D position) {
+<span class="fc" id="L1281">        views[view].getCenter(centreBuffer);</span>
+<span class="fc" id="L1282">        final var scale = Math.max(1.0,</span>
+<span class="fc" id="L1283">                Math.max(centreBuffer.distanceTo(worldOrigin), position.distanceTo(worldOrigin)));</span>
+<span class="fc bfc" id="L1284" title="All 2 branches covered.">        return centreBuffer.distanceTo(position) &lt;= SAME_POSITION_TOLERANCE * scale;</span>
+    }
+
+    /**
+     * Finds the group of an element.
+     *
+     * @param starts   position of the first element of each group, followed by the number of elements.
+     * @param position position of the element, which must exist.
+     * @return position of the last group that does not start after the element.
+     */
+    private static int findGroup(final int[] starts, final int position) {
+<span class="fc" id="L1295">        var low = 0;</span>
+<span class="fc" id="L1296">        var high = starts.length - 2;</span>
+<span class="fc bfc" id="L1297" title="All 2 branches covered.">        while (low &lt; high) {</span>
+<span class="fc" id="L1298">            final var middle = (low + high + 1) &gt;&gt;&gt; 1;</span>
+<span class="fc bfc" id="L1299" title="All 2 branches covered.">            if (starts[middle] &lt;= position) {</span>
+<span class="fc" id="L1300">                low = middle;</span>
+            } else {
+<span class="fc" id="L1302">                high = middle - 1;</span>
+            }
+<span class="fc" id="L1304">        }</span>
+<span class="fc" id="L1305">        return low;</span>
+    }
+
+    /**
+     * A {@link ReconstructionException} of the input found while reading it from a method that cannot throw it.
+     */
+    static final class UncheckedReconstructionException extends RuntimeException {
+
+        /**
+         * Exception of the input.
+         */
+        private final ReconstructionException exception;
+
+        /**
+         * Constructor.
+         *
+         * @param exception exception of the input.
+         */
+        private UncheckedReconstructionException(final ReconstructionException exception) {
+<span class="fc" id="L1324">            super(exception);</span>
+<span class="fc" id="L1325">            this.exception = exception;</span>
+<span class="fc" id="L1326">        }</span>
+
+        /**
+         * Gets the exception of the input.
+         *
+         * @return the exception of the input.
+         */
+        @Override
+        public synchronized ReconstructionException getCause() {
+<span class="fc" id="L1335">            return exception;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KnownBaselineTwoViewsSparseReconstructorConfiguration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">KnownBaselineTwoViewsSparseReconstructorConfiguration.java</span></div><h1>KnownBaselineTwoViewsSparseReconstructorConfiguration.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.io.Serial;
+import java.io.Serializable;
+
+/**
+ * Contains configuration for a two view sparse re-constructor assuming that the
+ * baseline (separation between cameras) is known.
+ */
+public class KnownBaselineTwoViewsSparseReconstructorConfiguration extends
+        BaseTwoViewsSparseReconstructorConfiguration&lt;KnownBaselineTwoViewsSparseReconstructorConfiguration&gt; implements
+        Serializable {
+
+    /**
+     * Default camera baseline (expressed in a unit of distance such as meters).
+     * Methods such as DIAC or Essential assume that the camera baseline is 1.0,
+     * which yields a reconstruction up to scale, unless the real baseline is
+     * provided.
+     */
+    public static final double DEFAULT_BASELINE = 1.0;
+
+    /**
+     * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
+     */
+    @Serial
+    private static final long serialVersionUID = -2050001000750505441L;
+
+    /**
+     * Camera baseline (expressed in a unit of distance such as meters).
+     * Contains the real separation between camera centers so that the real
+     * scale of cameras and reconstructed points can be retrieved.
+     */
+<span class="fc" id="L48">    private double baseline = DEFAULT_BASELINE;</span>
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L53">    public KnownBaselineTwoViewsSparseReconstructorConfiguration() {</span>
+<span class="fc" id="L54">    }</span>
+
+    /**
+     * Copy constructor. Creates a deep copy of the provided configuration.
+     *
+     * @param other configuration to be copied.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as the
+     *                                  instance being created.
+     */
+    public KnownBaselineTwoViewsSparseReconstructorConfiguration(
+            final KnownBaselineTwoViewsSparseReconstructorConfiguration other) {
+<span class="fc" id="L66">        super(other);</span>
+<span class="fc" id="L67">        copyState(other);</span>
+<span class="fc" id="L68">    }</span>
+
+    /**
+     * Creates an instance of a two views sparse re-constructor configuration
+     * with known camera baseline.
+     *
+     * @return configuration instance.
+     */
+    public static KnownBaselineTwoViewsSparseReconstructorConfiguration make() {
+<span class="fc" id="L77">        return new KnownBaselineTwoViewsSparseReconstructorConfiguration();</span>
+    }
+
+    /**
+     * Gets camera baseline (expressed in a unit of distance such as meters).
+     * Contains the real separation between camera centers so that the real
+     * scale of cameras and reconstructed points can be retrieved.
+     *
+     * @return camera baseline.
+     */
+    public double getBaseline() {
+<span class="fc" id="L88">        return baseline;</span>
+    }
+
+    /**
+     * Sets camera baseline (expressed in a unit of distance such as meters).
+     * Contains the real separation between camera centers so that the real
+     * scale of cameras and reconstructed points can be retrieved.
+     * &lt;p&gt;
+     * The value is not checked here. A baseline that is not finite and greater than zero makes the reconstruction
+     * fail with reason {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE}.
+     *
+     * @param baseline camera baseline.
+     * @return this instance so that method can be easily chained.
+     */
+    public KnownBaselineTwoViewsSparseReconstructorConfiguration setBaseline(final double baseline) {
+<span class="fc" id="L103">        this.baseline = baseline;</span>
+<span class="fc" id="L104">        return this;</span>
+    }
+
+    /**
+     * Creates a deep copy of this configuration.
+     *
+     * @return a new instance having the same state as this one.
+     * @throws IllegalArgumentException if this instance belongs to a subclass that does not override this method.
+     */
+    @Override
+    public KnownBaselineTwoViewsSparseReconstructorConfiguration copy() {
+<span class="fc" id="L115">        return new KnownBaselineTwoViewsSparseReconstructorConfiguration(this);</span>
+    }
+
+    /**
+     * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
+     * replace the ones held by this instance. Copying an instance into itself has no effect.
+     *
+     * @param other configuration to copy from.
+     * @throws NullPointerException     if the provided configuration is null.
+     * @throws IllegalArgumentException if the provided configuration is not of the same concrete class as this
+     *                                  instance.
+     */
+    @Override
+    public void copyFrom(final KnownBaselineTwoViewsSparseReconstructorConfiguration other) {
+<span class="fc" id="L129">        super.copyFrom(other);</span>
+<span class="fc" id="L130">        copyState(other);</span>
+<span class="fc" id="L131">    }</span>
+
+    /**
+     * Copies the fields declared by this class. The class of the provided configuration must have already been checked
+     * by the parent class.
+     *
+     * @param other configuration to copy from.
+     */
+    private void copyState(final KnownBaselineTwoViewsSparseReconstructorConfiguration other) {
+<span class="fc" id="L140">        baseline = other.baseline;</span>
+<span class="fc" id="L141">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

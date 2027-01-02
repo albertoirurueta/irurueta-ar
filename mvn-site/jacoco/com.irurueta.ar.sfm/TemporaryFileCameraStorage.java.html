@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TemporaryFileCameraStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">TemporaryFileCameraStorage.java</span></div><h1>TemporaryFileCameraStorage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.NavigableMap;
+import java.util.TreeMap;
+
+/**
+ * Keeps cameras in a temporary file, with a cache of the ones used last. Only the view ids of the cameras are kept in
+ * memory besides the cache.
+ * &lt;p&gt;
+ * Returned instances must not be modified. Any method can throw {@link ReconstructionStorageException}.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ */
+final class TemporaryFileCameraStorage implements CameraStorage {
+
+    /**
+     * Converts cameras.
+     */
+<span class="fc" id="L38">    private static final CachedRecords.Format&lt;EstimatedCamera&gt; FORMAT = new CachedRecords.Format&lt;&gt;() {</span>
+        @Override
+        public byte[] encode(final EstimatedCamera camera, final int colorPosition) {
+<span class="fc" id="L41">            return ReconstructionCodec.encodeCamera(camera);</span>
+        }
+
+        @Override
+        public EstimatedCamera decode(final byte[] data) {
+<span class="fc" id="L46">            return ReconstructionCodec.decodeCamera(data);</span>
+        }
+    };
+
+    /**
+     * Record of the camera of each view.
+     */
+<span class="fc" id="L53">    private final NavigableMap&lt;Integer, Integer&gt; index = new TreeMap&lt;&gt;();</span>
+
+    /**
+     * Cameras.
+     */
+    private final CachedRecords&lt;EstimatedCamera&gt; cameras;
+
+    /**
+     * Records of removed cameras, which are reused by new cameras.
+     */
+<span class="fc" id="L63">    private final Deque&lt;Integer&gt; removed = new ArrayDeque&lt;&gt;();</span>
+
+    /**
+     * Creates an empty storage without creating any file.
+     *
+     * @param directory directory of the file, or null to use the temporary directory of the system.
+     * @param factory   creates and opens the file.
+     * @param maxSize   maximum number of cameras kept in memory, which must be 1 or greater.
+     */
+<span class="fc" id="L72">    TemporaryFileCameraStorage(final Path directory, final TemporaryFileFactory factory, final int maxSize) {</span>
+<span class="fc" id="L73">        cameras = new CachedRecords&lt;&gt;(FORMAT, directory, &quot;cameras&quot;, factory, maxSize);</span>
+<span class="fc" id="L74">    }</span>
+
+    /**
+     * {@inheritDoc}
+     *
+     * @throws NullPointerException if the camera is null.
+     */
+    @Override
+    public void putCamera(final EstimatedCamera camera) {
+<span class="fc" id="L83">        final var viewId = camera.getViewId();</span>
+<span class="fc" id="L84">        final var record = index.get(viewId);</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        if (record != null) {</span>
+<span class="fc" id="L86">            cameras.set(record, camera);</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        } else if (!removed.isEmpty()) {</span>
+<span class="fc" id="L88">            final var reused = removed.peek();</span>
+<span class="fc" id="L89">            cameras.set(reused, camera);</span>
+<span class="fc" id="L90">            removed.pop();</span>
+<span class="fc" id="L91">            index.put(viewId, reused);</span>
+<span class="fc" id="L92">        } else {</span>
+<span class="fc" id="L93">            index.put(viewId, cameras.add(camera));</span>
+        }
+<span class="fc" id="L95">    }</span>
+
+    @Override
+    public EstimatedCamera getCamera(final int viewId) {
+<span class="fc" id="L99">        final var record = index.get(viewId);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        return record != null ? cameras.get(record.intValue()) : null;</span>
+    }
+
+    @Override
+    public List&lt;Integer&gt; getViewIds() {
+<span class="fc" id="L105">        return List.copyOf(index.keySet());</span>
+    }
+
+    @Override
+    public void removeCamera(final int viewId) {
+<span class="fc" id="L110">        final var record = index.remove(viewId);</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">        if (record == null) {</span>
+<span class="fc" id="L112">            return;</span>
+        }
+
+<span class="fc" id="L115">        cameras.evict(record);</span>
+<span class="fc" id="L116">        removed.push(record);</span>
+<span class="fc" id="L117">    }</span>
+
+    @Override
+    public void clear() {
+<span class="fc" id="L121">        index.clear();</span>
+<span class="fc" id="L122">        removed.clear();</span>
+<span class="fc" id="L123">        cameras.clear();</span>
+<span class="fc" id="L124">    }</span>
+
+    /**
+     * Removes all cameras and deletes the file.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L131">        clear();</span>
+<span class="fc" id="L132">    }</span>
+
+    /**
+     * Gets the highest number of cameras that have been kept in memory at once.
+     *
+     * @return highest number of cameras kept in memory.
+     */
+    int getHighestCachedCount() {
+<span class="fc" id="L140">        return cameras.getHighestCachedCount();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

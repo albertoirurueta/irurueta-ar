@@ -1,0 +1,429 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RecordFile.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">RecordFile.java</span></div><h1>RecordFile.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.stream.IntStream;
+
+/**
+ * A temporary file of records of bytes of variable length, each identified by the {@code int} given when it is
+ * appended. Ids are consecutive and start at zero.
+ * &lt;p&gt;
+ * The file is created with the first record. In memory only the position, length and capacity of each record are kept,
+ * in arrays of primitives. A record that is replaced is written in place when it fits in its capacity, otherwise it is
+ * written at the end of the file and its previous space is not reused.
+ * &lt;p&gt;
+ * A {@link FileChannel} closes itself when the thread that uses it is interrupted, so after an interruption all
+ * operations fail until {@link #delete()} is called.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ */
+final class RecordFile {
+
+    /**
+     * Capacities of records are multiples of this value.
+     */
+    static final int CAPACITY_GRANULARITY = 64;
+
+    /**
+     * Maximum number of bytes read at once to get several records.
+     */
+    static final int MAX_READ_SIZE = 64 * 1024;
+
+    /**
+     * Records separated by at most this number of bytes are read at once.
+     */
+    static final int MAX_GAP = 4 * 1024;
+
+    /**
+     * Number of records for which there is room before the arrays grow for the first time.
+     */
+    private static final int INITIAL_RECORDS = 16;
+
+    /**
+     * Directory where the file is created, or null to use the temporary directory of the system.
+     */
+    private final Path directory;
+
+    /**
+     * Prefix of the name of the file.
+     */
+    private final String prefix;
+
+    /**
+     * Creates and opens the file.
+     */
+    private final TemporaryFileFactory factory;
+
+    /**
+     * Registry that deletes the file if the virtual machine ends before it is deleted.
+     */
+    private final TemporaryFileRegistry registry;
+
+    /**
+     * Path of the file, or null if there is none.
+     */
+    private Path path;
+
+    /**
+     * Channel of the file, or null if it is not open.
+     */
+    private FileChannel channel;
+
+    /**
+     * Position of each record in the file.
+     */
+<span class="fc" id="L97">    private long[] offsets = new long[INITIAL_RECORDS];</span>
+
+    /**
+     * Length of each record.
+     */
+<span class="fc" id="L102">    private int[] lengths = new int[INITIAL_RECORDS];</span>
+
+    /**
+     * Number of bytes reserved in the file for each record.
+     */
+<span class="fc" id="L107">    private int[] capacities = new int[INITIAL_RECORDS];</span>
+
+    /**
+     * Number of records.
+     */
+    private int size;
+
+    /**
+     * Position where the next record that does not fit in its place is written.
+     */
+    private long end;
+
+    /**
+     * Buffer reused to read several records at once, or null until it is needed.
+     */
+    private ByteBuffer readBuffer;
+
+    /**
+     * Creates an instance without creating any file.
+     *
+     * @param directory directory where the file is created, or null to use the temporary directory of the system.
+     * @param prefix    prefix of the name of the file.
+     * @param factory   creates and opens the file.
+     */
+    RecordFile(final Path directory, final String prefix, final TemporaryFileFactory factory) {
+<span class="fc" id="L132">        this(directory, prefix, factory, TemporaryFileRegistry.INSTANCE);</span>
+<span class="fc" id="L133">    }</span>
+
+    /**
+     * Creates an instance without creating any file, using a given registry.
+     *
+     * @param directory directory where the file is created, or null to use the temporary directory of the system.
+     * @param prefix    prefix of the name of the file.
+     * @param factory   creates and opens the file.
+     * @param registry  registry that deletes the file if the virtual machine ends before it is deleted.
+     */
+    RecordFile(final Path directory, final String prefix, final TemporaryFileFactory factory,
+<span class="fc" id="L144">               final TemporaryFileRegistry registry) {</span>
+<span class="fc" id="L145">        this.directory = directory;</span>
+<span class="fc" id="L146">        this.prefix = prefix;</span>
+<span class="fc" id="L147">        this.factory = factory;</span>
+<span class="fc" id="L148">        this.registry = registry;</span>
+<span class="fc" id="L149">    }</span>
+
+    /**
+     * Adds a record, creating the file if it does not exist.
+     *
+     * @param data content of the record, which must not be empty.
+     * @return id of the record.
+     * @throws IllegalArgumentException       if the record is empty.
+     * @throws ReconstructionStorageException if the file cannot be created or written.
+     */
+    int append(final byte[] data) {
+<span class="fc" id="L160">        checkNotEmpty(data);</span>
+
+<span class="fc" id="L162">        final var capacity = roundUp(data.length);</span>
+        try {
+<span class="fc" id="L164">            open();</span>
+<span class="fc" id="L165">            write(data, end);</span>
+<span class="fc" id="L166">        } catch (final IOException e) {</span>
+<span class="fc" id="L167">            throw new ReconstructionStorageException(&quot;cannot append record&quot;, e);</span>
+<span class="fc" id="L168">        }</span>
+
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        if (size == offsets.length) {</span>
+<span class="fc" id="L171">            final var newLength = 2 * size;</span>
+<span class="fc" id="L172">            offsets = Arrays.copyOf(offsets, newLength);</span>
+<span class="fc" id="L173">            lengths = Arrays.copyOf(lengths, newLength);</span>
+<span class="fc" id="L174">            capacities = Arrays.copyOf(capacities, newLength);</span>
+        }
+<span class="fc" id="L176">        offsets[size] = end;</span>
+<span class="fc" id="L177">        lengths[size] = data.length;</span>
+<span class="fc" id="L178">        capacities[size] = capacity;</span>
+<span class="fc" id="L179">        end += capacity;</span>
+<span class="fc" id="L180">        return size++;</span>
+    }
+
+    /**
+     * Replaces the content of a record.
+     *
+     * @param id   id of the record.
+     * @param data new content of the record, which must not be empty.
+     * @throws IllegalArgumentException       if the record is empty.
+     * @throws IndexOutOfBoundsException      if there is no record with the provided id.
+     * @throws ReconstructionStorageException if the file cannot be written.
+     */
+    void replace(final int id, final byte[] data) {
+<span class="fc" id="L193">        Objects.checkIndex(id, size);</span>
+<span class="fc" id="L194">        checkNotEmpty(data);</span>
+
+<span class="fc bfc" id="L196" title="All 2 branches covered.">        final var fits = data.length &lt;= capacities[id];</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        final var offset = fits ? offsets[id] : end;</span>
+        try {
+<span class="fc" id="L199">            open();</span>
+<span class="fc" id="L200">            write(data, offset);</span>
+<span class="fc" id="L201">        } catch (final IOException e) {</span>
+<span class="fc" id="L202">            throw new ReconstructionStorageException(&quot;cannot replace record&quot;, e);</span>
+<span class="fc" id="L203">        }</span>
+
+<span class="fc" id="L205">        lengths[id] = data.length;</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        if (!fits) {</span>
+            // a record that has grown once is likely to grow again, so spare room is left
+<span class="fc" id="L208">            final var capacity = roundUp(data.length + CAPACITY_GRANULARITY);</span>
+<span class="fc" id="L209">            offsets[id] = offset;</span>
+<span class="fc" id="L210">            capacities[id] = capacity;</span>
+<span class="fc" id="L211">            end += capacity;</span>
+        }
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Gets the content of a record.
+     *
+     * @param id id of the record.
+     * @return content of the record.
+     * @throws IndexOutOfBoundsException      if there is no record with the provided id.
+     * @throws ReconstructionStorageException if the file cannot be read.
+     */
+    byte[] read(final int id) {
+<span class="fc" id="L224">        Objects.checkIndex(id, size);</span>
+
+<span class="fc" id="L226">        final var result = new byte[lengths[id]];</span>
+        try {
+<span class="fc" id="L228">            readFully(ByteBuffer.wrap(result), offsets[id]);</span>
+<span class="fc" id="L229">        } catch (final IOException e) {</span>
+<span class="fc" id="L230">            throw new ReconstructionStorageException(&quot;cannot read record&quot;, e);</span>
+<span class="fc" id="L231">        }</span>
+<span class="fc" id="L232">        return result;</span>
+    }
+
+    /**
+     * Gets the content of several records. Records that are near in the file are read at once.
+     *
+     * @param ids ids of the records, in any order.
+     * @return content of the records, in the order of the ids.
+     * @throws IndexOutOfBoundsException      if there is no record with one of the provided ids.
+     * @throws ReconstructionStorageException if the file cannot be read.
+     */
+    List&lt;byte[]&gt; read(final int[] ids) {
+<span class="fc bfc" id="L244" title="All 2 branches covered.">        for (final var id : ids) {</span>
+<span class="fc" id="L245">            Objects.checkIndex(id, size);</span>
+        }
+
+        // positions of the requested ids, sorted by the position of their records in the file
+<span class="fc" id="L249">        final var order = IntStream.range(0, ids.length).boxed()</span>
+<span class="fc" id="L250">                .sorted(Comparator.comparingLong((Integer i) -&gt; offsets[ids[i]]))</span>
+<span class="fc" id="L251">                .mapToInt(Integer::intValue)</span>
+<span class="fc" id="L252">                .toArray();</span>
+
+<span class="fc" id="L254">        final var result = new byte[ids.length][];</span>
+<span class="fc" id="L255">        var first = 0;</span>
+<span class="fc bfc" id="L256" title="All 2 branches covered.">        while (first &lt; order.length) {</span>
+<span class="fc" id="L257">            first = readGroup(ids, order, first, result);</span>
+        }
+<span class="fc" id="L259">        return Arrays.asList(result);</span>
+    }
+
+    /**
+     * Closes and deletes the file and forgets all records. A new file is created by the next record that is appended.
+     * Nothing is done if there is no file.
+     *
+     * @throws ReconstructionStorageException if the file cannot be closed or deleted. Calling this method again tries
+     *                                        to delete it again.
+     */
+    void delete() {
+<span class="fc" id="L270">        size = 0;</span>
+<span class="fc" id="L271">        end = 0;</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        if (path == null) {</span>
+<span class="fc" id="L273">            return;</span>
+        }
+
+<span class="fc" id="L276">        final var oldChannel = channel;</span>
+<span class="fc" id="L277">        channel = null;</span>
+        try {
+            try {
+<span class="fc bfc" id="L280" title="All 2 branches covered.">                if (oldChannel != null) {</span>
+<span class="fc" id="L281">                    oldChannel.close();</span>
+                }
+            } finally {
+<span class="fc" id="L284">                registry.delete(path);</span>
+<span class="fc" id="L285">                path = null;</span>
+            }
+<span class="fc" id="L287">        } catch (final IOException e) {</span>
+<span class="fc" id="L288">            throw new ReconstructionStorageException(&quot;cannot delete file&quot;, e);</span>
+<span class="fc" id="L289">        }</span>
+<span class="fc" id="L290">    }</span>
+
+    /**
+     * Creates and opens the file, if it is not open. Nothing is left on disk if this fails.
+     *
+     * @throws IOException if the file cannot be created or opened.
+     */
+    private void open() throws IOException {
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        if (channel != null) {</span>
+<span class="fc" id="L299">            return;</span>
+        }
+
+<span class="fc" id="L302">        final var newPath = factory.create(directory, prefix);</span>
+<span class="fc" id="L303">        registry.register(newPath);</span>
+<span class="fc" id="L304">        var opened = false;</span>
+        try {
+<span class="fc" id="L306">            final var newChannel = factory.open(newPath);</span>
+<span class="fc" id="L307">            registry.attach(newPath, newChannel);</span>
+<span class="fc" id="L308">            path = newPath;</span>
+<span class="fc" id="L309">            channel = newChannel;</span>
+<span class="fc" id="L310">            opened = true;</span>
+        } finally {
+<span class="fc bfc" id="L312" title="All 2 branches covered.">            if (!opened) {</span>
+<span class="fc" id="L313">                registry.delete(newPath);</span>
+            }
+        }
+<span class="fc" id="L316">    }</span>
+
+    /**
+     * Reads at once a record and the following ones that are near to it.
+     *
+     * @param ids    ids of the requested records.
+     * @param order  positions within ids, sorted by the position of their records in the file.
+     * @param first  position within order of the first record to be read.
+     * @param result where the content of each record is set, at the position of its id.
+     * @return position within order of the first record that has not been read.
+     * @throws ReconstructionStorageException if the file cannot be read.
+     */
+    private int readGroup(final int[] ids, final int[] order, final int first, final byte[][] result) {
+<span class="fc" id="L329">        final var start = offsets[ids[order[first]]];</span>
+<span class="fc" id="L330">        var stop = start + lengths[ids[order[first]]];</span>
+<span class="fc" id="L331">        var last = first + 1;</span>
+<span class="fc bfc" id="L332" title="All 2 branches covered.">        while (last &lt; order.length) {</span>
+<span class="fc" id="L333">            final var id = ids[order[last]];</span>
+<span class="fc" id="L334">            final var nextStop = offsets[id] + lengths[id];</span>
+<span class="fc bfc" id="L335" title="All 4 branches covered.">            if (offsets[id] - stop &gt; MAX_GAP || nextStop - start &gt; MAX_READ_SIZE) {</span>
+<span class="fc" id="L336">                break;</span>
+            }
+<span class="fc" id="L338">            stop = Math.max(stop, nextStop);</span>
+<span class="fc" id="L339">            last++;</span>
+<span class="fc" id="L340">        }</span>
+
+<span class="fc" id="L342">        final var buffer = bufferFor((int) (stop - start));</span>
+        try {
+<span class="fc" id="L344">            readFully(buffer, start);</span>
+<span class="fc" id="L345">        } catch (final IOException e) {</span>
+<span class="fc" id="L346">            throw new ReconstructionStorageException(&quot;cannot read records&quot;, e);</span>
+<span class="fc" id="L347">        }</span>
+
+<span class="fc bfc" id="L349" title="All 2 branches covered.">        for (var i = first; i &lt; last; i++) {</span>
+<span class="fc" id="L350">            final var id = ids[order[i]];</span>
+<span class="fc" id="L351">            final var from = (int) (offsets[id] - start);</span>
+<span class="fc" id="L352">            result[order[i]] = Arrays.copyOfRange(buffer.array(), from, from + lengths[id]);</span>
+        }
+<span class="fc" id="L354">        return last;</span>
+    }
+
+    /**
+     * Gets a buffer for a read. The reused buffer is returned unless a single record is longer than it.
+     *
+     * @param length number of bytes to be read.
+     * @return buffer whose remaining bytes are the ones to be read.
+     */
+    private ByteBuffer bufferFor(final int length) {
+<span class="fc bfc" id="L364" title="All 2 branches covered.">        if (length &gt; MAX_READ_SIZE) {</span>
+<span class="fc" id="L365">            return ByteBuffer.allocate(length);</span>
+        }
+
+<span class="fc bfc" id="L368" title="All 2 branches covered.">        if (readBuffer == null) {</span>
+<span class="fc" id="L369">            readBuffer = ByteBuffer.allocate(MAX_READ_SIZE);</span>
+        }
+<span class="fc" id="L371">        return readBuffer.clear().limit(length);</span>
+    }
+
+    /**
+     * Fills a buffer with the content of the file.
+     *
+     * @param buffer   buffer to be filled.
+     * @param position position of the file where reading starts.
+     * @throws IOException if the file cannot be read or ends before the buffer is filled.
+     */
+    private void readFully(final ByteBuffer buffer, final long position) throws IOException {
+<span class="fc" id="L382">        var current = position;</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        while (buffer.hasRemaining()) {</span>
+<span class="fc" id="L384">            final var count = channel.read(buffer, current);</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">            if (count &lt; 0) {</span>
+<span class="fc" id="L386">                throw new EOFException(&quot;unexpected end of file: &quot; + path);</span>
+            }
+<span class="fc" id="L388">            current += count;</span>
+<span class="fc" id="L389">        }</span>
+<span class="fc" id="L390">    }</span>
+
+    /**
+     * Writes all bytes into the file.
+     *
+     * @param data     bytes to be written.
+     * @param position position of the file where writing starts.
+     * @throws IOException if the file cannot be written.
+     */
+    private void write(final byte[] data, final long position) throws IOException {
+<span class="fc" id="L400">        final var buffer = ByteBuffer.wrap(data);</span>
+<span class="fc" id="L401">        var current = position;</span>
+<span class="fc bfc" id="L402" title="All 2 branches covered.">        while (buffer.hasRemaining()) {</span>
+<span class="fc" id="L403">            current += channel.write(buffer, current);</span>
+        }
+<span class="fc" id="L405">    }</span>
+
+    /**
+     * Checks that a record has content.
+     *
+     * @param data content of the record.
+     * @throws IllegalArgumentException if the record is empty.
+     */
+    private static void checkNotEmpty(final byte[] data) {
+<span class="fc bfc" id="L414" title="All 2 branches covered.">        if (data.length == 0) {</span>
+<span class="fc" id="L415">            throw new IllegalArgumentException(&quot;record must not be empty&quot;);</span>
+        }
+<span class="fc" id="L417">    }</span>
+
+    /**
+     * Rounds a length up to a multiple of {@link #CAPACITY_GRANULARITY}.
+     *
+     * @param length length to be rounded.
+     * @return rounded length.
+     */
+    private static int roundUp(final int length) {
+<span class="fc" id="L426">        return Math.multiplyExact(Math.ceilDiv(length, CAPACITY_GRANULARITY), CAPACITY_GRANULARITY);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

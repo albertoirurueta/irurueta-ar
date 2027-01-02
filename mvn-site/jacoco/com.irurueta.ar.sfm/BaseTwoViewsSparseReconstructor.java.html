@@ -1,0 +1,474 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BaseTwoViewsSparseReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BaseTwoViewsSparseReconstructor.java</span></div><h1>BaseTwoViewsSparseReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Base class in charge of estimating cameras and 3D reconstructed points from
+ * sparse image point correspondences in two views.
+ * &lt;p&gt;
+ * A failure is terminal: {@code onFail} of the listener is called once, and no more views are processed until
+ * {@link #reset()} is called. Rejected views and failures have a {@link ReconstructionFailureReason} and, when an
+ * exception was involved, its cause.
+ *
+ * @param &lt;C&gt; type of configuration.
+ * @param &lt;R&gt; type of re-constructor.
+ * @param &lt;L&gt; type of listener.
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public abstract class BaseTwoViewsSparseReconstructor&lt;
+        C extends BaseTwoViewsSparseReconstructorConfiguration&lt;C&gt;,
+        R extends BaseTwoViewsSparseReconstructor&lt;C, R, L&gt;,
+        L extends BaseTwoViewsSparseReconstructorListener&lt;R&gt;&gt;
+        extends CommonReconstructor&lt;C, L&gt; {
+    /**
+     * Number of views.
+     */
+    public static final int NUMBER_OF_VIEWS = 2;
+
+    /**
+     * Estimated fundamental matrix.
+     */
+    protected EstimatedFundamentalMatrix estimatedFundamentalMatrix;
+
+    /**
+     * Estimated first camera.
+     */
+    protected EstimatedCamera estimatedCamera1;
+
+    /**
+     * Estimated second camera.
+     */
+    protected EstimatedCamera estimatedCamera2;
+
+    /**
+     * Reconstructed 3D points.
+     */
+    protected List&lt;ReconstructedPoint3D&gt; reconstructedPoints;
+
+    /**
+     * Samples on first view.
+     */
+    private List&lt;Sample2D&gt; firstViewSamples;
+
+    /**
+     * Samples on last processed view (i.e. current view).
+     */
+    private List&lt;Sample2D&gt; currentViewSamples;
+
+    /**
+     * Matches between first and current view.
+     */
+<span class="fc" id="L80">    private final List&lt;MatchedSamples&gt; matches = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * ID of first view.
+     */
+    private int firstViewId;
+
+    /**
+     * Indicates that a view is being processed, to ignore reentrant calls made by the listener.
+     */
+    private boolean processing;
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not provided.
+     */
+    protected BaseTwoViewsSparseReconstructor(final C configuration, final L listener) {
+<span class="fc" id="L100">        super(configuration, listener);</span>
+<span class="fc" id="L101">    }</span>
+
+    /**
+     * Gets estimated fundamental matrix.
+     *
+     * @return estimated fundamental matrix.
+     */
+    public EstimatedFundamentalMatrix getEstimatedFundamentalMatrix() {
+<span class="fc" id="L109">        return estimatedFundamentalMatrix;</span>
+    }
+
+    /**
+     * Gets estimated first camera.
+     *
+     * @return estimated first camera.
+     */
+    public EstimatedCamera getEstimatedCamera1() {
+<span class="fc" id="L118">        return estimatedCamera1;</span>
+    }
+
+    /**
+     * Gets estimated second camera.
+     *
+     * @return estimated second camera.
+     */
+    public EstimatedCamera getEstimatedCamera2() {
+<span class="fc" id="L127">        return estimatedCamera2;</span>
+    }
+
+    /**
+     * Gets reconstructed 3D points.
+     *
+     * @return reconstructed 3D points.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getReconstructedPoints() {
+<span class="fc" id="L136">        return reconstructedPoints;</span>
+    }
+
+    /**
+     * Process one view of all the available data during the reconstruction.
+     * This method can be called multiple times instead of {@link #start()} to build the reconstruction
+     * step by step, one view at a time.
+     * &lt;p&gt;
+     * Once the process has failed, this method does nothing until {@link #reset()} is called. A call made by the
+     * listener while a view is being processed does nothing either.
+     *
+     * @return true if more views can be processed, false when reconstruction has finished or failed. A call made by the
+     * listener while a view is being processed returns true.
+     */
+    public boolean processOneView() {
+<span class="fc bfc" id="L151" title="All 2 branches covered.">        if (processing) {</span>
+            // reentrant call made by the listener
+<span class="fc" id="L153">            return true;</span>
+        }
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        if (hasFailed()) {</span>
+<span class="fc" id="L156">            return false;</span>
+        }
+
+<span class="fc" id="L159">        processing = true;</span>
+        Step step;
+        try {
+<span class="fc" id="L162">            step = processStep();</span>
+<span class="fc" id="L163">        } catch (final RuntimeException e) {</span>
+            // the cause is kept, so that the failure can be diagnosed
+<span class="fc" id="L165">            setFailure(e, ReconstructionFailureReason.OTHER);</span>
+<span class="fc" id="L166">            step = Step.FAIL;</span>
+        } finally {
+<span class="fc" id="L168">            processing = false;</span>
+        }
+
+<span class="fc bfc" id="L171" title="All 4 branches covered.">        return switch (step) {</span>
+<span class="fc" id="L172">            case NO_MORE_VIEWS -&gt; false;</span>
+            case FAIL -&gt; {
+<span class="fc" id="L174">                fail();</span>
+<span class="fc" id="L175">                yield false;</span>
+            }
+            case FINISH -&gt; {
+                //noinspection unchecked
+<span class="fc" id="L179">                listener.onFinish((R) this);</span>
+<span class="fc" id="L180">                running = false;</span>
+<span class="fc" id="L181">                setFinished(true);</span>
+<span class="fc" id="L182">                yield completeView();</span>
+            }
+<span class="fc" id="L184">            case CONTINUE -&gt; completeView();</span>
+        };
+    }
+
+    /**
+     * Starts reconstruction of all available data to reconstruct the whole scene.
+     * If reconstruction has failed, or this method is called by the listener while a view is being processed, calling
+     * this method has no effect.
+     */
+    public void start() {
+<span class="fc bfc" id="L194" title="All 4 branches covered.">        if (processing || hasFailed()) {</span>
+<span class="fc" id="L195">            return;</span>
+        }
+
+<span class="fc bfc" id="L198" title="All 2 branches covered.">        while (processOneView()) {</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            if (isCancelled()) {</span>
+<span class="fc" id="L200">                break;</span>
+            }
+        }
+<span class="fc" id="L203">    }</span>
+
+    /**
+     * Resets this instance so that a reconstruction can be started from the beginning without cancelling
+     * current one.
+     */
+    public void reset() {
+<span class="fc" id="L210">        firstViewSamples = currentViewSamples = null;</span>
+
+<span class="fc" id="L212">        resetState();</span>
+
+<span class="fc" id="L214">        estimatedFundamentalMatrix = null;</span>
+<span class="fc" id="L215">        estimatedCamera1 = estimatedCamera2 = null;</span>
+<span class="fc" id="L216">        reconstructedPoints = null;</span>
+
+<span class="fc" id="L218">    }</span>
+
+    /**
+     * Called when processing one frame is successfully finished. This can be done to estimate scale on
+     * those implementations where scale can be measured or is already known.
+     * &lt;p&gt;
+     * Implementations must not notify failures to the listener: when this method returns false or throws an exception,
+     * the re-constructor fails and notifies the listener itself. A class out of this package cannot choose the reason:
+     * returning false gives {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} without a cause, and throwing a
+     * {@link RuntimeException} gives the same reason with that exception as the cause.
+     *
+     * @return true if post-processing succeeded, false otherwise.
+     */
+    protected abstract boolean postProcessOne();
+
+    /**
+     * Starts the process if needed, and either processes one view or detects that there are no more views.
+     *
+     * @return what must be done next.
+     */
+    private Step processStep() {
+<span class="pc bpc" id="L239" title="1 of 4 branches missed.">        if (getViewCount() == 0 &amp;&amp; !running) {</span>
+
+<span class="fc" id="L241">            reset();</span>
+<span class="fc" id="L242">            running = true;</span>
+
+            //noinspection unchecked
+<span class="fc" id="L245">            notifyListener(() -&gt; listener.onStart((R) this));</span>
+        }
+
+        //noinspection unchecked
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        if (!requestListener(() -&gt; listener.hasMoreViewsAvailable((R) this))) {</span>
+<span class="fc" id="L250">            return Step.NO_MORE_VIEWS;</span>
+        }
+
+<span class="fc" id="L253">        estimatedFundamentalMatrix = null;</span>
+<span class="fc" id="L254">        currentViewSamples = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L255">        final var viewId = getViewCount();</span>
+        //noinspection unchecked
+<span class="fc" id="L257">        notifyListener(() -&gt; listener.onRequestSamplesForCurrentView((R) this, viewId, currentViewSamples));</span>
+
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewSamples)) {</span>
+<span class="fc" id="L260">            reject(viewId, FundamentalMatrixEstimation.getShortageReason(configuration,</span>
+                    ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), null);
+<span class="fc" id="L262">            return Step.CONTINUE;</span>
+        }
+
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        if (firstViewSamples == null) {</span>
+            // for first view we simply keep samples
+            //noinspection unchecked
+<span class="fc" id="L268">            notifyListener(() -&gt; listener.onSamplesAccepted((R) this, viewId, currentViewSamples));</span>
+<span class="fc" id="L269">            firstViewSamples = currentViewSamples;</span>
+<span class="fc" id="L270">            firstViewId = viewId;</span>
+<span class="fc" id="L271">            return Step.CONTINUE;</span>
+        }
+
+<span class="fc" id="L274">        return processSecondView(viewId);</span>
+    }
+
+    /**
+     * Processes a view once the first one has been accepted and enough samples have been provided for it.
+     *
+     * @param viewId id of the view.
+     * @return what must be done next.
+     */
+    private Step processSecondView(final int viewId) {
+        // find matches
+<span class="fc" id="L285">        matches.clear();</span>
+        //noinspection unchecked
+<span class="fc" id="L287">        notifyListener(() -&gt; listener.onRequestMatches((R) this, firstViewSamples, currentViewSamples, firstViewId,</span>
+                viewId, matches));
+
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {</span>
+<span class="fc" id="L291">            reject(viewId, FundamentalMatrixEstimation.getShortageReason(configuration,</span>
+                    ReconstructionFailureReason.NOT_ENOUGH_MATCHES), null);
+<span class="fc" id="L293">            return Step.CONTINUE;</span>
+        }
+
+        // if enough matches are retrieved, attempt to compute fundamental matrix
+<span class="fc" id="L297">        final var fundamentalMatrix = estimateFundamentalMatrix(matches, firstViewId, viewId);</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        if (fundamentalMatrix.isFailure()) {</span>
+            // estimation of fundamental matrix failed
+<span class="fc" id="L300">            reject(viewId, fundamentalMatrix.reason(), fundamentalMatrix.cause());</span>
+<span class="fc" id="L301">            return Step.CONTINUE;</span>
+        }
+
+        // fundamental matrix could be estimated
+<span class="fc" id="L305">        estimatedFundamentalMatrix = fundamentalMatrix.value();</span>
+        //noinspection unchecked
+<span class="fc" id="L307">        notifyListener(() -&gt; listener.onSamplesAccepted((R) this, viewId, currentViewSamples));</span>
+        //noinspection unchecked
+<span class="fc" id="L309">        notifyListener(() -&gt; listener.onFundamentalMatrixEstimated((R) this, estimatedFundamentalMatrix));</span>
+
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        if (!estimateInitialCamerasAndPoints()) {</span>
+            // initial cameras failed
+<span class="fc" id="L313">            return Step.FAIL;</span>
+        }
+
+        // cameras and points have been estimated
+        //noinspection unchecked
+<span class="fc" id="L318">        notifyListener(() -&gt; listener.onCamerasEstimated((R) this, firstViewId, viewId, estimatedCamera1,</span>
+                estimatedCamera2));
+        //noinspection unchecked
+<span class="fc" id="L321">        notifyListener(() -&gt; listener.onReconstructedPointsEstimated((R) this, matches, reconstructedPoints));</span>
+
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        return runPostProcessing(this::postProcessOne) ? Step.FINISH : Step.FAIL;</span>
+    }
+
+    /**
+     * Notifies that samples of current view have been rejected.
+     *
+     * @param viewId id of the rejected view.
+     * @param reason why the view is rejected.
+     * @param cause  exception that made the view be rejected, or null if no exception was involved.
+     */
+    private void reject(final int viewId, final ReconstructionFailureReason reason, final RuntimeException cause) {
+        // read before notifying, since the listener can reset this instance
+<span class="fc" id="L335">        final var samples = currentViewSamples;</span>
+        //noinspection unchecked
+<span class="fc" id="L337">        notifyListener(() -&gt; listener.onSamplesRejected((R) this, viewId, samples));</span>
+        //noinspection unchecked
+<span class="fc" id="L339">        notifyListener(() -&gt; listener.onSamplesRejected((R) this, viewId, samples, reason, cause));</span>
+<span class="fc" id="L340">    }</span>
+
+    /**
+     * Counts current view as processed and notifies the listener if the reconstruction has been cancelled.
+     *
+     * @return true if more views can be processed, false when reconstruction has finished.
+     */
+    private boolean completeView() {
+<span class="fc" id="L348">        addProcessedViews(1);</span>
+
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        if (isCancelled()) {</span>
+            //noinspection unchecked
+<span class="fc" id="L352">            listener.onCancel((R) this);</span>
+        }
+
+<span class="fc bfc" id="L355" title="All 2 branches covered.">        return !isFinished();</span>
+    }
+
+    /**
+     * Ends the process because of a failure and notifies the listener.
+     */
+    private void fail() {
+<span class="fc" id="L362">        running = false;</span>
+
+        // read before notifying, since the listener can reset this instance
+<span class="fc" id="L365">        final var reason = getFailureReason();</span>
+<span class="fc" id="L366">        final var cause = getFailureCause();</span>
+<span class="fc" id="L367">        failed = true;</span>
+        //noinspection unchecked
+<span class="fc" id="L369">        listener.onFail((R) this);</span>
+        //noinspection unchecked
+<span class="fc" id="L371">        listener.onFail((R) this, reason, cause);</span>
+
+        // the view that failed is also used up, unless the listener has reset this instance
+<span class="fc bfc" id="L374" title="All 2 branches covered.">        if (hasFailed()) {</span>
+<span class="fc" id="L375">            addProcessedViews(1);</span>
+        }
+<span class="fc" id="L377">    }</span>
+
+    /**
+     * Estimates a fundamental matrix for provided newMatches, trying a general scene and a planar one, as allowed by
+     * the configuration.
+     *
+     * @param newMatches pairs of newMatches to find fundamental matrix.
+     * @param viewId1 id of first view.
+     * @param viewId2 id of second view.
+     * @return outcome of the estimation.
+     */
+    private StepOutcome&lt;EstimatedFundamentalMatrix&gt; estimateFundamentalMatrix(
+            final List&lt;MatchedSamples&gt; newMatches, final int viewId1, final int viewId2) {
+<span class="fc" id="L390">        return FundamentalMatrixEstimation.estimate(configuration, collectMatches(newMatches), viewId1, viewId2,</span>
+<span class="fc" id="L391">                () -&gt; new PinholeCameraIntrinsicParameters[]{</span>
+<span class="fc" id="L392">                        configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic1()});</span>
+    }
+
+    /**
+     * Gathers the samples and points of provided newMatches.
+     *
+     * @param newMatches pairs of newMatches to find fundamental matrix.
+     * @return gathered data or null if it cannot be gathered.
+     */
+    private FundamentalMatrixEstimation.Input collectMatches(final List&lt;MatchedSamples&gt; newMatches) {
+        final double principalPointX;
+        final double principalPointY;
+<span class="fc bfc" id="L404" title="All 2 branches covered.">        if (FundamentalMatrixEstimation.isPrincipalPointUsed(configuration.getInitialCamerasEstimatorMethod())) {</span>
+<span class="fc" id="L405">            principalPointX = configuration.getPrincipalPointX();</span>
+<span class="fc" id="L406">            principalPointY = configuration.getPrincipalPointY();</span>
+        } else {
+<span class="fc" id="L408">            principalPointX = principalPointY = 0.0;</span>
+        }
+
+<span class="fc" id="L411">        return FundamentalMatrixEstimation.collectPairs(newMatches, principalPointX, principalPointY);</span>
+    }
+
+    /**
+     * Estimates initial cameras and reconstructed points.
+     *
+     * @return true if cameras and points could be estimated, false if something
+     * failed.
+     */
+    private boolean estimateInitialCamerasAndPoints() {
+<span class="fc" id="L421">        final var settings = new InitialCamerasEstimation.Settings(configuration.getInitialCamerasAspectRatio(),</span>
+<span class="fc" id="L422">                configuration.getPrincipalPointX(), configuration.getPrincipalPointY(),</span>
+<span class="fc" id="L423">                configuration.getInitialCamerasCorrectorType(),</span>
+<span class="fc" id="L424">                configuration.getInitialCamerasMarkValidTriangulatedPoints(),</span>
+<span class="fc" id="L425">                configuration.getDaqUseHomogeneousPointTriangulator());</span>
+<span class="fc" id="L426">        final var wiring = new InitialCamerasEstimation.Wiring(null, null, null);</span>
+<span class="fc bfc" id="L427" title="All 4 branches covered.">        final var outcome = switch (configuration.getInitialCamerasEstimatorMethod()) {</span>
+<span class="fc" id="L428">            case ESSENTIAL_MATRIX -&gt; InitialCamerasEstimation.estimateEssential(estimatedFundamentalMatrix,</span>
+<span class="fc" id="L429">                    configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic2(), settings, wiring);</span>
+            case DUAL_IMAGE_OF_ABSOLUTE_CONIC -&gt;
+<span class="fc" id="L431">                    InitialCamerasEstimation.estimateDIAC(estimatedFundamentalMatrix, settings, wiring);</span>
+            case DUAL_ABSOLUTE_QUADRIC -&gt;
+<span class="fc" id="L433">                    InitialCamerasEstimation.estimateDAQ(estimatedFundamentalMatrix, settings, wiring);</span>
+<span class="fc" id="L434">            default -&gt; InitialCamerasEstimation.estimateDAQAndEssential(estimatedFundamentalMatrix, settings,</span>
+                    wiring);
+        };
+<span class="fc" id="L437">        final var result = outcome.value();</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L439">            setFailure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, outcome.cause());</span>
+<span class="fc" id="L440">            return false;</span>
+        }
+
+<span class="fc" id="L443">        estimatedCamera1 = result.previousCamera();</span>
+<span class="fc" id="L444">        estimatedCamera2 = result.currentCamera();</span>
+<span class="fc" id="L445">        reconstructedPoints = result.points();</span>
+<span class="fc" id="L446">        return true;</span>
+    }
+
+    /**
+     * What must be done after a step of the process.
+     */
+<span class="fc" id="L452">    private enum Step {</span>
+        /**
+         * There are no more views to be processed.
+         */
+<span class="fc" id="L456">        NO_MORE_VIEWS,</span>
+
+        /**
+         * The view has been processed and more views can be processed.
+         */
+<span class="fc" id="L461">        CONTINUE,</span>
+
+        /**
+         * The reconstruction has been completed.
+         */
+<span class="fc" id="L466">        FINISH,</span>
+
+        /**
+         * The process has failed.
+         */
+<span class="fc" id="L471">        FAIL</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

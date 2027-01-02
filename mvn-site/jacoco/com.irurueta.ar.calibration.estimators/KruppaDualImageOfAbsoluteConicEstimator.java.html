@@ -1,0 +1,1245 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>KruppaDualImageOfAbsoluteConicEstimator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.calibration.estimators</a> &gt; <span class="el_source">KruppaDualImageOfAbsoluteConicEstimator.java</span></div><h1>KruppaDualImageOfAbsoluteConicEstimator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2016 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.calibration.estimators;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.ArrayUtils;
+import com.irurueta.algebra.CholeskyDecomposer;
+import com.irurueta.algebra.Complex;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.SingularValueDecomposer;
+import com.irurueta.algebra.Utils;
+import com.irurueta.ar.calibration.DualImageOfAbsoluteConic;
+import com.irurueta.ar.epipolar.FundamentalMatrix;
+import com.irurueta.geometry.InvalidPinholeCameraIntrinsicParametersException;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.NotReadyException;
+import com.irurueta.numerical.NumericalException;
+import com.irurueta.numerical.polynomials.Polynomial;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.IntStream;
+
+/**
+ * Estimates the DIAC (Dual Image of Absolute Conic) by solving Kruppa's
+ * equations and assuming known principal point and zero skewness.
+ * This estimator allows enforcing a known aspect ratio as well.
+ * The DIAC can be used to obtain the intrinsic parameters of a pair of
+ * cameras related by a fundamental matrix.
+ * Hence, this class can be used for auto-calibration purposes.
+ * Notice that the {@link DualAbsoluteQuadricEstimator} is a more robust method of
+ * auto-calibration.
+ * &lt;p&gt;
+ * When the aspect ratio is unknown, up to three pairs of focal lengths can satisfy the equations of a fundamental
+ * matrix equally well, so the actual one cannot be told apart. This happens for about one of every five pairs of
+ * cameras. The pair having the aspect ratio closest to 1 (square pixels) is then returned, which is the actual one if
+ * pixels are square, but might not be otherwise. The value of the aspect ratio set in this estimator is ignored in
+ * this case. Set the aspect ratio as known whenever it is. When the optical axes of both cameras are on a plane that
+ * contains the horizontal or vertical axes of the images, infinitely many pairs satisfy the equations and estimation
+ * fails.
+ * &lt;p&gt;
+ * When the covariance of the elements of the fundamental matrix is provided, the covariance of the estimated
+ * intrinsic parameters is computed too.
+ * &lt;p&gt;
+ * The equations are described in R. Hartley &amp;amp; A. Zisserman. Multiple View Geometry in Computer Vision, section
+ * 19.4, and in &lt;a href=&quot;https://doi.org/10.1109/34.574792&quot;&gt;R. Hartley. Kruppa's equations derived from the
+ * fundamental matrix&lt;/a&gt;. The assumptions on the intrinsic parameters are those of &lt;a
+ * href=&quot;https://doi.org/10.5244/C.8.76&quot;&gt;S.D. Hippisley-Cox &amp;amp; J. Porrill. Auto-calibration - Kruppa's equations
+ * and the intrinsic parameters of a camera&lt;/a&gt;. When the aspect ratio is unknown, that paper solves a polynomial of
+ * degree 4, and this class solves one of degree 3 on the common value of the terms of the equations instead, which
+ * does not have the additional root of the former.
+ */
+@SuppressWarnings(&quot;DuplicatedCode&quot;)
+public class KruppaDualImageOfAbsoluteConicEstimator extends AspectRatioSettings {
+
+    /**
+     * Default value for horizontal principal point coordinate.
+     */
+    public static final double DEFAULT_PRINCIPAL_POINT_X = 0.0;
+
+    /**
+     * Default value for vertical principal point coordinate.
+     */
+    public static final double DEFAULT_PRINCIPAL_POINT_Y = 0.0;
+
+    /**
+     * Maximum ratio between the imaginary part and the absolute value of a root considered to be real.
+     */
+    private static final double MAX_IMAGINARY_RATIO = 1e-6;
+
+    /**
+     * Number of steps of Newton's method used to refine the roots of a polynomial.
+     */
+    private static final int ROOT_REFINEMENTS = 3;
+
+    /**
+     * Largest element of a singular vector considered to be a rounding error. Actual elements are at least about the
+     * inverse of the focal length.
+     */
+    private static final double NEGLIGIBLE_ELEMENT = 1e-12;
+
+    /**
+     * Largest element of a unit norm matrix relating both views considered to be a rounding error. Actual elements are
+     * at least about the inverse of the squared focal length.
+     */
+    private static final double NEGLIGIBLE_MATRIX_ELEMENT = 1e-14;
+
+    /**
+     * Norm of a row of the equations used when aspect ratio is unknown, whose columns have a maximum of one, below
+     * which the row only contains rounding errors. Rounding leaves norms up to about 3e-7, and actual ones are above
+     * 5e-5 for focal lengths up to 10000.
+     */
+    private static final double NEGLIGIBLE_ROW = 1e-6;
+
+    /**
+     * Ratio between a parameter of a determinant and the size of the terms it is made of, below which the parameter is
+     * a rounding error.
+     */
+    private static final double NEGLIGIBLE_PARAMETER_RATIO = 1e-10;
+
+    /**
+     * Ratio between the last term of a polynomial and the previous one, below which the former is considered to be
+     * caused by rounding errors.
+     */
+    private static final double NEGLIGIBLE_TERM_RATIO = 1e-4;
+
+    /**
+     * Maximum ratio between the parameters of one of Kruppa's equations and the size of the terms they are made of, for
+     * the equation to be considered to vanish. Rounding leaves ratios up to about 1e-6 when the cameras only differ in
+     * a translation, and other movements give ratios above 1e-4. It is also the minimum norm of the vector product of
+     * two equations that determine the focal lengths.
+     */
+    private static final double VANISHING_EQUATION_RATIO = 1e-5;
+
+    /**
+     * Number of rows and columns of the covariance of the elements of the fundamental matrix.
+     */
+    private static final int FUNDAMENTAL_MATRIX_COVARIANCE_SIZE =
+            FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS * FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS;
+
+    /**
+     * Known horizontal principal point coordinate.
+     */
+    private double principalPointX;
+
+    /**
+     * Known vertical principal point coordinate.
+     */
+    private double principalPointY;
+
+    /**
+     * Listener to be notified of events such as when estimation starts, ends or
+     * estimation progress changes.
+     */
+    private KruppaDualImageOfAbsoluteConicEstimatorListener listener;
+
+    /**
+     * Fundamental matrix to estimate DIAC from.
+     */
+    private FundamentalMatrix fundamentalMatrix;
+
+    /**
+     * Covariance of the elements of the fundamental matrix, as a list of one matrix, or null if not provided.
+     */
+    private List&lt;Matrix&gt; covariances;
+
+    /**
+     * Covariance of the intrinsic parameters of the last estimation, or null if not available.
+     */
+    private Matrix intrinsicParametersCovariance;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L172">    public KruppaDualImageOfAbsoluteConicEstimator() {</span>
+<span class="fc" id="L173">        principalPointX = DEFAULT_PRINCIPAL_POINT_X;</span>
+<span class="fc" id="L174">        principalPointY = DEFAULT_PRINCIPAL_POINT_Y;</span>
+
+<span class="fc" id="L176">        listener = null;</span>
+<span class="fc" id="L177">        fundamentalMatrix = null;</span>
+<span class="fc" id="L178">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of events such as when estimation
+     *                 starts, ends or estimation progress changes.
+     */
+    public KruppaDualImageOfAbsoluteConicEstimator(final KruppaDualImageOfAbsoluteConicEstimatorListener listener) {
+<span class="fc" id="L187">        this();</span>
+<span class="fc" id="L188">        this.listener = listener;</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundamentalMatrix fundamental matrix to estimate DIAC from.
+     */
+    public KruppaDualImageOfAbsoluteConicEstimator(final FundamentalMatrix fundamentalMatrix) {
+<span class="fc" id="L197">        this();</span>
+<span class="fc" id="L198">        this.fundamentalMatrix = fundamentalMatrix;</span>
+<span class="fc" id="L199">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param fundamentalMatrix fundamental matrix to estimate DIAC from.
+     * @param listener          listener to be notified of events such as when estimation
+     *                          starts, ends or estimation progress changes.
+     */
+    public KruppaDualImageOfAbsoluteConicEstimator(
+            final FundamentalMatrix fundamentalMatrix, final KruppaDualImageOfAbsoluteConicEstimatorListener listener) {
+<span class="fc" id="L210">        this(fundamentalMatrix);</span>
+<span class="fc" id="L211">        this.listener = listener;</span>
+<span class="fc" id="L212">    }</span>
+
+    /**
+     * Gets known horizontal principal point coordinate.
+     *
+     * @return known horizontal principal point coordinate.
+     */
+    public double getPrincipalPointX() {
+<span class="fc" id="L220">        return principalPointX;</span>
+    }
+
+    /**
+     * Sets known horizontal principal point coordinate.
+     *
+     * @param principalPointX known horizontal principal point coordinate to be
+     *                        set.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setPrincipalPointX(final double principalPointX) throws LockedException {
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L232">            throw new LockedException();</span>
+        }
+<span class="fc" id="L234">        this.principalPointX = principalPointX;</span>
+<span class="fc" id="L235">    }</span>
+
+    /**
+     * Gets known vertical principal point coordinate.
+     *
+     * @return known vertical principal point coordinate.
+     */
+    public double getPrincipalPointY() {
+<span class="fc" id="L243">        return principalPointY;</span>
+    }
+
+    /**
+     * Sets known vertical principal point coordinate.
+     *
+     * @param principalPointY known vertical principal point coordinate to be
+     *                        set.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setPrincipalPointY(final double principalPointY) throws LockedException {
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L255">            throw new LockedException();</span>
+        }
+<span class="fc" id="L257">        this.principalPointY = principalPointY;</span>
+<span class="fc" id="L258">    }</span>
+
+    /**
+     * Returns listener to be notified of events such as when estimation starts,
+     * ends or estimation progress changes.
+     *
+     * @return listener to be notified of events.
+     */
+    public KruppaDualImageOfAbsoluteConicEstimatorListener getListener() {
+<span class="fc" id="L267">        return listener;</span>
+    }
+
+    /**
+     * Sets listener to be notified of events such as when estimation starts,
+     * ends or estimation progress changes.
+     *
+     * @param listener listener to be notified of events.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setListener(
+            final KruppaDualImageOfAbsoluteConicEstimatorListener listener) throws LockedException {
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L280">            throw new LockedException();</span>
+        }
+<span class="fc" id="L282">        this.listener = listener;</span>
+<span class="fc" id="L283">    }</span>
+
+    /**
+     * Gets fundamental matrix to estimate DIAC from.
+     *
+     * @return fundamental matrix to estimate DIAC from.
+     */
+    public FundamentalMatrix getFundamentalMatrix() {
+<span class="fc" id="L291">        return fundamentalMatrix;</span>
+    }
+
+    /**
+     * Sets fundamental matrix to estimate DIAC from.
+     *
+     * @param fundamentalMatrix fundamental matrix to estimate DIAC from.
+     * @throws LockedException if estimator is locked.
+     */
+    public void setFundamentalMatrix(final FundamentalMatrix fundamentalMatrix) throws LockedException {
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L302">            throw new LockedException();</span>
+        }
+<span class="fc" id="L304">        this.fundamentalMatrix = fundamentalMatrix;</span>
+<span class="fc" id="L305">    }</span>
+
+    /**
+     * Gets the covariance of the elements of the fundamental matrix.
+     *
+     * @return a list containing one 9 x 9 covariance, or null if not provided.
+     */
+    public List&lt;Matrix&gt; getCovariances() {
+<span class="fc" id="L313">        return covariances;</span>
+    }
+
+    /**
+     * Sets the covariance of the elements of the fundamental matrix, which is used to compute the covariance of the
+     * estimated intrinsic parameters.
+     * &lt;p&gt;
+     * The rows and columns of the covariance follow the row order of the 3 x 3 internal matrix (m11, m12, m13, m21,
+     * ...), with the elements as they are when the estimation starts.
+     * &lt;p&gt;
+     * Notice that the covariance returned by
+     * {@link com.irurueta.ar.epipolar.refiners.FundamentalMatrixRefiner#getCovariance()} follows the column order of
+     * the matrix (the order of its internal buffer: m11, m21, m31, m12, ...), so its rows and columns must be
+     * reordered before being provided here.
+     *
+     * @param covariances a list containing one 9 x 9 covariance (which can be null if unknown), or null if not
+     *                    available.
+     * @throws LockedException          if estimator is locked.
+     * @throws IllegalArgumentException if the list does not contain exactly one element, or if that element is not a
+     *                                  9 x 9 matrix.
+     */
+    public void setCovariances(final List&lt;Matrix&gt; covariances) throws LockedException {
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L336">            throw new LockedException();</span>
+        }
+<span class="pc bpc" id="L338" title="1 of 4 branches missed.">        if (covariances != null &amp;&amp; covariances.size() != 1) {</span>
+<span class="fc" id="L339">            throw new IllegalArgumentException(&quot;covariances must contain exactly one element&quot;);</span>
+        }
+<span class="fc" id="L341">        IntrinsicCovariancePropagation.checkCovariances(covariances, FUNDAMENTAL_MATRIX_COVARIANCE_SIZE);</span>
+<span class="fc" id="L342">        this.covariances = covariances;</span>
+<span class="fc" id="L343">    }</span>
+
+    /**
+     * Gets the covariance of the intrinsic parameters obtained in the last estimation, respect to the horizontal
+     * focal length, the vertical focal length, the horizontal principal point, the vertical principal point and the
+     * skewness, in that order.
+     * Since principal point and skewness are fixed, their rows and columns are zero. When the aspect ratio is known,
+     * the vertical focal length is tied to the horizontal one.
+     *
+     * @return a 5 x 5 matrix, or null if no covariance of the fundamental matrix was provided, if it could not be
+     * computed or if no estimation has succeeded.
+     */
+    public Matrix getIntrinsicParametersCovariance() {
+<span class="fc" id="L356">        return intrinsicParametersCovariance;</span>
+    }
+
+    /**
+     * Returns value indicating whether required data has been provided so that
+     * DIAC estimation can start.
+     * If true, estimator is ready to compute the DIAC, otherwise more data
+     * needs to be provided.
+     *
+     * @return true if estimator is ready, false otherwise.
+     */
+    public boolean isReady() {
+<span class="fc bfc" id="L368" title="All 2 branches covered.">        return fundamentalMatrix != null;</span>
+    }
+
+    /**
+     * Estimates Dual Image of Absolute Conic (DIAC).
+     *
+     * @return estimated DIAC.
+     * @throws LockedException                                  if estimator is locked.
+     * @throws NotReadyException                                if input has not yet been provided.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if an error
+     *                                                          occurs during estimation, usually because
+     *                                                          fundamental matrix corresponds to
+     *                                                          degenerate camera movements, or because of
+     *                                                          numerical instabilities.
+     */
+    public DualImageOfAbsoluteConic estimate() throws LockedException, NotReadyException,
+            KruppaDualImageOfAbsoluteConicEstimatorException {
+<span class="fc" id="L385">        final var result = new DualImageOfAbsoluteConic(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);</span>
+<span class="fc" id="L386">        estimate(result);</span>
+<span class="fc" id="L387">        return result;</span>
+    }
+
+    /**
+     * Estimates Dual Image of Absolute Conic (DIAC).
+     *
+     * @param result instance where estimated DIAC will be stored.
+     * @throws LockedException                                  if estimator is locked.
+     * @throws NotReadyException                                if input has not yet been provided.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if an error
+     *                                                          occurs during estimation, usually because
+     *                                                          fundamental matrix corresponds to
+     *                                                          degenerate camera movements, or because of
+     *                                                          numerical instabilities.
+     */
+    public void estimate(final DualImageOfAbsoluteConic result) throws LockedException, NotReadyException,
+            KruppaDualImageOfAbsoluteConicEstimatorException {
+<span class="fc bfc" id="L404" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L405">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L407" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L408">            throw new NotReadyException();</span>
+        }
+
+        try {
+<span class="fc" id="L412">            locked = true;</span>
+<span class="fc" id="L413">            intrinsicParametersCovariance = null;</span>
+
+<span class="fc bfc" id="L415" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L416">                listener.onEstimateStart(this);</span>
+            }
+
+<span class="fc" id="L419">            final var matrix = copyFundamentalMatrix();</span>
+            // elements as given, which are the ones the covariance refers to
+<span class="fc" id="L421">            final var elements = matrix.toArray(false);</span>
+<span class="fc bfc" id="L422" title="All 2 branches covered.">            if (!fundamentalMatrix.isNormalized()) {</span>
+<span class="fc" id="L423">                normalize(matrix);</span>
+            }
+<span class="fc" id="L425">            estimate(matrix, result);</span>
+<span class="fc" id="L426">            intrinsicParametersCovariance = propagateCovariance(elements);</span>
+
+<span class="fc bfc" id="L428" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L429">                listener.onEstimateEnd(this);</span>
+            }
+        } finally {
+<span class="fc" id="L432">            locked = false;</span>
+        }
+<span class="fc" id="L434">    }</span>
+
+    /**
+     * Estimates the DIAC from a matrix.
+     *
+     * @param matrix normalised 3 x 3 matrix relating both views. It does not need to have rank 2.
+     * @param result instance where estimated DIAC will be stored.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if an error occurs during estimation.
+     */
+    private void estimate(final Matrix matrix, final DualImageOfAbsoluteConic result)
+            throws KruppaDualImageOfAbsoluteConicEstimatorException {
+<span class="fc bfc" id="L445" title="All 2 branches covered.">        if (focalDistanceAspectRatioKnown) {</span>
+<span class="fc" id="L446">            estimateKnownAspectRatio(matrix, result);</span>
+        } else {
+<span class="fc" id="L448">            estimateUnknownAspectRatio(matrix, result);</span>
+        }
+<span class="fc" id="L450">    }</span>
+
+    /**
+     * Copies the internal matrix of the fundamental matrix, so that the latter is not modified.
+     *
+     * @return a copy of the internal matrix.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if the fundamental matrix has no internal matrix.
+     */
+    private Matrix copyFundamentalMatrix() throws KruppaDualImageOfAbsoluteConicEstimatorException {
+        try {
+<span class="fc" id="L460">            return fundamentalMatrix.getInternalMatrix();</span>
+<span class="fc" id="L461">        } catch (final NotAvailableException ex) {</span>
+<span class="fc" id="L462">            throw new KruppaDualImageOfAbsoluteConicEstimatorException(ex);</span>
+        }
+    }
+
+    /**
+     * Scales a matrix to have unit Frobenius norm.
+     *
+     * @param matrix matrix to be normalised, which is modified.
+     */
+    private static void normalize(final Matrix matrix) {
+<span class="fc" id="L472">        matrix.multiplyByScalar(1.0 / Utils.normF(matrix));</span>
+<span class="fc" id="L473">    }</span>
+
+    /**
+     * Computes the covariance of the intrinsic parameters from the covariance of the fundamental matrix, to first
+     * order.
+     *
+     * @param elements elements of the fundamental matrix in row order, as given to the estimation.
+     * @return a 5 x 5 matrix, or null if no covariance was provided or it cannot be computed.
+     */
+    private Matrix propagateCovariance(final double[] elements) {
+<span class="fc bfc" id="L483" title="All 2 branches covered.">        if (!IntrinsicCovariancePropagation.areUsable(covariances, 1)) {</span>
+<span class="fc" id="L484">            return null;</span>
+        }
+
+<span class="fc" id="L487">        final var layout = new IntrinsicCovariancePropagation.Layout(focalDistanceAspectRatioKnown,</span>
+                focalDistanceAspectRatio, true, true);
+<span class="fc" id="L489">        return IntrinsicCovariancePropagation.propagate(List.of(elements), covariances,</span>
+                this::intrinsicParameters, layout);
+    }
+
+    /**
+     * Computes the intrinsic parameters obtained from the elements of a fundamental matrix.
+     *
+     * @param inputs a list containing the elements of a 3 x 3 matrix in row order, which are not modified.
+     * @return horizontal focal length, vertical focal length, horizontal principal point, vertical principal point
+     * and skewness.
+     * @throws AlgebraException                                 if the matrix cannot be created.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if the DIAC cannot be estimated.
+     * @throws InvalidPinholeCameraIntrinsicParametersException if the DIAC has no intrinsic parameters.
+     */
+    private double[] intrinsicParameters(final List&lt;double[]&gt; inputs) throws AlgebraException,
+            KruppaDualImageOfAbsoluteConicEstimatorException, InvalidPinholeCameraIntrinsicParametersException {
+<span class="fc" id="L505">        final var matrix = new Matrix(FundamentalMatrix.FUNDAMENTAL_MATRIX_ROWS,</span>
+                FundamentalMatrix.FUNDAMENTAL_MATRIX_COLS);
+<span class="fc" id="L507">        matrix.fromArray(inputs.getFirst(), false);</span>
+<span class="fc" id="L508">        normalize(matrix);</span>
+
+<span class="fc" id="L510">        final var diac = new DualImageOfAbsoluteConic(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);</span>
+<span class="fc" id="L511">        estimate(matrix, diac);</span>
+
+<span class="fc" id="L513">        final var intrinsic = diac.getIntrinsicParameters();</span>
+<span class="fc" id="L514">        return new double[]{</span>
+<span class="fc" id="L515">                intrinsic.getHorizontalFocalLength(), intrinsic.getVerticalFocalLength(),</span>
+<span class="fc" id="L516">                intrinsic.getHorizontalPrincipalPoint(), intrinsic.getVerticalPrincipalPoint(),</span>
+<span class="fc" id="L517">                intrinsic.getSkewness()</span>
+        };
+    }
+
+    /**
+     * Builds the coefficients of Kruppa's equations from the SVD decomposition of a fundamental matrix. Only the two
+     * largest singular values and their vectors are used.
+     *
+     * @param matrix 3 x 3 matrix to be decomposed.
+     * @param x0     horizontal principal point coordinate.
+     * @param y0     vertical principal point coordinate.
+     * @return coefficients of Kruppa's equations.
+     * @throws AlgebraException if SVD decomposition fails.
+     */
+    private static KruppaCoefficients buildCoefficients(final Matrix matrix, final double x0, final double y0)
+            throws AlgebraException {
+        // SVD decompose fundamental matrix
+<span class="fc" id="L534">        final var decomposer = new SingularValueDecomposer(matrix);</span>
+<span class="fc" id="L535">        decomposer.decompose();</span>
+
+<span class="fc" id="L537">        final var sigmas = decomposer.getSingularValues();</span>
+<span class="fc" id="L538">        final var u = decomposer.getU();</span>
+<span class="fc" id="L539">        final var v = decomposer.getV();</span>
+
+<span class="fc" id="L541">        final var sigma1 = sigmas[0];</span>
+<span class="fc" id="L542">        final var sigma2 = sigmas[1];</span>
+
+        // Column u1
+<span class="fc" id="L545">        final var u11 = withoutRounding(u.getElementAt(0, 0), NEGLIGIBLE_ELEMENT);</span>
+<span class="fc" id="L546">        final var u21 = withoutRounding(u.getElementAt(1, 0), NEGLIGIBLE_ELEMENT);</span>
+<span class="fc" id="L547">        final var u31 = withoutRounding(u.getElementAt(2, 0), NEGLIGIBLE_ELEMENT);</span>
+
+        // Column u2
+<span class="fc" id="L550">        final var u12 = withoutRounding(u.getElementAt(0, 1), NEGLIGIBLE_ELEMENT);</span>
+<span class="fc" id="L551">        final var u22 = withoutRounding(u.getElementAt(1, 1), NEGLIGIBLE_ELEMENT);</span>
+<span class="fc" id="L552">        final var u32 = withoutRounding(u.getElementAt(2, 1), NEGLIGIBLE_ELEMENT);</span>
+
+        // Column v1
+<span class="fc" id="L555">        final var v11 = withoutRounding(v.getElementAt(0, 0), NEGLIGIBLE_ELEMENT);</span>
+<span class="fc" id="L556">        final var v21 = withoutRounding(v.getElementAt(1, 0), NEGLIGIBLE_ELEMENT);</span>
+<span class="fc" id="L557">        final var v31 = withoutRounding(v.getElementAt(2, 0), NEGLIGIBLE_ELEMENT);</span>
+
+        // Column v2
+<span class="fc" id="L560">        final var v12 = withoutRounding(v.getElementAt(0, 1), NEGLIGIBLE_ELEMENT);</span>
+<span class="fc" id="L561">        final var v22 = withoutRounding(v.getElementAt(1, 1), NEGLIGIBLE_ELEMENT);</span>
+<span class="fc" id="L562">        final var v32 = withoutRounding(v.getElementAt(2, 1), NEGLIGIBLE_ELEMENT);</span>
+
+        // build Kruppa equations
+<span class="fc" id="L565">        final var polyA = u12 * u11;</span>
+<span class="fc" id="L566">        final var polyB = u22 * u21;</span>
+<span class="fc" id="L567">        final var polyC = Math.pow(x0, 2.0) * u12 * u11 + x0 * y0 * u22 * u11 + x0 * u32 * u11</span>
+<span class="fc" id="L568">                + x0 * y0 * u12 * u21 + Math.pow(y0, 2.0) * u22 * u21 + y0 * u32 * u21</span>
+                + x0 * u12 * u31 + y0 * u22 * u31 + u32 * u31;
+<span class="fc" id="L570">        final var polyD = Math.pow(sigma2, 2.0) * v12 * v12;</span>
+<span class="fc" id="L571">        final var polyE = Math.pow(sigma2, 2.0) * v22 * v22;</span>
+<span class="fc" id="L572">        final var polyF = Math.pow(sigma2 * x0, 2.0) * v12 * v12</span>
+<span class="fc" id="L573">                + Math.pow(sigma2, 2.0) * x0 * y0 * v22 * v12</span>
+<span class="fc" id="L574">                + Math.pow(sigma2, 2.0) * x0 * v32 * v12</span>
+<span class="fc" id="L575">                + Math.pow(sigma2, 2.0) * x0 * y0 * v12 * v22</span>
+<span class="fc" id="L576">                + Math.pow(sigma2 * y0, 2.0) * v22 * v22</span>
+<span class="fc" id="L577">                + Math.pow(sigma2, 2.0) * y0 * v32 * v22</span>
+<span class="fc" id="L578">                + Math.pow(sigma2, 2.0) * x0 * v12 * v32</span>
+<span class="fc" id="L579">                + Math.pow(sigma2, 2.0) * y0 * v22 * v32</span>
+<span class="fc" id="L580">                + Math.pow(sigma2, 2.0) * v32 * v32;</span>
+<span class="fc" id="L581">        final var polyG = u11 * u11;</span>
+<span class="fc" id="L582">        final var polyH = u21 * u21;</span>
+<span class="fc" id="L583">        final var polyI = Math.pow(x0, 2.0) * u11 * u11 + x0 * y0 * u21 * u11 + x0 * u31 * u11</span>
+<span class="fc" id="L584">                + x0 * y0 * u11 * u21 + Math.pow(y0, 2.0) * u21 * u21 + y0 * u31 * u21</span>
+                + x0 * u11 * u31 + y0 * u21 * u31 + u31 * u31;
+<span class="fc" id="L586">        final var polyJ = sigma1 * sigma2 * v12 * v11;</span>
+<span class="fc" id="L587">        final var polyK = sigma1 * sigma2 * v22 * v21;</span>
+<span class="fc" id="L588">        final var polyL = sigma1 * sigma2 * Math.pow(x0, 2.0) * v12 * v11</span>
+                + sigma1 * sigma2 * x0 * y0 * v22 * v11 + sigma1 * sigma2 * x0 * v32 * v11
+                + sigma1 * sigma2 * x0 * y0 * v12 * v21
+<span class="fc" id="L591">                + sigma1 * sigma2 * Math.pow(y0, 2.0) * v22 * v21</span>
+                + sigma1 * sigma2 * y0 * v32 * v21 + sigma1 * sigma2 * x0 * v12 * v31
+                + sigma1 * sigma2 * y0 * v22 * v31 + sigma1 * sigma2 * v32 * v31;
+<span class="fc" id="L594">        final var polyM = Math.pow(sigma1, 2.0) * v11 * v11;</span>
+<span class="fc" id="L595">        final var polyN = Math.pow(sigma1, 2.0) * v21 * v21;</span>
+<span class="fc" id="L596">        final var polyO = Math.pow(sigma1 * x0, 2.0) * v11 * v11</span>
+<span class="fc" id="L597">                + Math.pow(sigma1, 2.0) * x0 * y0 * v21 * v11</span>
+<span class="fc" id="L598">                + Math.pow(sigma1, 2.0) * x0 * v31 * v11</span>
+<span class="fc" id="L599">                + Math.pow(sigma1, 2.0) * x0 * y0 * v11 * v21</span>
+<span class="fc" id="L600">                + Math.pow(sigma1 * y0, 2.0) * v21 * v21</span>
+<span class="fc" id="L601">                + Math.pow(sigma1, 2.0) * y0 * v31 * v21</span>
+<span class="fc" id="L602">                + Math.pow(sigma1, 2.0) * x0 * v11 * v31</span>
+<span class="fc" id="L603">                + Math.pow(sigma1, 2.0) * y0 * v21 * v31</span>
+<span class="fc" id="L604">                + Math.pow(sigma1, 2.0) * v31 * v31;</span>
+<span class="fc" id="L605">        final var polyP = u12 * u12;</span>
+<span class="fc" id="L606">        final var polyQ = u22 * u22;</span>
+<span class="fc" id="L607">        final var polyR = Math.pow(x0, 2.0) * u12 * u12 + x0 * y0 * u22 * u12 + x0 * u32 * u12</span>
+<span class="fc" id="L608">                + x0 * y0 * u12 * u22 + Math.pow(y0, 2.0) * u22 * u22 + y0 * u32 * u22</span>
+                + x0 * u12 * u32 + y0 * u22 * u32 + u32 * u32;
+
+<span class="fc" id="L611">        return new KruppaCoefficients(polyA, polyB, polyC, polyD, polyE, polyF, polyG, polyH, polyI, polyJ, polyK,</span>
+                polyL, polyM, polyN, polyO, polyP, polyQ, polyR);
+    }
+
+    /**
+     * Replaces an element that is only a rounding error by zero. Otherwise equations that vanish for cameras aligned
+     * with the axes would seem to have solutions.
+     *
+     * @param element   element of a matrix or singular vector.
+     * @param tolerance largest absolute value considered to be a rounding error.
+     * @return the element, or zero if it is negligible.
+     */
+    private static double withoutRounding(final double element, final double tolerance) {
+<span class="fc bfc" id="L624" title="All 2 branches covered.">        return Math.abs(element) &gt; tolerance ? element : 0.0;</span>
+    }
+
+    /**
+     * Picks the first pair of focal lengths that produces a valid (positive definite) DIAC and stores it into result.
+     *
+     * @param candidates squared horizontal and vertical focal lengths of each solution, the preferred ones first.
+     * @param result     instance where estimated DIAC will be stored.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if no valid DIAC could be found.
+     */
+    private void selectDiac(final List&lt;double[]&gt; candidates, final DualImageOfAbsoluteConic result)
+            throws KruppaDualImageOfAbsoluteConicEstimatorException {
+        // pick the best x, y values that produce a positive definite DIAC matrix
+<span class="fc" id="L637">        final var diac = new DualImageOfAbsoluteConic(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);</span>
+<span class="fc" id="L638">        var valid = false;</span>
+<span class="fc bfc" id="L639" title="All 2 branches covered.">        for (final var candidate : candidates) {</span>
+<span class="fc" id="L640">            final var x = candidate[0];</span>
+<span class="fc" id="L641">            final var y = candidate[1];</span>
+
+            // build DIAC matrix and check if it is positive definite
+<span class="pc bpc" id="L644" title="1 of 4 branches missed.">            if (x &gt;= 0.0 &amp;&amp; y &gt;= 0.0) {</span>
+<span class="fc" id="L645">                final var horizontalFocalLength = Math.sqrt(x);</span>
+<span class="fc" id="L646">                final var verticalFocalLength = Math.sqrt(y);</span>
+<span class="fc" id="L647">                valid = buildDiac(horizontalFocalLength, verticalFocalLength, diac);</span>
+            }
+
+<span class="fc bfc" id="L650" title="All 2 branches covered.">            if (valid) {</span>
+<span class="fc" id="L651">                break;</span>
+            }
+<span class="fc" id="L653">        }</span>
+
+<span class="fc bfc" id="L655" title="All 2 branches covered.">        if (!valid) {</span>
+            // no valid DIAC could be found
+<span class="fc" id="L657">            throw new KruppaDualImageOfAbsoluteConicEstimatorException();</span>
+        }
+
+        // copy to result
+<span class="fc" id="L661">        result.setParameters(diac.getA(), diac.getB(), diac.getC(), diac.getD(), diac.getE(), diac.getF());</span>
+<span class="fc" id="L662">    }</span>
+
+    /**
+     * Builds a DIAC from estimated focal length components and current
+     * principal point assuming zero skewness.
+     *
+     * @param horizontalFocalLength estimated horizontal focal length component.
+     * @param verticalFocalLength   estimated vertical focal length component.
+     * @param result                instance where estimated DIAC will be stored.
+     * @return true if estimated DIAC is valid, false otherwise.
+     */
+    private boolean buildDiac(final double horizontalFocalLength, final double verticalFocalLength,
+                              final DualImageOfAbsoluteConic result) {
+
+        try {
+<span class="fc" id="L677">            final var intrinsic = new PinholeCameraIntrinsicParameters(horizontalFocalLength, verticalFocalLength,</span>
+                    principalPointX, principalPointY, 0.0);
+<span class="fc" id="L679">            result.setFromPinholeCameraIntrinsicParameters(intrinsic);</span>
+
+<span class="fc" id="L681">            final var m = result.asMatrix();</span>
+<span class="fc" id="L682">            final var decomposer = new CholeskyDecomposer(m);</span>
+<span class="fc" id="L683">            decomposer.decompose();</span>
+<span class="fc" id="L684">            return decomposer.isSPD();</span>
+<span class="nc" id="L685">        } catch (final AlgebraException e) {</span>
+            // there are numerical instabilities
+<span class="nc" id="L687">            return false;</span>
+        }
+    }
+
+    /**
+     * Estimates the DIAC assuming unknown aspect ratio.
+     *
+     * @param matrix 3 x 3 matrix to be decomposed.
+     * @param result instance where estimated DIAC will be stored.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if an error
+     *                                                          occurs during estimation, usually because
+     *                                                          fundamental matrix corresponds to
+     *                                                          degenerate camera movements, or because of
+     *                                                          numerical instabilities.
+     */
+    private void estimateUnknownAspectRatio(final Matrix matrix, final DualImageOfAbsoluteConic result)
+            throws KruppaDualImageOfAbsoluteConicEstimatorException {
+        try {
+<span class="fc" id="L705">            final var candidates = unknownAspectRatioSolutions(</span>
+<span class="fc" id="L706">                    buildCoefficients(centerAtPrincipalPoint(matrix), 0.0, 0.0));</span>
+
+            // several solutions can satisfy the equations equally well. The one with the squarest pixels is preferred
+<span class="fc" id="L709">            candidates.sort(Comparator.comparingDouble(candidate -&gt; Math.abs(Math.log(candidate[1] / candidate[0]))));</span>
+<span class="fc" id="L710">            selectDiac(candidates, result);</span>
+
+<span class="fc" id="L712">        } catch (final KruppaDualImageOfAbsoluteConicEstimatorException ex) {</span>
+<span class="fc" id="L713">            throw ex;</span>
+<span class="nc" id="L714">        } catch (final Exception ex) {</span>
+<span class="nc" id="L715">            throw new KruppaDualImageOfAbsoluteConicEstimatorException(ex);</span>
+<span class="fc" id="L716">        }</span>
+<span class="fc" id="L717">    }</span>
+
+    /**
+     * Obtains the matrix that relates both views when the origin of the coordinates of their images is the principal
+     * point. Rounding errors are smaller with it, which allows detecting the cameras whose focal lengths are not
+     * determined.
+     *
+     * @param matrix 3 x 3 matrix relating both views, which is not modified.
+     * @return a new matrix of unit norm.
+     * @throws AlgebraException never happens.
+     */
+    private Matrix centerAtPrincipalPoint(final Matrix matrix) throws AlgebraException {
+<span class="fc" id="L729">        final var translation = Matrix.identity(matrix.getRows(), matrix.getColumns());</span>
+<span class="fc" id="L730">        translation.setElementAt(0, 2, principalPointX);</span>
+<span class="fc" id="L731">        translation.setElementAt(1, 2, principalPointY);</span>
+
+<span class="fc" id="L733">        final var result = translation.transposeAndReturnNew().multiplyAndReturnNew(matrix)</span>
+<span class="fc" id="L734">                .multiplyAndReturnNew(translation);</span>
+<span class="fc" id="L735">        normalize(result);</span>
+<span class="fc" id="L736">        final var elements = result.getBuffer();</span>
+<span class="fc bfc" id="L737" title="All 2 branches covered.">        for (var i = 0; i &lt; elements.length; i++) {</span>
+<span class="fc" id="L738">            elements[i] = withoutRounding(elements[i], NEGLIGIBLE_MATRIX_ELEMENT);</span>
+        }
+<span class="fc" id="L740">        return result;</span>
+    }
+
+    /**
+     * Solves Kruppa's equations when aspect ratio is unknown.
+     * The equations state that three quotients of linear functions of the squared focal lengths are equal. For the
+     * common value t of the quotients they become three linear equations on (x, y, 1), where x and y are the squared
+     * focal lengths. Those have a solution when the determinant of their matrix, which is a polynomial of degree 3 on
+     * t, is zero.
+     *
+     * @param c coefficients of Kruppa's equations.
+     * @return squared horizontal and vertical focal lengths of each solution where both are positive, 3 at most.
+     * @throws AlgebraException   if there are numerical instabilities.
+     * @throws NumericalException if there are numerical instabilities.
+     */
+    private static List&lt;double[]&gt; unknownAspectRatioSolutions(final KruppaCoefficients c) throws AlgebraException,
+            NumericalException {
+        // the matrix is constant + t * linear
+<span class="fc" id="L758">        final var constant = new double[][]{</span>
+                {c.polyP, c.polyQ, c.polyR}, {c.polyA, c.polyB, c.polyC}, {c.polyG, c.polyH, c.polyI}};
+<span class="fc" id="L760">        final var linear = new double[][]{</span>
+                {-c.polyM, -c.polyN, -c.polyO}, {c.polyJ, c.polyK, c.polyL}, {-c.polyD, -c.polyE, -c.polyF}};
+<span class="fc" id="L762">        final var scales = normalizeColumns(constant, linear);</span>
+
+<span class="fc" id="L764">        final var result = new ArrayList&lt;double[]&gt;();</span>
+<span class="fc bfc" id="L765" title="All 2 branches covered.">        for (var row = 0; row &lt; constant.length; row++) {</span>
+<span class="fc bfc" id="L766" title="All 2 branches covered.">            if (Utils.normF(constant[row]) + Utils.normF(linear[row]) &lt; NEGLIGIBLE_ROW) {</span>
+                // the remaining equations have infinitely many solutions
+<span class="fc" id="L768">                return result;</span>
+            }
+        }
+
+        // the first and last quotients only have squares, so t is at most the largest quotient of their coefficients
+<span class="fc" id="L773">        final var last = constant.length - 1;</span>
+<span class="fc" id="L774">        final var maxT = Math.min(maxQuotient(constant[0], linear[0]), maxQuotient(constant[last], linear[last]));</span>
+<span class="fc bfc" id="L775" title="All 2 branches covered.">        for (final var t : realRoots(determinant(constant, linear), maxT)) {</span>
+<span class="fc" id="L776">            final var solution = nullVector(constant, linear, t);</span>
+<span class="fc" id="L777">            final var x = solution[0] / solution[2] * scales[2] / scales[0];</span>
+<span class="fc" id="L778">            final var y = solution[1] / solution[2] * scales[2] / scales[1];</span>
+            // comparisons are false when the solution is not determined, and infinite values give no valid DIAC
+<span class="fc bfc" id="L780" title="All 4 branches covered.">            if (x &gt; 0.0 &amp;&amp; y &gt; 0.0) {</span>
+<span class="fc" id="L781">                result.add(new double[]{x, y});</span>
+            }
+        }
+<span class="fc" id="L784">        return result;</span>
+    }
+
+    /**
+     * Divides each column of two matrices by the largest absolute value that it has in any of them, because the sizes
+     * of the columns are very different when focal lengths are large.
+     *
+     * @param first  rows of the first matrix, which is modified.
+     * @param second rows of the second matrix, which is modified.
+     * @return the value by which each column has been divided.
+     */
+    private static double[] normalizeColumns(final double[][] first, final double[][] second) {
+<span class="fc" id="L796">        final var result = new double[first.length];</span>
+<span class="fc bfc" id="L797" title="All 2 branches covered.">        for (var column = 0; column &lt; result.length; column++) {</span>
+<span class="fc bfc" id="L798" title="All 2 branches covered.">            for (var row = 0; row &lt; result.length; row++) {</span>
+<span class="fc" id="L799">                result[column] = Math.max(result[column],</span>
+<span class="fc" id="L800">                        Math.max(Math.abs(first[row][column]), Math.abs(second[row][column])));</span>
+            }
+<span class="fc bfc" id="L802" title="All 2 branches covered.">            for (var row = 0; row &lt; result.length; row++) {</span>
+<span class="fc" id="L803">                first[row][column] /= result[column];</span>
+<span class="fc" id="L804">                second[row][column] /= result[column];</span>
+            }
+        }
+<span class="fc" id="L807">        return result;</span>
+    }
+
+    /**
+     * Computes the determinant of constant + t * linear.
+     *
+     * @param constant rows of the constant 3 x 3 matrix.
+     * @param linear   rows of the 3 x 3 matrix multiplied by t.
+     * @return parameters of the polynomial of degree 3 on t.
+     * @throws AlgebraException never happens.
+     */
+    private static double[] determinant(final double[][] constant, final double[][] linear) throws AlgebraException {
+<span class="fc" id="L819">        final var result = new double[1 + constant.length];</span>
+<span class="fc" id="L820">        final var sizes = new double[result.length];</span>
+        // each row is taken from one of the matrices
+<span class="fc bfc" id="L822" title="All 2 branches covered.">        for (var choice = 0; choice &lt; 1 &lt;&lt; constant.length; choice++) {</span>
+<span class="fc" id="L823">            final var rows = new double[constant.length][];</span>
+<span class="fc bfc" id="L824" title="All 2 branches covered.">            for (var row = 0; row &lt; rows.length; row++) {</span>
+<span class="fc bfc" id="L825" title="All 2 branches covered.">                rows[row] = (choice &gt;&gt; row &amp; 1) == 0 ? constant[row] : linear[row];</span>
+            }
+<span class="fc" id="L827">            final var degree = Integer.bitCount(choice);</span>
+<span class="fc" id="L828">            result[degree] += ArrayUtils.dotProduct(rows[0], Utils.crossProduct(rows[1], rows[2]));</span>
+<span class="fc" id="L829">            sizes[degree] += Utils.normF(rows[0]) * Utils.normF(rows[1]) * Utils.normF(rows[2]);</span>
+        }
+<span class="fc bfc" id="L831" title="All 2 branches covered.">        for (var degree = 0; degree &lt; result.length; degree++) {</span>
+<span class="fc" id="L832">            result[degree] = withoutRounding(result[degree], NEGLIGIBLE_PARAMETER_RATIO * sizes[degree]);</span>
+        }
+<span class="fc" id="L834">        return result;</span>
+    }
+
+    /**
+     * Obtains the largest quotient between the absolute values of the elements of two arrays.
+     *
+     * @param numerators   numerators. Null ones are ignored.
+     * @param denominators denominators.
+     * @return the largest quotient, which is infinite if a denominator is zero and its numerator is not.
+     */
+    private static double maxQuotient(final double[] numerators, final double[] denominators) {
+<span class="fc" id="L845">        return IntStream.range(0, numerators.length)</span>
+<span class="fc bfc" id="L846" title="All 2 branches covered.">                .filter(i -&gt; numerators[i] != 0.0)</span>
+<span class="fc" id="L847">                .mapToDouble(i -&gt; Math.abs(numerators[i] / denominators[i]))</span>
+<span class="fc" id="L848">                .max().orElse(0.0);</span>
+    }
+
+    /**
+     * Obtains the real roots of a polynomial.
+     *
+     * @param parameters parameters of the polynomial, starting by the constant one. The last ones can be zero.
+     * @param maxRoot    maximum absolute value of the roots of interest. Much larger ones might not be returned.
+     * @return real roots, or none if all of them are zero.
+     * @throws NumericalException if there are numerical instabilities.
+     */
+    private static double[] realRoots(final double[] parameters, final double maxRoot) throws NumericalException {
+<span class="fc" id="L860">        var degree = parameters.length - 1;</span>
+<span class="pc bpc" id="L861" title="1 of 4 branches missed.">        while (degree &gt; 0 &amp;&amp; (parameters[degree] == 0.0 || Math.abs(parameters[degree]) * maxRoot</span>
+<span class="fc bfc" id="L862" title="All 2 branches covered.">                &lt; NEGLIGIBLE_TERM_RATIO * Math.abs(parameters[degree - 1]))) {</span>
+            // the last parameter only adds a root that is too large, and makes the others inaccurate
+<span class="fc" id="L864">            degree--;</span>
+        }
+
+        // solve for t divided by a scale, so that the last parameter is one and none of the others is larger
+<span class="fc" id="L868">        var scale = 0.0;</span>
+<span class="fc bfc" id="L869" title="All 2 branches covered.">        for (var i = 0; i &lt; degree; i++) {</span>
+<span class="fc" id="L870">            scale = Math.max(scale, Math.pow(Math.abs(parameters[i] / parameters[degree]), 1.0 / (degree - i)));</span>
+        }
+<span class="pc bpc" id="L872" title="1 of 2 branches missed.">        if (scale == 0.0) {</span>
+            // there are no roots, or all of them are zero, which no camera has
+<span class="nc" id="L874">            return new double[0];</span>
+        }
+<span class="fc" id="L876">        final var scaled = new double[degree + 1];</span>
+<span class="fc bfc" id="L877" title="All 2 branches covered.">        for (var i = 0; i &lt;= degree; i++) {</span>
+<span class="fc" id="L878">            scaled[i] = parameters[i] / parameters[degree] / Math.pow(scale, (double) degree - i);</span>
+        }
+
+<span class="fc" id="L881">        final var polynomial = new Polynomial(scaled);</span>
+<span class="fc" id="L882">        final var result = Arrays.stream(polynomial.getRoots())</span>
+<span class="fc bfc" id="L883" title="All 2 branches covered.">                .filter(root -&gt; Math.abs(root.getImaginary()) &lt;= MAX_IMAGINARY_RATIO * root.getModulus())</span>
+<span class="fc" id="L884">                .mapToDouble(root -&gt; refineRoot(polynomial, root.getReal()))</span>
+<span class="fc" id="L885">                .toArray();</span>
+<span class="fc" id="L886">        ArrayUtils.multiplyByScalar(result, scale, result);</span>
+<span class="fc" id="L887">        return result;</span>
+    }
+
+    /**
+     * Refines a root of a polynomial with Newton's method.
+     *
+     * @param polynomial polynomial.
+     * @param root       approximate root.
+     * @return refined root.
+     */
+    private static double refineRoot(final Polynomial polynomial, final double root) {
+<span class="fc" id="L898">        var result = root;</span>
+<span class="fc bfc" id="L899" title="All 2 branches covered.">        for (var i = 0; i &lt; ROOT_REFINEMENTS; i++) {</span>
+<span class="fc" id="L900">            final var next = result - polynomial.evaluate(result) / polynomial.evaluateDerivative(result);</span>
+<span class="fc bfc" id="L901" title="All 2 branches covered.">            if (!(Math.abs(polynomial.evaluate(next)) &lt; Math.abs(polynomial.evaluate(result)))) {</span>
+<span class="fc" id="L902">                break;</span>
+            }
+<span class="fc" id="L904">            result = next;</span>
+        }
+<span class="fc" id="L906">        return result;</span>
+    }
+
+    /**
+     * Obtains the vector orthogonal to the rows of constant + t * linear, which is singular.
+     *
+     * @param constant rows of the constant 3 x 3 matrix.
+     * @param linear   rows of the 3 x 3 matrix multiplied by t.
+     * @param t        value that makes the matrix singular.
+     * @return a vector orthogonal to the rows, up to scale, or zero if there are infinitely many of them. This happens
+     * for example when the cameras only differ in a translation or when their optical axes are coplanar.
+     * @throws AlgebraException never happens.
+     */
+    private static double[] nullVector(final double[][] constant, final double[][] linear, final double t)
+            throws AlgebraException {
+        // divide each row by the size of its terms, so that rows whose terms cancel are negligible
+<span class="fc" id="L922">        final var rows = new double[constant.length][];</span>
+<span class="fc bfc" id="L923" title="All 2 branches covered.">        for (var row = 0; row &lt; rows.length; row++) {</span>
+<span class="fc" id="L924">            final var scaled = ArrayUtils.multiplyByScalarAndReturnNew(linear[row], t);</span>
+<span class="fc" id="L925">            final var size = Utils.normF(constant[row]) + Utils.normF(scaled);</span>
+<span class="fc" id="L926">            rows[row] = ArrayUtils.sumAndReturnNew(constant[row], scaled);</span>
+<span class="fc" id="L927">            ArrayUtils.multiplyByScalar(rows[row], 1.0 / size, rows[row]);</span>
+        }
+
+        // use the pair of rows that best determines the vector
+<span class="fc" id="L931">        var result = new double[rows.length];</span>
+<span class="fc" id="L932">        var norm = VANISHING_EQUATION_RATIO;</span>
+<span class="fc bfc" id="L933" title="All 2 branches covered.">        for (var row = 0; row &lt; rows.length; row++) {</span>
+<span class="fc" id="L934">            final var candidate = Utils.crossProduct(rows[row], rows[(row + 1) % rows.length]);</span>
+<span class="fc" id="L935">            final var candidateNorm = Utils.normF(candidate);</span>
+<span class="fc bfc" id="L936" title="All 2 branches covered.">            if (candidateNorm &gt; norm) {</span>
+<span class="fc" id="L937">                result = candidate;</span>
+<span class="fc" id="L938">                norm = candidateNorm;</span>
+            }
+        }
+<span class="fc" id="L941">        return result;</span>
+    }
+
+    /**
+     * Estimates the DIAC assuming known aspect ratio.
+     *
+     * @param matrix 3 x 3 matrix to be decomposed.
+     * @param result instance where estimated DIAC will be stored.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if an error
+     *                                                          occurs during estimation, usually because
+     *                                                          fundamental matrix corresponds to
+     *                                                          degenerate camera movements, or because of
+     *                                                          numerical instabilities.
+     */
+    private void estimateKnownAspectRatio(final Matrix matrix, final DualImageOfAbsoluteConic result)
+            throws KruppaDualImageOfAbsoluteConicEstimatorException {
+        try {
+<span class="fc" id="L958">            final var c = buildCoefficients(matrix, principalPointX, principalPointY);</span>
+
+            // try to solve any of Kruppa's equations
+<span class="fc" id="L961">            final var equations = buildKnownAspectRatioEquations(c);</span>
+<span class="fc" id="L962">            final var roots = knownAspectRatioRoots(equations, c);</span>
+<span class="fc" id="L963">            sortByConsistency(roots, equations);</span>
+
+            // roots contain possible x values. We use only their real part
+<span class="fc" id="L966">            final var r = focalDistanceAspectRatio;</span>
+<span class="fc" id="L967">            final var r2 = r * r;</span>
+<span class="fc" id="L968">            selectDiac(Arrays.stream(roots).map(root -&gt; new double[]{root.getReal(), r2 * root.getReal()}).toList(),</span>
+                    result);
+
+<span class="fc" id="L971">        } catch (final KruppaDualImageOfAbsoluteConicEstimatorException ex) {</span>
+<span class="fc" id="L972">            throw ex;</span>
+<span class="nc" id="L973">        } catch (final Exception ex) {</span>
+<span class="nc" id="L974">            throw new KruppaDualImageOfAbsoluteConicEstimatorException(ex);</span>
+<span class="fc" id="L975">        }</span>
+<span class="fc" id="L976">    }</span>
+
+    /**
+     * Builds the three Kruppa's equations when aspect ratio is known.
+     *
+     * @param c coefficients of Kruppa's equations.
+     * @return polynomials of degree 2 on the squared horizontal focal length.
+     */
+    private Polynomial[] buildKnownAspectRatioEquations(final KruppaCoefficients c) {
+<span class="fc" id="L985">        return new Polynomial[]{</span>
+<span class="fc" id="L986">                buildPolynomial3(c.polyA, c.polyB, c.polyC, c.polyD, c.polyE, c.polyF, c.polyG, c.polyH, c.polyI,</span>
+                        c.polyJ, c.polyK, c.polyL),
+<span class="fc" id="L988">                buildPolynomial4(c.polyD, c.polyE, c.polyF, c.polyG, c.polyH, c.polyI, c.polyM, c.polyN, c.polyO,</span>
+                        c.polyP, c.polyQ, c.polyR),
+<span class="fc" id="L990">                buildPolynomial5(c.polyA, c.polyB, c.polyC, c.polyJ, c.polyK, c.polyL, c.polyM, c.polyN, c.polyO,</span>
+                        c.polyP, c.polyQ, c.polyR)
+        };
+    }
+
+    /**
+     * Sorts the roots of one of Kruppa's equations so that the ones that best satisfy all the equations go first.
+     * Each equation is quadratic and has up to two valid roots, but only the actual squared focal length satisfies all
+     * of them.
+     * This method is only used when aspect ratio is known.
+     *
+     * @param roots     roots to be sorted in place. Only their real part is used.
+     * @param equations Kruppa's equations.
+     */
+    private static void sortByConsistency(final Complex[] roots, final Polynomial[] equations) {
+<span class="fc" id="L1005">        Arrays.sort(roots, Comparator.comparingDouble(root -&gt; Arrays.stream(equations)</span>
+<span class="fc" id="L1006">                .mapToDouble(equation -&gt; relativeResidual(equation, root.getReal())).sum()));</span>
+<span class="fc" id="L1007">    }</span>
+
+    /**
+     * Evaluates a polynomial relative to the size of its terms, so that the result does not depend on the scale of its
+     * parameters.
+     *
+     * @param polynomial polynomial to be evaluated.
+     * @param x          value where the polynomial is evaluated.
+     * @return a value between 0.0, when x is a root, and 1.0, when no term cancels another.
+     */
+    private static double relativeResidual(final Polynomial polynomial, final double x) {
+<span class="fc" id="L1018">        var sum = 0.0;</span>
+<span class="fc" id="L1019">        var size = 0.0;</span>
+<span class="fc" id="L1020">        var power = 1.0;</span>
+<span class="fc bfc" id="L1021" title="All 2 branches covered.">        for (final var parameter : polynomial.getPolyParams()) {</span>
+<span class="fc" id="L1022">            final var term = parameter * power;</span>
+<span class="fc" id="L1023">            sum += term;</span>
+<span class="fc" id="L1024">            size += Math.abs(term);</span>
+<span class="fc" id="L1025">            power *= x;</span>
+        }
+<span class="pc bpc" id="L1027" title="1 of 2 branches missed.">        return size &gt; 0.0 ? Math.abs(sum) / size : 0.0;</span>
+    }
+
+    /**
+     * Another of Kruppa's equations expressed as a polynomial of degree 2 to
+     * solve x value, which is the squared value of horizontal focal length.
+     * This method is only used when aspect ratio is known.
+     *
+     * @param a internal value from Kruppa's equations.
+     * @param b internal value from Kruppa's equations.
+     * @param c internal value from Kruppa's equations.
+     * @param d internal value from Kruppa's equations.
+     * @param e internal value from Kruppa's equations.
+     * @param f internal value from Kruppa's equations.
+     * @param g internal value from Kruppa's equations.
+     * @param h internal value from Kruppa's equations.
+     * @param i internal value from Kruppa's equations.
+     * @param j internal value from Kruppa's equations.
+     * @param k internal value from Kruppa's equations.
+     * @param l internal value from Kruppa's equations.
+     * @return a polynomial.
+     */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+    private Polynomial buildPolynomial3(
+            final double a, final double b, final double c, final double d,
+            final double e, final double f, final double g, final double h,
+            final double i, final double j, final double k, final double l) {
+
+        // x^2*((-A*D - G*J) + r^4*(-B*E - H*K) + r^2*(-A*E - B*D - G*K - H*J)) +
+        // x*((-A*F - D*C - G*L - J*I) + r^2*(-B*F - E*C - H*L - K*I)) +
+        // (- F*C - L*I) = 0
+<span class="fc" id="L1059">        final var r = focalDistanceAspectRatio;</span>
+<span class="fc" id="L1060">        final var r2 = r * r;</span>
+<span class="fc" id="L1061">        final var r4 = r2 * r2;</span>
+<span class="fc" id="L1062">        return new Polynomial(-f * c - l * i,</span>
+                -a * f - d * c - g * l - j * i + r2 * (-b * f - e * c - h * l - k * i),
+                -a * d - g * j + r4 * (-b * e - h * k) + r2 * (-a * e - b * d - g * k - h * j));
+    }
+
+    /**
+     * Another of Kruppa's equations expressed as a polynomial of degree 2 to
+     * solve x value, which is the squared value of horizontal focal length.
+     * This method is only used when aspect ratio is known.
+     *
+     * @param d internal value from Kruppa's equations.
+     * @param e internal value from Kruppa's equations.
+     * @param f internal value from Kruppa's equations.
+     * @param g internal value from Kruppa's equations.
+     * @param h internal value from Kruppa's equations.
+     * @param i internal value from Kruppa's equations.
+     * @param m internal value from Kruppa's equations.
+     * @param n internal value from Kruppa's equations.
+     * @param o internal value from Kruppa's equations.
+     * @param p internal value from Kruppa's equations.
+     * @param q internal value from Kruppa's equations.
+     * @param r internal value from Kruppa's equations.
+     * @return a polynomial.
+     */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+    private Polynomial buildPolynomial4(
+            final double d, final double e, final double f, final double g,
+            final double h, final double i, final double m, final double n,
+            final double o, final double p, final double q, final double r) {
+
+        // x^2*((G*M - P*D) + r^4*(H*N - Q*E) + r^2*(G*N + H*M - P*E - Q*D)) +
+        // x*((G*O + M*I - P*F - D*R) + r^2*(H*O + N*I - Q*F - E*R)) +
+        // (O*I - F*R) = 0
+<span class="fc" id="L1096">        final var r1 = focalDistanceAspectRatio;</span>
+<span class="fc" id="L1097">        final var r2 = r1 * r1;</span>
+<span class="fc" id="L1098">        final var r4 = r2 * r2;</span>
+<span class="fc" id="L1099">        return new Polynomial(o * i - f * r,</span>
+                g * o + m * i - p * f - d * r + r2 * (h * o + n * i - q * f - e * r),
+                g * m - p * d + r4 * (h * n - q * e) + r2 * (g * n + h * m - p * e - q * d));
+    }
+
+    /**
+     * Another of Kruppa's equations expressed as a polynomial of degree 2 to
+     * solve x value, which is the squared value of horizontal focal length.
+     * This method is only used when aspect ratio is known.
+     *
+     * @param a internal value from Kruppa's equations.
+     * @param b internal value from Kruppa's equations.
+     * @param c internal value from Kruppa's equations.
+     * @param j internal value from Kruppa's equations.
+     * @param k internal value from Kruppa's equations.
+     * @param l internal value from Kruppa's equations.
+     * @param m internal value from Kruppa's equations.
+     * @param n internal value from Kruppa's equations.
+     * @param o internal value from Kruppa's equations.
+     * @param p internal value from Kruppa's equations.
+     * @param q internal value from Kruppa's equations.
+     * @param r internal value from Kruppa's equations.
+     * @return a polynomial.
+     */
+    // the parameters are the coefficients of the published formula
+    @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+    private Polynomial buildPolynomial5(
+            final double a, final double b, final double c, final double j,
+            final double k, final double l, final double m, final double n,
+            final double o, final double p, final double q, final double r) {
+
+        // x^2*((P*J + A*M) + r^4*(Q*K + B*N) + r^2*(P*K + Q*J + A*N + B*M)) +
+        // x*((P*L + J*R + A*O + M*C) + r^2*(Q*L + K*R + B*O + N*C)) +
+        // (L*R + O*C) = 0
+<span class="fc" id="L1133">        final var r1 = focalDistanceAspectRatio;</span>
+<span class="fc" id="L1134">        final var r2 = r1 * r1;</span>
+<span class="fc" id="L1135">        final var r4 = r2 * r2;</span>
+<span class="fc" id="L1136">        return new Polynomial(l * r + o * c,</span>
+                p * l + j * r + a * o + m * c + r2 * (q * l + k * r + b * o + n * c),
+                p * j + a * m + r4 * (q * k + b * n) + r2 * (p * k + q * j + a * n + b * m));
+    }
+
+    /**
+     * Solves the first of Kruppa's equations that does not vanish, when aspect ratio is known.
+     *
+     * @param equations    Kruppa's equations.
+     * @param coefficients coefficients of Kruppa's equations.
+     * @return roots of the equation.
+     * @throws NumericalException                               if there are numerical instabilities.
+     * @throws KruppaDualImageOfAbsoluteConicEstimatorException if all the equations vanish, because any focal length
+     *                                                          satisfies them. This happens when the cameras only
+     *                                                          differ in a translation.
+     */
+    private Complex[] knownAspectRatioRoots(final Polynomial[] equations, final KruppaCoefficients coefficients)
+            throws NumericalException, KruppaDualImageOfAbsoluteConicEstimatorException {
+        // the terms of the second equation containing P, Q or R are subtracted, and the ones of the others are added
+<span class="fc" id="L1155">        final var sizes = buildKnownAspectRatioEquations(coefficients.magnitudes(1.0));</span>
+<span class="fc" id="L1156">        sizes[1] = buildKnownAspectRatioEquations(coefficients.magnitudes(-1.0))[1];</span>
+
+<span class="fc bfc" id="L1158" title="All 2 branches covered.">        for (var i = 0; i &lt; equations.length; i++) {</span>
+<span class="fc bfc" id="L1159" title="All 2 branches covered.">            if (!isVanishing(equations[i], sizes[i])) {</span>
+<span class="fc" id="L1160">                return quadraticRoots(equations[i]);</span>
+            }
+        }
+<span class="fc" id="L1163">        throw new KruppaDualImageOfAbsoluteConicEstimatorException();</span>
+    }
+
+    /**
+     * Indicates whether an equation vanishes, except for rounding errors, because the terms of each one of its
+     * parameters cancel.
+     *
+     * @param equation equation to be checked.
+     * @param size     the same equation, with the terms of its parameters replaced by their absolute values.
+     * @return true if the equation vanishes, false otherwise.
+     */
+    private static boolean isVanishing(final Polynomial equation, final Polynomial size) {
+<span class="fc" id="L1175">        final var parameters = equation.getPolyParams();</span>
+<span class="fc" id="L1176">        final var sizes = size.getPolyParams();</span>
+<span class="fc" id="L1177">        return IntStream.range(0, parameters.length)</span>
+<span class="fc bfc" id="L1178" title="All 2 branches covered.">                .allMatch(i -&gt; Math.abs(parameters[i]) &lt;= VANISHING_EQUATION_RATIO * Math.abs(sizes[i]));</span>
+    }
+
+    /**
+     * Obtains the roots of one of Kruppa's equations when aspect ratio is known.
+     * The parameters of the equation decrease with the powers of the squared focal length, and soon become smaller than
+     * the absolute tolerance that {@link Polynomial} uses to find its degree. For that reason, the equation is solved
+     * for x divided by a scale that makes its last parameter one and none of the others larger.
+     *
+     * @param polynomial polynomial of degree 2.
+     * @return roots of the polynomial.
+     * @throws NumericalException if there are numerical instabilities.
+     */
+    private static Complex[] quadraticRoots(final Polynomial polynomial) throws NumericalException {
+<span class="fc" id="L1192">        final var parameters = polynomial.getPolyParams();</span>
+<span class="fc" id="L1193">        final var constant = parameters[0] / parameters[2];</span>
+<span class="fc" id="L1194">        final var linear = parameters[1] / parameters[2];</span>
+<span class="fc" id="L1195">        final var scale = Math.max(Math.abs(linear), Math.sqrt(Math.abs(constant)));</span>
+
+<span class="fc" id="L1197">        final var roots = new Polynomial(constant / (scale * scale), linear / scale, 1.0).getRoots();</span>
+<span class="fc bfc" id="L1198" title="All 2 branches covered.">        for (final var root : roots) {</span>
+<span class="fc" id="L1199">            root.multiplyByScalar(scale);</span>
+        }
+<span class="fc" id="L1201">        return roots;</span>
+    }
+
+    /**
+     * Coefficients of Kruppa's equations.
+     *
+     * @param polyA coefficient A.
+     * @param polyB coefficient B.
+     * @param polyC coefficient C.
+     * @param polyD coefficient D.
+     * @param polyE coefficient E.
+     * @param polyF coefficient F.
+     * @param polyG coefficient G.
+     * @param polyH coefficient H.
+     * @param polyI coefficient I.
+     * @param polyJ coefficient J.
+     * @param polyK coefficient K.
+     * @param polyL coefficient L.
+     * @param polyM coefficient M.
+     * @param polyN coefficient N.
+     * @param polyO coefficient O.
+     * @param polyP coefficient P.
+     * @param polyQ coefficient Q.
+     * @param polyR coefficient R.
+     */
+<span class="fc" id="L1226">    private record KruppaCoefficients(double polyA, double polyB, double polyC, double polyD, double polyE,</span>
+                                      double polyF, double polyG, double polyH, double polyI, double polyJ,
+                                      double polyK, double polyL, double polyM, double polyN, double polyO,
+                                      double polyP, double polyQ, double polyR) {
+
+        /**
+         * Obtains the absolute values of the coefficients.
+         *
+         * @param sign sign of the returned coefficients P, Q and R.
+         * @return coefficients without the sign of the original ones.
+         */
+        private KruppaCoefficients magnitudes(final double sign) {
+<span class="fc" id="L1238">            return new KruppaCoefficients(Math.abs(polyA), Math.abs(polyB), Math.abs(polyC), Math.abs(polyD),</span>
+<span class="fc" id="L1239">                    Math.abs(polyE), Math.abs(polyF), Math.abs(polyG), Math.abs(polyH), Math.abs(polyI),</span>
+<span class="fc" id="L1240">                    Math.abs(polyJ), Math.abs(polyK), Math.abs(polyL), Math.abs(polyM), Math.abs(polyN),</span>
+<span class="fc" id="L1241">                    Math.abs(polyO), sign * Math.abs(polyP), sign * Math.abs(polyQ), sign * Math.abs(polyR));</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

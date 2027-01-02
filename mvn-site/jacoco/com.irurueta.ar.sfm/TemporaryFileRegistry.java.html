@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TemporaryFileRegistry.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">TemporaryFileRegistry.java</span></div><h1>TemporaryFileRegistry.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
+
+/**
+ * Keeps the temporary files that exist, so that they are deleted when the virtual machine ends normally without them
+ * having been deleted before.
+ * &lt;p&gt;
+ * A single shutdown hook, registered with the first file, closes and deletes all of them. {@code DELETE_ON_CLOSE} is
+ * not used because on Unix it removes a file as soon as it is opened, and {@code File.deleteOnExit} is not used
+ * because it never frees its entries.
+ * &lt;p&gt;
+ * This class is thread safe.
+ */
+final class TemporaryFileRegistry {
+
+    /**
+     * Registry of the files of this virtual machine.
+     */
+<span class="fc" id="L41">    static final TemporaryFileRegistry INSTANCE =</span>
+<span class="fc" id="L42">            new TemporaryFileRegistry(Runtime.getRuntime()::addShutdownHook);</span>
+
+    /**
+     * Value kept for a file that has not been opened yet.
+     */
+<span class="fc" id="L47">    private static final Closeable NOT_OPEN = () -&gt; {</span>
+<span class="fc" id="L48">    };</span>
+
+    /**
+     * Files that exist, each with what must be closed before deleting it.
+     */
+<span class="fc" id="L53">    private final Map&lt;Path, Closeable&gt; files = new ConcurrentHashMap&lt;&gt;();</span>
+
+    /**
+     * Registers a shutdown hook.
+     */
+    private final Consumer&lt;Thread&gt; hookRegistrar;
+
+    /**
+     * Indicates whether the shutdown hook has been registered.
+     */
+    private boolean hookRegistered;
+
+    /**
+     * Indicates whether the shutdown hook has started to run.
+     */
+    private boolean shuttingDown;
+
+    /**
+     * Creates an empty registry.
+     *
+     * @param hookRegistrar registers the shutdown hook. It throws {@link IllegalStateException} if the virtual machine
+     *                      is already shutting down.
+     */
+<span class="fc" id="L76">    TemporaryFileRegistry(final Consumer&lt;Thread&gt; hookRegistrar) {</span>
+<span class="fc" id="L77">        this.hookRegistrar = hookRegistrar;</span>
+<span class="fc" id="L78">    }</span>
+
+    /**
+     * Adds a file that has just been created.
+     *
+     * @param path path of the file.
+     * @throws IOException if the virtual machine is shutting down, in which case the file is deleted.
+     */
+    synchronized void register(final Path path) throws IOException {
+<span class="fc bfc" id="L87" title="All 4 branches covered.">        if (!shuttingDown &amp;&amp; !hookRegistered) {</span>
+            try {
+<span class="fc" id="L89">                hookRegistrar.accept(new Thread(this::deleteAll, &quot;temporary-file-cleanup&quot;));</span>
+<span class="fc" id="L90">                hookRegistered = true;</span>
+<span class="fc" id="L91">            } catch (final IllegalStateException e) {</span>
+<span class="fc" id="L92">                shuttingDown = true;</span>
+<span class="fc" id="L93">            }</span>
+        }
+
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (shuttingDown) {</span>
+<span class="fc" id="L97">            Files.deleteIfExists(path);</span>
+<span class="fc" id="L98">            throw new IOException(&quot;virtual machine is shutting down&quot;);</span>
+        }
+
+<span class="fc" id="L101">        files.put(path, NOT_OPEN);</span>
+<span class="fc" id="L102">    }</span>
+
+    /**
+     * Sets what must be closed before deleting a registered file, because on Windows an open file cannot be deleted.
+     *
+     * @param path    path of a registered file.
+     * @param channel channel of the file.
+     * @throws IOException if the file is no longer registered because the virtual machine is shutting down, in which
+     *                     case the channel is closed.
+     */
+    synchronized void attach(final Path path, final Closeable channel) throws IOException {
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        if (files.replace(path, channel) == null) {</span>
+<span class="fc" id="L114">            channel.close();</span>
+<span class="fc" id="L115">            throw new IOException(&quot;file is no longer registered: &quot; + path);</span>
+        }
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Deletes a file, if it exists, and removes it from this registry. Its channel must have been closed before.
+     * If the file cannot be deleted, it is kept in the registry, so that it is tried again when the virtual machine
+     * ends.
+     *
+     * @param path path of the file.
+     * @throws IOException if the file cannot be deleted.
+     */
+    void delete(final Path path) throws IOException {
+<span class="fc" id="L128">        Files.deleteIfExists(path);</span>
+<span class="fc" id="L129">        files.remove(path);</span>
+<span class="fc" id="L130">    }</span>
+
+    /**
+     * Indicates whether a file is registered.
+     *
+     * @param path path of the file.
+     * @return true if the file is registered, false otherwise.
+     */
+    boolean contains(final Path path) {
+<span class="fc" id="L139">        return files.containsKey(path);</span>
+    }
+
+    /**
+     * Closes and deletes all registered files. It is run by the shutdown hook. A failure with a file does not prevent
+     * deleting the others.
+     */
+    private synchronized void deleteAll() {
+<span class="fc" id="L147">        shuttingDown = true;</span>
+<span class="fc" id="L148">        files.forEach(this::closeAndDelete);</span>
+<span class="fc" id="L149">    }</span>
+
+    /**
+     * Closes and deletes one file. Failures are ignored, since nothing can be done about them while the virtual machine
+     * ends, but the file is deleted even if it cannot be closed.
+     *
+     * @param path    path of the file.
+     * @param channel channel of the file.
+     */
+    private void closeAndDelete(final Path path, final Closeable channel) {
+        try {
+            try {
+<span class="fc" id="L161">                channel.close();</span>
+            } finally {
+<span class="fc" id="L163">                delete(path);</span>
+            }
+<span class="fc" id="L165">        } catch (final IOException ignored) {</span>
+            // the file is kept in the registry, and there is nothing else to do
+<span class="fc" id="L167">        }</span>
+<span class="fc" id="L168">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

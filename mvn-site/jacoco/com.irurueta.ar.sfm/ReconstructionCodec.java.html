@@ -1,0 +1,548 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReconstructionCodec.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">ReconstructionCodec.java</span></div><h1>ReconstructionCodec.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.HomogeneousPoint2D;
+import com.irurueta.geometry.HomogeneousPoint3D;
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.ObjectStreamClass;
+import java.nio.ByteBuffer;
+
+/**
+ * Converts the data kept by a {@link ReconstructionStorage} to records of bytes and back.
+ *
+ * &lt;p&gt;Points and samples have their own layout, so that they take little space and their doubles are kept bit by bit.
+ * Their colour is not part of the record: the record only holds the position of the record of the colour, which is
+ * converted with {@link #encodeColor(PointColorData)}. Cameras and colours are converted with Java serialization.
+ *
+ * &lt;p&gt;The records are only meant to be read by the process that has written them.
+ */
+final class ReconstructionCodec {
+
+    /**
+     * Value of the position of the colour record when there is no colour.
+     */
+    static final int NO_COLOR = -1;
+
+    /**
+     * Tag of inhomogeneous coordinates, written as raw values.
+     */
+    private static final byte INHOMOGENEOUS = 0;
+
+    /**
+     * Tag of homogeneous coordinates that are not normalized, written as raw values.
+     */
+    private static final byte HOMOGENEOUS = 1;
+
+    /**
+     * Tag of coordinates written with Java serialization.
+     */
+    private static final byte SERIALIZED = 2;
+
+    /**
+     * Length written for a null string.
+     */
+    private static final int NULL_LENGTH = -1;
+
+    /**
+     * Constructor. This class only has static methods.
+     */
+    private ReconstructionCodec() {
+    }
+
+    /**
+     * Converts a reconstructed point to bytes. Its color data is not included.
+     *
+     * @param point         point to convert.
+     * @param colorPosition position of the record of the color of the point, or {@link #NO_COLOR}.
+     * @return record of the point.
+     * @throws ReconstructionStorageException if the coordinates need serialization and cannot be serialized.
+     */
+    static byte[] encode(final ReconstructedPoint3D point, final int colorPosition) {
+<span class="fc" id="L87">        final var id = point.getId();</span>
+<span class="fc" id="L88">        final var coordinates = point.getPoint();</span>
+<span class="fc" id="L89">        final var covariance = point.getCovariance();</span>
+
+<span class="fc" id="L91">        final var tag = tag(coordinates);</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        final var serialized = tag == SERIALIZED ? serialize(coordinates) : null;</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        final var values = tag == SERIALIZED ? null : values(coordinates);</span>
+
+<span class="fc" id="L95">        final var size = Integer.BYTES + size(id) + size(values, serialized) + 1 + Double.BYTES + size(covariance);</span>
+<span class="fc" id="L96">        final var buffer = ByteBuffer.allocate(size);</span>
+<span class="fc" id="L97">        buffer.putInt(colorPosition);</span>
+<span class="fc" id="L98">        put(buffer, id);</span>
+<span class="fc" id="L99">        put(buffer, tag, values, serialized);</span>
+<span class="fc" id="L100">        put(buffer, point.isInlier());</span>
+<span class="fc" id="L101">        buffer.putDouble(point.getQualityScore());</span>
+<span class="fc" id="L102">        put(buffer, covariance);</span>
+<span class="fc" id="L103">        return buffer.array();</span>
+    }
+
+    /**
+     * Converts a sample to bytes. Its color data and its reconstructed point are not included.
+     *
+     * @param sample        sample to convert.
+     * @param colorPosition position of the record of the color of the sample, or {@link #NO_COLOR}.
+     * @return record of the sample.
+     * @throws ReconstructionStorageException if the coordinates need serialization and cannot be serialized.
+     */
+    static byte[] encode(final Sample2D sample, final int colorPosition) {
+<span class="fc" id="L115">        final var id = sample.getId();</span>
+<span class="fc" id="L116">        final var pointId = sample.getPointId();</span>
+<span class="fc" id="L117">        final var coordinates = sample.getPoint();</span>
+<span class="fc" id="L118">        final var covariance = sample.getCovariance();</span>
+
+<span class="fc" id="L120">        final var tag = tag(coordinates);</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        final var serialized = tag == SERIALIZED ? serialize(coordinates) : null;</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">        final var values = tag == SERIALIZED ? null : values(coordinates);</span>
+
+<span class="fc" id="L124">        final var size = 2 * Integer.BYTES + size(id) + size(pointId) + size(values, serialized) + 1 + Double.BYTES</span>
+<span class="fc" id="L125">                + size(covariance);</span>
+<span class="fc" id="L126">        final var buffer = ByteBuffer.allocate(size);</span>
+<span class="fc" id="L127">        buffer.putInt(colorPosition);</span>
+<span class="fc" id="L128">        buffer.putInt(sample.getViewId());</span>
+<span class="fc" id="L129">        put(buffer, id);</span>
+<span class="fc" id="L130">        put(buffer, pointId);</span>
+<span class="fc" id="L131">        put(buffer, tag, values, serialized);</span>
+<span class="fc" id="L132">        put(buffer, sample.isInlier());</span>
+<span class="fc" id="L133">        buffer.putDouble(sample.getQualityScore());</span>
+<span class="fc" id="L134">        put(buffer, covariance);</span>
+<span class="fc" id="L135">        return buffer.array();</span>
+    }
+
+    /**
+     * Converts a record of a reconstructed point back. The color data of the result is null: it is in the record at
+     * {@link #getColorPosition(byte[])}.
+     *
+     * @param data record created by {@link #encode(ReconstructedPoint3D, int)}.
+     * @return a new point.
+     * @throws ReconstructionStorageException if the data cannot be read.
+     */
+    static ReconstructedPoint3D decodePoint(final byte[] data) {
+<span class="fc" id="L147">        final var buffer = ByteBuffer.wrap(data);</span>
+        // skip the color position
+<span class="fc" id="L149">        buffer.getInt();</span>
+
+<span class="fc" id="L151">        final var point = new ReconstructedPoint3D();</span>
+<span class="fc" id="L152">        point.setId(getString(buffer));</span>
+<span class="fc" id="L153">        point.setPoint(getPoint3D(buffer));</span>
+<span class="fc bfc" id="L154" title="All 2 branches covered.">        point.setInlier(buffer.get() != 0);</span>
+<span class="fc" id="L155">        point.setQualityScore(buffer.getDouble());</span>
+<span class="fc" id="L156">        point.setCovariance(getMatrix(buffer));</span>
+<span class="fc" id="L157">        return point;</span>
+    }
+
+    /**
+     * Converts a record of a sample back. The color data of the result is null: it is in the record at
+     * {@link #getColorPosition(byte[])}. The reconstructed point of the result is also null.
+     *
+     * @param data record created by {@link #encode(Sample2D, int)}.
+     * @return a new sample.
+     * @throws ReconstructionStorageException if the data cannot be read.
+     */
+    static Sample2D decodeSample(final byte[] data) {
+<span class="fc" id="L169">        final var buffer = ByteBuffer.wrap(data);</span>
+        // skip the color position
+<span class="fc" id="L171">        buffer.getInt();</span>
+
+<span class="fc" id="L173">        final var sample = new Sample2D();</span>
+<span class="fc" id="L174">        sample.setViewId(buffer.getInt());</span>
+<span class="fc" id="L175">        sample.setId(getString(buffer));</span>
+<span class="fc" id="L176">        sample.setPointId(getString(buffer));</span>
+<span class="fc" id="L177">        sample.setPoint(getPoint2D(buffer));</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">        sample.setInlier(buffer.get() != 0);</span>
+<span class="fc" id="L179">        sample.setQualityScore(buffer.getDouble());</span>
+<span class="fc" id="L180">        sample.setCovariance(getMatrix(buffer));</span>
+<span class="fc" id="L181">        return sample;</span>
+    }
+
+    /**
+     * Gets the position of the record of the color held by a record of a point or of a sample.
+     *
+     * @param data record of a point or of a sample.
+     * @return position of the color record, or {@link #NO_COLOR}.
+     */
+    static int getColorPosition(final byte[] data) {
+<span class="fc" id="L191">        return ByteBuffer.wrap(data).getInt();</span>
+    }
+
+    /**
+     * Converts an estimated camera to bytes.
+     *
+     * @param camera camera to convert.
+     * @return record of the camera.
+     * @throws ReconstructionStorageException if the camera cannot be serialized.
+     */
+    static byte[] encodeCamera(final EstimatedCamera camera) {
+<span class="fc" id="L202">        return serialize(camera);</span>
+    }
+
+    /**
+     * Converts a record of an estimated camera back.
+     *
+     * @param data record created by {@link #encodeCamera(EstimatedCamera)}.
+     * @return a new camera.
+     * @throws ReconstructionStorageException if the data cannot be read.
+     */
+    static EstimatedCamera decodeCamera(final byte[] data) {
+<span class="fc" id="L213">        return deserialize(data, 0, data.length, EstimatedCamera.class);</span>
+    }
+
+    /**
+     * Converts color data to bytes.
+     *
+     * @param colorData color data to convert.
+     * @return record of the color data.
+     * @throws ReconstructionStorageException if the color data cannot be serialized.
+     */
+    static byte[] encodeColor(final PointColorData colorData) {
+<span class="fc" id="L224">        return serialize(colorData);</span>
+    }
+
+    /**
+     * Converts a record of color data back. Its class is searched with the default class loader and then with the
+     * context class loader of the current thread.
+     *
+     * @param data record created by {@link #encodeColor(PointColorData)}.
+     * @return a new instance of color data.
+     * @throws ReconstructionStorageException if the data cannot be read.
+     */
+    static PointColorData decodeColor(final byte[] data) {
+<span class="fc" id="L236">        return deserialize(data, 0, data.length, PointColorData.class);</span>
+    }
+
+    /**
+     * Chooses how the coordinates of a 2D point are written.
+     *
+     * @param point point, which can be null.
+     * @return tag of the coordinates.
+     */
+    private static byte tag(final Point2D point) {
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        if (point == null) {</span>
+<span class="fc" id="L247">            return SERIALIZED;</span>
+        }
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        if (point.getClass() == InhomogeneousPoint2D.class) {</span>
+<span class="fc" id="L250">            return INHOMOGENEOUS;</span>
+        }
+<span class="pc bpc" id="L252" title="1 of 4 branches missed.">        return point.getClass() == HomogeneousPoint2D.class &amp;&amp; !point.isNormalized() ? HOMOGENEOUS : SERIALIZED;</span>
+    }
+
+    /**
+     * Chooses how the coordinates of a 3D point are written.
+     *
+     * @param point point, which can be null.
+     * @return tag of the coordinates.
+     */
+    private static byte tag(final Point3D point) {
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        if (point == null) {</span>
+<span class="fc" id="L263">            return SERIALIZED;</span>
+        }
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        if (point.getClass() == InhomogeneousPoint3D.class) {</span>
+<span class="fc" id="L266">            return INHOMOGENEOUS;</span>
+        }
+<span class="pc bpc" id="L268" title="1 of 4 branches missed.">        return point.getClass() == HomogeneousPoint3D.class &amp;&amp; !point.isNormalized() ? HOMOGENEOUS : SERIALIZED;</span>
+    }
+
+    /**
+     * Gets the raw coordinates of a 2D point whose tag is not {@link #SERIALIZED}.
+     *
+     * @param point point.
+     * @return raw coordinates.
+     */
+    private static double[] values(final Point2D point) {
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        if (point instanceof HomogeneousPoint2D homogeneous) {</span>
+<span class="fc" id="L279">            return new double[]{homogeneous.getX(), homogeneous.getY(), homogeneous.getW()};</span>
+        }
+<span class="fc" id="L281">        final var inhomogeneous = (InhomogeneousPoint2D) point;</span>
+<span class="fc" id="L282">        return new double[]{inhomogeneous.getX(), inhomogeneous.getY()};</span>
+    }
+
+    /**
+     * Gets the raw coordinates of a 3D point whose tag is not {@link #SERIALIZED}.
+     *
+     * @param point point.
+     * @return raw coordinates.
+     */
+    private static double[] values(final Point3D point) {
+<span class="fc bfc" id="L292" title="All 2 branches covered.">        if (point instanceof HomogeneousPoint3D homogeneous) {</span>
+<span class="fc" id="L293">            return new double[]{homogeneous.getX(), homogeneous.getY(), homogeneous.getZ(), homogeneous.getW()};</span>
+        }
+<span class="fc" id="L295">        final var inhomogeneous = (InhomogeneousPoint3D) point;</span>
+<span class="fc" id="L296">        return new double[]{inhomogeneous.getX(), inhomogeneous.getY(), inhomogeneous.getZ()};</span>
+    }
+
+    /**
+     * Gets the number of bytes of a string.
+     *
+     * @param value string, which can be null.
+     * @return number of bytes.
+     */
+    private static int size(final String value) {
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        return Integer.BYTES + (value != null ? value.length() * Character.BYTES : 0);</span>
+    }
+
+    /**
+     * Gets the number of bytes of some coordinates, including their tag.
+     *
+     * @param values     raw coordinates, or null if the coordinates are serialized.
+     * @param serialized serialized coordinates, or null if the coordinates are raw.
+     * @return number of bytes.
+     */
+    private static int size(final double[] values, final byte[] serialized) {
+<span class="fc bfc" id="L317" title="All 2 branches covered.">        return 1 + (values != null ? values.length * Double.BYTES : Integer.BYTES + serialized.length);</span>
+    }
+
+    /**
+     * Gets the number of bytes of a covariance, including its flag.
+     *
+     * @param covariance covariance, which can be null.
+     * @return number of bytes.
+     */
+    private static int size(final Matrix covariance) {
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        return 1 + (covariance != null ? 2 * Integer.BYTES + covariance.getBuffer().length * Double.BYTES : 0);</span>
+    }
+
+    /**
+     * Writes a flag.
+     *
+     * @param buffer buffer to write into.
+     * @param value  value of the flag.
+     */
+    private static void put(final ByteBuffer buffer, final boolean value) {
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        buffer.put((byte) (value ? 1 : 0));</span>
+<span class="fc" id="L338">    }</span>
+
+    /**
+     * Writes a string as its length and its characters, so that any string is kept as it is.
+     *
+     * @param buffer buffer to write into.
+     * @param value  string, which can be null.
+     */
+    private static void put(final ByteBuffer buffer, final String value) {
+<span class="fc bfc" id="L347" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L348">            buffer.putInt(NULL_LENGTH);</span>
+<span class="fc" id="L349">            return;</span>
+        }
+<span class="fc" id="L351">        buffer.putInt(value.length());</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        for (var i = 0; i &lt; value.length(); i++) {</span>
+<span class="fc" id="L353">            buffer.putChar(value.charAt(i));</span>
+        }
+<span class="fc" id="L355">    }</span>
+
+    /**
+     * Writes some coordinates.
+     *
+     * @param buffer     buffer to write into.
+     * @param tag        tag of the coordinates.
+     * @param values     raw coordinates, or null if the coordinates are serialized.
+     * @param serialized serialized coordinates, or null if the coordinates are raw.
+     */
+    private static void put(final ByteBuffer buffer, final byte tag, final double[] values, final byte[] serialized) {
+<span class="fc" id="L366">        buffer.put(tag);</span>
+<span class="fc bfc" id="L367" title="All 2 branches covered.">        if (values != null) {</span>
+<span class="fc bfc" id="L368" title="All 2 branches covered.">            for (final var value : values) {</span>
+<span class="fc" id="L369">                buffer.putDouble(value);</span>
+            }
+        } else {
+<span class="fc" id="L372">            buffer.putInt(serialized.length);</span>
+<span class="fc" id="L373">            buffer.put(serialized);</span>
+        }
+<span class="fc" id="L375">    }</span>
+
+    /**
+     * Writes a covariance as a flag of presence followed by its size and its values.
+     *
+     * @param buffer     buffer to write into.
+     * @param covariance covariance, which can be null.
+     */
+    private static void put(final ByteBuffer buffer, final Matrix covariance) {
+<span class="fc bfc" id="L384" title="All 2 branches covered.">        put(buffer, covariance != null);</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        if (covariance != null) {</span>
+<span class="fc" id="L386">            buffer.putInt(covariance.getRows());</span>
+<span class="fc" id="L387">            buffer.putInt(covariance.getColumns());</span>
+<span class="fc bfc" id="L388" title="All 2 branches covered.">            for (final var value : covariance.getBuffer()) {</span>
+<span class="fc" id="L389">                buffer.putDouble(value);</span>
+            }
+        }
+<span class="fc" id="L392">    }</span>
+
+    /**
+     * Reads a string.
+     *
+     * @param buffer buffer to read from.
+     * @return the string, which can be null.
+     */
+    private static String getString(final ByteBuffer buffer) {
+<span class="fc" id="L401">        final var length = buffer.getInt();</span>
+<span class="fc bfc" id="L402" title="All 2 branches covered.">        if (length == NULL_LENGTH) {</span>
+<span class="fc" id="L403">            return null;</span>
+        }
+<span class="fc" id="L405">        final var chars = new char[length];</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L407">            chars[i] = buffer.getChar();</span>
+        }
+<span class="fc" id="L409">        return new String(chars);</span>
+    }
+
+    /**
+     * Reads the coordinates of a 2D point.
+     *
+     * @param buffer buffer to read from.
+     * @return the point, which can be null.
+     * @throws ReconstructionStorageException if serialized coordinates cannot be read.
+     */
+    private static Point2D getPoint2D(final ByteBuffer buffer) {
+<span class="fc bfc" id="L420" title="All 3 branches covered.">        return switch (buffer.get()) {</span>
+<span class="fc" id="L421">            case INHOMOGENEOUS -&gt; new InhomogeneousPoint2D(buffer.getDouble(), buffer.getDouble());</span>
+<span class="fc" id="L422">            case HOMOGENEOUS -&gt; new HomogeneousPoint2D(buffer.getDouble(), buffer.getDouble(), buffer.getDouble());</span>
+<span class="fc" id="L423">            default -&gt; getSerialized(buffer, Point2D.class);</span>
+        };
+    }
+
+    /**
+     * Reads the coordinates of a 3D point.
+     *
+     * @param buffer buffer to read from.
+     * @return the point, which can be null.
+     * @throws ReconstructionStorageException if serialized coordinates cannot be read.
+     */
+    private static Point3D getPoint3D(final ByteBuffer buffer) {
+<span class="fc bfc" id="L435" title="All 3 branches covered.">        return switch (buffer.get()) {</span>
+<span class="fc" id="L436">            case INHOMOGENEOUS -&gt; new InhomogeneousPoint3D(buffer.getDouble(), buffer.getDouble(),</span>
+<span class="fc" id="L437">                    buffer.getDouble());</span>
+<span class="fc" id="L438">            case HOMOGENEOUS -&gt; new HomogeneousPoint3D(buffer.getDouble(), buffer.getDouble(), buffer.getDouble(),</span>
+<span class="fc" id="L439">                    buffer.getDouble());</span>
+<span class="fc" id="L440">            default -&gt; getSerialized(buffer, Point3D.class);</span>
+        };
+    }
+
+    /**
+     * Reads an object written with Java serialization, preceded by its length.
+     *
+     * @param buffer buffer to read from.
+     * @param type   expected type of the object.
+     * @param &lt;T&gt;    expected type of the object.
+     * @return the object, which can be null.
+     * @throws ReconstructionStorageException if the object cannot be read.
+     */
+    private static &lt;T&gt; T getSerialized(final ByteBuffer buffer, final Class&lt;T&gt; type) {
+<span class="fc" id="L454">        final var length = buffer.getInt();</span>
+<span class="fc" id="L455">        final var offset = buffer.position();</span>
+<span class="fc" id="L456">        buffer.position(offset + length);</span>
+<span class="fc" id="L457">        return deserialize(buffer.array(), offset, length, type);</span>
+    }
+
+    /**
+     * Reads a covariance.
+     *
+     * @param buffer buffer to read from.
+     * @return the covariance, which can be null.
+     * @throws ReconstructionStorageException if the size of the covariance is not valid.
+     */
+    private static Matrix getMatrix(final ByteBuffer buffer) {
+<span class="fc bfc" id="L468" title="All 2 branches covered.">        if (buffer.get() == 0) {</span>
+<span class="fc" id="L469">            return null;</span>
+        }
+<span class="fc" id="L471">        final var rows = buffer.getInt();</span>
+<span class="fc" id="L472">        final var columns = buffer.getInt();</span>
+        try {
+<span class="fc" id="L474">            final var matrix = new Matrix(rows, columns);</span>
+<span class="fc" id="L475">            final var values = matrix.getBuffer();</span>
+<span class="fc bfc" id="L476" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L477">                values[i] = buffer.getDouble();</span>
+            }
+<span class="fc" id="L479">            return matrix;</span>
+<span class="nc" id="L480">        } catch (final WrongSizeException e) {</span>
+<span class="nc" id="L481">            throw new ReconstructionStorageException(e);</span>
+        }
+    }
+
+    /**
+     * Converts an object to bytes with Java serialization.
+     *
+     * @param object object, which can be null.
+     * @return the bytes of the object.
+     * @throws ReconstructionStorageException if the object cannot be serialized.
+     */
+    private static byte[] serialize(final Object object) {
+<span class="fc" id="L493">        try (var bytes = new ByteArrayOutputStream();</span>
+<span class="fc" id="L494">             var output = new ObjectOutputStream(bytes)) {</span>
+<span class="fc" id="L495">            output.writeObject(object);</span>
+<span class="fc" id="L496">            output.flush();</span>
+<span class="fc" id="L497">            return bytes.toByteArray();</span>
+<span class="fc" id="L498">        } catch (final IOException e) {</span>
+<span class="fc" id="L499">            throw new ReconstructionStorageException(&quot;data cannot be serialized&quot;, e);</span>
+        }
+    }
+
+    /**
+     * Converts bytes written with Java serialization back to an object.
+     *
+     * @param data   array containing the bytes.
+     * @param offset position of the first byte.
+     * @param length number of bytes.
+     * @param type   expected type of the object.
+     * @param &lt;T&gt;    expected type of the object.
+     * @return the object, which can be null.
+     * @throws ReconstructionStorageException if the object cannot be read or is of another type.
+     */
+    private static &lt;T&gt; T deserialize(final byte[] data, final int offset, final int length, final Class&lt;T&gt; type) {
+<span class="fc" id="L515">        try (var input = new ContextObjectInputStream(new ByteArrayInputStream(data, offset, length))) {</span>
+<span class="fc" id="L516">            return type.cast(input.readObject());</span>
+<span class="fc" id="L517">        } catch (final IOException | ClassNotFoundException | ClassCastException e) {</span>
+<span class="fc" id="L518">            throw new ReconstructionStorageException(&quot;data cannot be deserialized&quot;, e);</span>
+        }
+    }
+
+    /**
+     * Object input stream that also searches classes with the context class loader of the current thread, since the
+     * classes of the color data belong to the caller and might not be visible to the loader of this library.
+     */
+    private static final class ContextObjectInputStream extends ObjectInputStream {
+
+        /**
+         * Constructor.
+         *
+         * @param input stream to read from.
+         * @throws IOException if the header of the stream cannot be read.
+         */
+        private ContextObjectInputStream(final InputStream input) throws IOException {
+<span class="fc" id="L535">            super(input);</span>
+<span class="fc" id="L536">        }</span>
+
+        @Override
+        protected Class&lt;?&gt; resolveClass(final ObjectStreamClass desc) throws IOException, ClassNotFoundException {
+            try {
+<span class="fc" id="L541">                return super.resolveClass(desc);</span>
+<span class="fc" id="L542">            } catch (final ClassNotFoundException e) {</span>
+<span class="fc" id="L543">                return Class.forName(desc.getName(), false, Thread.currentThread().getContextClassLoader());</span>
+            }
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

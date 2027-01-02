@@ -1,0 +1,2106 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BaseSparseReconstructor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">BaseSparseReconstructor.java</span></div><h1>BaseSparseReconstructor.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2017 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.irurueta.ar.sfm;
+
+import com.irurueta.algebra.AlgebraException;
+import com.irurueta.algebra.Matrix;
+import com.irurueta.geometry.MetricTransformation3D;
+import com.irurueta.geometry.NotAvailableException;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.estimators.LockedException;
+import com.irurueta.geometry.estimators.PointCorrespondencePinholeCameraRobustEstimator;
+import com.irurueta.numerical.robust.RobustEstimatorMethod;
+import com.irurueta.sorting.Sorter;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * Base class in charge of estimating cameras and 3D reconstructed points from sparse
+ * image point correspondences for multiple views.
+ * &lt;p&gt;
+ * All accepted cameras, all reconstructed points and all samples are kept in a {@link ReconstructionStorage}, and can be
+ * retrieved while views are added and after the process finishes, is cancelled or fails, until it is reset. The storage
+ * keeps the metric reconstruction, and the Euclidean one is computed from it with the current scale.
+ * &lt;p&gt;
+ * Each view must give its samples an id that is unique in the view. A view with a missing or repeated sample id, or
+ * whose camera cannot be estimated, is rejected, and the next one can be processed. A second view is also rejected when
+ * no usable initial cameras can be estimated with the first one, or when there is not enough parallax between both, as
+ * happens when the camera only rotates. The following view is then tried as the second one. Points are given ids that
+ * do not change, except when a match joins points, in which case the oldest one remains.
+ * &lt;p&gt;
+ * The configuration can require a minimum quality of additional views: of their camera, and of the number of points
+ * that they create or update. A view that does not reach it is rejected and changes nothing, except that the ids of the
+ * points that it had created are not reused. Statistics of every accepted or rejected view are given to the listener.
+ * &lt;p&gt;
+ * A local bundle adjustment after each accepted view, and a final one before finishing, can be enabled in the
+ * configuration. The configuration can also limit the number of consecutive local adjustments that fail. When it is
+ * reached, the last view is withdrawn: its changes are undone and it is notified as rejected with
+ * {@link ReconstructionFailureReason#ADJUSTMENT_FAILED}, so that the following view gets its id. The ids of the points
+ * that it had created are not reused either.
+ * &lt;p&gt;
+ * Rejected views, including withdrawn ones, do not end the process. When the number of consecutive ones reaches the
+ * maximum set in the configuration, the listener is told that tracking is lost, and processing goes on.
+ * &lt;p&gt;
+ * The process ends with exactly one call to {@code onFinish}, {@code onCancel} or {@code onFail} of the listener. A
+ * runtime exception raised by the storage, by a listener or by any step of the process makes it fail. After the process
+ * ends, no more views are processed until {@link #reset()} is called.
+ * &lt;p&gt;
+ * A new reconstruction can be started with {@link #startNewReconstruction()}, for instance when tracking is lost. The
+ * previous ones are kept in the same storage and can be read with {@link #getPreviousReconstructions()} until the process
+ * is reset. Ids of views and points are not repeated among reconstructions, and matches that name a sample or a point of
+ * a previous reconstruction are ignored. A match naming a view of a previous reconstruction is ignored as a whole, even
+ * if it also names views of the current one, so listeners that keep tracks across a restart must trim them to the views
+ * of the current reconstruction. Each reconstruction has its own scale. Methods that receive no view or point id give
+ * data of the current reconstruction, and those that receive them work for any reconstruction.
+ * &lt;p&gt;
+ * Rejected views and failures have a {@link ReconstructionFailureReason} and, when an exception was involved, its cause,
+ * which the listener receives. Those of a failure can also be obtained with {@link #getFailureReason()} and
+ * {@link #getFailureCause()} until the process is reset.
+ *
+ * @param &lt;C&gt; type of configuration.
+ * @param &lt;R&gt; type of re-constructor.
+ * @param &lt;L&gt; type of listener.
+ */
+public abstract class BaseSparseReconstructor&lt;C extends BaseSparseReconstructorConfiguration&lt;C&gt;,
+        R extends BaseSparseReconstructor&lt;C, R, L&gt;, L extends BaseSparseReconstructorListener&lt;R&gt;&gt;
+        extends CommonReconstructor&lt;C, L&gt; {
+    /**
+     * Minimum required number of views.
+     */
+    public static final int MIN_NUMBER_OF_VIEWS = 2;
+
+    /**
+     * Default scale.
+     */
+    protected static final double DEFAULT_SCALE = 1.0;
+
+    /**
+     * Current estimated camera in a metric stratum (i.e. up to scale).
+     */
+    protected EstimatedCamera currentMetricEstimatedCamera;
+
+    /**
+     * Previous estimated camera in a metric stratum (i.e. up to scale).
+     */
+    protected EstimatedCamera previousMetricEstimatedCamera;
+
+    /**
+     * Reconstructed 3D points which still remain active to match next view in a metric stratum (i.e. up
+     * to scale).
+     */
+    protected List&lt;ReconstructedPoint3D&gt; activeMetricReconstructedPoints;
+
+    /**
+     * Current estimated scale. This will typically converge to a constant value as more views are
+     * processed.
+     * The smaller the variance of estimated scale, the more accurate the scale will be.
+     */
+<span class="fc" id="L124">    protected double currentScale = DEFAULT_SCALE;</span>
+
+    /**
+     * Current estimated camera in euclidean stratum (i.e. with actual scale).
+     */
+    protected EstimatedCamera currentEuclideanEstimatedCamera;
+
+    /**
+     * Previous estimated camera in Euclidean stratum (i.e. with actual scale).
+     */
+    protected EstimatedCamera previousEuclideanEstimatedCamera;
+
+    /**
+     * Reconstructed 3D points which still remain active to match next view in Euclidean stratum (i.e.
+     * with actual scale).
+     */
+    protected List&lt;ReconstructedPoint3D&gt; activeEuclideanReconstructedPoints;
+
+    /**
+     * Storage given to this instance.
+     */
+    private final ReconstructionStorage storage;
+
+    /**
+     * Adjuster of cameras and points.
+     */
+    private final BundleAdjuster bundleAdjuster;
+
+    /**
+     * Points and samples of the reconstruction, on the storage.
+     */
+    private final SparseReconstruction reconstruction;
+
+    /**
+     * Local and final adjustment of the reconstruction.
+     */
+    private final ReconstructionAdjustment adjustment;
+
+    /**
+     * Current estimated fundamental matrix.
+     */
+    private EstimatedFundamentalMatrix currentEstimatedFundamentalMatrix;
+
+    /**
+     * Tracked samples on previous view.
+     */
+    private List&lt;Sample2D&gt; previousViewTrackedSamples;
+
+    /**
+     * Tracked samples on last processed view (i.e. current view).
+     */
+    private List&lt;Sample2D&gt; currentViewTrackedSamples;
+
+    /**
+     * New samples on las processed view (i.e. current view).
+     */
+    private List&lt;Sample2D&gt; currentViewNewlySpawnedSamples;
+
+    /**
+     * Tracked samples of the previous view that were given with the samples of the last requested view, which are kept
+     * in case the view is withdrawn.
+     */
+    private List&lt;Sample2D&gt; requestedPreviousViewSamples;
+
+    /**
+     * Statistics of the last accepted or rejected view.
+     */
+    private ViewStatistics lastViewStatistics;
+
+    /**
+     * Number of local adjustments that have failed in a row.
+     */
+    private int consecutiveFailedLocalAdjustments;
+
+    /**
+     * Number of views that have been rejected or withdrawn in a row.
+     */
+    private int consecutiveRejectedViews;
+
+    /**
+     * Indicates that a new reconstruction has been requested and not yet started.
+     */
+    private boolean newReconstructionRequested;
+
+    /**
+     * Number of times that this instance has been reset, which tells apart the reconstructions that no longer exist.
+     */
+    private int resetCount;
+
+    /**
+     * Indicates that a view is being processed, to ignore reentrant calls made by the listener.
+     */
+    private boolean processing;
+
+    /**
+     * Indicates that the process has finished, has been cancelled or has failed, and that it has been notified.
+     */
+    private boolean ended;
+
+    /**
+     * Constructor using a storage in memory and an adjuster in memory.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @throws NullPointerException if listener or configuration is not provided.
+     */
+    protected BaseSparseReconstructor(final C configuration, final L listener) {
+<span class="fc" id="L231">        this(configuration, listener, new InMemoryReconstructionStorage(), new InMemoryBundleAdjuster());</span>
+<span class="fc" id="L232">    }</span>
+
+    /**
+     * Constructor using a given storage and the adjuster that suits it.
+     * &lt;p&gt;
+     * A {@link TemporaryFileBundleAdjuster}, which reads points and samples by blocks, is used when
+     * {@link PointStorage#getMaxPointsInMemory()} or {@link SampleStorage#getMaxSamplesInMemory()} of the storage is not
+     * {@link Integer#MAX_VALUE}, and an {@link InMemoryBundleAdjuster} otherwise.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @param storage       storage of cameras, points and samples, which is emptied when the process is started or
+     *                      reset. Closing it is up to the caller.
+     * @throws NullPointerException           if any argument is not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    protected BaseSparseReconstructor(final C configuration, final L listener, final ReconstructionStorage storage) {
+<span class="fc" id="L249">        this(configuration, listener, storage, createAdjuster(storage));</span>
+<span class="fc" id="L250">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param configuration configuration for this re-constructor.
+     * @param listener      listener in charge of handling events.
+     * @param storage       storage of cameras, points and samples, which is emptied when the process is started or
+     *                      reset. Closing it is up to the caller.
+     * @param adjuster      adjuster of cameras and points, used by the local and final adjustments.
+     * @throws NullPointerException if any argument is not provided.
+     */
+    protected BaseSparseReconstructor(final C configuration, final L listener, final ReconstructionStorage storage,
+                                      final BundleAdjuster adjuster) {
+<span class="fc" id="L264">        super(configuration, listener);</span>
+<span class="fc" id="L265">        this.storage = Objects.requireNonNull(storage);</span>
+<span class="fc" id="L266">        bundleAdjuster = Objects.requireNonNull(adjuster);</span>
+<span class="fc" id="L267">        reconstruction = new SparseReconstruction(storage, new PointEstimation(configuration), configuration);</span>
+<span class="fc" id="L268">        adjustment = new ReconstructionAdjustment(adjuster, reconstruction, this::isCancelled);</span>
+<span class="fc" id="L269">    }</span>
+
+    /**
+     * Gets estimated fundamental matrix for current view.
+     * This fundamental matrix relates current view with the previously processed one.
+     *
+     * @return current estimated fundamental matrix.
+     */
+    public EstimatedFundamentalMatrix getCurrentEstimatedFundamentalMatrix() {
+<span class="fc" id="L278">        return currentEstimatedFundamentalMatrix;</span>
+    }
+
+    /**
+     * Gets estimated metric camera for current view (i.e. up to scale).
+     *
+     * @return current estimated metric camera.
+     */
+    public EstimatedCamera getCurrentMetricEstimatedCamera() {
+<span class="fc" id="L287">        return currentMetricEstimatedCamera;</span>
+    }
+
+    /**
+     * Gets estimated camera for previous view (i.e. up to scale).
+     *
+     * @return previous estimated metric camera.
+     */
+    public EstimatedCamera getPreviousMetricEstimatedCamera() {
+<span class="fc" id="L296">        return previousMetricEstimatedCamera;</span>
+    }
+
+    /**
+     * Gets estimated euclidean camera for current view (i.e. with actual scale).
+     *
+     * @return current estimated euclidean camera.
+     */
+    public EstimatedCamera getCurrentEuclideanEstimatedCamera() {
+<span class="fc" id="L305">        return currentEuclideanEstimatedCamera;</span>
+    }
+
+    /**
+     * Gets estimated Euclidean camera for previous view (i.e. with actual scale).
+     *
+     * @return previous estimated euclidean camera.
+     */
+    public EstimatedCamera getPreviousEuclideanEstimatedCamera() {
+<span class="fc" id="L314">        return previousEuclideanEstimatedCamera;</span>
+    }
+
+    /**
+     * Gets metric reconstructed 3D points (i.e. up to scale) which still remain active to match next view.
+     *
+     * @return active metric reconstructed 3D points.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getActiveMetricReconstructedPoints() {
+<span class="fc" id="L323">        return activeMetricReconstructedPoints;</span>
+    }
+
+    /**
+     * Gets Euclidean reconstructed 3D points (i.e. with actual scale) which still remain active to match
+     * next view.
+     *
+     * @return active euclidean reconstructed 3D points.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getActiveEuclideanReconstructedPoints() {
+<span class="fc" id="L333">        return activeEuclideanReconstructedPoints;</span>
+    }
+
+    /**
+     * Gets current estimated scale. This will typically converge to a constant value as more views are
+     * processed.
+     * The smaller the variance of estimated scale, the more accurate the scale will be.
+     *
+     * @return current estimated scale.
+     */
+    public double getCurrentScale() {
+<span class="fc" id="L344">        return currentScale;</span>
+    }
+
+    /**
+     * Gets tracked samples on previous view.
+     *
+     * @return tracked samples on previous view.
+     */
+    public List&lt;Sample2D&gt; getPreviousViewTrackedSamples() {
+<span class="fc" id="L353">        return previousViewTrackedSamples;</span>
+    }
+
+    /**
+     * Gets tracked samples (from previous view) on current view.
+     *
+     * @return tracked samples on current view
+     */
+    public List&lt;Sample2D&gt; getCurrentViewTrackedSamples() {
+<span class="fc" id="L362">        return currentViewTrackedSamples;</span>
+    }
+
+    /**
+     * Gets new samples (not tracked) on current view.
+     *
+     * @return new samples on current view.
+     */
+    public List&lt;Sample2D&gt; getCurrentViewNewlySpawnedSamples() {
+<span class="fc" id="L371">        return currentViewNewlySpawnedSamples;</span>
+    }
+
+    /**
+     * Gets the storage of cameras, points and samples.
+     *
+     * @return the storage given to this instance.
+     */
+    public ReconstructionStorage getStorage() {
+<span class="fc" id="L380">        return storage;</span>
+    }
+
+    /**
+     * Gets the adjuster of cameras and points.
+     *
+     * @return the adjuster.
+     */
+    public BundleAdjuster getBundleAdjuster() {
+<span class="fc" id="L389">        return bundleAdjuster;</span>
+    }
+
+    /**
+     * Gets the cameras of all accepted views of the current reconstruction in a metric stratum (i.e. up to scale).
+     * Returned objects must not be modified.
+     *
+     * @return metric cameras in ascending order of view id. A camera is only estimated once two views have been
+     * accepted.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;EstimatedCamera&gt; getMetricCameras() {
+<span class="fc" id="L401">        final var guarded = reconstruction.getStorage();</span>
+<span class="fc" id="L402">        return reconstruction.getViewIds().stream().map(guarded::getCamera).toList();</span>
+    }
+
+    /**
+     * Gets the cameras of all accepted views of the current reconstruction in a Euclidean stratum (i.e. with actual
+     * scale). Returned objects must not be modified.
+     *
+     * @return Euclidean cameras in ascending order of view id, which is empty if the process has failed with
+     * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE}, since the reconstruction has no scale.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;EstimatedCamera&gt; getEuclideanCameras() {
+<span class="fc bfc" id="L414" title="All 2 branches covered.">        return getEuclideanScale(Optional.empty()).isPresent()</span>
+<span class="fc" id="L415">                ? getMetricCameras().stream().map(camera -&gt; createEuclideanCamera(camera, currentScale)).toList()</span>
+<span class="fc" id="L416">                : List.of();</span>
+    }
+
+    /**
+     * Gets the camera of a view in a metric stratum (i.e. up to scale). The returned object must not be modified.
+     *
+     * @param viewId id of a view of any reconstruction.
+     * @return the metric camera, or null if the view has no camera.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public EstimatedCamera getMetricCamera(final int viewId) {
+<span class="fc" id="L427">        return reconstruction.getStorage().getCamera(viewId);</span>
+    }
+
+    /**
+     * Gets the camera of a view in a Euclidean stratum (i.e. with the actual scale of its reconstruction). The returned
+     * object must not be modified.
+     *
+     * @param viewId id of a view of any reconstruction.
+     * @return the Euclidean camera, or null if the view has no camera or its reconstruction has no scale because the
+     * process has failed with {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE}.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public EstimatedCamera getEuclideanCamera(final int viewId) {
+<span class="fc" id="L440">        final var camera = getMetricCamera(viewId);</span>
+<span class="fc bfc" id="L441" title="All 2 branches covered.">        if (camera == null) {</span>
+<span class="fc" id="L442">            return null;</span>
+        }
+
+<span class="fc" id="L445">        final var scale = getEuclideanScale(findViewRange(reconstruction.getClosedReconstructions(), viewId));</span>
+<span class="fc bfc" id="L446" title="All 2 branches covered.">        return scale.isPresent() ? createEuclideanCamera(camera, scale.getAsDouble()) : null;</span>
+    }
+
+    /**
+     * Gets the ids of all reconstructed points of the current reconstruction.
+     *
+     * @return ids of the points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;String&gt; getPointIds() {
+<span class="fc" id="L456">        return reconstruction.getPointIds();</span>
+    }
+
+    /**
+     * Gets all reconstructed points of the current reconstruction in a metric stratum (i.e. up to scale), outliers
+     * included. Returned objects must not be modified.
+     *
+     * @return metric points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getMetricPoints() {
+<span class="fc" id="L467">        return getMetricPoints(getPointIds());</span>
+    }
+
+    /**
+     * Gets reconstructed points in a metric stratum (i.e. up to scale). Returned objects must not be modified.
+     *
+     * @param ids ids of points of any reconstruction. The id of a point that was joined into another one gives that
+     *            other point.
+     * @return the metric point of each id, or null for unknown ids.
+     * @throws NullPointerException           if ids are not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getMetricPoints(final List&lt;String&gt; ids) {
+<span class="fc" id="L480">        Objects.requireNonNull(ids);</span>
+<span class="fc" id="L481">        return reconstruction.getStorage().getPoints(ids.stream().map(reconstruction::resolvePointId).toList());</span>
+    }
+
+    /**
+     * Gets all reconstructed points of the current reconstruction in a Euclidean stratum (i.e. with actual scale),
+     * outliers included. Returned objects must not be modified.
+     *
+     * @return Euclidean points, in the order they were created, which is empty if the process has failed with
+     * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE}, since the reconstruction has no scale.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getEuclideanPoints() {
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        return getEuclideanScale(Optional.empty()).isPresent()</span>
+<span class="fc" id="L494">                ? createEuclideanPoints(getMetricPoints(), currentScale) : List.of();</span>
+    }
+
+    /**
+     * Gets reconstructed points in a Euclidean stratum (i.e. with the actual scale of the reconstruction of each one).
+     * Returned objects must not be modified.
+     *
+     * @param ids ids of points of any reconstruction. The id of a point that was joined into another one gives that
+     *            other point.
+     * @return the Euclidean point of each id, or null for unknown ids and for points of a reconstruction that has no
+     * scale because the process has failed with {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE}.
+     * @throws NullPointerException           if ids are not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;ReconstructedPoint3D&gt; getEuclideanPoints(final List&lt;String&gt; ids) {
+<span class="fc" id="L509">        final var points = getMetricPoints(ids);</span>
+<span class="fc" id="L510">        final var ranges = reconstruction.getClosedReconstructions();</span>
+<span class="fc" id="L511">        return points.stream()</span>
+<span class="fc" id="L512">                .map(point -&gt; {</span>
+<span class="fc bfc" id="L513" title="All 2 branches covered.">                    if (point == null) {</span>
+<span class="fc" id="L514">                        return null;</span>
+                    }
+<span class="fc" id="L516">                    final var scale = getEuclideanScale(findPointRange(ranges, point.getId()));</span>
+<span class="fc bfc" id="L517" title="All 2 branches covered.">                    return scale.isPresent()</span>
+<span class="fc" id="L518">                            ? createEuclideanPoints(List.of(point), scale.getAsDouble()).getFirst() : null;</span>
+                })
+<span class="fc" id="L520">                .collect(Collectors.toCollection(ArrayList::new));</span>
+    }
+
+    /**
+     * Gets the joint covariance of some reconstructed points, which includes the correlation between them, as used by
+     * {@link ReconstructionDistanceEstimator} to obtain the standard deviation of distances.
+     * &lt;p&gt;
+     * The matrix has size 3N x 3N, N being the number of ids, with the coordinates of the points in the order requested:
+     * {@code x1, y1, z1, x2, ...}. Its units are those of {@link #getEuclideanPoints()}, squared. Divide it by the
+     * squared scale of their reconstruction, which is {@link #getCurrentScale()} for the current one and
+     * {@link PreviousReconstruction#getScale()} for a previous one, to obtain the one of the metric points.
+     * &lt;p&gt;
+     * It is computed on each request from all views, inlier points and inlier samples of the reconstruction of the
+     * points, which are only read from the storage, and nothing of this instance or of its adjuster changes. The stored cameras and points are taken as the
+     * optimum of an adjustment with the intrinsic parameters mode of the adjuster, so it is only accurate when they are
+     * close to it, which a final adjustment ensures. The residual variance is obtained from the stored state. The
+     * error of the baseline, or any other error of the scale, is not included.
+     *
+     * @param ids ids of points of one reconstruction, the current one or a previous one. The id of a point that was
+     *            joined into another one gives that other point. Ids can be repeated, which repeats their covariances.
+     * @return a new matrix with the joint covariance.
+     * @throws NullPointerException           if ids or any of them are not provided.
+     * @throws LockedException                if the reconstruction is running.
+     * @throws IllegalArgumentException       if no id is provided, any of them is unknown or they belong to different
+     *                                        reconstructions.
+     * @throws NotAvailableException          if a point is an outlier or cannot be determined, or if the data is not
+     *                                        enough for the intrinsic parameters mode or the covariance cannot be
+     *                                        computed.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public Matrix getPointsJointCovariance(final List&lt;String&gt; ids) throws LockedException, NotAvailableException {
+<span class="fc" id="L551">        Objects.requireNonNull(ids);</span>
+<span class="fc" id="L552">        ids.forEach(Objects::requireNonNull);</span>
+<span class="pc bpc" id="L553" title="1 of 4 branches missed.">        if (running || processing) {</span>
+<span class="fc" id="L554">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L556" title="All 2 branches covered.">        if (ids.isEmpty()) {</span>
+<span class="fc" id="L557">            throw new IllegalArgumentException(&quot;at least one point is required&quot;);</span>
+        }
+
+<span class="fc" id="L560">        final var guarded = reconstruction.getStorage();</span>
+<span class="fc" id="L561">        final var pointIds = ids.stream().map(reconstruction::resolvePointId).toList();</span>
+<span class="fc bfc" id="L562" title="All 2 branches covered.">        if (guarded.getPoints(pointIds).stream().anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L563">            throw new IllegalArgumentException(&quot;unknown point&quot;);</span>
+        }
+
+<span class="fc" id="L566">        final var ranges = reconstruction.getClosedReconstructions();</span>
+<span class="fc" id="L567">        final var owners = pointIds.stream().map(id -&gt; findPointRange(ranges, id)).distinct().toList();</span>
+<span class="fc bfc" id="L568" title="All 2 branches covered.">        if (owners.size() &gt; 1) {</span>
+<span class="fc" id="L569">            throw new IllegalArgumentException(&quot;points of different reconstructions&quot;);</span>
+        }
+
+<span class="fc" id="L572">        final var owner = owners.getFirst();</span>
+<span class="fc" id="L573">        final var result = new StoredPointsCovariance(guarded, bundleAdjuster.getConfiguration(), isLimited(guarded))</span>
+<span class="fc" id="L574">                .compute(owner.map(reconstruction::getViewIds).orElseGet(reconstruction::getViewIds),</span>
+<span class="fc" id="L575">                        owner.map(reconstruction::getPointIds).orElseGet(reconstruction::getPointIds), pointIds);</span>
+<span class="fc" id="L576">        final var scale = owner.map(ReconstructionRange::scale).orElse(currentScale);</span>
+<span class="fc" id="L577">        result.multiplyByScalar(scale * scale);</span>
+<span class="fc" id="L578">        return result;</span>
+    }
+
+    /**
+     * Gets the samples of a point, outliers included. Returned objects must not be modified.
+     *
+     * @param pointId id of a point. The id of a point that was joined into another one gives the samples of that other
+     *                point.
+     * @return samples of the point in ascending order of view id, which is empty if the point is unknown.
+     * @throws NullPointerException           if the id is not provided.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    public List&lt;Sample2D&gt; getPointSamples(final String pointId) {
+<span class="fc" id="L591">        Objects.requireNonNull(pointId);</span>
+<span class="fc" id="L592">        return reconstruction.getStorage().getPointSamples(List.of(reconstruction.resolvePointId(pointId)))</span>
+<span class="fc" id="L593">                .getFirst();</span>
+    }
+
+    /**
+     * Gets the reconstructions that were closed because a new one was started. Reconstructions having fewer than two
+     * accepted views are not kept.
+     *
+     * @return previous reconstructions, oldest first. They can be read until this instance is reset.
+     */
+    public List&lt;PreviousReconstruction&gt; getPreviousReconstructions() {
+<span class="fc" id="L603">        final var count = resetCount;</span>
+<span class="fc" id="L604">        return reconstruction.getClosedReconstructions().stream()</span>
+<span class="fc bfc" id="L605" title="All 2 branches covered.">                .map(range -&gt; new PreviousReconstruction(reconstruction, range, () -&gt; resetCount != count))</span>
+<span class="fc" id="L606">                .toList();</span>
+    }
+
+    /**
+     * Requests a new reconstruction, which can be done from any method of the listener, for instance when tracking is
+     * lost.
+     * &lt;p&gt;
+     * The request is applied in the next step of the process, once the listener says that there are more views and
+     * before their samples are requested. The current reconstruction then gets its final adjustment, if enabled, and is
+     * kept among the previous ones with its scale. A reconstruction having only one accepted view has no cameras, so it
+     * is discarded, along with the samples of that view. The following view is the first one of the new reconstruction,
+     * and view and point ids continue from those already used. The counts of consecutive rejected views and failed
+     * adjustments start again.
+     * &lt;p&gt;
+     * A match naming a view of a previous reconstruction is ignored as a whole, even if it also names views of the
+     * current one, so listeners that keep tracks across a restart must trim them to the views of the current
+     * reconstruction.
+     * &lt;p&gt;
+     * If there are no more views, or the process ends before the next step, the request is dropped.
+     * &lt;p&gt;
+     * Unlike {@link #cancel()}, this method must be called from the thread that processes views.
+     *
+     * @return true if the request is recorded, false if the process is not running, which happens before the first view
+     * and after the end.
+     */
+    public boolean startNewReconstruction() {
+<span class="fc bfc" id="L632" title="All 2 branches covered.">        if (!running) {</span>
+<span class="fc" id="L633">            return false;</span>
+        }
+
+<span class="fc" id="L636">        newReconstructionRequested = true;</span>
+<span class="fc" id="L637">        return true;</span>
+    }
+
+    /**
+     * Process one view of all the available data during the reconstruction.
+     * This method can be called multiple times instead of {@link #start()} to build the
+     * reconstruction step by step, one view at a time.
+     * This method is useful when data is gathered on real time from a camera and the
+     * number of views is unknown.
+     * &lt;p&gt;
+     * Once the process has finished, has been cancelled or has failed, or if it is cancelled before being started, this
+     * method does nothing until {@link #reset()} is called. A call made by the listener while a view is being processed
+     * does nothing either.
+     *
+     * @return true if more views can be processed, false when the process has ended. A call made by the listener while a
+     * view is being processed returns true.
+     */
+    public boolean processOneView() {
+<span class="fc bfc" id="L655" title="All 2 branches covered.">        if (processing) {</span>
+            // reentrant call made by the listener
+<span class="fc" id="L657">            return true;</span>
+        }
+<span class="fc bfc" id="L659" title="All 6 branches covered.">        if (ended || !running &amp;&amp; isCancelled()) {</span>
+<span class="fc" id="L660">            return false;</span>
+        }
+
+<span class="fc" id="L663">        processing = true;</span>
+        Step step;
+        try {
+            // a cancellation requested between two views ends the process
+<span class="fc bfc" id="L667" title="All 2 branches covered.">            step = isCancelled() ? Step.END : processStep();</span>
+<span class="fc" id="L668">        } catch (final RuntimeException e) {</span>
+            // the cause is kept, so that the failure can be diagnosed
+<span class="fc" id="L670">            setFailure(e, ReconstructionFailureReason.OTHER);</span>
+<span class="fc" id="L671">            step = Step.FAIL;</span>
+        } finally {
+<span class="fc" id="L673">            processing = false;</span>
+        }
+
+<span class="fc bfc" id="L676" title="All 4 branches covered.">        if (step == Step.CONTINUE &amp;&amp; !isCancelled()) {</span>
+<span class="fc" id="L677">            return true;</span>
+        }
+
+<span class="fc bfc" id="L680" title="All 2 branches covered.">        end(step == Step.FAIL);</span>
+<span class="fc" id="L681">        return false;</span>
+    }
+
+    /**
+     * Indicates whether current view is the first view.
+     *
+     * @return true if current view is the first view, false otherwise.
+     */
+    public boolean isFirstView() {
+<span class="pc bpc" id="L690" title="1 of 4 branches missed.">        return getCurrentViewCount() == 0</span>
+<span class="pc bnc" id="L691" title="All 2 branches missed.">                &amp;&amp; (previousViewTrackedSamples == null || previousViewTrackedSamples.isEmpty());</span>
+    }
+
+    /**
+     * Indicates whether current view is the second view.
+     *
+     * @return true if current view is the second view, false otherwise.
+     */
+    public boolean isSecondView() {
+<span class="fc bfc" id="L700" title="All 4 branches covered.">        return !isFirstView() &amp;&amp; currentEstimatedFundamentalMatrix == null;</span>
+    }
+
+    /**
+     * Indicates whether current view is an additional view.
+     *
+     * @return true if current view is an additional view, false otherwise.
+     */
+    public boolean isAdditionalView() {
+<span class="fc bfc" id="L709" title="All 4 branches covered.">        return !isFirstView() &amp;&amp; !isSecondView();</span>
+    }
+
+    /**
+     * Starts reconstruction of all available data to reconstruct the whole scene.
+     * If reconstruction has already started and is running, calling this method has
+     * no effect. It returns at once if the process has finished, has been cancelled or has failed, or if this method
+     * is called by the listener while a view is being processed.
+     * This method is useful when all data is available before starting the reconstruction.
+     */
+    public void start() {
+<span class="pc bpc" id="L720" title="1 of 2 branches missed.">        if (processing) {</span>
+<span class="nc" id="L721">            return;</span>
+        }
+
+        boolean more;
+        do {
+<span class="fc" id="L726">            more = processOneView();</span>
+<span class="fc bfc" id="L727" title="All 2 branches covered.">        } while (more);</span>
+<span class="fc" id="L728">    }</span>
+
+    /**
+     * Resets this instance so that a reconstruction can be started from the beginning without cancelling
+     * current one. The storage is emptied.
+     *
+     * @throws ReconstructionStorageException if the storage cannot be emptied, in which case the state of this instance
+     *                                        is reset anyway.
+     */
+    public void reset() {
+<span class="fc bfc" id="L738" title="All 2 branches covered.">        if (previousViewTrackedSamples != null) {</span>
+<span class="fc" id="L739">            previousViewTrackedSamples.clear();</span>
+        }
+<span class="fc bfc" id="L741" title="All 2 branches covered.">        if (currentViewTrackedSamples != null) {</span>
+<span class="fc" id="L742">            currentViewTrackedSamples.clear();</span>
+        }
+<span class="fc bfc" id="L744" title="All 2 branches covered.">        if (currentViewNewlySpawnedSamples != null) {</span>
+<span class="fc" id="L745">            currentViewNewlySpawnedSamples.clear();</span>
+        }
+<span class="fc" id="L747">        resetState();</span>
+<span class="fc" id="L748">        ended = false;</span>
+<span class="fc" id="L749">        resetCount++;</span>
+<span class="fc" id="L750">        newReconstructionRequested = false;</span>
+<span class="fc" id="L751">        clearReconstructionState();</span>
+
+<span class="fc" id="L753">        reconstruction.clear();</span>
+<span class="fc" id="L754">    }</span>
+
+    /**
+     * Cancels the reconstruction, including any adjustment being run.
+     */
+    @Override
+    public void cancel() {
+<span class="fc" id="L761">        super.cancel();</span>
+<span class="fc" id="L762">        bundleAdjuster.cancel();</span>
+<span class="fc" id="L763">    }</span>
+
+    /**
+     * Called when processing one frame is successfully finished, and after an adjustment changes the reconstruction.
+     * This can be done to estimate scale on those implementations where scale can be measured or is already known.
+     * &lt;p&gt;
+     * Implementations must not notify failures to the listener: when this method returns false or throws an exception,
+     * the re-constructor fails and notifies the listener itself. A class out of this package cannot choose the reason:
+     * returning false gives {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} without a cause, and throwing a
+     * {@link RuntimeException} gives the same reason with that exception as the cause.
+     *
+     * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
+     * @return true if post-processing succeeded, false otherwise.
+     */
+    protected abstract boolean postProcessOne(boolean isInitialPairOfViews);
+
+    /**
+     * Gets the failure of the storage of this re-constructor.
+     *
+     * @return the first failure of the storage, or null if it has not failed.
+     */
+    @Override
+    RuntimeException getStorageFailure() {
+<span class="fc" id="L786">        return reconstruction.getStorage().getFailure();</span>
+    }
+
+    /**
+     * Creates the Euclidean camera of a metric one.
+     *
+     * @param camera metric camera.
+     * @param scale  scale of its reconstruction.
+     * @return the Euclidean camera, which is the given one if the scale is 1.
+     * @throws IllegalStateException if the camera cannot be transformed.
+     */
+    static EstimatedCamera createEuclideanCamera(final EstimatedCamera camera, final double scale) {
+<span class="fc bfc" id="L798" title="All 2 branches covered.">        if (Double.compare(scale, DEFAULT_SCALE) == 0) {</span>
+<span class="fc" id="L799">            return camera;</span>
+        }
+
+        try {
+<span class="fc" id="L803">            return EuclideanReconstruction.createCamera(camera,</span>
+<span class="fc" id="L804">                    new MetricTransformation3D(scale).transformAndReturnNew(camera.getCamera()), scale);</span>
+<span class="nc" id="L805">        } catch (final AlgebraException e) {</span>
+<span class="nc" id="L806">            throw new IllegalStateException(e);</span>
+        }
+    }
+
+    /**
+     * Creates the Euclidean points of metric ones.
+     *
+     * @param points metric points, which can contain null elements.
+     * @param scale  scale of their reconstruction.
+     * @return the Euclidean points, which are the given ones if the scale is 1.
+     * @throws IllegalStateException if any point cannot be transformed.
+     */
+    static List&lt;ReconstructedPoint3D&gt; createEuclideanPoints(
+            final List&lt;ReconstructedPoint3D&gt; points, final double scale) {
+<span class="fc bfc" id="L820" title="All 2 branches covered.">        if (Double.compare(scale, DEFAULT_SCALE) == 0) {</span>
+<span class="fc" id="L821">            return points;</span>
+        }
+
+        try {
+<span class="fc" id="L825">            final var transformation = new MetricTransformation3D(scale);</span>
+<span class="fc" id="L826">            final var result = new ArrayList&lt;ReconstructedPoint3D&gt;(points.size());</span>
+<span class="fc bfc" id="L827" title="All 2 branches covered.">            for (final var point : points) {</span>
+<span class="pc bpc" id="L828" title="1 of 2 branches missed.">                result.add(point != null</span>
+<span class="fc" id="L829">                        ? EuclideanReconstruction.createPoints(List.of(point), transformation, scale).getFirst()</span>
+<span class="nc" id="L830">                        : null);</span>
+<span class="fc" id="L831">            }</span>
+<span class="fc" id="L832">            return result;</span>
+<span class="nc" id="L833">        } catch (final AlgebraException e) {</span>
+<span class="nc" id="L834">            throw new IllegalStateException(e);</span>
+        }
+    }
+
+    /**
+     * Starts the process if needed, and either processes one view or completes the reconstruction when there are no
+     * more views.
+     *
+     * @return what must be done next.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private Step processStep() {
+<span class="fc bfc" id="L846" title="All 2 branches covered.">        if (!running) {</span>
+<span class="fc" id="L847">            reset();</span>
+<span class="fc" id="L848">            running = true;</span>
+
+            //noinspection unchecked
+<span class="fc" id="L851">            notifyListener(() -&gt; listener.onStart((R) this));</span>
+        }
+
+        //noinspection unchecked
+<span class="fc bfc" id="L855" title="All 2 branches covered.">        if (!requestListener(() -&gt; listener.hasMoreViewsAvailable((R) this))) {</span>
+<span class="pc bpc" id="L856" title="1 of 2 branches missed.">            return runFinalAdjustment() ? Step.END : Step.FAIL;</span>
+        }
+
+<span class="fc bfc" id="L859" title="All 4 branches covered.">        if (newReconstructionRequested &amp;&amp; !applyNewReconstruction()) {</span>
+<span class="fc" id="L860">            return Step.FAIL;</span>
+        }
+
+<span class="fc" id="L863">        final var previousState = captureState();</span>
+        try {
+<span class="fc" id="L865">            final var outcome = processView();</span>
+<span class="fc bfc" id="L866" title="All 2 branches covered.">            if (outcome == ViewOutcome.FAILED) {</span>
+<span class="fc" id="L867">                return Step.FAIL;</span>
+            }
+
+<span class="fc bfc" id="L870" title="All 2 branches covered.">            if (outcome == ViewOutcome.ACCEPTED) {</span>
+<span class="fc" id="L871">                addProcessedViews(1);</span>
+
+<span class="fc bfc" id="L873" title="All 2 branches covered.">                final var adjust = configuration.isLocalAdjustmentEnabled()</span>
+<span class="pc bpc" id="L874" title="1 of 4 branches missed.">                        &amp;&amp; getCurrentViewCount() &gt;= MIN_NUMBER_OF_VIEWS &amp;&amp; !isCancelled();</span>
+<span class="fc bfc" id="L875" title="All 4 branches covered.">                if (adjust &amp;&amp; !adjustLastViews(previousState)) {</span>
+<span class="fc" id="L876">                    return Step.FAIL;</span>
+                }
+
+                // a withdrawn view counts as rejected, so the count is only set to zero once the view is kept
+<span class="fc bfc" id="L880" title="All 2 branches covered.">                if (lastViewStatistics.accepted()) {</span>
+<span class="fc" id="L881">                    consecutiveRejectedViews = 0;</span>
+                }
+            }
+        } finally {
+            // the view can no longer be withdrawn
+<span class="fc" id="L886">            reconstruction.stopRecording();</span>
+        }
+
+<span class="fc" id="L889">        return Step.CONTINUE;</span>
+    }
+
+    /**
+     * Runs the final adjustment of the current reconstruction, if it is enabled, the reconstruction has cameras and the
+     * process is not cancelled.
+     *
+     * @return false if post-processing the adjusted reconstruction fails, true otherwise.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private boolean runFinalAdjustment() {
+<span class="pc bpc" id="L900" title="1 of 4 branches missed.">        final var adjust = configuration.isFinalAdjustmentEnabled() &amp;&amp; getCurrentViewCount() &gt;= MIN_NUMBER_OF_VIEWS</span>
+<span class="pc bpc" id="L901" title="1 of 2 branches missed.">                &amp;&amp; !isCancelled();</span>
+<span class="fc bfc" id="L902" title="All 4 branches covered.">        return !adjust || adjust(true) != null;</span>
+    }
+
+    /**
+     * Closes or discards the current reconstruction and starts a new one.
+     *
+     * @return false if post-processing the final adjustment of the current reconstruction fails, true otherwise.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private boolean applyNewReconstruction() {
+<span class="fc" id="L912">        final var count = resetCount;</span>
+<span class="fc bfc" id="L913" title="All 2 branches covered.">        if (!runFinalAdjustment()) {</span>
+<span class="fc" id="L914">            return false;</span>
+        }
+<span class="fc bfc" id="L916" title="All 2 branches covered.">        if (count != resetCount) {</span>
+            // the listener has reset this instance during the adjustment, so there is nothing left to close
+<span class="fc" id="L918">            return true;</span>
+        }
+
+<span class="fc" id="L921">        final var currentViews = getCurrentViewCount();</span>
+<span class="fc bfc" id="L922" title="All 2 branches covered.">        if (currentViews &gt;= MIN_NUMBER_OF_VIEWS) {</span>
+<span class="fc" id="L923">            reconstruction.closeCurrent(getViewCount(), currentScale);</span>
+<span class="fc bfc" id="L924" title="All 2 branches covered.">        } else if (currentViews &gt; 0) {</span>
+<span class="fc" id="L925">            reconstruction.discardCurrent(getViewCount());</span>
+        }
+
+<span class="fc" id="L928">        clearReconstructionState();</span>
+<span class="fc" id="L929">        previousViewTrackedSamples = currentViewTrackedSamples = currentViewNewlySpawnedSamples = null;</span>
+<span class="fc" id="L930">        requestedPreviousViewSamples = null;</span>
+        // a request made while closing the reconstruction is already satisfied
+<span class="fc" id="L932">        newReconstructionRequested = false;</span>
+<span class="fc" id="L933">        return true;</span>
+    }
+
+    /**
+     * Sets the state that belongs to the current reconstruction, apart from the stored data and the tracked samples, as
+     * it is before its first view.
+     */
+    private void clearReconstructionState() {
+<span class="fc" id="L941">        currentEstimatedFundamentalMatrix = null;</span>
+<span class="fc" id="L942">        currentMetricEstimatedCamera = previousMetricEstimatedCamera = null;</span>
+<span class="fc" id="L943">        activeMetricReconstructedPoints = null;</span>
+<span class="fc" id="L944">        currentScale = DEFAULT_SCALE;</span>
+<span class="fc" id="L945">        currentEuclideanEstimatedCamera = previousEuclideanEstimatedCamera = null;</span>
+<span class="fc" id="L946">        activeEuclideanReconstructedPoints = null;</span>
+<span class="fc" id="L947">        consecutiveFailedLocalAdjustments = 0;</span>
+<span class="fc" id="L948">        consecutiveRejectedViews = 0;</span>
+<span class="fc" id="L949">    }</span>
+
+    /**
+     * Gets the number of accepted views of the current reconstruction.
+     *
+     * @return number of views.
+     */
+    private int getCurrentViewCount() {
+<span class="fc" id="L957">        return getViewCount() - reconstruction.getFirstViewId();</span>
+    }
+
+    /**
+     * Gets the scale that turns a reconstruction into a Euclidean one.
+     *
+     * @param range range of a previous reconstruction, or empty for the current one.
+     * @return the scale, or empty for the current reconstruction when the process has failed because it has no valid
+     * scale.
+     */
+    private OptionalDouble getEuclideanScale(final Optional&lt;ReconstructionRange&gt; range) {
+<span class="fc bfc" id="L968" title="All 2 branches covered.">        if (range.isPresent()) {</span>
+<span class="fc" id="L969">            return OptionalDouble.of(range.get().scale());</span>
+        }
+<span class="fc bfc" id="L971" title="All 2 branches covered.">        return getFailureReason() == ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE</span>
+<span class="fc" id="L972">                ? OptionalDouble.empty() : OptionalDouble.of(currentScale);</span>
+    }
+
+    /**
+     * Ends the process and notifies the listener.
+     *
+     * @param failure true if the process has failed.
+     */
+    private void end(final boolean failure) {
+<span class="fc" id="L981">        running = false;</span>
+<span class="fc" id="L982">        ended = true;</span>
+<span class="fc" id="L983">        newReconstructionRequested = false;</span>
+
+<span class="fc bfc" id="L985" title="All 2 branches covered.">        if (failure) {</span>
+            // read before notifying, since the listener can reset this instance
+<span class="fc" id="L987">            final var reason = getFailureReason();</span>
+<span class="fc" id="L988">            final var cause = getFailureCause();</span>
+<span class="fc" id="L989">            failed = true;</span>
+            //noinspection unchecked
+<span class="fc" id="L991">            listener.onFail((R) this);</span>
+            //noinspection unchecked
+<span class="fc" id="L993">            listener.onFail((R) this, reason, cause);</span>
+<span class="fc bfc" id="L994" title="All 2 branches covered.">        } else if (isCancelled()) {</span>
+            //noinspection unchecked
+<span class="fc" id="L996">            listener.onCancel((R) this);</span>
+        } else {
+<span class="fc" id="L998">            setFinished(true);</span>
+            //noinspection unchecked
+<span class="fc" id="L1000">            listener.onFinish((R) this);</span>
+        }
+<span class="fc" id="L1002">    }</span>
+
+    /**
+     * Requests the samples of a new view and processes them.
+     *
+     * @return outcome of the view.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private ViewOutcome processView() {
+<span class="fc" id="L1011">        final var viewId = getViewCount();</span>
+
+<span class="fc" id="L1013">        final var currentViews = getCurrentViewCount();</span>
+
+<span class="fc" id="L1015">        previousViewTrackedSamples = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L1016">        currentViewTrackedSamples = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L1017">        currentViewNewlySpawnedSamples = new ArrayList&lt;&gt;();</span>
+        //noinspection unchecked
+<span class="fc" id="L1019">        notifyListener(() -&gt; listener.onRequestSamples((R) this, lastViewId(viewId), viewId,</span>
+                previousViewTrackedSamples, currentViewTrackedSamples, currentViewNewlySpawnedSamples));
+<span class="fc" id="L1021">        requestedPreviousViewSamples = previousViewTrackedSamples;</span>
+
+<span class="fc" id="L1023">        final var viewSamples = Stream.concat(currentViewTrackedSamples.stream(),</span>
+<span class="fc" id="L1024">                currentViewNewlySpawnedSamples.stream()).toList();</span>
+<span class="fc" id="L1025">        viewSamples.stream().filter(Objects::nonNull).forEach(sample -&gt; sample.setViewId(viewId));</span>
+<span class="fc" id="L1026">        final var validIds = SparseReconstruction.hasValidIds(viewSamples);</span>
+<span class="fc" id="L1027">        final var measures = new ViewMeasures(viewSamples.size());</span>
+
+<span class="fc bfc" id="L1029" title="All 2 branches covered.">        if (currentViews == 0) {</span>
+<span class="fc" id="L1030">            currentEstimatedFundamentalMatrix = null;</span>
+            // for first view we simply keep samples (if enough are provided)
+<span class="fc bfc" id="L1032" title="All 2 branches covered.">            return validIds ? processFirstView(viewSamples, measures)</span>
+<span class="fc" id="L1033">                    : reject(ReconstructionFailureReason.INVALID_SAMPLES_OR_MATCHES, null, measures);</span>
+        }
+<span class="fc bfc" id="L1035" title="All 2 branches covered.">        if (!validIds) {</span>
+<span class="fc" id="L1036">            return reject(ReconstructionFailureReason.INVALID_SAMPLES_OR_MATCHES, null, measures);</span>
+        }
+
+<span class="fc" id="L1039">        final var samplesById = viewSamples.stream().collect(Collectors.toMap(</span>
+<span class="pc" id="L1040">                Sample2D::getId, Function.identity(), (first, second) -&gt; second, LinkedHashMap::new));</span>
+<span class="fc bfc" id="L1041" title="All 2 branches covered.">        return currentViews == 1</span>
+<span class="fc" id="L1042">                ? processSecondView(samplesById, measures) : processAdditionalView(samplesById, measures);</span>
+    }
+
+    /**
+     * Processes data for first view.
+     *
+     * @param viewSamples samples of the view, with valid ids.
+     * @param measures    statistics of the view.
+     * @return outcome of the view.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private ViewOutcome processFirstView(final List&lt;Sample2D&gt; viewSamples, final ViewMeasures measures) {
+<span class="fc bfc" id="L1054" title="All 2 branches covered.">        if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {</span>
+<span class="fc" id="L1055">            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,</span>
+                    ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), null, measures);
+        }
+
+<span class="fc" id="L1059">        final var viewId = getViewCount();</span>
+<span class="fc" id="L1060">        notifySamplesAccepted();</span>
+        // the camera of the first view is stored once the second view is accepted
+<span class="fc" id="L1062">        reconstruction.acceptSamples(viewId, viewSamples);</span>
+<span class="fc" id="L1063">        notifyViewProcessed(measures.statistics(viewId, true));</span>
+<span class="fc" id="L1064">        return ViewOutcome.ACCEPTED;</span>
+    }
+
+    /**
+     * Processes data for second view.
+     *
+     * @param viewSamples samples of the view by id.
+     * @param measures    statistics of the view.
+     * @return outcome of the view.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private ViewOutcome processSecondView(final Map&lt;String, Sample2D&gt; viewSamples, final ViewMeasures measures) {
+<span class="pc bpc" id="L1076" title="1 of 2 branches missed.">        if (!FundamentalMatrixEstimation.hasEnoughSamples(configuration, currentViewTrackedSamples)) {</span>
+<span class="nc" id="L1077">            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,</span>
+                    ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), null, measures);
+        }
+
+<span class="fc" id="L1081">        final var viewId = getViewCount();</span>
+<span class="fc" id="L1082">        final var previousViewId = lastViewId(viewId);</span>
+
+        // matching is up to listener implementation
+<span class="fc" id="L1085">        final var requestedMatches = new ArrayList&lt;MatchedSamples&gt;();</span>
+<span class="fc" id="L1086">        final var firstViewSamples = reconstruction.getStorage().getViewSamples(previousViewId);</span>
+<span class="fc" id="L1087">        final var previousSamples = firstViewSamples.stream().map(Sample2D::shallowCopyWithoutPoint)</span>
+<span class="fc" id="L1088">                .collect(Collectors.toCollection(ArrayList::new));</span>
+        //noinspection unchecked
+<span class="fc" id="L1090">        notifyListener(() -&gt; listener.onRequestMatches((R) this, previousSamples, previousViewTrackedSamples,</span>
+                currentViewTrackedSamples, previousViewId, viewId, requestedMatches));
+<span class="fc" id="L1092">        measures.matches = requestedMatches.size();</span>
+<span class="fc" id="L1093">        final var matches = createInitialMatches(</span>
+                requestedMatches, previousViewId, viewId, firstViewSamples, viewSamples);
+
+        // if enough matches are retrieved, attempt to compute fundamental matrix
+<span class="fc bfc" id="L1097" title="All 2 branches covered.">        if (!FundamentalMatrixEstimation.hasEnoughMatches(configuration, matches)) {</span>
+<span class="fc" id="L1098">            return reject(FundamentalMatrixEstimation.getShortageReason(configuration,</span>
+                    ReconstructionFailureReason.NOT_ENOUGH_MATCHES), null, measures);
+        }
+<span class="fc" id="L1101">        final var fundamentalMatrix = estimateFundamentalMatrix(matches, previousViewId, viewId, true);</span>
+<span class="fc bfc" id="L1102" title="All 2 branches covered.">        if (fundamentalMatrix.isFailure()) {</span>
+<span class="fc" id="L1103">            return reject(fundamentalMatrix.reason(), fundamentalMatrix.cause(), measures);</span>
+        }
+<span class="fc" id="L1105">        currentEstimatedFundamentalMatrix = fundamentalMatrix.value();</span>
+
+        // the pair is checked before accepting anything, so that a bad second view can be rejected
+<span class="fc" id="L1108">        final var initialPair = estimateInitialPair(matches, previousViewId, viewId);</span>
+<span class="fc bfc" id="L1109" title="All 2 branches covered.">        if (initialPair.isFailure()) {</span>
+            // the next view is tried as second view again
+<span class="fc" id="L1111">            currentEstimatedFundamentalMatrix = null;</span>
+<span class="fc" id="L1112">            return reject(initialPair.reason(), initialPair.cause(), measures);</span>
+        }
+<span class="fc" id="L1114">        final var estimation = initialPair.value();</span>
+
+<span class="fc" id="L1116">        notifySamplesAccepted();</span>
+        //noinspection unchecked
+<span class="fc" id="L1118">        notifyListener(() -&gt; listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix));</span>
+
+<span class="fc bfc" id="L1120" title="All 2 branches covered.">        if (isWithdrawalEnabled()) {</span>
+<span class="fc" id="L1121">            reconstruction.startRecording();</span>
+        }
+<span class="fc" id="L1123">        final var points = reconstruction.addInitialPoints(</span>
+<span class="fc" id="L1124">                estimation, firstViewSamples, List.copyOf(viewSamples.values()), matches);</span>
+        // the stored cameras are read, since they have their covariances
+<span class="fc" id="L1126">        previousMetricEstimatedCamera = reconstruction.getStorage().getCamera(previousViewId);</span>
+<span class="fc" id="L1127">        currentMetricEstimatedCamera = reconstruction.getStorage().getCamera(viewId);</span>
+
+<span class="fc" id="L1129">        final var activePoints = readPoints(points.stream().map(ReconstructedPoint3D::getId).toList());</span>
+<span class="fc" id="L1130">        final var pointsById = byId(activePoints);</span>
+<span class="fc" id="L1131">        final var storedSamples = reconstruction.getStorage().getViewSamples(viewId).stream()</span>
+<span class="fc" id="L1132">                .collect(Collectors.toMap(Sample2D::getId, Function.identity()));</span>
+<span class="fc bfc" id="L1133" title="All 2 branches covered.">        for (final var match : matches) {</span>
+<span class="fc" id="L1134">            final var sampleId = match.getSamples()[1].getId();</span>
+<span class="fc" id="L1135">            match.setReconstructedPoint(pointsById.get(storedSamples.get(sampleId).getPointId()));</span>
+<span class="fc" id="L1136">        }</span>
+<span class="fc" id="L1137">        activeMetricReconstructedPoints = activePoints;</span>
+<span class="fc" id="L1138">        measureSecondView(measures, storedSamples.values(), matches.size(), pointsById);</span>
+
+        //noinspection unchecked
+<span class="fc" id="L1141">        notifyListener(() -&gt; listener.onMetricCameraEstimated((R) this, previousViewId, viewId,</span>
+                previousMetricEstimatedCamera, currentMetricEstimatedCamera));
+        //noinspection unchecked
+<span class="fc" id="L1144">        notifyListener(() -&gt; listener.onMetricReconstructedPointsEstimated((R) this, matches,</span>
+                activeMetricReconstructedPoints));
+
+<span class="fc" id="L1147">        return completeView(true, viewId, measures);</span>
+    }
+
+    /**
+     * Processes data for one additional view.
+     *
+     * @param viewSamples samples of the view by id.
+     * @param measures    statistics of the view.
+     * @return outcome of the view.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private ViewOutcome processAdditionalView(
+            final Map&lt;String, Sample2D&gt; viewSamples, final ViewMeasures measures) {
+<span class="fc" id="L1160">        final var viewId = getViewCount();</span>
+<span class="fc" id="L1161">        final var previousViewId = lastViewId(viewId);</span>
+
+<span class="fc" id="L1163">        final var matches = new ArrayList&lt;MatchedSamples&gt;();</span>
+<span class="fc" id="L1164">        final var previousSamples = createStoredViewSamples(previousViewId);</span>
+        //noinspection unchecked
+<span class="fc" id="L1166">        notifyListener(() -&gt; listener.onRequestMatches((R) this, previousSamples, previousViewTrackedSamples,</span>
+                currentViewTrackedSamples, previousViewId, viewId, matches));
+<span class="fc" id="L1168">        measures.matches = matches.size();</span>
+
+<span class="fc" id="L1170">        final var validMatches = new ArrayList&lt;ValidMatch&gt;();</span>
+<span class="fc bfc" id="L1171" title="All 2 branches covered.">        for (final var match : matches) {</span>
+<span class="fc" id="L1172">            final var resolution = reconstruction.resolve(match, viewId, viewSamples);</span>
+<span class="fc bfc" id="L1173" title="All 2 branches covered.">            if (resolution != null) {</span>
+<span class="fc" id="L1174">                validMatches.add(new ValidMatch(match, resolution));</span>
+            }
+<span class="fc" id="L1176">        }</span>
+
+        // restored if the view is rejected after its camera has been estimated
+<span class="fc" id="L1179">        final var previousFundamentalMatrix = currentEstimatedFundamentalMatrix;</span>
+<span class="fc" id="L1180">        final var additionalCamera = estimateAdditionalCamera(validMatches, viewId, measures);</span>
+<span class="fc bfc" id="L1181" title="All 2 branches covered.">        if (additionalCamera.isFailure()) {</span>
+<span class="fc" id="L1182">            return reject(additionalCamera.reason(), additionalCamera.cause(), measures);</span>
+        }
+<span class="fc" id="L1184">        final var estimation = additionalCamera.value();</span>
+<span class="fc" id="L1185">        measures.inliers = estimation.inliers();</span>
+<span class="fc" id="L1186">        measures.inlierRatio = (double) estimation.inliers() / measures.correspondences;</span>
+<span class="fc" id="L1187">        measures.medianReprojectionError = estimation.medianReprojectionError();</span>
+<span class="fc bfc" id="L1188" title="All 2 branches covered.">        if (!hasMinimumCameraQuality(measures)) {</span>
+<span class="fc" id="L1189">            currentEstimatedFundamentalMatrix = previousFundamentalMatrix;</span>
+<span class="fc" id="L1190">            return reject(ReconstructionFailureReason.QUALITY_BELOW_MINIMUM, null, measures);</span>
+        }
+
+<span class="fc" id="L1193">        final var camera = new EstimatedCamera();</span>
+<span class="fc" id="L1194">        camera.setCamera(estimation.camera());</span>
+<span class="fc" id="L1195">        camera.setViewId(viewId);</span>
+<span class="fc" id="L1196">        camera.setCovariance(estimation.covariance());</span>
+<span class="fc" id="L1197">        camera.setQualityScore(estimation.qualityScore(measures.correspondences));</span>
+
+        // changes are only recorded when they might have to be undone
+<span class="fc" id="L1200">        final var minimumPoints = configuration.getMinAdditionalViewPoints();</span>
+<span class="fc" id="L1201">        final var withdrawalEnabled = isWithdrawalEnabled();</span>
+<span class="fc bfc" id="L1202" title="All 4 branches covered.">        if (minimumPoints &gt; 0 || withdrawalEnabled) {</span>
+<span class="fc" id="L1203">            reconstruction.startRecording();</span>
+        }
+<span class="fc" id="L1205">        reconstruction.acceptView(camera, List.copyOf(viewSamples.values()));</span>
+
+        // reconstruct all matches and refine existing reconstructed points
+<span class="fc" id="L1208">        final var pointIds = applyMatches(validMatches, viewId, viewSamples);</span>
+<span class="fc" id="L1209">        final var viewPoints = readPoints(pointIds.stream().filter(Objects::nonNull).distinct().toList());</span>
+<span class="fc" id="L1210">        measures.activeInlierPoints = (int) viewPoints.stream().filter(ReconstructedPoint3D::isInlier).count();</span>
+<span class="fc bfc" id="L1211" title="All 2 branches covered.">        if (measures.activeInlierPoints &lt; minimumPoints) {</span>
+<span class="fc" id="L1212">            reconstruction.rollback();</span>
+<span class="fc" id="L1213">            currentEstimatedFundamentalMatrix = previousFundamentalMatrix;</span>
+<span class="fc" id="L1214">            return reject(ReconstructionFailureReason.QUALITY_BELOW_MINIMUM, null, measures);</span>
+        }
+<span class="fc bfc" id="L1216" title="All 2 branches covered.">        if (!withdrawalEnabled) {</span>
+<span class="fc" id="L1217">            reconstruction.stopRecording();</span>
+        }
+
+        // the view is known to be good, so it is notified
+<span class="fc bfc" id="L1221" title="All 2 branches covered.">        if (!Objects.equals(currentEstimatedFundamentalMatrix, previousFundamentalMatrix)) {</span>
+            //noinspection unchecked
+<span class="fc" id="L1223">            notifyListener(() -&gt; listener.onFundamentalMatrixEstimated((R) this, currentEstimatedFundamentalMatrix));</span>
+        }
+<span class="fc" id="L1225">        notifySamplesAccepted();</span>
+
+<span class="fc" id="L1227">        previousMetricEstimatedCamera = currentMetricEstimatedCamera;</span>
+<span class="fc" id="L1228">        currentMetricEstimatedCamera = camera;</span>
+
+        // notify camera estimation
+        //noinspection unchecked
+<span class="fc" id="L1232">        notifyListener(() -&gt; listener.onMetricCameraEstimated((R) this, previousViewId, viewId,</span>
+                previousMetricEstimatedCamera, currentMetricEstimatedCamera));
+
+<span class="fc" id="L1235">        activeMetricReconstructedPoints = viewPoints;</span>
+<span class="fc" id="L1236">        final var usedMatches = setReconstructedPoints(validMatches, pointIds, viewPoints);</span>
+
+        // notify reconstruction update
+        //noinspection unchecked
+<span class="fc" id="L1240">        notifyListener(() -&gt; listener.onMetricReconstructedPointsEstimated((R) this, usedMatches,</span>
+                activeMetricReconstructedPoints));
+
+<span class="fc" id="L1243">        return completeView(false, viewId, measures);</span>
+    }
+
+    /**
+     * Estimates the camera of an additional view from the inlier points named by its matches. When a fundamental matrix
+     * is estimated to obtain the intrinsic parameters and the camera can be estimated, it becomes the current one, which
+     * is not notified.
+     *
+     * @param validMatches matches that can be applied.
+     * @param viewId       id of the view.
+     * @param measures     statistics of the view, where the number of correspondences is set.
+     * @return outcome holding the estimation, or why the camera cannot be estimated.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private StepOutcome&lt;AdditionalCameraEstimation.Result&gt; estimateAdditionalCamera(
+            final List&lt;ValidMatch&gt; validMatches, final int viewId, final ViewMeasures measures) {
+<span class="fc" id="L1259">        final var points3D = new ArrayList&lt;Point3D&gt;();</span>
+<span class="fc" id="L1260">        final var points2D = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L1261">        final var sampleCovariances = new ArrayList&lt;Matrix&gt;();</span>
+<span class="fc" id="L1262">        final var scores = new ArrayList&lt;Double&gt;();</span>
+<span class="fc bfc" id="L1263" title="All 2 branches covered.">        for (final var validMatch : validMatches) {</span>
+            // one point for each match
+<span class="fc" id="L1265">            final var point = reconstruction.getStorage().getPoints(validMatch.resolution().pointIds()).stream()</span>
+<span class="pc bpc" id="L1266" title="1 of 4 branches missed.">                    .filter(candidate -&gt; candidate.isInlier() &amp;&amp; candidate.getPoint() != null)</span>
+<span class="fc" id="L1267">                    .findFirst();</span>
+<span class="fc bfc" id="L1268" title="All 2 branches covered.">            if (point.isPresent()) {</span>
+<span class="fc" id="L1269">                points3D.add(point.get().getPoint());</span>
+<span class="fc" id="L1270">                points2D.add(validMatch.resolution().newSample().getPoint());</span>
+<span class="fc" id="L1271">                sampleCovariances.add(validMatch.resolution().newSample().getCovariance());</span>
+<span class="fc" id="L1272">                scores.add(validMatch.match().getQualityScore());</span>
+            }
+<span class="fc" id="L1274">        }</span>
+
+<span class="fc" id="L1276">        measures.correspondences = points3D.size();</span>
+<span class="fc bfc" id="L1277" title="All 2 branches covered.">        if (!hasEnoughSamplesOrMatchesForCameraEstimation(points3D.size())) {</span>
+<span class="fc" id="L1278">            return StepOutcome.failure(ReconstructionFailureReason.NOT_ENOUGH_MATCHES, null);</span>
+        }
+
+        // the fundamental matrix of a view only becomes the current one when the view is accepted
+<span class="fc" id="L1282">        final var previousFundamentalMatrix = currentEstimatedFundamentalMatrix;</span>
+<span class="fc" id="L1283">        PinholeCameraIntrinsicParameters intrinsicParameters = null;</span>
+<span class="fc" id="L1284">        RuntimeException intrinsicsCause = null;</span>
+<span class="fc bfc" id="L1285" title="All 2 branches covered.">        if (configuration.getUseEPnPForAdditionalCamerasEstimation()) {</span>
+            // EPnP requires knowledge of camera intrinsics
+<span class="fc bfc" id="L1287" title="All 2 branches covered.">            final var pairs = configuration.getUseDAQForAdditionalCamerasIntrinsics()</span>
+<span class="fc bfc" id="L1288" title="All 2 branches covered.">                    || configuration.getUseDIACForAdditionalCamerasIntrinsics()</span>
+<span class="fc" id="L1289">                    ? createPairMatches(validMatches, viewId) : List.&lt;MatchedSamples&gt;of();</span>
+<span class="fc bfc" id="L1290" title="All 2 branches covered.">            if (FundamentalMatrixEstimation.hasEnoughMatches(configuration, pairs)) {</span>
+                // compute fundamental matrix to estimate intrinsics
+<span class="fc" id="L1292">                final var fundamentalMatrix = estimateFundamentalMatrix(pairs, lastViewId(viewId), viewId, false);</span>
+<span class="fc bfc" id="L1293" title="All 2 branches covered.">                if (fundamentalMatrix.isFailure()) {</span>
+<span class="fc" id="L1294">                    return StepOutcome.failure(ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED,</span>
+<span class="fc" id="L1295">                            fundamentalMatrix.cause());</span>
+                }
+<span class="fc" id="L1297">                currentEstimatedFundamentalMatrix = fundamentalMatrix.value();</span>
+
+                // use fundamental matrix to estimate intrinsics using DIAC or DAQ
+<span class="fc bfc" id="L1300" title="All 2 branches covered.">                final var intrinsics = configuration.getUseDIACForAdditionalCamerasIntrinsics()</span>
+<span class="fc" id="L1301">                        ? AdditionalCameraEstimation.estimateIntrinsicsDIAC(configuration,</span>
+                        currentEstimatedFundamentalMatrix)
+<span class="fc" id="L1303">                        : AdditionalCameraEstimation.estimateIntrinsicsDAQ(configuration,</span>
+                        currentEstimatedFundamentalMatrix);
+<span class="fc" id="L1305">                intrinsicParameters = intrinsics.value();</span>
+<span class="fc" id="L1306">                intrinsicsCause = intrinsics.cause();</span>
+<span class="fc" id="L1307">            } else {</span>
+                // use configuration provided intrinsics
+<span class="fc" id="L1309">                intrinsicParameters = configuration.getAdditionalCamerasIntrinsics();</span>
+            }
+        }
+
+<span class="fc" id="L1313">        final var method = configuration.getAdditionalCamerasRobustEstimationMethod();</span>
+<span class="pc bpc" id="L1314" title="1 of 4 branches missed.">        final var qualityScores = method == RobustEstimatorMethod.PROSAC || method == RobustEstimatorMethod.PROMEDS</span>
+<span class="fc" id="L1315">                ? scores.stream().mapToDouble(Double::doubleValue).toArray() : null;</span>
+<span class="fc" id="L1316">        final var result = AdditionalCameraEstimation.estimate(configuration, points3D, points2D, sampleCovariances,</span>
+                qualityScores, intrinsicParameters);
+<span class="fc bfc" id="L1318" title="All 2 branches covered.">        if (result.isFailure()) {</span>
+<span class="fc" id="L1319">            currentEstimatedFundamentalMatrix = previousFundamentalMatrix;</span>
+            // a camera that cannot be estimated for lack of intrinsic parameters has their cause
+<span class="fc bfc" id="L1321" title="All 2 branches covered.">            return intrinsicsCause != null ? StepOutcome.failure(result.reason(), intrinsicsCause) : result;</span>
+        }
+<span class="fc" id="L1323">        return result;</span>
+    }
+
+    /**
+     * Creates the matches between the last accepted view and a new one, which are used to estimate a fundamental matrix.
+     *
+     * @param validMatches matches that can be applied.
+     * @param viewId       id of the new view.
+     * @return a match for each given one that names a sample on the last accepted view, or a point having one.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;MatchedSamples&gt; createPairMatches(final List&lt;ValidMatch&gt; validMatches, final int viewId) {
+<span class="fc" id="L1335">        final var previousViewId = lastViewId(viewId);</span>
+<span class="fc" id="L1336">        final var result = new ArrayList&lt;MatchedSamples&gt;();</span>
+<span class="fc bfc" id="L1337" title="All 2 branches covered.">        for (final var validMatch : validMatches) {</span>
+<span class="fc" id="L1338">            final var resolution = validMatch.resolution();</span>
+            // a match can name a point only, whose samples are then used
+<span class="fc" id="L1340">            Stream.concat(resolution.earlierSamples().stream(),</span>
+<span class="fc" id="L1341">                            reconstruction.getStorage().getPointSamples(resolution.pointIds()).stream()</span>
+<span class="fc" id="L1342">                                    .flatMap(List::stream))</span>
+<span class="fc bfc" id="L1343" title="All 2 branches covered.">                    .filter(sample -&gt; sample.getViewId() == previousViewId)</span>
+<span class="fc" id="L1344">                    .findFirst()</span>
+<span class="fc" id="L1345">                    .ifPresent(sample -&gt; result.add(createPairMatch(validMatch.match(),</span>
+<span class="fc" id="L1346">                            Sample2D.shallowCopyWithoutPoint(sample), resolution.newSample())));</span>
+<span class="fc" id="L1347">        }</span>
+<span class="fc" id="L1348">        return result;</span>
+    }
+
+    /**
+     * Creates the matches of the initial pair of views, using only the matches that name a known sample of each view.
+     *
+     * @param requestedMatches matches given by the listener.
+     * @param previousViewId   id of the first view.
+     * @param viewId           id of the second view.
+     * @param firstViewSamples stored samples of the first view.
+     * @param viewSamples      samples of the second view by id.
+     * @return matches having the known samples of both views.
+     */
+    private List&lt;MatchedSamples&gt; createInitialMatches(
+            final List&lt;MatchedSamples&gt; requestedMatches, final int previousViewId, final int viewId,
+            final List&lt;Sample2D&gt; firstViewSamples, final Map&lt;String, Sample2D&gt; viewSamples) {
+<span class="fc" id="L1364">        final var previousSamples = firstViewSamples.stream()</span>
+<span class="fc" id="L1365">                .collect(Collectors.toMap(Sample2D::getId, Function.identity()));</span>
+
+<span class="fc" id="L1367">        final var result = new ArrayList&lt;MatchedSamples&gt;();</span>
+<span class="fc bfc" id="L1368" title="All 2 branches covered.">        for (final var match : requestedMatches) {</span>
+<span class="fc" id="L1369">            final var previous = findSample(match, previousViewId, previousSamples);</span>
+<span class="fc" id="L1370">            final var current = findSample(match, viewId, viewSamples);</span>
+<span class="pc bpc" id="L1371" title="2 of 4 branches missed.">            if (previous != null &amp;&amp; current != null) {</span>
+<span class="fc" id="L1372">                result.add(createPairMatch(match, Sample2D.shallowCopyWithoutPoint(previous), current));</span>
+            }
+<span class="fc" id="L1374">        }</span>
+<span class="fc" id="L1375">        return result;</span>
+    }
+
+    /**
+     * Applies the matches of an accepted additional view, creating, extending or joining points, and computes the
+     * covariances of those points. The matches are not modified.
+     *
+     * @param validMatches matches that can be applied.
+     * @param viewId       id of the view.
+     * @param viewSamples  samples of the view by id.
+     * @return the id of the point of each match, in the same order, which is null for a match that is not applied.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;String&gt; applyMatches(
+            final List&lt;ValidMatch&gt; validMatches, final int viewId, final Map&lt;String, Sample2D&gt; viewSamples) {
+<span class="fc" id="L1390">        final var pointIds = new ArrayList&lt;String&gt;(validMatches.size());</span>
+<span class="fc bfc" id="L1391" title="All 2 branches covered.">        for (final var validMatch : validMatches) {</span>
+<span class="fc" id="L1392">            final var point = reconstruction.applyMatch(validMatch.match(), viewId, viewSamples);</span>
+<span class="fc bfc" id="L1393" title="All 2 branches covered.">            pointIds.add(point != null ? point.getId() : null);</span>
+<span class="fc" id="L1394">        }</span>
+
+        // a later match can have joined a point into another one
+<span class="fc bfc" id="L1397" title="All 2 branches covered.">        pointIds.replaceAll(id -&gt; id != null ? reconstruction.resolvePointId(id) : null);</span>
+        // covariances are computed as one step, before points are read for listeners
+<span class="fc" id="L1399">        reconstruction.updatePointCovariances(pointIds.stream().filter(Objects::nonNull).distinct().toList());</span>
+<span class="fc" id="L1400">        return pointIds;</span>
+    }
+
+    /**
+     * Post-processes an accepted view and notifies the Euclidean reconstruction and the statistics of the view.
+     *
+     * @param isInitialPairOfViews true if the initial pair of views is being processed.
+     * @param viewId               id of the view.
+     * @param measures             statistics of the view.
+     * @return outcome of the view.
+     */
+    private ViewOutcome completeView(
+            final boolean isInitialPairOfViews, final int viewId, final ViewMeasures measures) {
+<span class="fc bfc" id="L1413" title="All 2 branches covered.">        if (!runPostProcessing(() -&gt; postProcessOne(isInitialPairOfViews))) {</span>
+<span class="fc" id="L1414">            return ViewOutcome.FAILED;</span>
+        }
+
+        //noinspection unchecked
+<span class="fc" id="L1418">        notifyListener(() -&gt; listener.onEuclideanCameraEstimated((R) this, lastViewId(viewId), viewId, currentScale,</span>
+                previousEuclideanEstimatedCamera, currentEuclideanEstimatedCamera));
+        //noinspection unchecked
+<span class="fc" id="L1421">        notifyListener(() -&gt; listener.onEuclideanReconstructedPointsEstimated((R) this, currentScale,</span>
+                activeEuclideanReconstructedPoints));
+<span class="fc" id="L1423">        notifyViewProcessed(measures.statistics(viewId, true));</span>
+<span class="fc" id="L1424">        return ViewOutcome.ACCEPTED;</span>
+    }
+
+    /**
+     * Runs an adjustment and notifies its result and its failure. Then, if anything changes, refreshes the current
+     * cameras and active points and notifies it.
+     *
+     * @param finalAdjustment true to adjust the whole reconstruction, false to adjust the last views.
+     * @return what the adjustment has changed, or null if post-processing the adjusted reconstruction fails.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private ReconstructionAdjustment.Changes adjust(final boolean finalAdjustment) {
+<span class="fc" id="L1436">        final var nonConvergedDiscarded = configuration.isNonConvergedAdjustmentDiscarded();</span>
+<span class="fc bfc" id="L1437" title="All 2 branches covered.">        final var changes = finalAdjustment</span>
+<span class="fc" id="L1438">                ? adjustment.adjustAll(configuration.getMaxFinalAdjustmentMilliseconds(), nonConvergedDiscarded)</span>
+<span class="fc" id="L1439">                : adjustment.adjustLocal(configuration.getLocalAdjustmentViews(),</span>
+<span class="fc" id="L1440">                        configuration.getMaxLocalAdjustmentMilliseconds(), nonConvergedDiscarded);</span>
+<span class="fc" id="L1441">        final var result = changes.result();</span>
+<span class="fc bfc" id="L1442" title="All 2 branches covered.">        if (result != null) {</span>
+            //noinspection unchecked
+<span class="fc" id="L1444">            notifyListener(() -&gt; listener.onReconstructionAdjustmentResult((R) this, finalAdjustment, result));</span>
+        }
+<span class="fc bfc" id="L1446" title="All 2 branches covered.">        if (changes.failed()) {</span>
+            //noinspection unchecked
+<span class="fc" id="L1448">            notifyListener(() -&gt; listener.onReconstructionAdjustmentFailed((R) this, finalAdjustment));</span>
+            //noinspection unchecked
+<span class="fc" id="L1450">            notifyListener(() -&gt; listener.onReconstructionAdjustmentFailed((R) this, finalAdjustment,</span>
+<span class="fc" id="L1451">                    changes.cause()));</span>
+        }
+<span class="fc bfc" id="L1453" title="All 2 branches covered.">        if (changes.isEmpty()) {</span>
+<span class="fc" id="L1454">            return changes;</span>
+        }
+
+<span class="fc" id="L1457">        final var viewCount = getViewCount();</span>
+<span class="fc" id="L1458">        previousMetricEstimatedCamera = reconstruction.getStorage().getCamera(viewCount - 2);</span>
+<span class="fc" id="L1459">        currentMetricEstimatedCamera = reconstruction.getStorage().getCamera(viewCount - 1);</span>
+<span class="fc" id="L1460">        activeMetricReconstructedPoints = readPoints(</span>
+<span class="fc" id="L1461">                activeMetricReconstructedPoints.stream().map(ReconstructedPoint3D::getId).toList());</span>
+<span class="fc bfc" id="L1462" title="All 2 branches covered.">        if (!runPostProcessing(() -&gt; postProcessOne(false))) {</span>
+<span class="fc" id="L1463">            return null;</span>
+        }
+
+        //noinspection unchecked
+<span class="fc" id="L1467">        notifyListener(() -&gt; listener.onReconstructionAdjusted((R) this, finalAdjustment, changes.viewIds(),</span>
+<span class="fc" id="L1468">                changes.pointIds()));</span>
+<span class="fc" id="L1469">        return changes;</span>
+    }
+
+    /**
+     * Runs the local adjustment that follows an accepted view, and withdraws the view when the maximum number of
+     * consecutive failed adjustments is reached.
+     *
+     * @param previousState state of this re-constructor before the view.
+     * @return false if post-processing the adjusted reconstruction fails, true otherwise.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private boolean adjustLastViews(final State previousState) {
+<span class="fc" id="L1481">        final var changes = adjust(false);</span>
+<span class="fc bfc" id="L1482" title="All 2 branches covered.">        if (changes == null) {</span>
+<span class="fc" id="L1483">            return false;</span>
+        }
+
+<span class="fc bfc" id="L1486" title="All 2 branches covered.">        if (!changes.failed()) {</span>
+<span class="fc" id="L1487">            consecutiveFailedLocalAdjustments = 0;</span>
+<span class="fc" id="L1488">            return true;</span>
+        }
+
+<span class="fc" id="L1491">        consecutiveFailedLocalAdjustments++;</span>
+        // without a record the view cannot be undone, for instance when a listener has reset this instance
+<span class="fc bfc" id="L1493" title="All 2 branches covered.">        if (consecutiveFailedLocalAdjustments &gt;= configuration.getMaxConsecutiveFailedLocalAdjustments()</span>
+<span class="fc bfc" id="L1494" title="All 2 branches covered.">                &amp;&amp; reconstruction.isRecording()) {</span>
+<span class="fc" id="L1495">            withdrawLastView(previousState, changes.cause());</span>
+        }
+<span class="fc" id="L1497">        return true;</span>
+    }
+
+    /**
+     * Undoes the last accepted view, whose changes have been recorded, and notifies that it is rejected.
+     *
+     * @param previousState state of this re-constructor before the view.
+     * @param cause         exception that made the last adjustment fail, or null if no exception was involved.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private void withdrawLastView(final State previousState, final RuntimeException cause) {
+        // read before restoring the previous state
+<span class="fc" id="L1509">        final var previousSamples = requestedPreviousViewSamples;</span>
+<span class="fc" id="L1510">        final var currentSamples = currentViewTrackedSamples;</span>
+<span class="fc" id="L1511">        final var statistics = new ViewStatistics(lastViewStatistics.viewId(), false,</span>
+<span class="fc" id="L1512">                lastViewStatistics.samples(), lastViewStatistics.matches(), lastViewStatistics.inliers(),</span>
+<span class="fc" id="L1513">                lastViewStatistics.inlierRatio(), lastViewStatistics.medianReprojectionError(),</span>
+<span class="fc" id="L1514">                lastViewStatistics.activeInlierPoints());</span>
+
+<span class="fc" id="L1516">        reconstruction.rollback();</span>
+<span class="fc" id="L1517">        restoreState(previousState);</span>
+<span class="fc" id="L1518">        addProcessedViews(-1);</span>
+<span class="fc" id="L1519">        consecutiveFailedLocalAdjustments = 0;</span>
+
+<span class="fc" id="L1521">        notifyRejected(ReconstructionFailureReason.ADJUSTMENT_FAILED, cause, previousSamples, currentSamples,</span>
+                statistics);
+<span class="fc" id="L1523">    }</span>
+
+    /**
+     * Indicates whether an accepted view might have to be withdrawn, in which case its changes must be recorded.
+     *
+     * @return true if local adjustments are enabled and the number of consecutive failed ones is limited.
+     */
+    private boolean isWithdrawalEnabled() {
+<span class="fc bfc" id="L1531" title="All 2 branches covered.">        return configuration.isLocalAdjustmentEnabled()</span>
+<span class="fc bfc" id="L1532" title="All 2 branches covered.">                &amp;&amp; configuration.getMaxConsecutiveFailedLocalAdjustments() != Integer.MAX_VALUE;</span>
+    }
+
+    /**
+     * Gets the state of this re-constructor that a view changes, apart from the stored reconstruction.
+     *
+     * @return the current state.
+     */
+    private State captureState() {
+<span class="fc" id="L1541">        return new State(previousMetricEstimatedCamera, currentMetricEstimatedCamera,</span>
+                previousEuclideanEstimatedCamera, currentEuclideanEstimatedCamera, activeMetricReconstructedPoints,
+                activeEuclideanReconstructedPoints, currentEstimatedFundamentalMatrix, previousViewTrackedSamples,
+                currentViewTrackedSamples, currentViewNewlySpawnedSamples, currentScale);
+    }
+
+    /**
+     * Sets back a previous state of this re-constructor.
+     *
+     * @param state state to be restored.
+     */
+    private void restoreState(final State state) {
+<span class="fc" id="L1553">        previousMetricEstimatedCamera = state.previousMetricCamera();</span>
+<span class="fc" id="L1554">        currentMetricEstimatedCamera = state.currentMetricCamera();</span>
+<span class="fc" id="L1555">        previousEuclideanEstimatedCamera = state.previousEuclideanCamera();</span>
+<span class="fc" id="L1556">        currentEuclideanEstimatedCamera = state.currentEuclideanCamera();</span>
+<span class="fc" id="L1557">        activeMetricReconstructedPoints = state.activeMetricPoints();</span>
+<span class="fc" id="L1558">        activeEuclideanReconstructedPoints = state.activeEuclideanPoints();</span>
+<span class="fc" id="L1559">        currentEstimatedFundamentalMatrix = state.fundamentalMatrix();</span>
+<span class="fc" id="L1560">        previousViewTrackedSamples = state.previousViewTrackedSamples();</span>
+<span class="fc" id="L1561">        currentViewTrackedSamples = state.currentViewTrackedSamples();</span>
+<span class="fc" id="L1562">        currentViewNewlySpawnedSamples = state.currentViewNewlySpawnedSamples();</span>
+<span class="fc" id="L1563">        currentScale = state.scale();</span>
+<span class="fc" id="L1564">    }</span>
+
+    /**
+     * Notifies that samples of current view have been accepted and keeps its tracked samples.
+     */
+    private void notifySamplesAccepted() {
+        //noinspection unchecked
+<span class="fc" id="L1571">        notifyListener(() -&gt; listener.onSamplesAccepted((R) this, getViewCount(), previousViewTrackedSamples,</span>
+                currentViewTrackedSamples));
+
+<span class="fc" id="L1574">        previousViewTrackedSamples = currentViewTrackedSamples;</span>
+<span class="fc" id="L1575">    }</span>
+
+    /**
+     * Notifies that samples of current view have been rejected, and the statistics of the view.
+     *
+     * @param reason   why the view is rejected.
+     * @param cause    exception that made the view be rejected, or null if no exception was involved.
+     * @param measures statistics of the view.
+     * @return outcome of a rejected view.
+     */
+    private ViewOutcome reject(
+            final ReconstructionFailureReason reason, final RuntimeException cause, final ViewMeasures measures) {
+<span class="fc" id="L1587">        notifyRejected(reason, cause, previousViewTrackedSamples, currentViewTrackedSamples,</span>
+<span class="fc" id="L1588">                measures.statistics(getViewCount(), false));</span>
+<span class="fc" id="L1589">        return ViewOutcome.REJECTED;</span>
+    }
+
+    /**
+     * Notifies that a view is rejected, its statistics, and that tracking is lost when the view makes the number of
+     * consecutive rejected ones reach the maximum set in the configuration.
+     *
+     * @param reason          why the view is rejected.
+     * @param cause           exception that made the view be rejected, or null if no exception was involved.
+     * @param previousSamples tracked samples of the previous view.
+     * @param currentSamples  tracked samples of the rejected view.
+     * @param statistics      statistics of the rejected view.
+     */
+    private void notifyRejected(
+            final ReconstructionFailureReason reason, final RuntimeException cause,
+            final List&lt;Sample2D&gt; previousSamples, final List&lt;Sample2D&gt; currentSamples,
+            final ViewStatistics statistics) {
+        // the id is read from the statistics, since the listener can reset this instance
+<span class="fc" id="L1607">        final var viewId = statistics.viewId();</span>
+        // counted before notifying, so that a reset made by the listener sets the count to zero
+<span class="fc" id="L1609">        consecutiveRejectedViews++;</span>
+        //noinspection unchecked
+<span class="fc" id="L1611">        notifyListener(() -&gt; listener.onSamplesRejected((R) this, viewId, previousSamples, currentSamples));</span>
+        //noinspection unchecked
+<span class="fc" id="L1613">        notifyListener(() -&gt; listener.onSamplesRejected((R) this, viewId, previousSamples, currentSamples, reason,</span>
+                cause));
+<span class="fc" id="L1615">        notifyViewProcessed(statistics);</span>
+
+<span class="fc bfc" id="L1617" title="All 2 branches covered.">        if (consecutiveRejectedViews == configuration.getMaxConsecutiveRejectedViews()) {</span>
+<span class="fc" id="L1618">            final var rejectedViews = consecutiveRejectedViews;</span>
+            //noinspection unchecked
+<span class="fc" id="L1620">            notifyListener(() -&gt; listener.onTrackingLost((R) this, rejectedViews));</span>
+        }
+<span class="fc" id="L1622">    }</span>
+
+    /**
+     * Notifies the statistics of a view.
+     *
+     * @param statistics statistics of the view.
+     */
+    private void notifyViewProcessed(final ViewStatistics statistics) {
+<span class="fc" id="L1630">        lastViewStatistics = statistics;</span>
+        //noinspection unchecked
+<span class="fc" id="L1632">        notifyListener(() -&gt; listener.onViewProcessed((R) this, statistics));</span>
+<span class="fc" id="L1633">    }</span>
+
+    /**
+     * Measures the second view with its inlier samples having a point.
+     *
+     * @param measures   statistics of the view, which are set.
+     * @param samples    stored samples of the view.
+     * @param matches    number of matches used to estimate the initial cameras.
+     * @param pointsById points created with the initial pair, by id.
+     */
+    private void measureSecondView(
+            final ViewMeasures measures, final Collection&lt;Sample2D&gt; samples, final int matches,
+            final Map&lt;String, ReconstructedPoint3D&gt; pointsById) {
+<span class="fc" id="L1646">        final var camera = currentMetricEstimatedCamera.getCamera();</span>
+<span class="fc" id="L1647">        final var errors = samples.stream()</span>
+<span class="fc bfc" id="L1648" title="All 4 branches covered.">                .filter(sample -&gt; sample.isInlier() &amp;&amp; pointsById.containsKey(sample.getPointId()))</span>
+<span class="fc" id="L1649">                .mapToDouble(sample -&gt; camera.project(pointsById.get(sample.getPointId()).getPoint())</span>
+<span class="fc" id="L1650">                        .distanceTo(sample.getPoint()))</span>
+<span class="fc" id="L1651">                .filter(Double::isFinite)</span>
+<span class="fc" id="L1652">                .toArray();</span>
+
+<span class="fc" id="L1654">        measures.inliers = errors.length;</span>
+<span class="pc bpc" id="L1655" title="1 of 2 branches missed.">        measures.inlierRatio = matches &gt; 0 ? (double) errors.length / matches : 0.0;</span>
+<span class="fc bfc" id="L1656" title="All 2 branches covered.">        measures.medianReprojectionError = errors.length &gt; 0 ? Sorter.&lt;Double&gt;create().median(errors) : Double.NaN;</span>
+<span class="fc" id="L1657">        measures.activeInlierPoints =</span>
+<span class="fc" id="L1658">                (int) pointsById.values().stream().filter(ReconstructedPoint3D::isInlier).count();</span>
+<span class="fc" id="L1659">    }</span>
+
+    /**
+     * Indicates whether the camera of an additional view reaches the minimums of the configuration.
+     *
+     * @param measures statistics of the camera of the view.
+     * @return true if it has enough inliers, a high enough inlier ratio and a low enough median reprojection error. A
+     * camera without inliers has no median error, so it does not reach a limited maximum.
+     */
+    private boolean hasMinimumCameraQuality(final ViewMeasures measures) {
+<span class="fc" id="L1669">        final var maximumError = configuration.getMaxAdditionalCameraMedianReprojectionError();</span>
+<span class="fc bfc" id="L1670" title="All 2 branches covered.">        final var lowError = Double.isNaN(measures.medianReprojectionError)</span>
+<span class="fc bfc" id="L1671" title="All 4 branches covered.">                ? maximumError == Double.POSITIVE_INFINITY : measures.medianReprojectionError &lt;= maximumError;</span>
+<span class="fc bfc" id="L1672" title="All 4 branches covered.">        return lowError &amp;&amp; measures.inliers &gt;= configuration.getMinAdditionalCameraInliers()</span>
+<span class="fc bfc" id="L1673" title="All 2 branches covered.">                &amp;&amp; measures.inlierRatio &gt;= configuration.getMinAdditionalCameraInlierRatio();</span>
+    }
+
+    /**
+     * Sets on each match of an accepted additional view its reconstructed point.
+     *
+     * @param validMatches matches of the view.
+     * @param pointIds     id of the point of each match, which can be null.
+     * @param points       points of the view.
+     * @return the matches, in the same order.
+     */
+    private static List&lt;MatchedSamples&gt; setReconstructedPoints(
+            final List&lt;ValidMatch&gt; validMatches, final List&lt;String&gt; pointIds,
+            final List&lt;ReconstructedPoint3D&gt; points) {
+<span class="fc" id="L1687">        final var pointsById = byId(points);</span>
+<span class="fc" id="L1688">        final var result = new ArrayList&lt;MatchedSamples&gt;(validMatches.size());</span>
+<span class="fc bfc" id="L1689" title="All 2 branches covered.">        for (var i = 0; i &lt; validMatches.size(); i++) {</span>
+<span class="fc" id="L1690">            final var match = validMatches.get(i).match();</span>
+<span class="fc" id="L1691">            match.setReconstructedPoint(pointsById.get(pointIds.get(i)));</span>
+<span class="fc" id="L1692">            result.add(match);</span>
+        }
+<span class="fc" id="L1694">        return result;</span>
+    }
+
+    /**
+     * Reads the stored samples of a view, along with the reconstructed point of each one of them.
+     *
+     * @param viewId id of an accepted view.
+     * @return copies of the samples, which can be modified.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;Sample2D&gt; createStoredViewSamples(final int viewId) {
+<span class="fc" id="L1705">        final var samples = reconstruction.getStorage().getViewSamples(viewId).stream()</span>
+<span class="fc" id="L1706">                .map(Sample2D::shallowCopyWithoutPoint)</span>
+<span class="fc" id="L1707">                .collect(Collectors.toCollection(ArrayList::new));</span>
+<span class="fc" id="L1708">        final var pointsById = byId(readPoints(</span>
+<span class="fc" id="L1709">                samples.stream().map(Sample2D::getPointId).filter(Objects::nonNull).distinct().toList()));</span>
+<span class="fc" id="L1710">        samples.forEach(sample -&gt; sample.setReconstructedPoint(pointsById.get(sample.getPointId())));</span>
+<span class="fc" id="L1711">        return samples;</span>
+    }
+
+    /**
+     * Reads stored points.
+     *
+     * @param ids ids of existing points.
+     * @return copies of the points, so that stored instances cannot be modified.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List&lt;ReconstructedPoint3D&gt; readPoints(final List&lt;String&gt; ids) {
+<span class="fc" id="L1722">        return reconstruction.getStorage().getPoints(ids).stream()</span>
+<span class="fc" id="L1723">                .map(SparseReconstruction::copy)</span>
+<span class="fc" id="L1724">                .collect(Collectors.toCollection(ArrayList::new));</span>
+    }
+
+    /**
+     * Indicates whether there are enough matches or samples to estimate an additional
+     * camera.
+     *
+     * @param count number of matches or samples.
+     * @return true if there are enough matches or samples, false otherwise.
+     */
+    private boolean hasEnoughSamplesOrMatchesForCameraEstimation(final int count) {
+<span class="fc bfc" id="L1735" title="All 2 branches covered.">        if (configuration.getUseDAQForAdditionalCamerasIntrinsics()</span>
+<span class="fc bfc" id="L1736" title="All 2 branches covered.">                || configuration.getUseDIACForAdditionalCamerasIntrinsics()) {</span>
+            // when DAQ or DIAC is required for additional cameras, fundamental matrix
+            // also needs to be computed, which requires 7 or 8 matches.
+<span class="fc" id="L1739">            return FundamentalMatrixEstimation.hasEnoughSamplesOrMatches(configuration, count);</span>
+        } else {
+            // EPnP, UPnP or DLT is used for additional cameras estimation without fundamental
+            // matrix. Only 6 matches are required
+<span class="fc bfc" id="L1743" title="All 2 branches covered.">            return count &gt;= PointCorrespondencePinholeCameraRobustEstimator.MIN_NUMBER_OF_POINT_CORRESPONDENCES;</span>
+        }
+    }
+
+    /**
+     * Estimates a fundamental matrix for provided newMatches, trying a general scene and a planar one, as allowed by
+     * the configuration.
+     *
+     * @param newMatches           pairs of newMatches to find fundamental matrix.
+     * @param viewId1              id of first view being related by estimated fundamental matrix.
+     * @param viewId2              id of second view being related by estimated fundamental matrix.
+     * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
+     *                             pair of views, false otherwise.
+     * @return outcome of the estimation.
+     */
+    private StepOutcome&lt;EstimatedFundamentalMatrix&gt; estimateFundamentalMatrix(
+            final List&lt;MatchedSamples&gt; newMatches, final int viewId1, final int viewId2,
+            final boolean isInitialPairOfViews) {
+<span class="fc" id="L1761">        return FundamentalMatrixEstimation.estimate(configuration,</span>
+<span class="fc" id="L1762">                collectMatches(newMatches, viewId1, viewId2, isInitialPairOfViews), viewId1, viewId2,</span>
+<span class="fc" id="L1763">                () -&gt; new PinholeCameraIntrinsicParameters[]{</span>
+<span class="fc" id="L1764">                        configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic1()});</span>
+    }
+
+    /**
+     * Gathers the samples and points of provided newMatches, which are relative to the principal point that
+     * applies to the intrinsic parameters that are going to be used.
+     *
+     * @param newMatches              pairs of newMatches to find fundamental matrix.
+     * @param viewId1              id of first view being related by estimated fundamental matrix.
+     * @param viewId2              id of second view being related by estimated fundamental matrix.
+     * @param isInitialPairOfViews true if fundamental matrix needs to be estimated for the initial
+     *                             pair of views, false otherwise.
+     * @return gathered data or null if it cannot be gathered.
+     */
+    private FundamentalMatrixEstimation.Input collectMatches(
+            final List&lt;MatchedSamples&gt; newMatches, final int viewId1, final int viewId2,
+            final boolean isInitialPairOfViews) {
+        final double principalPointX;
+        final double principalPointY;
+<span class="fc bfc" id="L1783" title="All 2 branches covered.">        if (isInitialPairOfViews) {</span>
+<span class="fc bfc" id="L1784" title="All 2 branches covered.">            if (FundamentalMatrixEstimation.isPrincipalPointUsed(configuration.getInitialCamerasEstimatorMethod())) {</span>
+<span class="fc" id="L1785">                principalPointX = configuration.getPrincipalPointX();</span>
+<span class="fc" id="L1786">                principalPointY = configuration.getPrincipalPointY();</span>
+            } else {
+<span class="fc" id="L1788">                principalPointX = principalPointY = 0.0;</span>
+            }
+        } else {
+<span class="fc bfc" id="L1791" title="All 2 branches covered.">            if (configuration.getUseDIACForAdditionalCamerasIntrinsics()</span>
+<span class="pc bpc" id="L1792" title="1 of 2 branches missed.">                    || configuration.getUseDAQForAdditionalCamerasIntrinsics()) {</span>
+<span class="fc" id="L1793">                principalPointX = configuration.getAdditionalCamerasHorizontalPrincipalPoint();</span>
+<span class="fc" id="L1794">                principalPointY = configuration.getAdditionalCamerasVerticalPrincipalPoint();</span>
+            } else {
+<span class="nc" id="L1796">                principalPointX = principalPointY = 0.0;</span>
+            }
+        }
+
+<span class="fc" id="L1800">        return FundamentalMatrixEstimation.collect(newMatches, viewId1, viewId2, principalPointX, principalPointY);</span>
+    }
+
+    /**
+     * Estimates the initial cameras and points, and checks that a reconstruction can be started with them.
+     * &lt;p&gt;
+     * All estimated points are used in the check, whether they are inliers or not: the Dual Absolute Quadric can place
+     * every point of a usable pair behind its cameras, which does not change the angles between their rays.
+     *
+     * @param matches        matches of the initial pair of views, whose reconstructed points are set.
+     * @param previousViewId id of the first view.
+     * @param currentViewId  id of the second view.
+     * @return outcome holding the cameras and points, or why the second view must be rejected.
+     */
+    private StepOutcome&lt;InitialCamerasEstimation.Result&gt; estimateInitialPair(
+            final List&lt;MatchedSamples&gt; matches, final int previousViewId, final int currentViewId) {
+<span class="fc" id="L1816">        final var initialCameras = estimateInitialCamerasAndPoints(matches, previousViewId, currentViewId);</span>
+<span class="fc bfc" id="L1817" title="All 2 branches covered.">        if (initialCameras.isFailure()) {</span>
+<span class="fc" id="L1818">            return initialCameras;</span>
+        }
+
+<span class="fc" id="L1821">        final var points = initialCameras.value().points().stream()</span>
+<span class="fc" id="L1822">                .map(ReconstructedPoint3D::getPoint)</span>
+<span class="fc" id="L1823">                .toList();</span>
+<span class="fc" id="L1824">        final var validation = InitialPairValidation.validate(initialCameras.value(), points,</span>
+<span class="fc" id="L1825">                configuration.getMinInitialTriangulationAngle());</span>
+<span class="fc bfc" id="L1826" title="All 2 branches covered.">        return validation.isFailure()</span>
+<span class="fc" id="L1827">                ? StepOutcome.failure(validation.reason(), validation.cause()) : initialCameras;</span>
+    }
+
+    /**
+     * Estimates initial cameras and reconstructed points.
+     *
+     * @param matches        matches of the initial pair of views, whose reconstructed points are set.
+     * @param previousViewId id of the first view.
+     * @param currentViewId  id of the second view.
+     * @return outcome holding the cameras and points, or the cause why they cannot be estimated.
+     */
+    private StepOutcome&lt;InitialCamerasEstimation.Result&gt; estimateInitialCamerasAndPoints(
+            final List&lt;MatchedSamples&gt; matches, final int previousViewId, final int currentViewId) {
+<span class="fc" id="L1840">        final var settings = new InitialCamerasEstimation.Settings(configuration.getInitialCamerasAspectRatio(),</span>
+<span class="fc" id="L1841">                configuration.getPrincipalPointX(), configuration.getPrincipalPointY(),</span>
+<span class="fc" id="L1842">                configuration.getInitialCamerasCorrectorType(),</span>
+<span class="fc" id="L1843">                configuration.getInitialCamerasMarkValidTriangulatedPoints(),</span>
+<span class="fc" id="L1844">                configuration.getDaqUseHomogeneousPointTriangulator());</span>
+<span class="fc" id="L1845">        final var wiring = new InitialCamerasEstimation.Wiring(matches, previousViewId, currentViewId);</span>
+<span class="fc bfc" id="L1846" title="All 4 branches covered.">        return switch (configuration.getInitialCamerasEstimatorMethod()) {</span>
+<span class="fc" id="L1847">            case ESSENTIAL_MATRIX -&gt; InitialCamerasEstimation.estimateEssential(currentEstimatedFundamentalMatrix,</span>
+<span class="fc" id="L1848">                    configuration.getInitialIntrinsic1(), configuration.getInitialIntrinsic2(), settings, wiring);</span>
+            case DUAL_IMAGE_OF_ABSOLUTE_CONIC -&gt;
+<span class="fc" id="L1850">                    InitialCamerasEstimation.estimateDIAC(currentEstimatedFundamentalMatrix, settings, wiring);</span>
+            case DUAL_ABSOLUTE_QUADRIC -&gt;
+<span class="fc" id="L1852">                    InitialCamerasEstimation.estimateDAQ(currentEstimatedFundamentalMatrix, settings, wiring);</span>
+<span class="fc" id="L1853">            default -&gt; InitialCamerasEstimation.estimateDAQAndEssential(currentEstimatedFundamentalMatrix, settings,</span>
+                    wiring);
+        };
+    }
+
+    /**
+     * Finds the previous reconstruction that a view belongs to.
+     *
+     * @param ranges ranges of the previous reconstructions.
+     * @param viewId id of a view.
+     * @return its range, or empty if the view belongs to none of them.
+     */
+    private static Optional&lt;ReconstructionRange&gt; findViewRange(
+            final List&lt;ReconstructionRange&gt; ranges, final int viewId) {
+<span class="fc" id="L1867">        return ranges.stream()</span>
+<span class="pc bpc" id="L1868" title="1 of 4 branches missed.">                .filter(range -&gt; viewId &gt;= range.firstViewId() &amp;&amp; viewId &lt; range.endViewId())</span>
+<span class="fc" id="L1869">                .findFirst();</span>
+    }
+
+    /**
+     * Finds the previous reconstruction that a point belongs to.
+     *
+     * @param ranges  ranges of the previous reconstructions.
+     * @param pointId id of an existing point.
+     * @return its range, or empty if the point belongs to none of them.
+     */
+    private static Optional&lt;ReconstructionRange&gt; findPointRange(
+            final List&lt;ReconstructionRange&gt; ranges, final String pointId) {
+<span class="fc" id="L1881">        final var number = Long.parseLong(pointId);</span>
+<span class="fc" id="L1882">        return ranges.stream()</span>
+<span class="pc bpc" id="L1883" title="1 of 4 branches missed.">                .filter(range -&gt; number &gt;= range.firstPointId() &amp;&amp; number &lt; range.endPointId())</span>
+<span class="fc" id="L1884">                .findFirst();</span>
+    }
+
+    /**
+     * Gets the id of the last accepted view of the current reconstruction before a new one.
+     *
+     * @param viewId id of the new view.
+     * @return id of the last accepted view, or the given one for the first view of the reconstruction.
+     */
+    private int lastViewId(final int viewId) {
+<span class="fc" id="L1894">        return Math.max(viewId - 1, reconstruction.getFirstViewId());</span>
+    }
+
+    /**
+     * Indexes points by id.
+     *
+     * @param points points with different ids.
+     * @return a map of the points by id.
+     */
+    private static Map&lt;String, ReconstructedPoint3D&gt; byId(final List&lt;ReconstructedPoint3D&gt; points) {
+<span class="fc" id="L1904">        return points.stream().collect(Collectors.toMap(ReconstructedPoint3D::getId, Function.identity()));</span>
+    }
+
+    /**
+     * Finds the sample that a match of the initial pair names on a view.
+     *
+     * @param match       a match.
+     * @param viewId      id of the view.
+     * @param viewSamples samples of the view by id.
+     * @return the sample of the view, or null if the match does not relate two views or names no sample of the view
+     * having coordinates.
+     */
+    private static Sample2D findSample(
+            final MatchedSamples match, final int viewId, final Map&lt;String, Sample2D&gt; viewSamples) {
+<span class="pc bpc" id="L1918" title="3 of 6 branches missed.">        if (match == null || match.getSamples() == null || match.getViewIds() == null</span>
+<span class="pc bpc" id="L1919" title="1 of 2 branches missed.">                || match.getSamples().length != MIN_NUMBER_OF_VIEWS</span>
+<span class="pc bpc" id="L1920" title="1 of 2 branches missed.">                || match.getViewIds().length != MIN_NUMBER_OF_VIEWS) {</span>
+<span class="nc" id="L1921">            return null;</span>
+        }
+
+<span class="fc" id="L1924">        final var position = FundamentalMatrixEstimation.getPositionForViewId(match.getViewIds(), viewId);</span>
+<span class="pc bpc" id="L1925" title="1 of 2 branches missed.">        final var named = position &lt; 0 ? null : match.getSamples()[position];</span>
+<span class="pc bpc" id="L1926" title="2 of 4 branches missed.">        final var sample = named != null &amp;&amp; named.getId() != null ? viewSamples.get(named.getId()) : null;</span>
+<span class="pc bpc" id="L1927" title="2 of 4 branches missed.">        return sample != null &amp;&amp; sample.getPoint() != null ? sample : null;</span>
+    }
+
+    /**
+     * Creates a match between two views.
+     *
+     * @param match    match whose quality score and inliers are kept.
+     * @param previous sample of the earlier view.
+     * @param current  sample of the later view.
+     * @return the match, having no reconstructed point.
+     */
+    private static MatchedSamples createPairMatch(
+            final MatchedSamples match, final Sample2D previous, final Sample2D current) {
+<span class="fc" id="L1940">        final var result = new MatchedSamples();</span>
+<span class="fc" id="L1941">        result.setSamples(new Sample2D[]{previous, current});</span>
+<span class="fc" id="L1942">        result.setViewIds(new int[]{previous.getViewId(), current.getViewId()});</span>
+<span class="fc" id="L1943">        result.setQualityScore(match.getQualityScore());</span>
+<span class="fc" id="L1944">        result.setInliers(match.getInliers());</span>
+<span class="fc" id="L1945">        return result;</span>
+    }
+
+    /**
+     * Creates the adjuster that suits a storage.
+     *
+     * @param storage storage of the reconstruction.
+     * @return an adjuster by blocks if the storage limits the points or samples that it keeps in memory, otherwise an
+     * adjuster in memory.
+     * @throws NullPointerException           if storage is null.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private static BundleAdjuster createAdjuster(final ReconstructionStorage storage) {
+<span class="fc bfc" id="L1958" title="All 2 branches covered.">        return isLimited(storage) ? new TemporaryFileBundleAdjuster() : new InMemoryBundleAdjuster();</span>
+    }
+
+    /**
+     * Indicates whether a storage limits the data that it keeps in memory, in which case adjustments work by blocks.
+     *
+     * @param storage storage of the reconstruction.
+     * @return true if it limits the points or the samples that it keeps in memory.
+     * @throws NullPointerException           if storage is null.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private static boolean isLimited(final ReconstructionStorage storage) {
+<span class="fc bfc" id="L1970" title="All 2 branches covered.">        return storage.getMaxPointsInMemory() != Integer.MAX_VALUE</span>
+<span class="fc bfc" id="L1971" title="All 2 branches covered.">                || storage.getMaxSamplesInMemory() != Integer.MAX_VALUE;</span>
+    }
+
+    /**
+     * What must be done after a step of the process.
+     */
+<span class="fc" id="L1977">    private enum Step {</span>
+        /**
+         * More views can be processed.
+         */
+<span class="fc" id="L1981">        CONTINUE,</span>
+        /**
+         * The process has no more views or has been cancelled.
+         */
+<span class="fc" id="L1985">        END,</span>
+        /**
+         * The process has failed.
+         */
+<span class="fc" id="L1989">        FAIL</span>
+    }
+
+    /**
+     * Outcome of processing a view.
+     */
+<span class="fc" id="L1995">    private enum ViewOutcome {</span>
+        /**
+         * The view has been accepted.
+         */
+<span class="fc" id="L1999">        ACCEPTED,</span>
+        /**
+         * The view has been rejected, and the next one can be processed.
+         */
+<span class="fc" id="L2003">        REJECTED,</span>
+        /**
+         * The process cannot go on.
+         */
+<span class="fc" id="L2007">        FAILED</span>
+    }
+
+    /**
+     * A match of an additional view that can be applied.
+     *
+     * @param match      match given by the listener.
+     * @param resolution what the match refers to.
+     */
+<span class="fc" id="L2016">    private record ValidMatch(MatchedSamples match, SparseReconstruction.Resolution resolution) {</span>
+    }
+
+    /**
+     * State of the re-constructor that a view changes, apart from the stored reconstruction.
+     *
+     * @param previousMetricCamera           previous camera in the metric stratum.
+     * @param currentMetricCamera            current camera in the metric stratum.
+     * @param previousEuclideanCamera        previous camera in the Euclidean stratum.
+     * @param currentEuclideanCamera         current camera in the Euclidean stratum.
+     * @param activeMetricPoints             active points in the metric stratum.
+     * @param activeEuclideanPoints          active points in the Euclidean stratum.
+     * @param fundamentalMatrix              current fundamental matrix.
+     * @param previousViewTrackedSamples     tracked samples of the previous view.
+     * @param currentViewTrackedSamples      tracked samples of the current view.
+     * @param currentViewNewlySpawnedSamples new samples of the current view.
+     * @param scale                          current scale.
+     */
+<span class="fc" id="L2034">    private record State(</span>
+            EstimatedCamera previousMetricCamera, EstimatedCamera currentMetricCamera,
+            EstimatedCamera previousEuclideanCamera, EstimatedCamera currentEuclideanCamera,
+            List&lt;ReconstructedPoint3D&gt; activeMetricPoints, List&lt;ReconstructedPoint3D&gt; activeEuclideanPoints,
+            EstimatedFundamentalMatrix fundamentalMatrix, List&lt;Sample2D&gt; previousViewTrackedSamples,
+            List&lt;Sample2D&gt; currentViewTrackedSamples, List&lt;Sample2D&gt; currentViewNewlySpawnedSamples, double scale) {
+    }
+
+    /**
+     * Values of the statistics of the view being processed, which are filled in as they become known. The initial ones
+     * are those of a view whose camera is not estimated.
+     */
+    private static final class ViewMeasures {
+
+        /**
+         * Number of samples of the view.
+         */
+        private final int samples;
+
+        /**
+         * Number of matches given for the view.
+         */
+        private int matches;
+
+        /**
+         * Number of correspondences used to estimate the camera of an additional view. It is not part of the
+         * statistics.
+         */
+        private int correspondences;
+
+        /**
+         * Number of inliers of the camera of the view.
+         */
+        private int inliers;
+
+        /**
+         * Proportion of inliers among the correspondences used to estimate the camera.
+         */
+        private double inlierRatio;
+
+        /**
+         * Median reprojection error of the inliers.
+         */
+<span class="fc" id="L2077">        private double medianReprojectionError = Double.NaN;</span>
+
+        /**
+         * Number of inlier points that the view creates or updates.
+         */
+        private int activeInlierPoints;
+
+        /**
+         * Constructor.
+         *
+         * @param samples number of samples of the view.
+         */
+<span class="fc" id="L2089">        private ViewMeasures(final int samples) {</span>
+<span class="fc" id="L2090">            this.samples = samples;</span>
+<span class="fc" id="L2091">        }</span>
+
+        /**
+         * Creates the statistics of the view.
+         *
+         * @param viewId   id of the view.
+         * @param accepted true if the view is accepted.
+         * @return the statistics.
+         */
+        private ViewStatistics statistics(final int viewId, final boolean accepted) {
+<span class="fc" id="L2101">            return new ViewStatistics(viewId, accepted, samples, matches, inliers, inlierRatio,</span>
+                    medianReprojectionError, activeInlierPoints);
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,599 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TemporaryFileSampleStorage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-ar</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.ar.sfm</a> &gt; <span class="el_source">TemporaryFileSampleStorage.java</span></div><h1>TemporaryFileSampleStorage.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.ar.sfm;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.IntConsumer;
+
+/**
+ * Keeps samples in temporary files, with a cache of the ones used last.
+ * &lt;p&gt;
+ * The index of the samples has no object for each sample, so that it stays small: a hash table of records, whose
+ * matches are checked against the id held by the record, and arrays with the view of each sample and the links to the
+ * next sample of its view and of its point. Besides the cache, memory only has these arrays, the records of removed
+ * samples and one object for each view and for each point that has samples.
+ * &lt;p&gt;
+ * Returned instances must not be modified. Any method can throw {@link ReconstructionStorageException}.
+ * &lt;p&gt;
+ * This class is not thread safe.
+ */
+final class TemporaryFileSampleStorage implements SampleStorage {
+
+    /**
+     * Converts samples.
+     */
+<span class="fc" id="L44">    private static final CachedRecords.Format&lt;Sample2D&gt; FORMAT = new CachedRecords.Format&lt;&gt;() {</span>
+        @Override
+        public byte[] encode(final Sample2D sample, final int colorPosition) {
+<span class="fc" id="L47">            return ReconstructionCodec.encode(sample, colorPosition);</span>
+        }
+
+        @Override
+        public Sample2D decode(final byte[] data) {
+<span class="fc" id="L52">            return ReconstructionCodec.decodeSample(data);</span>
+        }
+
+        @Override
+        public int getColorPosition(final byte[] data) {
+<span class="fc" id="L57">            return ReconstructionCodec.getColorPosition(data);</span>
+        }
+
+        @Override
+        public PointColorData getColorData(final Sample2D sample) {
+<span class="fc" id="L62">            return sample.getColorData();</span>
+        }
+
+        @Override
+        public void setColorData(final Sample2D sample, final PointColorData colorData) {
+<span class="fc" id="L67">            sample.setColorData(colorData);</span>
+<span class="fc" id="L68">        }</span>
+    };
+
+    /**
+     * Number of samples for which there is room before the arrays grow for the first time.
+     */
+    private static final int INITIAL_SAMPLES = 16;
+
+    /**
+     * Initial number of slots of the hash table, which must be a power of two.
+     */
+    private static final int INITIAL_SLOTS = 2 * INITIAL_SAMPLES;
+
+    /**
+     * Value of a link that leads to no sample.
+     */
+    private static final int END = -1;
+
+    /**
+     * Factor used to spread the view ids over the hash values.
+     */
+    private static final int VIEW_FACTOR = 0x9E3779B9;
+
+    /**
+     * First factor used to mix the bits of a hash value.
+     */
+    private static final int FIRST_MIX_FACTOR = 0x85EBCA6B;
+
+    /**
+     * Second factor used to mix the bits of a hash value.
+     */
+    private static final int SECOND_MIX_FACTOR = 0xC2B2AE35;
+
+    /**
+     * Number of bits of the first and last shifts used to mix a hash value.
+     */
+    private static final int LONG_SHIFT = 16;
+
+    /**
+     * Number of bits of the second shift used to mix a hash value.
+     */
+    private static final int SHORT_SHIFT = 13;
+
+    /**
+     * Samples.
+     */
+    private final CachedRecords&lt;Sample2D&gt; samples;
+
+    /**
+     * Samples of each view.
+     */
+<span class="fc" id="L119">    private final Map&lt;Integer, ViewSamples&gt; viewSamples = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Samples of each point that has any.
+     */
+<span class="fc" id="L124">    private final Map&lt;String, PointLink&gt; pointSamples = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Hash table by view id and sample id, with the record of each sample plus one. Empty slots are zero.
+     */
+    private int[] slots;
+
+    /**
+     * Hash value of each sample.
+     */
+    private int[] hashes;
+
+    /**
+     * View id of each sample.
+     */
+    private int[] views;
+
+    /**
+     * Next sample of the same view for each sample.
+     */
+    private int[] nextOfView;
+
+    /**
+     * Next sample of the same point for each sample.
+     */
+    private int[] nextOfPoint;
+
+    /**
+     * Point under which each sample is indexed, or null if it has none.
+     */
+    private PointLink[] points;
+
+    /**
+     * Number of samples.
+     */
+    private int size;
+
+    /**
+     * Records of removed samples, which are reused by new samples.
+     */
+    private int[] removed;
+
+    /**
+     * Number of records of removed samples.
+     */
+    private int removedCount;
+
+    /**
+     * Creates an empty storage without creating any file.
+     *
+     * @param directory directory of the files, or null to use the temporary directory of the system.
+     * @param factory   creates and opens the files.
+     * @param maxSize   maximum number of samples kept in memory, which must be 1 or greater.
+     */
+<span class="fc" id="L178">    TemporaryFileSampleStorage(final Path directory, final TemporaryFileFactory factory, final int maxSize) {</span>
+<span class="fc" id="L179">        samples = new CachedRecords&lt;&gt;(FORMAT, directory, &quot;samples&quot;, factory, maxSize);</span>
+<span class="fc" id="L180">        reset();</span>
+<span class="fc" id="L181">    }</span>
+
+    /**
+     * {@inheritDoc}
+     * Nothing is stored if any sample has no id.
+     *
+     * @throws NullPointerException           if the list or any of its samples is null.
+     * @throws ReconstructionStorageException if a sample has no id or cannot be written.
+     */
+    @Override
+    public void putSamples(final List&lt;Sample2D&gt; newSamples) {
+<span class="fc bfc" id="L192" title="All 2 branches covered.">        for (final var sample : newSamples) {</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">            if (sample.getId() == null) {</span>
+<span class="fc" id="L194">                throw new ReconstructionStorageException(&quot;sample without id&quot;);</span>
+            }
+<span class="fc" id="L196">        }</span>
+
+<span class="fc" id="L198">        newSamples.forEach(this::putSample);</span>
+<span class="fc" id="L199">    }</span>
+
+    @Override
+    public Sample2D getSample(final int viewId, final String sampleId) {
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (sampleId == null) {</span>
+<span class="fc" id="L204">            return null;</span>
+        }
+
+<span class="fc" id="L207">        final var record = find(viewId, sampleId, hash(viewId, sampleId));</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        return record != CachedRecords.NO_RECORD ? samples.get(record) : null;</span>
+    }
+
+    @Override
+    public List&lt;Sample2D&gt; getViewSamples(final int viewId) {
+<span class="fc" id="L213">        final var view = viewSamples.get(viewId);</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">        if (view == null) {</span>
+<span class="fc" id="L215">            return List.of();</span>
+        }
+
+<span class="fc" id="L218">        return samples.get(recordsOf(view));</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     * The samples of all points are read at once.
+     *
+     * @throws NullPointerException if the list is null.
+     */
+    @Override
+    public List&lt;List&lt;Sample2D&gt;&gt; getPointSamples(final List&lt;String&gt; pointIds) {
+<span class="fc" id="L229">        final var counts = new int[pointIds.size()];</span>
+<span class="fc" id="L230">        var total = 0;</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        for (var i = 0; i &lt; counts.length; i++) {</span>
+<span class="fc" id="L232">            final var point = pointSamples.get(pointIds.get(i));</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">            counts[i] = point != null ? point.count : 0;</span>
+<span class="fc" id="L234">            total += counts[i];</span>
+        }
+
+<span class="fc" id="L237">        final var records = new int[total];</span>
+<span class="fc" id="L238">        final var position = new int[1];</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">        for (final var pointId : pointIds) {</span>
+<span class="fc" id="L240">            forEachOfPoint(pointId, record -&gt; records[position[0]++] = record);</span>
+<span class="fc" id="L241">        }</span>
+
+<span class="fc" id="L243">        final var all = samples.get(records);</span>
+<span class="fc" id="L244">        final var result = new ArrayList&lt;List&lt;Sample2D&gt;&gt;(counts.length);</span>
+<span class="fc" id="L245">        var start = 0;</span>
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        for (final var count : counts) {</span>
+<span class="fc" id="L247">            result.add(all.subList(start, start + count));</span>
+<span class="fc" id="L248">            start += count;</span>
+        }
+<span class="fc" id="L250">        return List.copyOf(result);</span>
+    }
+
+    /**
+     * {@inheritDoc}
+     * The hash table is rebuilt, which needs no record to be read.
+     */
+    @Override
+    public void removeViewSamples(final int viewId) {
+<span class="fc" id="L259">        final var view = viewSamples.remove(viewId);</span>
+<span class="fc bfc" id="L260" title="All 2 branches covered.">        if (view == null) {</span>
+<span class="fc" id="L261">            return;</span>
+        }
+
+<span class="fc" id="L264">        final var records = recordsOf(view);</span>
+<span class="fc" id="L265">        final var required = removedCount + records.length;</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        if (required &gt; removed.length) {</span>
+<span class="fc" id="L267">            removed = Arrays.copyOf(removed, Math.max(2 * removed.length, required));</span>
+        }
+        // the last records are stacked first, so that they are reused in the order the samples were put
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        for (var i = records.length - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L271">            final var record = records[i];</span>
+<span class="fc" id="L272">            final var point = points[record];</span>
+<span class="pc bpc" id="L273" title="1 of 2 branches missed.">            if (point != null) {</span>
+<span class="fc" id="L274">                unlink(point, record);</span>
+            }
+<span class="fc" id="L276">            samples.evict(record);</span>
+<span class="fc" id="L277">            removed[removedCount++] = record;</span>
+        }
+<span class="fc" id="L279">        size -= records.length;</span>
+
+        // emptying single slots would break the probing of other samples, so all of them are inserted again
+<span class="fc" id="L282">        final var previous = slots;</span>
+<span class="fc" id="L283">        slots = new int[previous.length];</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">        for (final var value : previous) {</span>
+<span class="fc bfc" id="L285" title="All 4 branches covered.">            if (value != 0 &amp;&amp; views[value - 1] != viewId) {</span>
+<span class="fc" id="L286">                insert(value - 1);</span>
+            }
+        }
+<span class="fc" id="L289">    }</span>
+
+    @Override
+    public int getMaxSamplesInMemory() {
+<span class="fc" id="L293">        return samples.getMaxCachedCount();</span>
+    }
+
+    @Override
+    public void clear() {
+<span class="fc" id="L298">        reset();</span>
+<span class="fc" id="L299">        samples.clear();</span>
+<span class="fc" id="L300">    }</span>
+
+    /**
+     * Removes all samples and deletes the files.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L307">        clear();</span>
+<span class="fc" id="L308">    }</span>
+
+    /**
+     * Gets the highest number of samples that have been kept in memory at once.
+     *
+     * @return highest number of samples kept in memory.
+     */
+    int getHighestCachedCount() {
+<span class="fc" id="L316">        return samples.getHighestCachedCount();</span>
+    }
+
+    /**
+     * Empties the index.
+     */
+    private void reset() {
+<span class="fc" id="L323">        viewSamples.clear();</span>
+<span class="fc" id="L324">        pointSamples.clear();</span>
+<span class="fc" id="L325">        slots = new int[INITIAL_SLOTS];</span>
+<span class="fc" id="L326">        hashes = new int[INITIAL_SAMPLES];</span>
+<span class="fc" id="L327">        views = new int[INITIAL_SAMPLES];</span>
+<span class="fc" id="L328">        nextOfView = new int[INITIAL_SAMPLES];</span>
+<span class="fc" id="L329">        nextOfPoint = new int[INITIAL_SAMPLES];</span>
+<span class="fc" id="L330">        points = new PointLink[INITIAL_SAMPLES];</span>
+<span class="fc" id="L331">        size = 0;</span>
+<span class="fc" id="L332">        removed = new int[INITIAL_SAMPLES];</span>
+<span class="fc" id="L333">        removedCount = 0;</span>
+<span class="fc" id="L334">    }</span>
+
+    /**
+     * Stores a sample and updates the index of samples by point.
+     *
+     * @param sample sample to be stored, having an id.
+     * @throws ReconstructionStorageException if the sample cannot be written.
+     */
+    private void putSample(final Sample2D sample) {
+<span class="fc" id="L343">        final var viewId = sample.getViewId();</span>
+<span class="fc" id="L344">        final var sampleId = sample.getId();</span>
+<span class="fc" id="L345">        final var hash = hash(viewId, sampleId);</span>
+
+<span class="fc" id="L347">        var record = find(viewId, sampleId, hash);</span>
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        if (record != CachedRecords.NO_RECORD) {</span>
+<span class="fc" id="L349">            samples.set(record, sample);</span>
+        } else {
+<span class="fc bfc" id="L351" title="All 2 branches covered.">            if (removedCount &gt; 0) {</span>
+<span class="fc" id="L352">                record = removed[removedCount - 1];</span>
+<span class="fc" id="L353">                samples.set(record, sample);</span>
+<span class="fc" id="L354">                removedCount--;</span>
+            } else {
+<span class="fc" id="L356">                record = samples.add(sample);</span>
+            }
+<span class="fc" id="L358">            index(record, viewId, hash);</span>
+        }
+
+<span class="fc" id="L361">        final var pointId = sample.getPointId();</span>
+<span class="fc" id="L362">        final var previous = points[record];</span>
+<span class="fc bfc" id="L363" title="All 4 branches covered.">        if (Objects.equals(previous != null ? previous.pointId : null, pointId)) {</span>
+<span class="fc" id="L364">            return;</span>
+        }
+
+<span class="fc bfc" id="L367" title="All 2 branches covered.">        if (previous != null) {</span>
+<span class="fc" id="L368">            unlink(previous, record);</span>
+        }
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        if (pointId != null) {</span>
+<span class="fc" id="L371">            link(pointSamples.computeIfAbsent(pointId, PointLink::new), record);</span>
+        }
+<span class="fc" id="L373">    }</span>
+
+    /**
+     * Searches a sample.
+     *
+     * @param viewId   id of the view of the sample.
+     * @param sampleId id of the sample within the view.
+     * @param hash     hash value of both ids.
+     * @return record of the sample, or {@link CachedRecords#NO_RECORD}.
+     * @throws ReconstructionStorageException if a record cannot be read.
+     */
+    private int find(final int viewId, final String sampleId, final int hash) {
+<span class="fc" id="L385">        final var mask = slots.length - 1;</span>
+<span class="fc bfc" id="L386" title="All 2 branches covered.">        for (var slot = hash &amp; mask; slots[slot] != 0; slot = (slot + 1) &amp; mask) {</span>
+<span class="fc" id="L387">            final var record = slots[slot] - 1;</span>
+<span class="pc bpc" id="L388" title="1 of 4 branches missed.">            if (hashes[record] == hash &amp;&amp; views[record] == viewId</span>
+<span class="fc bfc" id="L389" title="All 2 branches covered.">                    &amp;&amp; sampleId.equals(samples.peek(record).getId())) {</span>
+<span class="fc" id="L390">                return record;</span>
+            }
+        }
+<span class="fc" id="L393">        return CachedRecords.NO_RECORD;</span>
+    }
+
+    /**
+     * Gets the records of the samples of a view.
+     *
+     * @param view samples of the view.
+     * @return record of each sample, in the order they were first put.
+     */
+    private int[] recordsOf(final ViewSamples view) {
+<span class="fc" id="L403">        final var records = new int[view.count];</span>
+<span class="fc" id="L404">        var record = view.first;</span>
+<span class="fc bfc" id="L405" title="All 2 branches covered.">        for (var i = 0; i &lt; records.length; i++) {</span>
+<span class="fc" id="L406">            records[i] = record;</span>
+<span class="fc" id="L407">            record = nextOfView[record];</span>
+        }
+<span class="fc" id="L409">        return records;</span>
+    }
+
+    /**
+     * Adds a new sample to the hash table and to the samples of its view.
+     *
+     * @param record record of the sample.
+     * @param viewId id of the view of the sample.
+     * @param hash   hash value of the sample.
+     */
+    private void index(final int record, final int viewId, final int hash) {
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        if (record &gt;= hashes.length) {</span>
+<span class="fc" id="L421">            final var length = Math.max(2 * hashes.length, record + 1);</span>
+<span class="fc" id="L422">            hashes = Arrays.copyOf(hashes, length);</span>
+<span class="fc" id="L423">            views = Arrays.copyOf(views, length);</span>
+<span class="fc" id="L424">            nextOfView = Arrays.copyOf(nextOfView, length);</span>
+<span class="fc" id="L425">            nextOfPoint = Arrays.copyOf(nextOfPoint, length);</span>
+<span class="fc" id="L426">            points = Arrays.copyOf(points, length);</span>
+        }
+<span class="fc" id="L428">        hashes[record] = hash;</span>
+<span class="fc" id="L429">        views[record] = viewId;</span>
+<span class="fc" id="L430">        nextOfView[record] = END;</span>
+<span class="fc" id="L431">        nextOfPoint[record] = END;</span>
+
+<span class="fc" id="L433">        size++;</span>
+        // at most half of the slots are used, so that searches are short
+<span class="fc bfc" id="L435" title="All 2 branches covered.">        if (2 * size &gt; slots.length) {</span>
+<span class="fc" id="L436">            final var previous = slots;</span>
+<span class="fc" id="L437">            slots = new int[2 * previous.length];</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">            for (final var value : previous) {</span>
+<span class="fc bfc" id="L439" title="All 2 branches covered.">                if (value != 0) {</span>
+<span class="fc" id="L440">                    insert(value - 1);</span>
+                }
+            }
+        }
+<span class="fc" id="L444">        insert(record);</span>
+
+<span class="fc" id="L446">        final var view = viewSamples.computeIfAbsent(viewId, id -&gt; new ViewSamples());</span>
+<span class="fc bfc" id="L447" title="All 2 branches covered.">        if (view.count == 0) {</span>
+<span class="fc" id="L448">            view.first = record;</span>
+        } else {
+<span class="fc" id="L450">            nextOfView[view.last] = record;</span>
+        }
+<span class="fc" id="L452">        view.last = record;</span>
+<span class="fc" id="L453">        view.count++;</span>
+<span class="fc" id="L454">    }</span>
+
+    /**
+     * Adds a record to the first free slot of the hash table for its hash value.
+     *
+     * @param record record of the sample.
+     */
+    private void insert(final int record) {
+<span class="fc" id="L462">        final var mask = slots.length - 1;</span>
+<span class="fc" id="L463">        var slot = hashes[record] &amp; mask;</span>
+<span class="fc bfc" id="L464" title="All 2 branches covered.">        while (slots[slot] != 0) {</span>
+<span class="fc" id="L465">            slot = (slot + 1) &amp; mask;</span>
+        }
+<span class="fc" id="L467">        slots[slot] = record + 1;</span>
+<span class="fc" id="L468">    }</span>
+
+    /**
+     * Adds a sample to the samples of a point, which are kept in ascending order of view id.
+     *
+     * @param point  samples of the point.
+     * @param record record of the sample.
+     */
+    private void link(final PointLink point, final int record) {
+<span class="fc" id="L477">        var previous = END;</span>
+<span class="fc" id="L478">        var next = point.first;</span>
+<span class="fc bfc" id="L479" title="All 4 branches covered.">        while (next != END &amp;&amp; views[next] &lt;= views[record]) {</span>
+<span class="fc" id="L480">            previous = next;</span>
+<span class="fc" id="L481">            next = nextOfPoint[next];</span>
+        }
+
+<span class="fc" id="L484">        nextOfPoint[record] = next;</span>
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        if (previous == END) {</span>
+<span class="fc" id="L486">            point.first = record;</span>
+        } else {
+<span class="fc" id="L488">            nextOfPoint[previous] = record;</span>
+        }
+<span class="fc" id="L490">        point.count++;</span>
+<span class="fc" id="L491">        points[record] = point;</span>
+<span class="fc" id="L492">    }</span>
+
+    /**
+     * Removes a sample from the samples of a point, forgetting the point if it has no more samples.
+     *
+     * @param point  samples of the point, which include the sample.
+     * @param record record of the sample.
+     */
+    private void unlink(final PointLink point, final int record) {
+<span class="fc bfc" id="L501" title="All 2 branches covered.">        if (point.first == record) {</span>
+<span class="fc" id="L502">            point.first = nextOfPoint[record];</span>
+        } else {
+<span class="fc" id="L504">            var previous = point.first;</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">            while (nextOfPoint[previous] != record) {</span>
+<span class="fc" id="L506">                previous = nextOfPoint[previous];</span>
+            }
+<span class="fc" id="L508">            nextOfPoint[previous] = nextOfPoint[record];</span>
+        }
+<span class="fc" id="L510">        nextOfPoint[record] = END;</span>
+<span class="fc" id="L511">        points[record] = null;</span>
+<span class="fc bfc" id="L512" title="All 2 branches covered.">        if (--point.count == 0) {</span>
+<span class="fc" id="L513">            pointSamples.remove(point.pointId);</span>
+        }
+<span class="fc" id="L515">    }</span>
+
+    /**
+     * Visits the samples of a point in ascending order of view id.
+     *
+     * @param pointId id of the point.
+     * @param visitor receives the record of each sample.
+     */
+    private void forEachOfPoint(final String pointId, final IntConsumer visitor) {
+<span class="fc" id="L524">        final var point = pointSamples.get(pointId);</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">        if (point == null) {</span>
+<span class="fc" id="L526">            return;</span>
+        }
+
+<span class="fc bfc" id="L529" title="All 2 branches covered.">        for (var record = point.first; record != END; record = nextOfPoint[record]) {</span>
+<span class="fc" id="L530">            visitor.accept(record);</span>
+        }
+<span class="fc" id="L532">    }</span>
+
+    /**
+     * Computes the hash value of the ids of a sample.
+     *
+     * @param viewId   id of the view of the sample.
+     * @param sampleId id of the sample within the view.
+     * @return hash value.
+     */
+    private static int hash(final int viewId, final String sampleId) {
+<span class="fc" id="L542">        var result = viewId * VIEW_FACTOR ^ sampleId.hashCode();</span>
+<span class="fc" id="L543">        result = (result ^ (result &gt;&gt;&gt; LONG_SHIFT)) * FIRST_MIX_FACTOR;</span>
+<span class="fc" id="L544">        result = (result ^ (result &gt;&gt;&gt; SHORT_SHIFT)) * SECOND_MIX_FACTOR;</span>
+<span class="fc" id="L545">        return result ^ (result &gt;&gt;&gt; LONG_SHIFT);</span>
+    }
+
+    /**
+     * Samples of a view, linked in the order they were first put.
+     */
+    private static final class ViewSamples {
+
+        /**
+         * Record of the first sample.
+         */
+        private int first;
+
+        /**
+         * Record of the last sample.
+         */
+        private int last;
+
+        /**
+         * Number of samples.
+         */
+        private int count;
+    }
+
+    /**
+     * Samples of a point, linked in ascending order of view id.
+     */
+    private static final class PointLink {
+
+        /**
+         * Id of the point.
+         */
+        private final String pointId;
+
+        /**
+         * Record of the first sample.
+         */
+<span class="fc" id="L582">        private int first = END;</span>
+
+        /**
+         * Number of samples.
+         */
+        private int count;
+
+        /**
+         * Creates the samples of a point, without any sample.
+         *
+         * @param pointId id of the point.
+         */
+<span class="fc" id="L594">        private PointLink(final String pointId) {</span>
+<span class="fc" id="L595">            this.pointId = pointId;</span>
+<span class="fc" id="L596">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
