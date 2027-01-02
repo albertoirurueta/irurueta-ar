@@ -9,6 +9,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added detection of bad views to `SparseReconstructor` and `KnownBaselineSparseReconstructor`: `ViewStatistics` of every
+  accepted or rejected view (listener method `onViewProcessed`), a quality score for the cameras of additional views,
+  settings for the minimum inliers, inlier ratio and points and the maximum median reprojection error of additional
+  views, a minimum triangulation angle of the initial pair, and the reasons `QUALITY_BELOW_MINIMUM`, `PARALLAX_TOO_LOW`
+  and `ADJUSTMENT_FAILED` (#104).
+- Added recovery to the same re-constructors: `onTrackingLost` after `maxConsecutiveRejectedViews`, and
+  `startNewReconstruction()`, which keeps the previous reconstructions, readable with `getPreviousReconstructions()`
+  (`PreviousReconstruction`) (#104).
+- Added guards of the bundle adjustments: discarding results that did not converge, separate time budgets for local and
+  final adjustments, and withdrawing the last view after a number of failed local adjustments (#104).
+- Added `CameraStorage.removeCamera` and `SampleStorage.removeViewSamples` (#104).
+
 - Added `ReconstructionFailureReason`, the reason why a sparse re-constructor fails or rejects a view, and
   `ReconstructionStepException`, which wraps a checked exception so that it can be given as the cause. The three base
   listeners have new overloads of `onFail` and `onSamplesRejected` that receive the reason and the cause, which do
@@ -122,6 +134,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** in `SparseReconstructor` and `KnownBaselineSparseReconstructor` a second view without usable initial
+  cameras, or whose median triangulation angle is below 0.0001 degrees (or below `minInitialTriangulationAngle`), is
+  rejected instead of ending the process with `onFail`, and the next view is tried. A configuration that can never
+  estimate initial cameras now ends with `onFinish` and no cameras. With the DAQ methods,
+  `onFundamentalMatrixEstimated` receives the matrix already corrected for the principal points (#104).
+- **Breaking:** `KnownBaselineSparseReconstructor` and `KnownBaselineTwoViewsSparseReconstructor` fail with
+  `INVALID_SCALE_OR_BASELINE` when the configured baseline, the estimated one or the scale is not finite and greater than
+  0. The first gives no Euclidean camera or point; the second has already delivered them unscaled (#104).
+- **Breaking:** custom implementations of `CameraStorage`, `SampleStorage` or `ReconstructionStorage` must implement
+  `removeCamera` or `removeViewSamples` (#104).
 - `TwoViewsSparseReconstructor` and `KnownBaselineTwoViewsSparseReconstructor` also call `onSamplesRejected` when a
   view has too few samples or matches (#103).
 - The paired-views and two-views re-constructors end with `onFail` when their listener, or a step of the process, throws

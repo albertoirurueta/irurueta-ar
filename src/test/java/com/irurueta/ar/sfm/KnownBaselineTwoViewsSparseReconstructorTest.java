@@ -33,6 +33,8 @@ import com.irurueta.numerical.robust.RobustEstimatorMethod;
 import com.irurueta.statistics.UniformRandomizer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -196,6 +198,21 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
      * Position of the list of matches when they are requested.
      */
     private static final int MATCHES_ARGUMENT = 5;
+
+    /**
+     * Position of the camera of the first view when cameras are notified.
+     */
+    private static final int FIRST_CAMERA_ARGUMENT = 3;
+
+    /**
+     * Position of the camera of the second view when cameras are notified.
+     */
+    private static final int SECOND_CAMERA_ARGUMENT = 4;
+
+    /**
+     * Position of the points when they are notified.
+     */
+    private static final int POINTS_ARGUMENT = 2;
 
     /**
      * Number of views whose samples have been counted.
@@ -5152,28 +5169,66 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
     }
 
     /**
-     * A post-processing failing with a scale that is not a number makes the process fail because of the scale.
+     * A baseline that is not finite and greater than zero makes the process fail because of it. This re-constructor has
+     * no callbacks for Euclidean results: cameras and points are notified before being scaled, once, and they keep the
+     * notified values, so no camera or point with a Euclidean scale is delivered.
+     *
+     * @param baseline invalid baseline.
+     * @throws CameraException if a camera cannot be decomposed.
+     * @throws com.irurueta.geometry.NotAvailableException if a centre is not available.
      */
-    @Test
-    void start_whenPostProcessingFailsWithInvalidScale_failsWithInvalidScaleOrBaseline() {
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY})
+    void start_whenInvalidBaseline_failsWithoutEuclideanReconstruction(final double baseline)
+            throws CameraException, com.irurueta.geometry.NotAvailableException {
         final var scene = createTwoViewsScene();
         final var listener = createSceneListener(scene);
         final var configuration = createEssentialConfiguration(scene);
-        configuration.setBaseline(Double.NaN);
+        configuration.setBaseline(baseline);
+        final var notifiedCentres = new ArrayList<Point3D>();
+        final var notifiedPoints = new ArrayList<Point3D>();
+        doAnswer(invocation -> {
+            notifiedCentres.add(centre(invocation.getArgument(FIRST_CAMERA_ARGUMENT)));
+            notifiedCentres.add(centre(invocation.getArgument(SECOND_CAMERA_ARGUMENT)));
+            return null;
+        }).when(listener).onCamerasEstimated(any(), anyInt(), anyInt(), any(), any());
+        doAnswer(invocation -> {
+            invocation.<List<ReconstructedPoint3D>>getArgument(POINTS_ARGUMENT)
+                    .forEach(point -> notifiedPoints.add(new InhomogeneousPoint3D(point.getPoint())));
+            return null;
+        }).when(listener).onReconstructedPointsEstimated(any(), anyList(), anyList());
         final var reconstructor = new KnownBaselineTwoViewsSparseReconstructor(configuration, listener);
-        final var exception = new IllegalStateException();
 
-        try (final var reconstruction = mockStatic(EuclideanReconstruction.class)) {
-            reconstruction.when(() -> EuclideanReconstruction.transformInPlace(any(), any(), anyList(), any()))
-                    .thenThrow(exception);
+        reconstructor.start();
 
-            reconstructor.start();
-        }
+        assertInvalidScaleFailure(reconstructor, listener);
+        assertEquals(notifiedCentres, List.of(centre(reconstructor.getEstimatedCamera1()),
+                centre(reconstructor.getEstimatedCamera2())));
+        assertFalse(notifiedPoints.isEmpty());
+        assertEquals(notifiedPoints, reconstructor.getReconstructedPoints().stream()
+                .map(point -> new InhomogeneousPoint3D(point.getPoint()))
+                .toList());
+    }
 
-        assertEquals(ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, reconstructor.getFailureReason());
-        assertSame(exception, reconstructor.getFailureCause());
-        verify(listener).onFail(reconstructor);
-        verify(listener).onFail(reconstructor, ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, exception);
+    /**
+     * An estimated baseline equal to zero, because both initial cameras are the same one, makes the process fail
+     * because of the scale.
+     */
+    @Test
+    void start_whenEstimatedBaselineIsZero_failsWithInvalidScaleOrBaseline() {
+        final var scene = createTwoViewsScene();
+        final var listener = createSceneListener(scene);
+        doAnswer(invocation -> {
+            final var camera1 = invocation.<EstimatedCamera>getArgument(FIRST_CAMERA_ARGUMENT);
+            invocation.<EstimatedCamera>getArgument(SECOND_CAMERA_ARGUMENT).setCamera(camera1.getCamera());
+            return null;
+        }).when(listener).onCamerasEstimated(any(), anyInt(), anyInt(), any(), any());
+        final var reconstructor = new KnownBaselineTwoViewsSparseReconstructor(createEssentialConfiguration(scene),
+                listener);
+
+        reconstructor.start();
+
+        assertInvalidScaleFailure(reconstructor, listener);
     }
 
     /**
@@ -5228,6 +5283,41 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
             return null;
         }).when(listener).onRequestMatches(any(), anyList(), anyList(), anyInt(), anyInt(), anyList());
         return listener;
+    }
+
+    /**
+     * Gets the centre of an estimated camera.
+     *
+     * @param camera estimated camera.
+     * @return a copy of its centre.
+     * @throws CameraException if the camera cannot be decomposed.
+     * @throws com.irurueta.geometry.NotAvailableException if the centre is not available.
+     */
+    private static Point3D centre(final EstimatedCamera camera)
+            throws CameraException, com.irurueta.geometry.NotAvailableException {
+        final var pinholeCamera = camera.getCamera();
+        pinholeCamera.decompose();
+        return new InhomogeneousPoint3D(pinholeCamera.getCameraCenter());
+    }
+
+    /**
+     * Checks that the process has failed because of an invalid scale or baseline.
+     *
+     * @param reconstructor re-constructor that has been started.
+     * @param listener      mocked listener of the re-constructor.
+     */
+    private static void assertInvalidScaleFailure(
+            final KnownBaselineTwoViewsSparseReconstructor reconstructor,
+            final KnownBaselineTwoViewsSparseReconstructorListener listener) {
+        assertTrue(reconstructor.hasFailed());
+        assertFalse(reconstructor.isFinished());
+        assertEquals(ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, reconstructor.getFailureReason());
+        assertNull(reconstructor.getFailureCause());
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, null);
+        verify(listener).onCamerasEstimated(any(), anyInt(), anyInt(), any(), any());
+        verify(listener).onReconstructedPointsEstimated(any(), anyList(), anyList());
+        verify(listener, never()).onFinish(reconstructor);
     }
 
     /**

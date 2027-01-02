@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -151,6 +153,11 @@ class SparseReconstructionTest {
      * Quality score of a point.
      */
     private static final double QUALITY_SCORE = 0.5;
+
+    /**
+     * Scale of a closed reconstruction.
+     */
+    private static final double SCALE = 2.0;
 
     /**
      * Number of points of a reconstruction that needs more than one block.
@@ -1238,6 +1245,289 @@ class SparseReconstructionTest {
     }
 
     /**
+     * Rolling back after creating, extending and joining points restores cameras, points, samples, joined points and
+     * order.
+     *
+     * @param factory creates the storage.
+     */
+    @ParameterizedTest
+    @MethodSource("storages")
+    void rollback_whenPointsCreatedExtendedAndJoined_restoresEverything(
+            final Supplier<ReconstructionStorage> factory) {
+        try (var target = factory.get()) {
+            use(target);
+            createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+            createPoint(VIEW_2, VIEW_3, SAMPLE_0);
+            createPoint(VIEW_0, VIEW_1, SAMPLE_1);
+            final var before = state(VIEW_4);
+
+            reconstruction.startRecording();
+            accept(VIEW_4);
+            // joins the first two points, extends the result and creates a point
+            assertNotNull(apply(VIEW_4, ref(VIEW_1, SAMPLE_0), ref(VIEW_2, SAMPLE_0), ref(VIEW_4, SAMPLE_0)));
+            assertNotNull(apply(VIEW_4, ref(VIEW_1, SAMPLE_1), ref(VIEW_4, SAMPLE_1)));
+            assertNotNull(apply(VIEW_4, ref(VIEW_0, "2"), ref(VIEW_4, "2")));
+            assertEquals(FIRST_ID, reconstruction.resolvePointId(SECOND_ID));
+            reconstruction.rollback();
+
+            assertEquals(before, state(VIEW_4));
+            assertEquals(SECOND_ID, reconstruction.resolvePointId(SECOND_ID));
+            assertEquals(List.of(FIRST_ID, SECOND_ID, THIRD_ID), reconstruction.getPointIds());
+        }
+    }
+
+    /**
+     * Ids of the points created by what is rolled back are not used again.
+     */
+    @Test
+    void rollback_whenPointCreated_doesNotReuseItsId() {
+        accept(VIEW_0, VIEW_1);
+        reconstruction.startRecording();
+        apply(VIEW_1, ref(VIEW_0, SAMPLE_0), ref(VIEW_1, SAMPLE_0));
+
+        reconstruction.rollback();
+
+        assertTrue(reconstruction.getPointIds().isEmpty());
+        assertEquals(SECOND_ID, apply(VIEW_1, ref(VIEW_0, SAMPLE_0), ref(VIEW_1, SAMPLE_0)).getId());
+    }
+
+    /**
+     * The points moved by an adjustment are restored, although they were triangulated while recording.
+     */
+    @Test
+    void rollback_whenAdjustedPointTriangulated_restoresItsOrigin() {
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+        reconstruction.markAdjusted(List.of(FIRST_ID));
+        reconstruction.startRecording();
+        accept(VIEW_2);
+        apply(VIEW_2, ref(VIEW_0, SAMPLE_0), ref(VIEW_2, SAMPLE_0));
+
+        reconstruction.rollback();
+        clearInvocations(pointEstimation);
+        reconstruction.updatePointCovariances(List.of(FIRST_ID));
+
+        verify(pointEstimation).covariance(any(), anyList(), anyList(), eq(PointEstimation.Origin.ADJUSTED), any());
+    }
+
+    /**
+     * Nothing is undone after recording has stopped, nor if it never started.
+     */
+    @Test
+    void rollback_whenNotRecording_keepsChanges() {
+        reconstruction.rollback();
+        reconstruction.startRecording();
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+        reconstruction.stopRecording();
+
+        reconstruction.rollback();
+
+        assertEquals(List.of(FIRST_ID), reconstruction.getPointIds());
+        assertEquals(List.of(VIEW_0, VIEW_1), reconstruction.getViewIds());
+    }
+
+    /**
+     * Changes are only reported as recorded between the start of the recording and its end.
+     */
+    @Test
+    void isRecording_whenStartedAndStopped_returnsWhetherItRecords() {
+        assertFalse(reconstruction.isRecording());
+
+        reconstruction.startRecording();
+        assertTrue(reconstruction.isRecording());
+
+        reconstruction.stopRecording();
+        assertFalse(reconstruction.isRecording());
+    }
+
+    /**
+     * Clearing forgets the record.
+     */
+    @Test
+    void rollback_whenCleared_doesNothing() {
+        reconstruction.startRecording();
+        reconstruction.clear();
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+
+        reconstruction.rollback();
+
+        assertEquals(List.of(FIRST_ID), reconstruction.getPointIds());
+    }
+
+    /**
+     * Points are given in the numeric order of their ids, whatever the order of the storage.
+     */
+    @Test
+    void getPointIds_whenStorageOrderDiffers_returnsNumericOrder() {
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+        createPoint(VIEW_0, VIEW_1, SAMPLE_1);
+        final var first = storage.getPoints(List.of(FIRST_ID));
+        storage.removePoint(FIRST_ID);
+        storage.putPoints(first);
+
+        assertEquals(List.of(FIRST_ID, SECOND_ID), reconstruction.getPointIds());
+    }
+
+    /**
+     * A closed reconstruction keeps its views and points, and the current one gets the following ones.
+     */
+    @Test
+    void closeCurrent_whenCalled_separatesReconstructions() {
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+
+        final var range = reconstruction.closeCurrent(VIEW_2, SCALE);
+
+        assertEquals(new ReconstructionRange(VIEW_0, VIEW_2, 0, 1, SCALE), range);
+        assertEquals(List.of(range), reconstruction.getClosedReconstructions());
+        assertTrue(reconstruction.getViewIds().isEmpty());
+        assertTrue(reconstruction.getPointIds().isEmpty());
+
+        createPoint(VIEW_2, VIEW_3, SAMPLE_0);
+
+        assertEquals(List.of(VIEW_2, VIEW_3), reconstruction.getViewIds());
+        assertEquals(List.of(SECOND_ID), reconstruction.getPointIds());
+        assertEquals(List.of(VIEW_0, VIEW_1), reconstruction.getViewIds(range));
+        assertEquals(List.of(FIRST_ID), reconstruction.getPointIds(range));
+
+        final var second = reconstruction.closeCurrent(VIEW_4, SCALE);
+
+        assertEquals(new ReconstructionRange(VIEW_2, VIEW_4, 1, 2, SCALE), second);
+        assertEquals(List.of(range, second), reconstruction.getClosedReconstructions());
+        assertEquals(List.of(VIEW_2, VIEW_3), reconstruction.getViewIds(second));
+        assertEquals(List.of(SECOND_ID), reconstruction.getPointIds(second));
+    }
+
+    /**
+     * A reconstruction cannot end before its first view.
+     */
+    @Test
+    void closeCurrent_whenEndBeforeFirstView_throwsIllegalArgumentException() {
+        reconstruction.closeCurrent(VIEW_2, SCALE);
+
+        assertThrows(IllegalArgumentException.class, () -> reconstruction.closeCurrent(VIEW_1, SCALE));
+        assertEquals(1, reconstruction.getClosedReconstructions().size());
+    }
+
+    /**
+     * A range cannot end before its first point.
+     */
+    @Test
+    void constructor_whenReversedPointRange_throwsIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ReconstructionRange(VIEW_0, VIEW_1, 1, 0, SCALE));
+    }
+
+    /**
+     * Clearing forgets the closed reconstructions, and view and point ids start again.
+     */
+    @Test
+    void clear_whenReconstructionClosed_forgetsIt() {
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+        reconstruction.closeCurrent(VIEW_2, SCALE);
+
+        reconstruction.clear();
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+
+        assertTrue(reconstruction.getClosedReconstructions().isEmpty());
+        assertEquals(List.of(VIEW_0, VIEW_1), reconstruction.getViewIds());
+        assertEquals(List.of(FIRST_ID), reconstruction.getPointIds());
+    }
+
+    /**
+     * The first two views of the current reconstruction are the ones having the covariance of initial cameras.
+     */
+    @Test
+    void isCameraCovarianceKept_whenReconstructionClosed_usesViewsOfTheCurrentOne() {
+        configuration.setInitialCamerasCovarianceKept(true);
+        configuration.setAdditionalCamerasCovarianceKept(false);
+        assertFalse(reconstruction.isCameraCovarianceKept(VIEW_3));
+
+        reconstruction.closeCurrent(VIEW_2, SCALE);
+
+        assertTrue(reconstruction.isCameraCovarianceKept(VIEW_2));
+        assertTrue(reconstruction.isCameraCovarianceKept(VIEW_3));
+        assertFalse(reconstruction.isCameraCovarianceKept(VIEW_4));
+    }
+
+    /**
+     * A discarded reconstruction loses its samples and is not kept among the closed ones.
+     */
+    @Test
+    void discardCurrent_whenCalled_removesSamplesAndMovesOn() {
+        reconstruction.acceptSamples(VIEW_0, SCENE.createViewSamples(VIEW_0));
+
+        reconstruction.discardCurrent(VIEW_1);
+
+        assertTrue(storage.getViewSamples(VIEW_0).isEmpty());
+        assertTrue(reconstruction.getClosedReconstructions().isEmpty());
+        createPoint(VIEW_1, VIEW_2, SAMPLE_0);
+        assertEquals(List.of(VIEW_1, VIEW_2), reconstruction.getViewIds());
+    }
+
+    /**
+     * Matches naming a sample of a closed reconstruction are ignored.
+     */
+    @Test
+    void resolve_whenSampleOfClosedReconstruction_returnsNull() {
+        accept(VIEW_0, VIEW_1);
+        reconstruction.closeCurrent(VIEW_2, SCALE);
+        accept(VIEW_2, VIEW_3);
+        final var match = match(ref(VIEW_1, SAMPLE_0), ref(VIEW_2, SAMPLE_0), ref(VIEW_3, SAMPLE_0));
+
+        assertNull(reconstruction.resolve(match, VIEW_3, viewSamples(VIEW_3)));
+        assertNull(reconstruction.applyMatch(match, VIEW_3, viewSamples(VIEW_3)));
+        assertNotNull(apply(VIEW_3, ref(VIEW_2, SAMPLE_0), ref(VIEW_3, SAMPLE_0)));
+    }
+
+    /**
+     * Matches naming a point of a closed reconstruction, or one that resolves to it, are ignored.
+     */
+    @Test
+    void resolve_whenPointOfClosedReconstruction_returnsNull() {
+        createPoint(VIEW_0, VIEW_1, SAMPLE_0);
+        reconstruction.closeCurrent(VIEW_2, SCALE);
+        accept(VIEW_2, VIEW_3);
+        final var match = match(ref(VIEW_2, SAMPLE_0), ref(VIEW_3, SAMPLE_0));
+        match.setReconstructedPoint(named(FIRST_ID));
+
+        assertNull(reconstruction.resolve(match, VIEW_3, viewSamples(VIEW_3)));
+        assertNull(reconstruction.applyMatch(match, VIEW_3, viewSamples(VIEW_3)));
+        assertViews(FIRST_ID, VIEW_0, VIEW_1);
+    }
+
+    /**
+     * Matches naming an unknown point whose id is not a number are ignored.
+     */
+    @Test
+    void resolve_whenUnknownPointIdIsNotNumber_returnsNull() {
+        accept(VIEW_0, VIEW_1);
+        final var match = match(ref(VIEW_0, SAMPLE_0), ref(VIEW_1, SAMPLE_0));
+        match.setReconstructedPoint(named(UNKNOWN));
+
+        assertNull(reconstruction.resolve(match, VIEW_1, viewSamples(VIEW_1)));
+    }
+
+    /**
+     * No point is created for an estimated point that is not finite.
+     *
+     * @param coordinate value of one of its coordinates.
+     */
+    @ParameterizedTest
+    @ValueSource(doubles = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void addInitialPoints_whenPointNotFinite_createsNoPoint(final double coordinate) {
+        final var estimated = estimatedPoints();
+        estimated.get(0).setPoint(new InhomogeneousPoint3D(coordinate, 0.0, 0.0));
+        estimated.get(1).setPoint(new InhomogeneousPoint3D(0.0, coordinate, 0.0));
+        estimated.get(2).setPoint(new InhomogeneousPoint3D(0.0, 0.0, coordinate));
+
+        final var result = reconstruction.addInitialPoints(estimation(estimated),
+                SCENE.createViewSamples(VIEW_0), SCENE.createViewSamples(VIEW_1), SCENE.createMatches(VIEW_1));
+
+        assertEquals(POINTS - 3, result.size());
+        assertEquals(POINTS - 3, reconstruction.getPointIds().size());
+        assertNull(storage.getSample(VIEW_0, SAMPLE_0).getPointId());
+    }
+
+    /**
      * Applies a match.
      *
      * @param viewId id of the current view.
@@ -1334,6 +1624,74 @@ class SparseReconstructionTest {
             result.setInlier(true);
             return result;
         }).collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /**
+     * Replaces the reconstruction under test by one using another storage.
+     *
+     * @param target storage.
+     */
+    private void use(final ReconstructionStorage target) {
+        storage = target;
+        reconstruction = new SparseReconstruction(storage, pointEstimation, configuration);
+    }
+
+    /**
+     * Describes all that the reconstruction holds.
+     *
+     * @param views number of views that can have data.
+     * @return a description of cameras, points in order and samples, including their joined points.
+     */
+    private List<String> state(final int views) {
+        final var result = new ArrayList<String>();
+        result.add(reconstruction.getViewIds().toString());
+        for (var view = 0; view <= views; view++) {
+            final var camera = storage.getCamera(view);
+            if (camera != null) {
+                result.add(Arrays.toString(camera.getCamera().getInternalMatrix().getBuffer())
+                        + Arrays.toString(buffer(camera.getCovariance())));
+            }
+            storage.getViewSamples(view).forEach(sample -> result.add(describe(sample)));
+        }
+        final var ids = reconstruction.getPointIds();
+        for (final var point : storage.getPoints(ids)) {
+            result.add(point.getId() + " " + point.getPoint().getInhomX() + " " + point.getPoint().getInhomY() + " "
+                    + point.getPoint().getInhomZ() + " " + point.isInlier() + " "
+                    + Arrays.toString(buffer(point.getCovariance())));
+        }
+        storage.getPointSamples(ids)
+                .forEach(samples -> result.add(samples.stream().map(SparseReconstructionTest::describe).toList()
+                        .toString()));
+        return result;
+    }
+
+    /**
+     * Describes a sample.
+     *
+     * @param sample a stored sample.
+     * @return its view id, id, point id and inlier mark.
+     */
+    private static String describe(final Sample2D sample) {
+        return sample.getViewId() + " " + sample.getId() + " " + sample.getPointId() + " " + sample.isInlier();
+    }
+
+    /**
+     * Gets the elements of a matrix.
+     *
+     * @param matrix a matrix, or null.
+     * @return its elements, or null.
+     */
+    private static double[] buffer(final Matrix matrix) {
+        return matrix != null ? matrix.getBuffer() : null;
+    }
+
+    /**
+     * Provides storages that keep data in memory and in temporary files.
+     *
+     * @return factories of storages.
+     */
+    private static Stream<Supplier<ReconstructionStorage>> storages() {
+        return Stream.of(InMemoryReconstructionStorage::new, TemporaryFileReconstructionStorage::new);
     }
 
     /**

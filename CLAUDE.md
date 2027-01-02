@@ -91,16 +91,16 @@ mvn checkstyle:checkstyle@checkstyle-test
 
 `mvn checkstyle:checkstyle` checks `src/main/java` with `checkstyle.xml`.
 
-### Baselines (2027-01-01)
+### Baselines (2027-01-02)
 
 Changes should not make these worse:
 
-- Tests: 5358 run, 0 failures, 12 skipped (the opt-in benchmarks: 5 of `ErrorOptimizationCameraCalibratorBenchmarkTest`,
+- Tests: 5584 run, 0 failures, 12 skipped (the opt-in benchmarks: 5 of `ErrorOptimizationCameraCalibratorBenchmarkTest`,
   2 of `SparseReconstructionBenchmarkTest` and 1 each of `SparseReconstructionUncertaintyBenchmarkTest`,
   `FundamentalMatrixBenchmarkTest`, `TriangulationBenchmarkTest`, `BundleAdjustmentBenchmarkTest` and
   `FileStorageBenchmarkTest`).
-- Coverage: line 96.787% (15483/15997), branch 92.867% (5325/5734), the lowest of the two runs made (the other gave
-  96.824% and 92.932%). Randomised tests make it vary by a few tenths of a point between runs.
+- Coverage: line 96.960%, branch 93.088%, the lowest value of each in the three runs made (the last one gave 97.006%
+  (16102/16599) and 93.088% (5643/6062)). Randomised tests make it vary by a few tenths of a point between runs.
 - Checkstyle (main and test), PMD, CPD and SpotBugs: 0 findings.
 
 ```bash

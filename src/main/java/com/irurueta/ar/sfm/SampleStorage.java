@@ -71,6 +71,15 @@ public interface SampleStorage extends AutoCloseable {
     List<List<Sample2D>> getPointSamples(List<String> pointIds);
 
     /**
+     * Removes all samples of a view, which also stop belonging to their points. Nothing is done if the view has no
+     * samples.
+     *
+     * @param viewId id of the view.
+     * @throws ReconstructionStorageException if the samples cannot be removed.
+     */
+    void removeViewSamples(int viewId);
+
+    /**
      * Gets the maximum number of samples that this storage keeps in memory.
      * <p>
      * The default value, {@link Integer#MAX_VALUE}, means that all samples are kept in memory. A lower value, which

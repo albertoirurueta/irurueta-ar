@@ -29,8 +29,8 @@ import java.util.function.IntConsumer;
  * <p>
  * The index of the samples has no object for each sample, so that it stays small: a hash table of records, whose
  * matches are checked against the id held by the record, and arrays with the view of each sample and the links to the
- * next sample of its view and of its point. Besides the cache, memory only has these arrays and one object for each
- * view and for each point that has samples.
+ * next sample of its view and of its point. Besides the cache, memory only has these arrays, the records of removed
+ * samples and one object for each view and for each point that has samples.
  * <p>
  * Returned instances must not be modified. Any method can throw {@link ReconstructionStorageException}.
  * <p>
@@ -159,6 +159,16 @@ final class TemporaryFileSampleStorage implements SampleStorage {
     private int size;
 
     /**
+     * Records of removed samples, which are reused by new samples.
+     */
+    private int[] removed;
+
+    /**
+     * Number of records of removed samples.
+     */
+    private int removedCount;
+
+    /**
      * Creates an empty storage without creating any file.
      *
      * @param directory directory of the files, or null to use the temporary directory of the system.
@@ -205,13 +215,7 @@ final class TemporaryFileSampleStorage implements SampleStorage {
             return List.of();
         }
 
-        final var records = new int[view.count];
-        var record = view.first;
-        for (var i = 0; i < records.length; i++) {
-            records[i] = record;
-            record = nextOfView[record];
-        }
-        return samples.get(records);
+        return samples.get(recordsOf(view));
     }
 
     /**
@@ -244,6 +248,44 @@ final class TemporaryFileSampleStorage implements SampleStorage {
             start += count;
         }
         return List.copyOf(result);
+    }
+
+    /**
+     * {@inheritDoc}
+     * The hash table is rebuilt, which needs no record to be read.
+     */
+    @Override
+    public void removeViewSamples(final int viewId) {
+        final var view = viewSamples.remove(viewId);
+        if (view == null) {
+            return;
+        }
+
+        final var records = recordsOf(view);
+        final var required = removedCount + records.length;
+        if (required > removed.length) {
+            removed = Arrays.copyOf(removed, Math.max(2 * removed.length, required));
+        }
+        // the last records are stacked first, so that they are reused in the order the samples were put
+        for (var i = records.length - 1; i >= 0; i--) {
+            final var record = records[i];
+            final var point = points[record];
+            if (point != null) {
+                unlink(point, record);
+            }
+            samples.evict(record);
+            removed[removedCount++] = record;
+        }
+        size -= records.length;
+
+        // emptying single slots would break the probing of other samples, so all of them are inserted again
+        final var previous = slots;
+        slots = new int[previous.length];
+        for (final var value : previous) {
+            if (value != 0 && views[value - 1] != viewId) {
+                insert(value - 1);
+            }
+        }
     }
 
     @Override
@@ -287,6 +329,8 @@ final class TemporaryFileSampleStorage implements SampleStorage {
         nextOfPoint = new int[INITIAL_SAMPLES];
         points = new PointLink[INITIAL_SAMPLES];
         size = 0;
+        removed = new int[INITIAL_SAMPLES];
+        removedCount = 0;
     }
 
     /**
@@ -304,7 +348,13 @@ final class TemporaryFileSampleStorage implements SampleStorage {
         if (record != CachedRecords.NO_RECORD) {
             samples.set(record, sample);
         } else {
-            record = samples.add(sample);
+            if (removedCount > 0) {
+                record = removed[removedCount - 1];
+                samples.set(record, sample);
+                removedCount--;
+            } else {
+                record = samples.add(sample);
+            }
             index(record, viewId, hash);
         }
 
@@ -341,6 +391,22 @@ final class TemporaryFileSampleStorage implements SampleStorage {
             }
         }
         return CachedRecords.NO_RECORD;
+    }
+
+    /**
+     * Gets the records of the samples of a view.
+     *
+     * @param view samples of the view.
+     * @return record of each sample, in the order they were first put.
+     */
+    private int[] recordsOf(final ViewSamples view) {
+        final var records = new int[view.count];
+        var record = view.first;
+        for (var i = 0; i < records.length; i++) {
+            records[i] = record;
+            record = nextOfView[record];
+        }
+        return records;
     }
 
     /**

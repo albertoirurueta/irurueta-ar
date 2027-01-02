@@ -25,15 +25,17 @@ import com.irurueta.geometry.NotAvailableException;
  * image point correspondences in two views and known camera baseline (camera
  * separation), so that both cameras and reconstructed points are obtained with
  * exact scale.
+ * <p>
+ * The process fails if cameras and points cannot be given that scale. The reason is
+ * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE} if the configured baseline, the estimated one or the
+ * resulting scale is not finite and greater than zero, in which case cameras and points are not scaled, and
+ * {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} otherwise.
+ * <p>
+ * Cameras and points are notified to the listener before being scaled, and then scaled in place.
  */
 public class KnownBaselineTwoViewsSparseReconstructor extends
         BaseTwoViewsSparseReconstructor<KnownBaselineTwoViewsSparseReconstructorConfiguration,
                 KnownBaselineTwoViewsSparseReconstructor, KnownBaselineTwoViewsSparseReconstructorListener> {
-    /**
-     * Scale assumed while it has not been estimated yet, so that a failure happening before is not attributed to it.
-     */
-    private static final double DEFAULT_SCALE = 1.0;
-
     /**
      * Constructor.
      *
@@ -64,12 +66,16 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
      * <p>
      * This method does not notify failures: when it returns false, the re-constructor fails with the reason and cause
      * kept by this method and notifies the listener. Subclasses overriding it must not notify failures either.
+     * <p>
+     * The configured baseline, the estimated one and the resulting scale must be finite and greater than zero.
+     * Otherwise the reason is {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE}, without a cause, and
+     * cameras and points are not scaled. Any other failure has reason
+     * {@link ReconstructionFailureReason#POST_PROCESSING_FAILED}.
      *
      * @return true if post-processing succeeded, false otherwise.
      */
     @Override
     protected boolean postProcessOne() {
-        var scale = DEFAULT_SCALE;
         try {
             // reconstruction succeeded, so we update scale of cameras and
             // reconstructed points
@@ -86,7 +92,12 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
 
             final var estimatedBaseline = center1.distanceTo(center2);
 
-            scale = baseline / estimatedBaseline;
+            final var scale = baseline / estimatedBaseline;
+            if (!isFiniteAndPositive(baseline) || !isFiniteAndPositive(estimatedBaseline)
+                    || !isFiniteAndPositive(scale)) {
+                setFailure(ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, null);
+                return false;
+            }
 
             final var scaleTransformation = new MetricTransformation3D(scale);
 
@@ -95,8 +106,18 @@ public class KnownBaselineTwoViewsSparseReconstructor extends
 
             return true;
         } catch (final AlgebraException | CameraException | NotAvailableException | RuntimeException e) {
-            setFailure(getScaleFailureReason(scale), e);
+            setFailure(ReconstructionFailureReason.POST_PROCESSING_FAILED, e);
             return false;
         }
+    }
+
+    /**
+     * Indicates whether a baseline or a scale can be used to give its units to the reconstruction.
+     *
+     * @param value baseline or scale.
+     * @return true if the value is finite and greater than zero, false otherwise.
+     */
+    private static boolean isFiniteAndPositive(final double value) {
+        return Double.isFinite(value) && value > 0.0;
     }
 }

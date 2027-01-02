@@ -58,6 +58,14 @@ final class CopyingStorage {
                 .when(storage).getCamera(anyInt());
         doAnswer(invocation -> delegate.getViewIds()).when(storage).getViewIds();
         doAnswer(invocation -> {
+            delegate.removeCamera(invocation.<Integer>getArgument(0));
+            return null;
+        }).when(storage).removeCamera(anyInt());
+        doAnswer(invocation -> {
+            delegate.removeViewSamples(invocation.<Integer>getArgument(0));
+            return null;
+        }).when(storage).removeViewSamples(anyInt());
+        doAnswer(invocation -> {
             delegate.putPoints(invocation.<List<ReconstructedPoint3D>>getArgument(0).stream()
                     .map(CopyingStorage::copy).toList());
             return null;

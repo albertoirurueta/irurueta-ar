@@ -132,6 +132,11 @@ public final class TemporaryFileReconstructionStorage implements ReconstructionS
         return open().getViewIds();
     }
 
+    @Override
+    public void removeCamera(final int viewId) {
+        open().removeCamera(viewId);
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -199,6 +204,11 @@ public final class TemporaryFileReconstructionStorage implements ReconstructionS
     @Override
     public List<List<Sample2D>> getPointSamples(final List<String> pointIds) {
         return open().getPointSamples(pointIds);
+    }
+
+    @Override
+    public void removeViewSamples(final int viewId) {
+        open().removeViewSamples(viewId);
     }
 
     /**

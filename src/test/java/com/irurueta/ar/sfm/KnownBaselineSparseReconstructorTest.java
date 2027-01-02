@@ -39,6 +39,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.DoubleStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -189,6 +191,10 @@ class KnownBaselineSparseReconstructorTest {
 
     /** Minimum number of points tracked between consecutive views. */
     private static final int MIN_TRACKED_POINTS = 10;
+    /** Position of the first camera when the initial metric cameras are notified. */
+    private static final int PREVIOUS_CAMERA_ARGUMENT = 3;
+    /** Position of the second camera when the initial metric cameras are notified. */
+    private static final int CURRENT_CAMERA_ARGUMENT = 4;
     /** Maximum distance to consider two image points to be the same one. */
     private static final double NEAREST_THRESHOLD = 1e-6;
 
@@ -491,22 +497,165 @@ class KnownBaselineSparseReconstructorTest {
     }
 
     /**
-     * When the post-processing of the initial pair fails, the process fails with the reason that the scale gives and the
-     * exception that made it fail, which are cleared by resetting.
+     * Checks that a baseline that is not finite and greater than zero makes the process fail because of it, without
+     * delivering any Euclidean camera or point.
      *
-     * @param baseline baseline of the cameras.
-     * @param reason   expected reason.
+     * @param baseline invalid baseline.
      */
     @ParameterizedTest
-    @CsvSource({"1.0, POST_PROCESSING_FAILED", "-1.0, INVALID_SCALE_OR_BASELINE"})
-    void start_whenPostProcessingFails_failsWithReasonOfTheScale(
-            final double baseline, final ReconstructionFailureReason reason) {
-        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).build();
+    @ValueSource(doubles = {0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY})
+    void start_whenInvalidBaseline_failsWithoutEuclideanReconstruction(final double baseline) {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
         final var listener = mock(KnownBaselineSparseReconstructorListener.class);
         SequenceViews.supply(listener, scene);
         final var reconstructor = new KnownBaselineSparseReconstructor(
                 SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
                         .setBaseline(baseline), listener);
+
+        reconstructor.start();
+
+        assertInvalidScaleFailure(reconstructor, listener);
+    }
+
+    /**
+     * Checks that an estimated baseline equal to zero, because both initial cameras are the same one, makes the process
+     * fail because of the scale, without delivering any Euclidean camera or point.
+     */
+    @Test
+    void start_whenEstimatedBaselineIsZero_failsWithoutEuclideanReconstruction() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        doAnswer(invocation -> {
+            final var previousCamera = invocation.<EstimatedCamera>getArgument(PREVIOUS_CAMERA_ARGUMENT);
+            invocation.<EstimatedCamera>getArgument(CURRENT_CAMERA_ARGUMENT).setCamera(previousCamera.getCamera());
+            return null;
+        }).when(listener).onMetricCameraEstimated(any(), anyInt(), anyInt(), any(), any());
+        final var reconstructor = new KnownBaselineSparseReconstructor(
+                SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                        .setBaseline(UNIT_BASELINE), listener);
+
+        reconstructor.start();
+
+        assertInvalidScaleFailure(reconstructor, listener);
+    }
+
+    /**
+     * Checks that each reconstruction has its own scale, which the getters of the re-constructor and of the previous
+     * reconstruction use.
+     */
+    @Test
+    void startNewReconstruction_whenDifferentBaselines_keepsScaleOfEachReconstruction() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        final var firstViewId = new AtomicInteger();
+        SequenceViews.supplyReconstructions(listener, scene, firstViewId::get);
+        final var configuration = SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                .setBaseline(UNIT_BASELINE);
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
+        reconstructor.processOneView();
+        reconstructor.processOneView();
+        reconstructor.processOneView();
+        final var previousCentres = centres(reconstructor.getEuclideanCameras());
+        final var previousScale = reconstructor.getCurrentScale();
+        configuration.setBaseline(DOUBLED_BASELINE);
+        firstViewId.set(reconstructor.getViewCount());
+
+        reconstructor.startNewReconstruction();
+        reconstructor.start();
+
+        final var previous = reconstructor.getPreviousReconstructions().getFirst();
+        final var previousPoints = previous.getEuclideanPoints();
+        final var currentCentres = centres(reconstructor.getEuclideanCameras());
+        assertEquals(previousScale, previous.getScale(), 0.0);
+        assertNotEquals(previousScale, reconstructor.getCurrentScale(), SEQUENCE_ERROR);
+        assertEquals(UNIT_BASELINE, previousCentres.get(0).distanceTo(previousCentres.get(1)), SEQUENCE_ERROR);
+        assertEquals(DOUBLED_BASELINE, currentCentres.get(0).distanceTo(currentCentres.get(1)), SEQUENCE_ERROR);
+        assertEquals(previousCentres, centres(previous.getEuclideanCameras()));
+        assertEquals(previousCentres.getFirst(), centres(List.of(reconstructor.getEuclideanCamera(0))).getFirst());
+        assertFalse(previousPoints.isEmpty());
+        assertArrayEquals(coordinates(previousPoints),
+                coordinates(reconstructor.getEuclideanPoints(previous.getPointIds())), 0.0);
+    }
+
+    /**
+     * Checks that when a new reconstruction cannot be given a scale, no Euclidean data of it is delivered, and the one
+     * of the previous reconstruction remains.
+     */
+    @Test
+    void startNewReconstruction_whenBaselineOfNewOneInvalid_keepsEuclideanDataOfPreviousOne() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        final var firstViewId = new AtomicInteger();
+        SequenceViews.supplyReconstructions(listener, scene, firstViewId::get);
+        final var configuration = SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                .setBaseline(UNIT_BASELINE);
+        final var reconstructor = new KnownBaselineSparseReconstructor(configuration, listener);
+        reconstructor.processOneView();
+        reconstructor.processOneView();
+        final var previousIds = reconstructor.getPointIds();
+        configuration.setBaseline(Double.NaN);
+        firstViewId.set(reconstructor.getViewCount());
+
+        reconstructor.startNewReconstruction();
+        reconstructor.start();
+
+        final var previous = reconstructor.getPreviousReconstructions().getFirst();
+        assertEquals(ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, reconstructor.getFailureReason());
+        assertEquals(EXPECTED_MIN_NUMBER_OF_VIEWS, previous.getEuclideanCameras().size());
+        assertEquals(previousIds.size(), previous.getEuclideanPoints().size());
+        assertNotNull(reconstructor.getEuclideanCamera(0));
+        assertTrue(reconstructor.getEuclideanPoints(previousIds).stream().allMatch(Objects::nonNull));
+        assertTrue(reconstructor.getEuclideanCameras().isEmpty());
+        assertNull(reconstructor.getEuclideanCamera(EXPECTED_MIN_NUMBER_OF_VIEWS));
+        assertTrue(reconstructor.getEuclideanPoints().isEmpty());
+        final var currentIds = reconstructor.getPointIds();
+        assertFalse(currentIds.isEmpty());
+        assertTrue(reconstructor.getEuclideanPoints(currentIds).stream().allMatch(Objects::isNull));
+    }
+
+    /**
+     * Checks that the process fails without closing the reconstruction when its final adjustment cannot be
+     * post-processed.
+     */
+    @Test
+    void startNewReconstruction_whenFinalAdjustmentCannotBePostProcessed_fails() {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).noise(SEQUENCE_NOISE)
+                .seed(NOISY_SEQUENCE_SEED).build();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new KnownBaselineSparseReconstructor(
+                SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                        .setBaseline(UNIT_BASELINE)
+                        .setFinalAdjustmentEnabled(true), listener);
+        reconstructor.processOneView();
+        reconstructor.processOneView();
+        reconstructor.processOneView();
+        reconstructor.startNewReconstruction();
+
+        try (final var euclidean = mockStatic(EuclideanReconstruction.class)) {
+            euclidean.when(() -> EuclideanReconstruction.createCamera(any(), any(), anyDouble()))
+                    .thenThrow(new IllegalStateException());
+
+            assertFalse(reconstructor.processOneView());
+        }
+
+        assertEquals(ReconstructionFailureReason.POST_PROCESSING_FAILED, reconstructor.getFailureReason());
+        assertTrue(reconstructor.getPreviousReconstructions().isEmpty());
+    }
+
+    /**
+     * Checks that when scaling a valid baseline raises an exception, the process fails keeping the exception as its
+     * cause, which is cleared by resetting together with the reason.
+     */
+    @Test
+    void start_whenPostProcessingFails_failsWithPostProcessingFailed() {
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).build();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new KnownBaselineSparseReconstructor(
+                SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                        .setBaseline(UNIT_BASELINE), listener);
         final var exception = new IllegalStateException();
 
         try (final var euclidean = mockStatic(EuclideanReconstruction.class)) {
@@ -517,10 +666,11 @@ class KnownBaselineSparseReconstructorTest {
         }
 
         assertTrue(reconstructor.hasFailed());
-        assertEquals(reason, reconstructor.getFailureReason());
+        assertEquals(ReconstructionFailureReason.POST_PROCESSING_FAILED, reconstructor.getFailureReason());
         assertSame(exception, reconstructor.getFailureCause());
         verify(listener).onFail(reconstructor);
-        verify(listener).onFail(eq(reconstructor), eq(reason), same(exception));
+        verify(listener).onFail(eq(reconstructor), eq(ReconstructionFailureReason.POST_PROCESSING_FAILED),
+                same(exception));
 
         reconstructor.reset();
 
@@ -662,6 +812,40 @@ class KnownBaselineSparseReconstructorTest {
         assertEquals(scale * metricPoint.getInhomX(), euclideanPoint.getInhomX(), SEQUENCE_ERROR);
         assertEquals(scale * metricPoint.getInhomY(), euclideanPoint.getInhomY(), SEQUENCE_ERROR);
         assertEquals(scale * metricPoint.getInhomZ(), euclideanPoint.getInhomZ(), SEQUENCE_ERROR);
+    }
+
+    /**
+     * Withdrawing the second view, whose adjustment fails, also undoes the scale and the Euclidean reconstruction.
+     *
+     * @throws Exception never.
+     */
+    @Test
+    void processOneView_whenSecondViewWithdrawn_restoresScaleAndEuclideanReconstruction() throws Exception {
+        final var scene = SequenceScene.builder().views(SEQUENCE_VIEWS).build();
+        final var configuration = SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                .setBaseline(SEQUENCE_BASELINE)
+                .setLocalAdjustmentEnabled(true)
+                .setMaxConsecutiveFailedLocalAdjustments(1);
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var adjuster = mock(BundleAdjuster.class);
+        when(adjuster.getConfiguration()).thenReturn(BundleAdjusterConfiguration.make());
+        when(adjuster.adjust(any())).thenThrow(new IllegalStateException());
+        final var reconstructor = new KnownBaselineSparseReconstructor(
+                configuration, listener, new InMemoryReconstructionStorage(), adjuster);
+        reconstructor.processOneView();
+        final var scale = reconstructor.getCurrentScale();
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(1), anyList(), anyList(),
+                eq(ReconstructionFailureReason.ADJUSTMENT_FAILED), any(IllegalStateException.class));
+        verify(listener).onEuclideanCameraEstimated(any(), anyInt(), anyInt(), anyDouble(), any(), any());
+        assertEquals(scale, reconstructor.getCurrentScale());
+        assertNull(reconstructor.getCurrentEuclideanEstimatedCamera());
+        assertNull(reconstructor.getPreviousEuclideanEstimatedCamera());
+        assertNull(reconstructor.getActiveEuclideanReconstructedPoints());
+        assertTrue(reconstructor.getEuclideanCameras().isEmpty());
     }
 
     /**
@@ -9687,6 +9871,60 @@ class KnownBaselineSparseReconstructorTest {
         for (var i = 0; i < expected.length; i++) {
             assertEquals(expected[i], block[i], COVARIANCE_RELATIVE_ERROR * Math.abs(expected[i]));
         }
+    }
+
+    /**
+     * Gets the centres of some cameras.
+     *
+     * @param cameras estimated cameras, which are decomposed.
+     * @return their centres.
+     */
+    private static List<Point3D> centres(final List<EstimatedCamera> cameras) {
+        return cameras.stream()
+                .map(camera -> {
+                    try {
+                        final var copy = camera.getCamera().copy();
+                        copy.decompose();
+                        return (Point3D) new InhomogeneousPoint3D(copy.getCameraCenter());
+                    } catch (final CameraException | com.irurueta.geometry.NotAvailableException e) {
+                        throw new IllegalStateException(e);
+                    }
+                })
+                .toList();
+    }
+
+    /**
+     * Checks that the process has failed because of an invalid scale or baseline, and that no Euclidean camera or point
+     * has been delivered.
+     *
+     * @param reconstructor re-constructor that has been started.
+     * @param listener      mocked listener of the re-constructor.
+     */
+    private static void assertInvalidScaleFailure(
+            final KnownBaselineSparseReconstructor reconstructor,
+            final KnownBaselineSparseReconstructorListener listener) {
+        assertTrue(reconstructor.hasFailed());
+        assertFalse(reconstructor.isFinished());
+        assertEquals(ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, reconstructor.getFailureReason());
+        assertNull(reconstructor.getFailureCause());
+        assertEquals(UNIT_BASELINE, reconstructor.getCurrentScale(), 0.0);
+        assertNull(reconstructor.getPreviousEuclideanEstimatedCamera());
+        assertNull(reconstructor.getCurrentEuclideanEstimatedCamera());
+        assertNull(reconstructor.getActiveEuclideanReconstructedPoints());
+        // the metric reconstruction remains, but there is no Euclidean one
+        final var pointIds = reconstructor.getPointIds();
+        assertFalse(pointIds.isEmpty());
+        assertEquals(EXPECTED_MIN_NUMBER_OF_VIEWS, reconstructor.getMetricCameras().size());
+        assertTrue(reconstructor.getEuclideanCameras().isEmpty());
+        assertNull(reconstructor.getEuclideanCamera(0));
+        assertNull(reconstructor.getEuclideanCamera(1));
+        assertTrue(reconstructor.getEuclideanPoints().isEmpty());
+        assertTrue(reconstructor.getEuclideanPoints(pointIds).stream().allMatch(Objects::isNull));
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, null);
+        verify(listener, never()).onEuclideanCameraEstimated(any(), anyInt(), anyInt(), anyDouble(), any(), any());
+        verify(listener, never()).onEuclideanReconstructedPointsEstimated(any(), anyDouble(), any());
+        verify(listener, never()).onFinish(reconstructor);
     }
 
     /** Clears the lifecycle flags collected by the listeners. */

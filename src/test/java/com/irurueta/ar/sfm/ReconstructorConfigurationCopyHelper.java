@@ -212,7 +212,9 @@ final class ReconstructorConfigurationCopyHelper {
             return (Integer) current + 1;
         }
         if (type == double.class) {
-            return (Double) current + DOUBLE_INCREMENT;
+            final var value = (Double) current;
+            // an infinite default would not change by adding an amount to it
+            return Double.isInfinite(value) ? DOUBLE_INCREMENT : value + DOUBLE_INCREMENT;
         }
         if (type == Long.class) {
             return SEED;

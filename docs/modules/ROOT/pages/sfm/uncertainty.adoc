@@ -385,9 +385,9 @@ xref:sfm/bundle-adjustment.adoc#_joint_covariance_of_points[Joint covariance of 
 
 * The matrix follows the order of the ids. The id of a point that was joined into another one gives that other point, and
 repeated ids repeat their blocks.
-* Its units are those of `getEuclideanPoints()`, squared. Divide it by the squared `getCurrentScale()` to obtain the one
-of `getMetricPoints()`.
-* It is computed on each request from all views, inlier points and inlier samples of the storage, which is only read.
+* Its units are those of `getEuclideanPoints()`, squared. Divide it by the squared scale of the reconstruction of the
+points (`getCurrentScale()`, or `PreviousReconstruction.getScale()`) to obtain the one of the metric points.
+* It is computed on each request from all views, inlier points and inlier samples of the reconstruction of the points, which are only read.
 Nothing of the re-constructor or of its adjuster changes. It does not need a bundle adjustment to have run, nor
 `covariancesKept`, nor any of the covariance settings of the re-constructor.
 * It linearizes the reprojection function at the stored state, taking the stored cameras and points as the optimum of an
@@ -411,7 +411,8 @@ to `processOneView`.
 |The reconstruction is running.
 
 |`IllegalArgumentException`
-|The list is empty or an id is unknown.
+|The list is empty, an id is unknown or the points belong to different
+xref:sfm/structure-from-motion.adoc#_starting_a_new_reconstruction[reconstructions].
 
 |`NotAvailableException` (`com.irurueta.geometry`)
 |A point is an outlier or cannot be determined, the data is not enough for the intrinsic parameters mode, or the

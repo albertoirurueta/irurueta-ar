@@ -114,6 +114,16 @@ class AdditionalCameraEstimationTest {
     private static final double MAXIMUM_REFINED_ERROR = 0.5;
 
     /**
+     * Threshold, in pixels, that no noisy sample satisfies.
+     */
+    private static final double TINY_THRESHOLD = 1e-12;
+
+    /**
+     * Maximum error of a quality score.
+     */
+    private static final double SCORE_ERROR = 1e-6;
+
+    /**
      * Maximum difference of an intrinsic parameter that has not changed.
      */
     private static final double INTRINSICS_ERROR = 1e-6;
@@ -365,6 +375,65 @@ class AdditionalCameraEstimationTest {
         for (var i = 0; i < points3D.size(); i++) {
             assertEquals(0.0, camera.project(points3D.get(i)).distanceTo(exact.get(i)), MAXIMUM_REFINED_ERROR);
         }
+    }
+
+    /**
+     * With exact samples, all of them are inliers with a negligible median error, and the quality score is the highest.
+     */
+    @Test
+    void estimate_whenNoiseFreeSamples_allAreInliers() {
+        final var points3D = points3D();
+
+        final var result = AdditionalCameraEstimation.estimate(
+                configuration(RobustEstimatorMethod.RANSAC, true, false), points3D, points2D(),
+                unknownCovariances(), null, SCENE.getIntrinsics()).value();
+
+        assertNotNull(result);
+        assertEquals(points3D.size(), result.inliers());
+        assertEquals(0.0, result.medianReprojectionError(), SCORE_ERROR);
+        assertEquals(1.0, result.qualityScore(points3D.size()), SCORE_ERROR);
+    }
+
+    /**
+     * Displaced samples are not inliers, which lowers the quality score.
+     */
+    @Test
+    void estimate_whenDisplacedSamples_doesNotCountThemAsInliers() {
+        final var exact = points2D();
+        final var points2D = IntStream.range(0, exact.size())
+                .<Point2D>mapToObj(i -> i % DISPLACED_PERIOD == 0
+                        ? new InhomogeneousPoint2D(exact.get(i).getInhomX() + DISPLACEMENT,
+                        exact.get(i).getInhomY() + DISPLACEMENT)
+                        : exact.get(i))
+                .toList();
+        final var displaced = (exact.size() + DISPLACED_PERIOD - 1) / DISPLACED_PERIOD;
+
+        final var result = AdditionalCameraEstimation.estimate(
+                configuration(RobustEstimatorMethod.RANSAC, true, false), points3D(), points2D,
+                unknownCovariances(), null, SCENE.getIntrinsics()).value();
+
+        assertNotNull(result);
+        assertEquals(exact.size() - displaced, result.inliers());
+        assertEquals(0.0, result.medianReprojectionError(), SCORE_ERROR);
+        assertEquals((double) (exact.size() - displaced) / exact.size(), result.qualityScore(exact.size()),
+                SCORE_ERROR);
+    }
+
+    /**
+     * When no sample is within the threshold, there are no inliers, the median error is NaN and the score is zero.
+     */
+    @Test
+    void estimate_whenNoSampleWithinThreshold_returnsNoInliers() {
+        final var configuration = configuration(RobustEstimatorMethod.LMEDS, true, false)
+                .setAdditionalCamerasThreshold(TINY_THRESHOLD);
+
+        final var result = AdditionalCameraEstimation.estimate(configuration, points3D(), noisyPoints2D(),
+                unknownCovariances(), null, SCENE.getIntrinsics()).value();
+
+        assertNotNull(result);
+        assertEquals(0, result.inliers());
+        assertTrue(Double.isNaN(result.medianReprojectionError()));
+        assertEquals(0.0, result.qualityScore(points3D().size()), 0.0);
     }
 
     /**

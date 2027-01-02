@@ -773,6 +773,34 @@ class BaseSparseReconstructorTest {
     }
 
     /**
+     * Listeners that do not use statistics need not implement their notification, which does nothing by default.
+     */
+    @Test
+    void onViewProcessed_whenNotImplemented_doesNothing() {
+        final var defaultListener = mock(BaseSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BaseSparseReconstructor.class);
+        final var statistics = new ViewStatistics(REJECTED_VIEW_ID, false, 0, 0, 0, 0.0, Double.NaN, 0);
+
+        assertDoesNotThrow(() -> defaultListener.onViewProcessed(reconstructor, statistics));
+
+        verifyNoInteractions(reconstructor);
+    }
+
+    /**
+     * Listeners that do not handle a loss of tracking need not implement its notification, which does nothing by
+     * default.
+     */
+    @Test
+    void onTrackingLost_whenNotImplemented_doesNothing() {
+        final var defaultListener = mock(BaseSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BaseSparseReconstructor.class);
+
+        assertDoesNotThrow(() -> defaultListener.onTrackingLost(reconstructor, ENOUGH_SAMPLES));
+
+        verifyNoInteractions(reconstructor);
+    }
+
+    /**
      * Matches that name a point only by its id still give the pairs of samples needed to estimate the fundamental
      * matrix, from which the intrinsic parameters of an additional camera are estimated.
      */

@@ -101,6 +101,9 @@ public class KnownBaselineSparseReconstructorConfiguration extends
      * Sets camera baseline (expressed in a unit of distance such as meters).
      * Contains the real separation between camera centers so that the real scale
      * of cameras and reconstructed points can be retrieved.
+     * <p>
+     * The value is not checked here. A baseline that is not finite and greater than zero makes the reconstruction
+     * fail with reason {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE}.
      *
      * @param baseline camera baseline.
      * @return this instance so that methods can be easily chained.

@@ -6,6 +6,23 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ The sequence re-constructors
+  xref:sfm/structure-from-motion.adoc#_detecting_and_recovering_from_bad_views[detect and recover from bad views]:
+  statistics of every view (`ViewStatistics`, `onViewProcessed`), a quality score of additional cameras, minimums of
+  inliers, inlier ratio, reprojection error, points and parallax, `onTrackingLost`, and `startNewReconstruction()` with
+  `getPreviousReconstructions()` (https://github.com/albertoirurueta/irurueta-ar/issues/104[#104]).
+* ✨ xref:sfm/bundle-adjustment.adoc#_limits_of_the_adjustments[Limits of the adjustments]: results that did not converge
+  can be discarded, local and final adjustments have time budgets, and the last view can be withdrawn after repeated
+  failed local adjustments (https://github.com/albertoirurueta/irurueta-ar/issues/104[#104]).
+* 💥 *Breaking:* in `SparseReconstructor` and `KnownBaselineSparseReconstructor` a second view without usable initial
+  cameras, or with almost no parallax, is rejected instead of ending the process with `onFail`. A configuration that can
+  never estimate them now ends with `onFinish` and no cameras. With the DAQ methods, `onFundamentalMatrixEstimated`
+  receives the matrix already corrected for the principal points
+  (https://github.com/albertoirurueta/irurueta-ar/issues/104[#104]).
+* 💥 *Breaking:* both known-baseline re-constructors fail with `INVALID_SCALE_OR_BASELINE` when the baseline or the scale
+  is not finite and greater than 0 (https://github.com/albertoirurueta/irurueta-ar/issues/104[#104]).
+* 💥 *Breaking:* custom storages must implement `CameraStorage.removeCamera` and `SampleStorage.removeViewSamples`
+  (https://github.com/albertoirurueta/irurueta-ar/issues/104[#104]).
 * ✨ Every failure of a sparse reconstruction and every rejected view now has a
   xref:sfm/structure-from-motion.adoc#_failures_and_rejected_views[reason and a cause], given by new listener methods and
   getters, and the sequence re-constructors give the result of every bundle adjustment

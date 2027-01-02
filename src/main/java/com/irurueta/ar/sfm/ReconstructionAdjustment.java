@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -49,6 +50,10 @@ import java.util.stream.Stream;
  * <p>
  * An adjustment changes nothing when it fails, when the reconstruction is cancelled, when its result does not match
  * what was adjusted, or when it does not reduce the error. A failure of the storage is always thrown.
+ * <p>
+ * Each adjustment has a time budget. An adjuster that checks for cancellation stops once it is exceeded, and a result
+ * arriving after it is discarded anyway. A result that did not converge can also be discarded. Both are failures, while
+ * a cancellation of the reconstruction is not.
  */
 final class ReconstructionAdjustment {
 
@@ -93,13 +98,15 @@ final class ReconstructionAdjustment {
      * Older cameras that see those points take part and are held when there are 2 or more of them, otherwise they are
      * left out, so that the oldest 2 cameras of the window are the reference of the adjustment.
      *
-     * @param views number of views of the window, at least 2. All views are used if there are fewer.
+     * @param views                 number of views of the window, at least 2. All views are used if there are fewer.
+     * @param maxMilliseconds       time budget expressed in milliseconds, or {@link Integer#MAX_VALUE} for no limit.
+     * @param nonConvergedDiscarded true to discard a result that did not converge.
      * @return what has changed.
      * @throws ReconstructionStorageException if the storage fails.
      */
-    Changes adjustLocal(final int views) {
+    Changes adjustLocal(final int views, final int maxMilliseconds, final boolean nonConvergedDiscarded) {
         final var storage = reconstruction.getStorage();
-        final var viewIds = storage.getViewIds();
+        final var viewIds = reconstruction.getViewIds();
         final var window = viewIds.subList(Math.max(0, viewIds.size() - views), viewIds.size());
 
         final var pointIds = inlierPointIds(storage, window.stream()
@@ -120,20 +127,23 @@ final class ReconstructionAdjustment {
                 // skewness is only refined along with shared intrinsic parameters
                 .setSkewnessRefined(false)
                 .setHeldViewIds(held);
-        return adjust(configuration, adjustedViewIds, pointIds);
+        return adjust(configuration, adjustedViewIds, pointIds, maxMilliseconds, nonConvergedDiscarded);
     }
 
     /**
      * Adjusts all cameras and inlier points, holding none of them and refining the intrinsic parameters as set in the
      * configuration of the adjuster.
      *
+     * @param maxMilliseconds       time budget expressed in milliseconds, or {@link Integer#MAX_VALUE} for no limit.
+     * @param nonConvergedDiscarded true to discard a result that did not converge.
      * @return what has changed.
      * @throws ReconstructionStorageException if the storage fails.
      */
-    Changes adjustAll() {
+    Changes adjustAll(final int maxMilliseconds, final boolean nonConvergedDiscarded) {
         final var storage = reconstruction.getStorage();
         final var configuration = adjuster.getConfiguration().copy().setHeldViewIds(Set.of());
-        return adjust(configuration, storage.getViewIds(), inlierPointIds(storage, storage.getPointIds()));
+        return adjust(configuration, reconstruction.getViewIds(),
+                inlierPointIds(storage, reconstruction.getPointIds()), maxMilliseconds, nonConvergedDiscarded);
     }
 
     /**
@@ -173,15 +183,18 @@ final class ReconstructionAdjustment {
     /**
      * Runs an adjustment and, if it is accepted, stores what has changed.
      *
-     * @param configuration configuration of the adjustment, whose held points and points of joint covariance are
-     *                      replaced.
-     * @param viewIds       ids of the views taking part.
-     * @param pointIds      ids of the points taking part.
+     * @param configuration         configuration of the adjustment, whose held points and points of joint covariance
+     *                              are replaced.
+     * @param viewIds               ids of the views taking part.
+     * @param pointIds              ids of the points taking part.
+     * @param maxMilliseconds       time budget expressed in milliseconds, or {@link Integer#MAX_VALUE} for no limit.
+     * @param nonConvergedDiscarded true to discard a result that did not converge.
      * @return what has changed.
      * @throws ReconstructionStorageException if the storage fails.
      */
     private Changes adjust(final BundleAdjusterConfiguration configuration, final List<Integer> viewIds,
-                           final List<String> pointIds) {
+                           final List<String> pointIds, final int maxMilliseconds,
+                           final boolean nonConvergedDiscarded) {
         // the adjuster rejects an adjustment without points
         if (pointIds.isEmpty()) {
             return Changes.NONE;
@@ -192,14 +205,16 @@ final class ReconstructionAdjustment {
         final var input = new StorageBundleAdjusterInput(storage, viewIds, pointIds, cancellation);
         BundleAdjusterResult result = null;
         RuntimeException cause = null;
+        final var start = System.nanoTime();
         try {
-            result = run(configuration, input);
+            result = run(configuration, input, maxMilliseconds);
         } catch (final ReconstructionStorageException e) {
             throw e;
         } catch (final LockedException | ReconstructionException | RuntimeException e) {
             // cameras and points are kept as they were
             cause = ReconstructionStepException.unchecked(e);
         }
+        final var elapsed = System.nanoTime() - start;
 
         // the adjuster could have hidden a failure of the storage
         final var failure = storage.getFailure();
@@ -211,6 +226,14 @@ final class ReconstructionAdjustment {
         }
         if (!isUsable(result, viewIds.size(), pointIds.size())) {
             return Changes.failed(result, cause);
+        }
+        // not every adjuster checks for cancellation, so a late result can be received
+        if (maxMilliseconds != Integer.MAX_VALUE && elapsed > TimeUnit.MILLISECONDS.toNanos(maxMilliseconds)) {
+            return Changes.failed(result,
+                    ReconstructionStepException.unchecked(new CancelledReconstructionException()));
+        }
+        if (nonConvergedDiscarded && !result.isConverged()) {
+            return Changes.failed(result, null);
         }
         // a NaN error is not an improvement
         if (!(result.getFinalError() < result.getInitialError())) {
@@ -240,23 +263,27 @@ final class ReconstructionAdjustment {
     }
 
     /**
-     * Runs the adjuster with a configuration, restoring its previous one afterwards.
+     * Runs the adjuster with a configuration and a time limit, restoring its previous configuration and removing the
+     * limit afterwards.
      *
-     * @param configuration configuration of the adjustment.
-     * @param input         input of the adjustment.
+     * @param configuration   configuration of the adjustment.
+     * @param input           input of the adjustment.
+     * @param maxMilliseconds time budget expressed in milliseconds, or {@link Integer#MAX_VALUE} for no limit.
      * @return result of the adjustment.
      * @throws LockedException                if the adjuster is locked.
      * @throws ReconstructionException        if the adjustment fails.
      * @throws ReconstructionStorageException if the storage fails.
      */
     private BundleAdjusterResult run(final BundleAdjusterConfiguration configuration,
-                                     final BundleAdjusterInput input)
+                                     final BundleAdjusterInput input, final int maxMilliseconds)
             throws LockedException, ReconstructionException {
         final var previous = adjuster.getConfiguration();
         adjuster.setConfiguration(configuration);
         try {
+            adjuster.setMaxMilliseconds(maxMilliseconds);
             return adjuster.adjust(input);
         } finally {
+            adjuster.setMaxMilliseconds(Integer.MAX_VALUE);
             adjuster.setConfiguration(previous);
         }
     }

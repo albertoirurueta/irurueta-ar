@@ -97,6 +97,16 @@ class StoredPointsCovarianceTest {
     private static final double FOCAL_FACTOR = 1.01;
 
     /**
+     * Id of a view that is not part of the reconstruction.
+     */
+    private static final int OTHER_VIEW_ID = 1000;
+
+    /**
+     * Id of a point that is not part of the reconstruction.
+     */
+    private static final String OTHER_POINT_ID = "other";
+
+    /**
      * Checks that the matrix of the stored optimum of an adjustment is the one of the adjustment, that nothing is
      * written and that the given configuration is not modified.
      *
@@ -235,6 +245,53 @@ class StoredPointsCovarianceTest {
     }
 
     /**
+     * Checks that views and points of the storage that are not given are not used.
+     *
+     * @throws Exception if the computation fails.
+     */
+    @Test
+    void compute_whenStorageHoldsOtherData_usesOnlyGivenViewsAndPoints() throws Exception {
+        final var storage = new InMemoryReconstructionStorage();
+        final var ids = requestedIds();
+        loadAdjusted(storage, ids);
+        final var viewIds = storage.getViewIds();
+        final var pointIds = storage.getPointIds();
+        final var expected = compute(storage, new BundleAdjusterConfiguration(), false, ids);
+        final var camera = new EstimatedCamera();
+        camera.setViewId(OTHER_VIEW_ID);
+        camera.setCamera(storage.getCamera(viewIds.getFirst()).getCamera());
+        storage.putCamera(camera);
+        final var point = new ReconstructedPoint3D();
+        point.setId(OTHER_POINT_ID);
+        point.setPoint(storage.getPoints(ids).getFirst().getPoint());
+        point.setInlier(true);
+        storage.putPoints(List.of(point));
+
+        final var result = new StoredPointsCovariance(new GuardedReconstructionStorage(storage),
+                new BundleAdjusterConfiguration(), false).compute(viewIds, pointIds, ids);
+
+        assertMatrixEquals(expected, result, ROUNDING_ERROR);
+    }
+
+    /**
+     * Checks that a point that is not one of the given ones has no covariance.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void compute_whenPointNotOfReconstruction_throwsNotAvailableException() throws Exception {
+        final var storage = new InMemoryReconstructionStorage();
+        final var ids = requestedIds();
+        loadAdjusted(storage, ids);
+        final var others = storage.getPointIds().stream().filter(id -> !ids.contains(id)).toList();
+        final var covariance = new StoredPointsCovariance(new GuardedReconstructionStorage(storage),
+                new BundleAdjusterConfiguration(), false);
+        final var viewIds = storage.getViewIds();
+
+        assertThrows(NotAvailableException.class, () -> covariance.compute(viewIds, others, ids));
+    }
+
+    /**
      * Checks that a point with a single inlier sample cannot be determined.
      *
      * @throws Exception if the adjustment fails.
@@ -368,7 +425,7 @@ class StoredPointsCovarianceTest {
             final ReconstructionStorage storage, final BundleAdjusterConfiguration configuration,
             final boolean byBlocks, final List<String> ids) throws NotAvailableException {
         return new StoredPointsCovariance(new GuardedReconstructionStorage(storage), configuration, byBlocks)
-                .compute(ids);
+                .compute(storage.getViewIds(), storage.getPointIds(), ids);
     }
 
     /**

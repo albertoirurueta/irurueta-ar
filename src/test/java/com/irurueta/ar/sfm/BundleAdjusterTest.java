@@ -61,6 +61,21 @@ class BundleAdjusterTest {
     private static final float COMPLETED = 1.0f;
 
     /**
+     * Time limit shorter than the duration of a slow adjustment.
+     */
+    private static final int SHORT_LIMIT_MILLISECONDS = 1;
+
+    /**
+     * Time limit much longer than the duration of a slow adjustment.
+     */
+    private static final int LONG_LIMIT_MILLISECONDS = 60000;
+
+    /**
+     * Duration of a slow adjustment.
+     */
+    private static final int SLOW_ADJUSTMENT_MILLISECONDS = 20;
+
+    /**
      * Input of the adjustments.
      */
     private final BundleAdjusterInput input = mock(BundleAdjusterInput.class);
@@ -371,6 +386,105 @@ class BundleAdjusterTest {
 
         assertFalse(adjuster.isLocked());
         verify(listener, never()).onAdjustEnd(adjuster);
+    }
+
+    /**
+     * An adjustment taking longer than its time limit is cancelled, without notifying its end.
+     *
+     * @throws ReconstructionException never.
+     */
+    @Test
+    void adjust_whenTimeLimitExceeded_throwsCancelledReconstructionException() throws ReconstructionException {
+        final var adjuster = createSlowAdjuster();
+        adjuster.setMaxMilliseconds(SHORT_LIMIT_MILLISECONDS);
+
+        assertThrows(CancelledReconstructionException.class, () -> adjuster.adjust(input));
+
+        assertFalse(adjuster.isLocked());
+        verify(listener, never()).onAdjustEnd(adjuster);
+    }
+
+    /**
+     * Once the time limit has passed the running adjustment is reported as cancelled, and it no longer is after the
+     * adjustment ends.
+     *
+     * @throws ReconstructionException never.
+     */
+    @Test
+    void isCancelled_whenTimeLimitExceeded_returnsTrueOnlyWhileRunning() throws ReconstructionException {
+        final var adjuster = createAdjuster();
+        adjuster.setMaxMilliseconds(SHORT_LIMIT_MILLISECONDS);
+        doAnswer(invocation -> {
+            Thread.sleep(SLOW_ADJUSTMENT_MILLISECONDS);
+            assertTrue(adjuster.isCancelled());
+            return result;
+        }).when(adjuster).doAdjust(input);
+
+        assertThrows(CancelledReconstructionException.class, () -> adjuster.adjust(input));
+
+        assertFalse(adjuster.isCancelled());
+        assertDoesNotThrow(adjuster::checkCancelled);
+    }
+
+    /**
+     * An adjustment finishing within its time limit returns its result.
+     *
+     * @throws LockedException         never.
+     * @throws ReconstructionException never.
+     */
+    @Test
+    void adjust_whenWithinTimeLimit_returnsResult() throws LockedException, ReconstructionException {
+        final var adjuster = createSlowAdjuster();
+        adjuster.setMaxMilliseconds(LONG_LIMIT_MILLISECONDS);
+
+        assertSame(result, adjuster.adjust(input));
+    }
+
+    /**
+     * Without a time limit a slow adjustment returns its result.
+     *
+     * @throws LockedException         never.
+     * @throws ReconstructionException never.
+     */
+    @Test
+    void adjust_whenNoTimeLimit_returnsResult() throws LockedException, ReconstructionException {
+        final var adjuster = createSlowAdjuster();
+
+        assertSame(result, adjuster.adjust(input));
+    }
+
+    /**
+     * A removed time limit does not apply to the next adjustment.
+     *
+     * @throws LockedException         never.
+     * @throws ReconstructionException never.
+     */
+    @Test
+    void setMaxMilliseconds_whenSetBackToNoLimit_doesNotKeepPreviousLimit()
+            throws LockedException, ReconstructionException {
+        final var adjuster = createSlowAdjuster();
+        adjuster.setMaxMilliseconds(SHORT_LIMIT_MILLISECONDS);
+        assertThrows(CancelledReconstructionException.class, () -> adjuster.adjust(input));
+
+        adjuster.setMaxMilliseconds(Integer.MAX_VALUE);
+
+        assertSame(result, adjuster.adjust(input));
+    }
+
+    /**
+     * Creates an adjuster whose implementation waits and then checks cancellation before returning the result.
+     *
+     * @return adjuster calling its real methods.
+     * @throws ReconstructionException never.
+     */
+    private BundleAdjuster createSlowAdjuster() throws ReconstructionException {
+        final var adjuster = createAdjuster();
+        doAnswer(invocation -> {
+            Thread.sleep(SLOW_ADJUSTMENT_MILLISECONDS);
+            adjuster.checkCancelled();
+            return result;
+        }).when(adjuster).doAdjust(input);
+        return adjuster;
     }
 
     /**

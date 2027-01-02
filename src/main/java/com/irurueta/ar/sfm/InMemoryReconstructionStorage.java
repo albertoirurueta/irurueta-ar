@@ -91,6 +91,11 @@ public final class InMemoryReconstructionStorage implements ReconstructionStorag
         return List.copyOf(cameras.keySet());
     }
 
+    @Override
+    public void removeCamera(final int viewId) {
+        cameras.remove(viewId);
+    }
+
     /**
      * {@inheritDoc}
      * Nothing is stored if any point has no id.
@@ -169,6 +174,22 @@ public final class InMemoryReconstructionStorage implements ReconstructionStorag
     @Override
     public List<List<Sample2D>> getPointSamples(final List<String> pointIds) {
         return pointIds.stream().map(this::samplesOfPoint).toList();
+    }
+
+    @Override
+    public void removeViewSamples(final int viewId) {
+        final var viewSamples = samples.remove(viewId);
+        if (viewSamples == null) {
+            return;
+        }
+
+        for (final var sampleId : viewSamples.keySet()) {
+            final var key = new SampleKey(viewId, sampleId);
+            final var pointId = indexedPointIds.remove(key);
+            if (pointId != null) {
+                removeFromIndex(pointId, key);
+            }
+        }
     }
 
     @Override

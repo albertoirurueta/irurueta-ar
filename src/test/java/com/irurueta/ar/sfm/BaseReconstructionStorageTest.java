@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -622,6 +623,145 @@ abstract class BaseReconstructionStorageTest {
         storage.putSamples(List.of(sample(VIEW_0, SAMPLE_A, null)));
 
         assertEquals(List.of(List.of()), storage.getPointSamples(List.of(UNKNOWN)));
+    }
+
+    /**
+     * A removed camera is forgotten, while the cameras of other views, samples and points are kept.
+     */
+    @Test
+    void removeCamera_whenViewHasCamera_removesOnlyThatCamera() {
+        fill();
+        final var other = camera(VIEW_1);
+        storage.putCamera(other);
+
+        storage.removeCamera(VIEW_0);
+
+        assertNull(storage.getCamera(VIEW_0));
+        assertEquals(List.of(VIEW_1), storage.getViewIds());
+        assertEquals(describe(other), describe(storage.getCamera(VIEW_1)));
+        assertEquals(List.of(POINT_1), storage.getPointIds());
+        assertEquals(1, storage.getViewSamples(VIEW_0).size());
+    }
+
+    /**
+     * Removing the camera of a view that has none changes nothing.
+     */
+    @Test
+    void removeCamera_whenViewIsUnknown_doesNothing() {
+        storage.putCamera(camera(VIEW_0));
+
+        storage.removeCamera(VIEW_1);
+
+        assertEquals(List.of(VIEW_0), storage.getViewIds());
+    }
+
+    /**
+     * A camera of a view whose camera was removed can be put again, without affecting the other ones.
+     */
+    @Test
+    void removeCamera_whenViewIsAddedAgain_storesNewCamera() {
+        storage.putCamera(camera(VIEW_0));
+        storage.putCamera(camera(VIEW_1));
+        storage.removeCamera(VIEW_0);
+        final var camera = camera(VIEW_0);
+        camera.setQualityScore(QUALITY);
+        final var other = camera(VIEW_2);
+
+        storage.putCamera(camera);
+        storage.putCamera(other);
+
+        assertEquals(List.of(VIEW_0, VIEW_1, VIEW_2), storage.getViewIds());
+        assertEquals(describe(camera), describe(storage.getCamera(VIEW_0)));
+        assertEquals(describe(camera(VIEW_1)), describe(storage.getCamera(VIEW_1)));
+        assertEquals(describe(other), describe(storage.getCamera(VIEW_2)));
+    }
+
+    /**
+     * The samples of a removed view are forgotten, also by their points, while the ones of other views, cameras and
+     * points are kept.
+     */
+    @Test
+    void removeViewSamples_whenViewHasSamples_removesThemAlsoFromTheirPoints() {
+        final var first = sample(VIEW_0, SAMPLE_A, POINT_1);
+        final var last = sample(VIEW_2, SAMPLE_A, POINT_1);
+        storage.putCamera(camera(VIEW_1));
+        storage.putPoints(List.of(point(POINT_1), point(POINT_2)));
+        storage.putSamples(List.of(first, sample(VIEW_1, SAMPLE_A, POINT_1), sample(VIEW_1, SAMPLE_B, POINT_2), last));
+
+        storage.removeViewSamples(VIEW_1);
+
+        assertTrue(storage.getViewSamples(VIEW_1).isEmpty());
+        assertNull(storage.getSample(VIEW_1, SAMPLE_A));
+        assertNull(storage.getSample(VIEW_1, SAMPLE_B));
+        assertEquals(describeGroups(List.of(List.of(first, last), List.of())),
+                describeGroups(storage.getPointSamples(List.of(POINT_1, POINT_2))));
+        assertEquals(describe(first), describe(storage.getSample(VIEW_0, SAMPLE_A)));
+        assertEquals(List.of(VIEW_1), storage.getViewIds());
+        assertEquals(List.of(POINT_1, POINT_2), storage.getPointIds());
+    }
+
+    /**
+     * Removing the samples of a view that has none changes nothing.
+     */
+    @Test
+    void removeViewSamples_whenViewIsUnknown_doesNothing() {
+        storage.putSamples(List.of(sample(VIEW_0, SAMPLE_A, POINT_1)));
+
+        storage.removeViewSamples(VIEW_1);
+
+        assertEquals(1, storage.getViewSamples(VIEW_0).size());
+        assertEquals(1, storage.getPointSamples(List.of(POINT_1)).getFirst().size());
+    }
+
+    /**
+     * Samples of a removed view can be put again, belonging to other points.
+     *
+     * @throws AlgebraException if the covariance cannot be created.
+     */
+    @Test
+    void removeViewSamples_whenViewIsAddedAgain_storesNewSamples() throws AlgebraException {
+        storage.putSamples(List.of(fullSample(COLOR_ID), sample(VIEW_0, SAMPLE_B, POINT_1)));
+        storage.removeViewSamples(VIEW_0);
+        final var first = sample(VIEW_0, SAMPLE_B, POINT_2);
+        final var second = fullSample(LONG_COLOR_ID);
+        final var third = sample(VIEW_1, SAMPLE_A, POINT_2);
+
+        storage.putSamples(List.of(first, second, third));
+
+        assertEquals(describe(List.of(first, second)), describe(storage.getViewSamples(VIEW_0)));
+        assertEquals(describe(third), describe(storage.getSample(VIEW_1, SAMPLE_A)));
+        assertEquals(describeGroups(List.of(List.of(second), List.of(first, third))),
+                describeGroups(storage.getPointSamples(List.of(POINT_1, POINT_2))));
+    }
+
+    /**
+     * Samples stay indexed after removing and adding views many times, having many of them the same hash value.
+     */
+    @Test
+    void removeViewSamples_whenManyRemovalsWithCollidingHashes_keepsIndex() {
+        final var ids = Stream.concat(Stream.of(HASH_ID_1, HASH_ID_2),
+                IntStream.range(0, MANY).mapToObj(Integer::toString)).toList();
+        final var views = List.of(VIEW_0, VIEW_1, VIEW_2);
+        views.forEach(view -> storage.putSamples(ids.stream().map(id -> sample(view, id, id)).toList()));
+
+        for (var i = 0; i < MANY; i++) {
+            final int view = views.get(i % views.size());
+            storage.removeViewSamples(view);
+
+            assertNull(storage.getSample(view, HASH_ID_1));
+            assertNull(storage.getSample(view, HASH_ID_2));
+
+            storage.putSamples(ids.stream().map(id -> sample(view, id, id)).toList());
+        }
+        storage.removeViewSamples(VIEW_1);
+
+        for (final var id : ids) {
+            assertEquals(id, storage.getSample(VIEW_0, id).getPointId());
+            assertNull(storage.getSample(VIEW_1, id));
+            assertEquals(id, storage.getSample(VIEW_2, id).getPointId());
+            assertEquals(List.of(VIEW_0, VIEW_2), views(storage.getPointSamples(List.of(id)).getFirst()));
+        }
+        assertEquals(ids, storage.getViewSamples(VIEW_0).stream().map(Sample2D::getId).toList());
     }
 
     /**

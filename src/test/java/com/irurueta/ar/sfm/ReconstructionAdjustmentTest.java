@@ -52,16 +52,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.AdditionalAnswers.answersWithDelay;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Tests for {@link ReconstructionAdjustment}, using a storage that copies all data.
@@ -170,6 +173,26 @@ class ReconstructionAdjustmentTest {
     private static final double ADJUSTED_VARIANCE = 3.0;
 
     /**
+     * Time budget of an adjustment without limit.
+     */
+    private static final int NO_LIMIT = Integer.MAX_VALUE;
+
+    /**
+     * Time budget that slow adjusters exceed, in milliseconds.
+     */
+    private static final int SHORT_LIMIT = 1;
+
+    /**
+     * Time budget that adjustments do not exceed, in milliseconds.
+     */
+    private static final int LONG_LIMIT = 60_000;
+
+    /**
+     * Time taken by a slow adjuster, in milliseconds.
+     */
+    private static final long SLOW_MILLIS = 100;
+
+    /**
      * Scene used by the tests.
      */
     private static final SequenceScene SCENE = SequenceScene.builder().views(VIEWS).points(POINTS)
@@ -241,7 +264,7 @@ class ReconstructionAdjustmentTest {
         load(numberOfViews);
         final var used = captureInput(input -> echo(input, UnaryOperator.identity(), UnaryOperator.identity()));
 
-        adjustment.adjustLocal(WINDOW);
+        adjustment.adjustLocal(WINDOW, NO_LIMIT, false);
 
         assertEquals(expectedViews, used.get().viewIds());
         assertEquals(expectedHeld, used.get().configuration().getHeldViewIds());
@@ -265,7 +288,7 @@ class ReconstructionAdjustmentTest {
         storage.putPoints(List.of(outlier));
         final var used = captureInput(input -> echo(input, UnaryOperator.identity(), UnaryOperator.identity()));
 
-        adjustment.adjustLocal(WINDOW);
+        adjustment.adjustLocal(WINDOW, NO_LIMIT, false);
 
         assertEquals(Set.copyOf(expected), Set.copyOf(used.get().pointIds()));
         assertEquals(expected.size(), used.get().pointIds().size());
@@ -283,7 +306,7 @@ class ReconstructionAdjustmentTest {
                 .setHeldViewIds(Set.of(VIEWS_WITH_HELD - 1)).setHeldPoints(Set.of(0));
         final var used = captureInput(input -> echo(input, UnaryOperator.identity(), UnaryOperator.identity()));
 
-        adjustment.adjustLocal(WINDOW);
+        adjustment.adjustLocal(WINDOW, NO_LIMIT, false);
 
         assertEquals(BundleAdjusterIntrinsicsMode.FIXED, used.get().configuration().getIntrinsicsMode());
         assertFalse(used.get().configuration().isSkewnessRefined());
@@ -312,7 +335,7 @@ class ReconstructionAdjustmentTest {
         storage.putPoints(List.of(outlier));
         final var used = captureInput(input -> echo(input, UnaryOperator.identity(), UnaryOperator.identity()));
 
-        adjustment.adjustAll();
+        adjustment.adjustAll(NO_LIMIT, false);
 
         assertEquals(IntStream.range(0, VIEWS).boxed().toList(), used.get().viewIds());
         assertEquals(expected, used.get().pointIds());
@@ -329,7 +352,7 @@ class ReconstructionAdjustmentTest {
      */
     @Test
     void adjustAll_whenNoPoints_doesNotCallAdjuster() throws Exception {
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.isEmpty());
         verify(adjuster, never()).adjust(any());
@@ -347,7 +370,7 @@ class ReconstructionAdjustmentTest {
         captureInput(input -> echo(input, UnaryOperator.identity(), point -> shift(point)));
         clearInvocations(storage);
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertFalse(changes.failed());
         assertFalse(changes.pointIds().isEmpty());
@@ -379,7 +402,7 @@ class ReconstructionAdjustmentTest {
                 adjusted -> adjusted.getId().equals(firstId) ? shift(adjusted) : adjusted));
         clearInvocations(storage);
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertEquals(List.of(1), changes.viewIds());
         assertTrue(changes.pointIds().contains(firstId));
@@ -413,7 +436,7 @@ class ReconstructionAdjustmentTest {
             return result;
         }));
 
-        adjustment.adjustAll();
+        adjustment.adjustAll(NO_LIMIT, false);
 
         assertEquals(cameraCovariance, storage.getCamera(0).getCovariance());
         assertEquals(pointCovariance, point(storage.getPointIds().getFirst()).getCovariance());
@@ -432,7 +455,7 @@ class ReconstructionAdjustmentTest {
         captureInput(input -> echo(input, ReconstructionAdjustmentTest::withCovariance,
                 ReconstructionAdjustmentTest::withCovariance));
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.isEmpty());
         assertEquals(before, matrices());
@@ -455,7 +478,7 @@ class ReconstructionAdjustmentTest {
                 ReconstructionAdjustmentTest::withoutCovariance));
         clearInvocations(storage);
 
-        adjustment.adjustAll();
+        adjustment.adjustAll(NO_LIMIT, false);
 
         verifyNothingStored();
     }
@@ -472,7 +495,7 @@ class ReconstructionAdjustmentTest {
         captureInput(input -> echo(input, camera -> withoutCovariance(shift(camera)),
                 point -> shift(point)));
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         // the focal lengths of the first camera are estimated, but its pose is the reference
         final var first = storage.getCamera(0).getCovariance();
@@ -501,7 +524,7 @@ class ReconstructionAdjustmentTest {
         captureInput(input -> echo(input, UnaryOperator.identity(),
                 adjusted -> adjusted.getId().equals(firstId) ? shift(adjusted) : adjusted));
 
-        new ReconstructionAdjustment(adjuster, spied, cancelled::get).adjustAll();
+        new ReconstructionAdjustment(adjuster, spied, cancelled::get).adjustAll(NO_LIMIT, false);
 
         verify(spied).markAdjusted(Set.of(firstId));
     }
@@ -525,7 +548,7 @@ class ReconstructionAdjustmentTest {
         captureInput(input -> echo(input, ReconstructionAdjustmentTest::withoutCovariance,
                 ReconstructionAdjustmentTest::withoutCovariance));
 
-        adjustment.adjustAll();
+        adjustment.adjustAll(NO_LIMIT, false);
 
         assertNotNull(point(pointId).getCovariance());
         assertNotEquals(diagonal(POINT_COVARIANCE_SIZE, PREVIOUS_VARIANCE), point(pointId).getCovariance());
@@ -546,7 +569,7 @@ class ReconstructionAdjustmentTest {
         storage.putPoints(List.of(outlier));
         captureInput(input -> echo(input, UnaryOperator.identity(), UnaryOperator.identity()));
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertEquals(List.of(pointId), changes.pointIds());
         assertNotNull(point(pointId).getCovariance());
@@ -563,7 +586,7 @@ class ReconstructionAdjustmentTest {
         setPreviousCovariances();
         captureInput(input -> echo(input, camera -> withCovariance(shift(camera)), UnaryOperator.identity()));
 
-        adjustment.adjustLocal(WINDOW);
+        adjustment.adjustLocal(WINDOW, NO_LIMIT, false);
 
         assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, PREVIOUS_VARIANCE), storage.getCamera(0).getCovariance());
         assertEquals(diagonal(CAMERA_COVARIANCE_SIZE, PREVIOUS_VARIANCE), storage.getCamera(1).getCovariance());
@@ -585,7 +608,7 @@ class ReconstructionAdjustmentTest {
         reconstructorConfiguration.setPointsCovarianceKept(false);
         captureMovedInput(given);
 
-        adjustment.adjustAll();
+        adjustment.adjustAll(NO_LIMIT, false);
 
         inlierPointIds().forEach(id -> assertNull(point(id).getCovariance()));
         storage.getViewIds().stream().filter(viewId -> viewId > 0)
@@ -607,7 +630,7 @@ class ReconstructionAdjustmentTest {
         reconstructorConfiguration.setInitialCamerasCovarianceKept(false);
         captureMovedInput(given);
 
-        adjustment.adjustAll();
+        adjustment.adjustAll(NO_LIMIT, false);
 
         assertNull(storage.getCamera(0).getCovariance());
         assertNull(storage.getCamera(1).getCovariance());
@@ -630,7 +653,7 @@ class ReconstructionAdjustmentTest {
         reconstructorConfiguration.setAdditionalCamerasCovarianceKept(false);
         captureMovedInput(given);
 
-        adjustment.adjustAll();
+        adjustment.adjustAll(NO_LIMIT, false);
 
         storage.getViewIds().stream().filter(viewId -> viewId > 1)
                 .forEach(viewId -> assertNull(storage.getCamera(viewId).getCovariance()));
@@ -652,7 +675,7 @@ class ReconstructionAdjustmentTest {
         configuration.setIntrinsicsMode(BundleAdjusterIntrinsicsMode.SHARED).setSkewnessRefined(skewnessRefined);
         captureMovedInput(false);
 
-        adjustment.adjustAll();
+        adjustment.adjustAll(NO_LIMIT, false);
 
         storage.getViewIds().forEach(viewId -> {
             final var covariance = storage.getCamera(viewId).getCovariance();
@@ -672,7 +695,7 @@ class ReconstructionAdjustmentTest {
         final var held = storage.getCamera(0).getCamera().getInternalMatrix();
         captureInput(input -> echo(input, ReconstructionAdjustmentTest::shift, UnaryOperator.identity()));
 
-        final var changes = adjustment.adjustLocal(WINDOW);
+        final var changes = adjustment.adjustLocal(WINDOW, NO_LIMIT, false);
 
         assertEquals(VIEWS_CHANGED_WITH_HELD, changes.viewIds());
         assertEquals(held, storage.getCamera(0).getCamera().getInternalMatrix());
@@ -695,7 +718,7 @@ class ReconstructionAdjustmentTest {
         storage.putSamples(List.of(sample));
         captureInput(input -> echo(input, UnaryOperator.identity(), UnaryOperator.identity()));
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertEquals(List.of(pointId), changes.pointIds());
         assertEquals(List.of(), changes.viewIds());
@@ -716,7 +739,7 @@ class ReconstructionAdjustmentTest {
         captureInput(unusable::apply);
         clearInvocations(storage);
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.isEmpty());
         verifyNothingStored();
@@ -736,7 +759,7 @@ class ReconstructionAdjustmentTest {
         doThrow(exception).when(adjuster).adjust(any());
         clearInvocations(storage);
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.isEmpty());
         verifyNothingStored();
@@ -753,7 +776,7 @@ class ReconstructionAdjustmentTest {
         load(VIEWS_WITH_ONE_OLDER);
         doThrow(new IllegalArgumentException()).when(adjuster).adjust(any());
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.failed());
     }
@@ -779,7 +802,7 @@ class ReconstructionAdjustmentTest {
         load(VIEWS_WITH_ONE_OLDER);
         final var given = captureResult(input -> moved(input, INITIAL_ERROR, FINAL_ERROR));
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertFalse(changes.isEmpty());
         assertFalse(changes.failed());
@@ -797,7 +820,7 @@ class ReconstructionAdjustmentTest {
         load(VIEWS_WITH_ONE_OLDER);
         final var given = captureResult(input -> moved(input, FINAL_ERROR, INITIAL_ERROR));
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.isEmpty());
         assertFalse(changes.failed());
@@ -822,7 +845,7 @@ class ReconstructionAdjustmentTest {
             return result;
         }).when(adjuster).adjust(any());
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.failed());
         assertSame(given.get(), changes.result());
@@ -840,7 +863,7 @@ class ReconstructionAdjustmentTest {
         final var exception = new IllegalArgumentException();
         doThrow(exception).when(adjuster).adjust(any());
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.failed());
         assertNull(changes.result());
@@ -858,7 +881,7 @@ class ReconstructionAdjustmentTest {
         final var exception = new ReconstructionException();
         doThrow(exception).when(adjuster).adjust(any());
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.failed());
         assertNull(changes.result());
@@ -880,7 +903,7 @@ class ReconstructionAdjustmentTest {
             return result;
         });
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertFalse(changes.failed());
         assertSame(given.get(), changes.result());
@@ -892,7 +915,7 @@ class ReconstructionAdjustmentTest {
      */
     @Test
     void adjustAll_whenNoPoints_givesNeitherResultNorCause() {
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertFalse(changes.failed());
         assertNull(changes.result());
@@ -909,7 +932,7 @@ class ReconstructionAdjustmentTest {
         load(VIEWS_WITH_ONE_OLDER);
         doThrow(new LockedException()).when(adjuster).setConfiguration(any());
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.isEmpty());
         verify(adjuster, never()).adjust(any());
@@ -926,7 +949,8 @@ class ReconstructionAdjustmentTest {
         final var exception = new ReconstructionStorageException("failure");
         doThrow(exception).when(adjuster).adjust(any());
 
-        assertSame(exception, assertThrows(ReconstructionStorageException.class, adjustment::adjustAll));
+        assertSame(exception, assertThrows(ReconstructionStorageException.class,
+                () -> adjustment.adjustAll(NO_LIMIT, false)));
         assertSame(configuration, adjuster.getConfiguration());
     }
 
@@ -946,7 +970,7 @@ class ReconstructionAdjustmentTest {
         });
         clearInvocations(storage);
 
-        assertThrows(ReconstructionStorageException.class, adjustment::adjustAll);
+        assertThrows(ReconstructionStorageException.class, () -> adjustment.adjustAll(NO_LIMIT, false));
         verifyNothingStored();
     }
 
@@ -965,7 +989,7 @@ class ReconstructionAdjustmentTest {
         });
         clearInvocations(storage);
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertTrue(changes.isEmpty());
         verifyNothingStored();
@@ -981,7 +1005,7 @@ class ReconstructionAdjustmentTest {
         final var inliers = inlierSamples();
         final var error = reprojectionError(inliers);
 
-        final var changes = adjustment.adjustLocal(WINDOW);
+        final var changes = adjustment.adjustLocal(WINDOW, NO_LIMIT, false);
 
         assertEquals(VIEWS_CHANGED_WITH_HELD, changes.viewIds());
         assertFalse(changes.pointIds().isEmpty());
@@ -997,7 +1021,7 @@ class ReconstructionAdjustmentTest {
         load(VIEWS_WITH_ONE_OLDER);
         final var before = matrices();
 
-        final var changes = adjustment.adjustLocal(WINDOW);
+        final var changes = adjustment.adjustLocal(WINDOW, NO_LIMIT, false);
 
         assertEquals(before.subList(0, 2), matrices().subList(0, 2));
         assertEquals(VIEWS_CHANGED_WITH_ONE_OLDER, changes.viewIds());
@@ -1013,7 +1037,7 @@ class ReconstructionAdjustmentTest {
         final var inliers = inlierSamples();
         final var error = reprojectionError(inliers);
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertNotEquals(List.of(), changes.viewIds());
         assertEquals(first, storage.getCamera(0).getCamera().getInternalMatrix());
@@ -1030,12 +1054,191 @@ class ReconstructionAdjustmentTest {
         final var inliers = inlierSamples();
         final var error = reprojectionError(inliers);
 
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
 
         assertFalse(changes.failed());
         assertTrue(reprojectionError(inliers) < error);
         assertSame(configuration, adjuster.getConfiguration());
         assertEquals(List.of("unknown"), configuration.getJointCovariancePointIds());
+    }
+
+    /**
+     * A result that did not converge is a failure that changes nothing when such results are discarded, in local and
+     * final adjustments.
+     *
+     * @param finalAdjustment true to run a final adjustment, false to run a local one.
+     * @throws Exception if the adjustment fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void adjust_whenNotConvergedAndDiscarded_failsWithoutChanges(final boolean finalAdjustment) throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var given = captureResult(ReconstructionAdjustmentTest::notConverged);
+        clearInvocations(storage);
+
+        final var changes = finalAdjustment ? adjustment.adjustAll(NO_LIMIT, true)
+                : adjustment.adjustLocal(WINDOW, NO_LIMIT, true);
+
+        assertTrue(changes.failed());
+        assertTrue(changes.isEmpty());
+        assertSame(given.get(), changes.result());
+        assertNull(changes.cause());
+        verifyNothingStored();
+    }
+
+    /**
+     * A result that did not converge is stored when such results are not discarded.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenNotConvergedAndKept_storesChanges() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        captureInput(ReconstructionAdjustmentTest::notConverged);
+
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
+
+        assertFalse(changes.failed());
+        assertFalse(changes.isEmpty());
+    }
+
+    /**
+     * A converged result is stored when results that did not converge are discarded.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenConvergedAndDiscardingNotConverged_storesChanges() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        captureInput(input -> moved(input, INITIAL_ERROR, FINAL_ERROR));
+
+        final var changes = adjustment.adjustAll(NO_LIMIT, true);
+
+        assertFalse(changes.failed());
+        assertFalse(changes.isEmpty());
+    }
+
+    /**
+     * A result arriving after the time budget, from an adjuster that does not check cancellation, is a failure that
+     * changes nothing.
+     *
+     * @param finalAdjustment true to run a final adjustment, false to run a local one.
+     * @throws Exception if the adjustment fails.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void adjust_whenResultArrivesAfterTimeBudget_failsWithoutChanges(final boolean finalAdjustment)
+            throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var given = new AtomicReference<BundleAdjusterResult>();
+        doAnswer(answersWithDelay(SLOW_MILLIS, invocation -> {
+            given.set(moved(invocation.getArgument(0), INITIAL_ERROR, FINAL_ERROR));
+            return given.get();
+        })).when(adjuster).adjust(any());
+        clearInvocations(storage);
+
+        final var changes = finalAdjustment ? adjustment.adjustAll(SHORT_LIMIT, false)
+                : adjustment.adjustLocal(WINDOW, SHORT_LIMIT, false);
+
+        assertTrue(changes.failed());
+        assertTrue(changes.isEmpty());
+        assertSame(given.get(), changes.result());
+        assertInstanceOf(CancelledReconstructionException.class, changes.cause().getCause());
+        verifyNothingStored();
+    }
+
+    /**
+     * A result within the time budget is stored.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenResultWithinTimeBudget_storesChanges() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        captureInput(input -> moved(input, INITIAL_ERROR, FINAL_ERROR));
+
+        final var changes = adjustment.adjustAll(LONG_LIMIT, false);
+
+        assertFalse(changes.failed());
+        assertFalse(changes.isEmpty());
+    }
+
+    /**
+     * An adjuster that checks for cancellation is stopped by the time budget, which is a failure.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenInMemoryAdjusterExceedsTimeBudget_failsWithoutChanges() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var slow = spy(new InMemoryBundleAdjuster(configuration));
+        final var listener = mock(BundleAdjusterListener.class);
+        doAnswer(answersWithDelay(SLOW_MILLIS, invocation -> null)).when(listener).onAdjustStart(any());
+        slow.setListener(listener);
+        clearInvocations(storage);
+
+        final var changes = new ReconstructionAdjustment(slow, reconstruction, cancelled::get)
+                .adjustAll(SHORT_LIMIT, false);
+
+        assertTrue(changes.failed());
+        assertNull(changes.result());
+        assertInstanceOf(CancelledReconstructionException.class, changes.cause().getCause());
+        verifyNothingStored();
+    }
+
+    /**
+     * A cancellation of the reconstruction is not a failure, also when the time budget is exceeded and the result did
+     * not converge.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenCancelledAfterTimeBudget_doesNotFail() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        doAnswer(answersWithDelay(SLOW_MILLIS, invocation -> {
+            cancelled.set(true);
+            return moved(invocation.getArgument(0), INITIAL_ERROR, FINAL_ERROR);
+        })).when(adjuster).adjust(any());
+
+        final var changes = adjustment.adjustAll(SHORT_LIMIT, true);
+
+        assertFalse(changes.failed());
+        assertTrue(changes.isEmpty());
+    }
+
+    /**
+     * The adjuster gets the time budget before running, and the limit is removed afterwards, also if it fails.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenAdjusterFails_setsAndRemovesTimeLimit() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        doThrow(new IllegalStateException()).when(adjuster).adjust(any());
+
+        adjustment.adjustAll(LONG_LIMIT, false);
+
+        final var order = inOrder(adjuster);
+        order.verify(adjuster).setMaxMilliseconds(LONG_LIMIT);
+        order.verify(adjuster).adjust(any());
+        order.verify(adjuster).setMaxMilliseconds(NO_LIMIT);
+    }
+
+    /**
+     * Only the views and points of the current reconstruction are adjusted.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenPreviousReconstructionClosed_usesOnlyCurrentOne() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        reconstruction.closeCurrent(VIEWS_WITH_ONE_OLDER, 1.0);
+
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
+
+        assertTrue(changes.isEmpty());
+        assertFalse(changes.failed());
+        verify(adjuster, never()).adjust(any());
     }
 
     /**
@@ -1334,6 +1537,18 @@ class ReconstructionAdjustmentTest {
             final BundleAdjusterInput input, final double initialError, final double finalError) {
         return result(cameras(input).stream().map(ReconstructionAdjustmentTest::shift).toList(),
                 points(input).stream().map(ReconstructionAdjustmentTest::shift).toList(), initialError, finalError);
+    }
+
+    /**
+     * Creates a result that did not converge, although it moves all cameras and points and improves the error.
+     *
+     * @param input input of an adjustment.
+     * @return the result.
+     */
+    private static BundleAdjusterResult notConverged(final BundleAdjusterInput input) {
+        final var moved = moved(input, INITIAL_ERROR, FINAL_ERROR);
+        return new BundleAdjusterResult(moved.getCameras(), moved.getPoints(), List.of(), new HashSet<>(),
+                new HashSet<>(), false, INITIAL_ERROR, FINAL_ERROR, 1, false);
     }
 
     /**
