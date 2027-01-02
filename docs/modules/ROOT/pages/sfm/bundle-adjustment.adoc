@@ -240,7 +240,8 @@ image::sfm/local-adjustment-window.svg[Cameras and points refined or held by a l
 
 === Final adjustment
 
-Once there are no more views, before `onFinish`, if there are 2 or more views. All views and all inlier points take part:
+Once there are no more views, before `onFinish`, or before a new reconstruction starts, if there are 2 or more views. All
+views and all inlier points of the current reconstruction take part:
 
 [stem]
 ++++
@@ -263,8 +264,58 @@ references could change the scale, and restores your configuration afterwards. T
 
 Nothing is changed when the adjustment fails (for example `PER_VIEW` with fewer than 8 views), when it is cancelled,
 when the result has a different number of elements or non-finite values, or when the final error is not lower than the
-initial one. In the first and third cases the listener gets `onReconstructionAdjustmentFailed`. A failure of the
-storage always ends the process with `onFail`.
+initial one. It is also unchanged when the <<_limits_of_the_adjustments,time budget is exceeded or a result that did not
+converge is discarded>>. The listener gets `onReconstructionAdjustmentFailed` in every case but cancellation of the
+reconstruction and an error that is not lower. A failure of the storage always ends the process with `onFail`.
+
+[#_limits_of_the_adjustments]
+=== Limits of the adjustments
+
+These settings of the re-constructor configuration guard both adjustments. All are disabled by default.
+
+[cols="3,2,4",options="header"]
+|===
+|Setting |Default |Effect
+
+|`nonConvergedAdjustmentDiscarded`
+|`false`
+|A result with `isConverged()` false is discarded, and the adjustment counts as failed, with a `null` cause. By default
+such a result is used when it reduces the error.
+
+|`maxLocalAdjustmentMilliseconds`
+|`Integer.MAX_VALUE`
+|Time budget of each local adjustment, in milliseconds, 1 or greater.
+
+|`maxFinalAdjustmentMilliseconds`
+|`Integer.MAX_VALUE`
+|Time budget of each final adjustment, in milliseconds, 1 or greater. It is separate from the local one, since a final
+adjustment covers all views.
+
+|`maxConsecutiveFailedLocalAdjustments`
+|`Integer.MAX_VALUE`
+|Failed local adjustments in a row, 1 or greater, that withdraw the last view.
+|===
+
+An adjustment that exceeds its budget is cancelled the next time the adjuster checks for cancellation, which a custom
+`BundleAdjuster` does with `checkCancelled()`. A result that arrives after the budget is discarded anyway. Either way the
+cameras and points do not change, and the cause is a `ReconstructionStepException` wrapping a
+`CancelledReconstructionException`. The budgets are those of the adjustments run by a re-constructor: an adjuster that
+you call yourself has no time limit.
+
+[source,java]
+----
+configuration.setLocalAdjustmentEnabled(true)
+        .setNonConvergedAdjustmentDiscarded(true)
+        .setMaxLocalAdjustmentMilliseconds(200)
+        .setMaxFinalAdjustmentMilliseconds(10_000)
+        .setMaxConsecutiveFailedLocalAdjustments(2);
+----
+
+A local adjustment that does not fail sets the count of failed ones back to 0. When the count reaches its maximum, the
+last view is xref:sfm/structure-from-motion.adoc#_withdrawn_views[withdrawn].
+
+A xref:sfm/structure-from-motion.adoc#_starting_a_new_reconstruction[new reconstruction] first runs the final adjustment
+of the current one, when enabled. Each adjustment only covers the views and points of the current reconstruction.
 
 == Intrinsic parameters
 

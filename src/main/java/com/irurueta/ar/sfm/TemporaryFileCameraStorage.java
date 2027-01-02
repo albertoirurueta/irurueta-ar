@@ -16,6 +16,8 @@
 package com.irurueta.ar.sfm;
 
 import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.NavigableMap;
 import java.util.TreeMap;
@@ -56,6 +58,11 @@ final class TemporaryFileCameraStorage implements CameraStorage {
     private final CachedRecords<EstimatedCamera> cameras;
 
     /**
+     * Records of removed cameras, which are reused by new cameras.
+     */
+    private final Deque<Integer> removed = new ArrayDeque<>();
+
+    /**
      * Creates an empty storage without creating any file.
      *
      * @param directory directory of the file, or null to use the temporary directory of the system.
@@ -77,6 +84,11 @@ final class TemporaryFileCameraStorage implements CameraStorage {
         final var record = index.get(viewId);
         if (record != null) {
             cameras.set(record, camera);
+        } else if (!removed.isEmpty()) {
+            final var reused = removed.peek();
+            cameras.set(reused, camera);
+            removed.pop();
+            index.put(viewId, reused);
         } else {
             index.put(viewId, cameras.add(camera));
         }
@@ -94,8 +106,20 @@ final class TemporaryFileCameraStorage implements CameraStorage {
     }
 
     @Override
+    public void removeCamera(final int viewId) {
+        final var record = index.remove(viewId);
+        if (record == null) {
+            return;
+        }
+
+        cameras.evict(record);
+        removed.push(record);
+    }
+
+    @Override
     public void clear() {
         index.clear();
+        removed.clear();
         cameras.clear();
     }
 

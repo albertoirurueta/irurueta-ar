@@ -59,6 +59,11 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * Called when requested samples have been accepted.
      * This method can be used to determine whether samples can be stored or
      * not.
+     * <p>
+     * It is only called once the view is known to be good: for the second view, once the initial cameras have been
+     * estimated and are valid, and for an additional view, once its camera and points reach the minimums set in the
+     * configuration. An accepted view can only be rejected afterwards if it is withdrawn because bundle adjustments
+     * keep failing.
      *
      * @param reconstructor              re-constructor raising this event.
      * @param viewId                     id of view whose samples have been accepted.
@@ -77,6 +82,9 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
      * The reason of the rejection is given by the overload
      * {@link #onSamplesRejected(BaseSparseReconstructor, int, List, List, ReconstructionFailureReason,
      * RuntimeException)}, which is called right after this method.
+     * <p>
+     * A rejection does not end the process. It is also called for an accepted view that is withdrawn, with reason
+     * {@link ReconstructionFailureReason#ADJUSTMENT_FAILED}.
      *
      * @param reconstructor              re-constructor raising this event.
      * @param viewId                     id of view whose samples have been rejected.
@@ -107,6 +115,37 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
                                    final List<Sample2D> currentViewTrackedSamples,
                                    final ReconstructionFailureReason reason, final RuntimeException cause) {
         // listeners that do not use the reason need not implement this method
+    }
+
+    /**
+     * Called once for each accepted or rejected view, giving its statistics. It is called after the other methods of
+     * this listener concerning the view, and before its local bundle adjustment. It is called again for an accepted
+     * view that is withdrawn afterwards, this time as rejected.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param statistics    statistics of the view.
+     */
+    default void onViewProcessed(final R reconstructor, final ViewStatistics statistics) {
+        // listeners that do not use statistics need not implement this method
+    }
+
+    /**
+     * Called when the number of consecutive rejected views, including withdrawn ones, reaches the maximum set in the
+     * configuration, which is unlimited by default. It is called after the other methods of this listener concerning
+     * the last rejected view, and processing goes on afterwards. It is not called again until an accepted view, a new
+     * reconstruction or a reset set the count back to zero.
+     * <p>
+     * Implementations can call {@code startNewReconstruction()} on the re-constructor to start a new reconstruction.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param rejectedViews number of consecutive rejected views.
+     */
+    default void onTrackingLost(final R reconstructor, final int rejectedViews) {
+        // listeners that do not handle a loss of tracking need not implement this method
     }
 
     /**
@@ -252,9 +291,10 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
 
     /**
      * Called when a local or final bundle adjustment could not be run or gave a result that cannot be used, for
-     * example because the adjuster rejects its configuration for the views available. Cameras and points are kept as
-     * they were, and the reconstruction goes on. It is not called when the adjustment is cancelled, nor when it runs
-     * but does not reduce the error.
+     * example because the adjuster rejects its configuration for the views available, because it exceeds its time
+     * budget, or because it did not converge and the configuration discards such results. Cameras and points are kept
+     * as they were, and the reconstruction goes on. It is not called when the reconstruction is cancelled, nor when the
+     * adjustment runs but does not reduce the error.
      * <p>
      * The reason of the failure is given by the overload
      * {@link #onReconstructionAdjustmentFailed(BaseSparseReconstructor, boolean, RuntimeException)}, which is called
@@ -307,7 +347,9 @@ public interface BaseSparseReconstructorListener<R extends BaseSparseReconstruct
     void onCancel(R reconstructor);
 
     /**
-     * Called when reconstruction fails.
+     * Called when reconstruction fails. A failure ends the process. Rejected views, which include an initial pair whose
+     * cameras cannot be estimated in a sequence of views, are not failures and are notified by
+     * {@link #onSamplesRejected(BaseSparseReconstructor, int, List, List)}.
      * <p>
      * The reason of the failure is given by the overload
      * {@link #onFail(BaseSparseReconstructor, ReconstructionFailureReason, RuntimeException)}, which is called

@@ -1,7 +1,7 @@
 = Structure from Motion
 :stem: latexmath
 :description: The end-to-end Structure-from-Motion pipeline in irurueta-ar: pair selection, projective/metric camera recovery, triangulation, and incremental reconstruction.
-:keywords: structure from motion, SfM, SparseReconstructor, 3D reconstruction, triangulation, projective stratum, metric stratum, camera resectioning, ReconstructionStorage, temporary files, memory
+:keywords: structure from motion, SfM, SparseReconstructor, 3D reconstruction, triangulation, projective stratum, metric stratum, camera resectioning, rejected views, tracking lost, recovery, ReconstructionStorage, temporary files, memory
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
 
@@ -132,11 +132,14 @@ flowchart TD
     E --> F{Sample ids present and unique?}
     F -- no --> R[onSamplesRejected]
     F -- yes --> G[onRequestMatches and resolve them]
-    G --> H{Camera can be estimated?}
+    G --> H{Camera estimated and good enough?}
     H -- no --> R
-    H -- yes --> I[onSamplesAccepted, store camera and samples]
+    H -- yes --> I[Store camera and samples]
     I --> J[Create, extend and join points, triangulate, mark outliers]
-    J --> K[Local adjustment, if enabled]
+    J --> Q{Enough points?}
+    Q -- no, undo the view --> R
+    Q -- yes --> S[onSamplesAccepted and results]
+    S --> K[Local adjustment, if enabled]
     K --> L{Cancelled?}
     L -- yes --> M[onCancel]
     L -- no --> N[Next view]
@@ -145,8 +148,10 @@ flowchart TD
 
 The diagram shows a third or later view. The first view only keeps its samples, and the second one estimates the
 <<_two_paths_from_the_fundamental_matrix,initial pair of cameras and their points>>; neither has a camera to resect.
-A rejected view stores nothing, does not use up a view id, and the next one can be processed. A failure ends the process
-with `onFail`. Both come with <<_failures_and_rejected_views,a reason and, when there is one, a cause>>.
+A rejected view stores nothing, does not use up a view id, and the next one can be processed. It does not end the
+process, not even when it is the second view. A failure ends the process with `onFail`. Both come with
+<<_failures_and_rejected_views,a reason and, when there is one, a cause>>. See
+<<_detecting_and_recovering_from_bad_views>> for the checks of a view and what to do when several of them are rejected.
 
 [mermaid]
 ....
@@ -168,7 +173,9 @@ thrown by `onFinish`, `onCancel` or `onFail` are propagated to the caller instea
 
 === Reading the reconstruction
 
-The results can be read while views are added, and after the process finishes, is cancelled or fails:
+The results can be read while views are added, and after the process finishes, is cancelled or fails. Methods without
+a view or point id give the <<_starting_a_new_reconstruction,current reconstruction>>, and those that receive an id work
+for any reconstruction:
 
 [cols="2,3",options="header"]
 |===
@@ -191,12 +198,14 @@ The id of a point that was joined into another one is still accepted by these ge
 
 Returned objects must not be modified. Only the metric reconstruction is stored: the Euclidean one is computed from it
 with the current scale, so both always agree. `SparseReconstructor` uses a scale of 1, and
-`KnownBaselineSparseReconstructor` takes it from the baseline of the first pair.
+`KnownBaselineSparseReconstructor` takes it from the baseline of the first pair. When that baseline
+<<_known_baseline,is not valid>>, the reconstruction has no scale: the Euclidean getters give empty lists or `null`.
 
 === Sample ids and matches
 
 Every sample given in `onRequestSamples`, tracked or new, needs an id (`Sample2D.setId`) that is unique in its view.
-The re-constructor sets the view id. The previous view id passed to that method is the one of the last accepted view.
+The re-constructor sets the view id. The previous view id passed to that method is the one of the last accepted view of
+the current reconstruction. The first view of a reconstruction has none, and receives its own id instead.
 
 A `MatchedSamples` gives samples and the ids of their views, at the same positions, and optionally a reconstructed
 point. Samples are identified by view id and sample id, and points by point id, so you do not need to keep earlier
@@ -208,8 +217,8 @@ samples, cameras or points.
 * A match naming two points joins them: the oldest one remains, and its old id is still accepted as a name of it.
 
 A match is ignored when it names an unknown sample or point, or a sample without coordinates, when it has no sample or
-several samples of the current view, when it names nothing besides that sample, or when what it would join has two
-different samples of the same view. `allPreviousViewSamples`, given to `onRequestMatches`, are the samples of the last
+several samples of the current view, when it names nothing besides that sample, when what it would join has two
+different samples of the same view, or when it names a view, a sample or a point of a previous reconstruction. `allPreviousViewSamples`, given to `onRequestMatches`, are the samples of the last
 accepted view. From the third view on, each one has the id of its point and the point itself, when it has one.
 
 Points are numbered when created and keep their id. A new point is only created if it can be triangulated; an existing
@@ -281,17 +290,19 @@ Both are disabled by default. `setLocalAdjustmentEnabled(true)` refines the last
 `setFinalAdjustmentEnabled(true)` refines everything before `onFinish`. See
 xref:sfm/bundle-adjustment.adoc#_adjustment_during_a_reconstruction[what each one refines and holds]. When something
 changes, `onReconstructionAdjusted` gives the ids of the views and points that changed. An adjustment that fails, or
-does not reduce the error, changes nothing and the process goes on. A failure of the storage, or of the post-processing
-done after an adjustment that changes something, does end the process.
+does not reduce the error, changes nothing and the process goes on, although repeated failed local adjustments can
+<<_withdrawn_views,withdraw the last view>>. A failure of the storage, or of the post-processing done after an adjustment
+that changes something, does end the process.
 
 `onReconstructionAdjustmentResult` receives the `BundleAdjusterResult` of every adjustment that gives one, also when
 nothing changes or the result cannot be used. It is called before the other adjustment methods and before the current
 cameras and active points of the re-constructor are refreshed. Do not modify the result, and note that keeping it keeps
 its cameras and points in memory.
 
-When an adjustment fails, because the adjuster throws or gives a result that cannot be used,
+When an adjustment fails, because the adjuster throws, gives a result that cannot be used, exceeds its time budget, or
+does not converge and `nonConvergedAdjustmentDiscarded` is set,
 `onReconstructionAdjustmentFailed(reconstructor, finalAdjustment)` is called, and then its overload with the cause, which
-is `null` when the result cannot be used. A cancelled adjustment is not a failure.
+is `null` when the result cannot be used or did not converge. Cancelling the reconstruction is not a failure.
 
 Adjusting lowers the typical drift, but not that of every sequence. The figure shows the error of the camera centres,
 after aligning them with the true ones, in test sequences of 20 views with 0.5 px of noise. Over seeds 0 to 19 the
@@ -522,6 +533,254 @@ public final class SequenceReconstruction {
 }
 ----
 
+[#_detecting_and_recovering_from_bad_views]
+== Detecting and recovering from bad views
+
+`SparseReconstructor` and `KnownBaselineSparseReconstructor` check every view, reject the bad ones and go on. When
+several views in a row are rejected they can say that tracking is lost, and you can start a new reconstruction without
+losing the previous ones. Apart from the checks of the initial pair, every limit is disabled by default.
+
+[mermaid]
+....
+flowchart TD
+    V[New view] --> C{Passes the checks?}
+    C -- no --> R[onSamplesRejected and onViewProcessed]
+    C -- yes --> A[onSamplesAccepted and onViewProcessed]
+    A --> L{Local adjustment fails too many times in a row?}
+    L -- yes, undo the view --> R
+    L -- no --> Z[Count of rejected views back to 0]
+    R --> T{Count reaches the maximum?}
+    T -- no --> N[Next view]
+    T -- yes --> U[onTrackingLost]
+    U --> S{startNewReconstruction called?}
+    S -- no --> N
+    S -- yes --> M{More views available?}
+    M -- no --> F[onFinish, the request is dropped]
+    M -- yes --> K[Close the current reconstruction and start a new one]
+    K --> V
+    Z --> N
+....
+
+The diagram shows where `startNewReconstruction()` fits when it is called from `onTrackingLost`, but it can be called at
+any time while the process is running.
+
+=== Checks of the second view
+
+A second view is rejected, and the following one is tried against the first one with the same view id, when:
+
+* The initial cameras cannot be estimated, are not finite or have no finite centre, or no point is finite
+(`INITIAL_CAMERAS_ESTIMATION_FAILED`). A single point that is not finite is not stored, and does not reject the view.
+* The median triangulation angle of the points, between the rays from both camera centres, is below
+`minInitialTriangulationAngle` (`PARALLAX_TOO_LOW`). Angles below 0.0001 degrees are always rejected, whatever the
+setting, so a camera that only rotates does not start a reconstruction with noise-free samples.
+
+IMPORTANT: Noise gives a pure rotation an angle above that floor. Set `minInitialTriangulationAngle` for your data. It
+reduces bad initial pairs, but does not exclude them.
+
+NOTE: A configuration that can never estimate the initial cameras, such as `ESSENTIAL_MATRIX` without intrinsic
+parameters, rejects every second view. The process then ends with `onFinish` and no cameras or points, not with
+`onFail`. Set `maxConsecutiveRejectedViews` to be told.
+
+=== Quality of additional views
+
+From the third view on, a view is rejected with `QUALITY_BELOW_MINIMUM` when its camera has fewer inliers than
+`minAdditionalCameraInliers`, a lower inlier ratio than `minAdditionalCameraInlierRatio` or a higher median
+reprojection error than `maxAdditionalCameraMedianReprojectionError`, or when it creates or updates fewer inlier points
+than `minAdditionalViewPoints`. A rejected view changes nothing, except that the ids of the points that it had created
+are not reused. The inliers of a camera are the samples whose reprojection error with it is at most
+`additionalCamerasThreshold`.
+
+=== Statistics of a view
+
+`onViewProcessed(reconstructor, statistics)` gives a `ViewStatistics` for every accepted or rejected view, after the other
+methods of the view and before its local adjustment. A withdrawn view is reported twice, the second time as rejected.
+
+[cols="1,3",options="header"]
+|===
+|Component |Meaning
+
+|`viewId()`
+|Id of the view. For a rejected view, the one that the next accepted view gets.
+
+|`accepted()`
+|`false` for rejected and withdrawn views.
+
+|`samples()`
+|Samples of the view, tracked and new.
+
+|`matches()`
+|Matches given for the view. 0 for the first view and for a view rejected before matches are requested.
+
+|`inliers()`
+|Inliers of the camera of the view. For the second view, its inlier samples having a point.
+
+|`inlierRatio()`
+|From 0 to 1: inliers among the matches of the first two views for the second view, and among the samples matched with a
+point for an additional view.
+
+|`medianReprojectionError()`
+|Median reprojection error of the inliers, in pixels. `NaN` without inliers.
+
+|`activeInlierPoints()`
+|Inlier points that the view creates or updates.
+|===
+
+The first view has no camera, and neither do views rejected before their camera is estimated: they report 0 inliers,
+ratio 0, `NaN` median error and 0 points.
+
+The `EstimatedCamera` of an additional view also has a quality score (`getQualityScore()`), from 0 to 1, equal to the
+inlier ratio divided by one plus the median reprojection error. The cameras of the first two views keep the default.
+
+[#_withdrawn_views]
+=== Withdrawn views
+
+With `localAdjustmentEnabled` and `maxConsecutiveFailedLocalAdjustments` set, the last view is withdrawn when that many
+local adjustments in a row fail: its changes are undone, and it is notified with `onSamplesRejected`
+(`ADJUSTMENT_FAILED`, with the cause of the last failure) and `onViewProcessed`, although `onSamplesAccepted` was already
+called for it. The following view gets its id, and the count of failed adjustments starts again. The ids of the points
+that the view had created are not reused. Withdrawing the second view leaves the first one waiting for another.
+
+=== Tracking lost
+
+`maxConsecutiveRejectedViews` limits the rejected views in a row, withdrawn ones included. When the limit is reached,
+`onTrackingLost(reconstructor, rejectedViews)` is called once, and processing goes on. It is not called again until an
+accepted view, a new reconstruction or `reset()` set the count back to 0.
+
+[#_starting_a_new_reconstruction]
+=== Starting a new reconstruction
+
+`startNewReconstruction()` only records the request. It is applied in the next step, once `hasMoreViewsAvailable` says
+that there are more views and before their samples are requested:
+
+. With 2 or more views, the current reconstruction gets its final adjustment, if enabled, and is closed with its scale.
+A reconstruction with 1 view has no cameras, so it is discarded with its samples.
+. The following view is the first one of the new reconstruction. View and point ids continue from those already used,
+and each reconstruction has its own scale. In `KnownBaselineSparseReconstructor` the configured baseline applies again,
+to the first two views of the new reconstruction.
+
+It returns `false` and does nothing when the process is not running, which happens before the first view and after the
+end. The request is dropped if there are no more views. Unlike `cancel()`, it must be called from the thread that
+processes views, for instance from a method of your listener.
+
+WARNING: A match that names any view of a previous reconstruction is ignored as a whole, even if it also names views of
+the current one. If your listener keeps tracks across a restart, trim them to the views of the current reconstruction.
+
+`getPreviousReconstructions()` gives the closed ones, oldest first, as `PreviousReconstruction` objects with
+`getFirstViewId()`, `getViewCount()`, `getScale()`, `getMetricCameras()`, `getEuclideanCameras()`, `getPointIds()`,
+`getMetricPoints()` and `getEuclideanPoints()`. They read the storage when called, and throw `IllegalStateException`
+after `reset()`, which removes everything. All reconstructions share one storage.
+
+To restart when tracking is lost, set a limit in the configuration and call the method from your listener:
+
+[source,java]
+----
+configuration.setMaxConsecutiveRejectedViews(3)
+        .setMinInitialTriangulationAngle(Math.toRadians(1.0))
+        .setMinAdditionalCameraInliers(30);
+----
+
+[source,java]
+----
+// in your SparseReconstructorListener
+@Override
+public void onTrackingLost(final SparseReconstructor reconstructor, final int rejectedViews) {
+    reconstructor.startNewReconstruction();
+}
+
+@Override
+public void onFinish(final SparseReconstructor reconstructor) {
+    for (final var previous : reconstructor.getPreviousReconstructions()) {
+        final var cameras = previous.getEuclideanCameras();
+        final var points = previous.getEuclideanPoints();
+    }
+    // the current reconstruction, which has no cameras if it has fewer than 2 views
+    final var cameras = reconstructor.getEuclideanCameras();
+    final var points = reconstructor.getEuclideanPoints();
+}
+----
+
+[#_known_baseline]
+=== Invalid baselines
+
+`setBaseline` does not check its value. `KnownBaselineSparseReconstructor` and `KnownBaselineTwoViewsSparseReconstructor`
+fail with `INVALID_SCALE_OR_BASELINE` if the configured baseline, the estimated one or the resulting scale is not finite
+and greater than 0. `KnownBaselineSparseReconstructor` then gives no Euclidean camera or point.
+`KnownBaselineTwoViewsSparseReconstructor` has already notified its cameras and points before scaling them, so they stay
+readable, up to scale.
+
+[#_settings_of_detection_and_recovery]
+=== Settings
+
+These are set on the configuration of the sequence re-constructors. Values out of range, `NaN` included, throw
+`IllegalArgumentException`.
+
+[cols="3,1,2,2,3",options="header"]
+|===
+|Setting |Unit |Default (disabled) |Valid values |Meaning
+
+|`maxConsecutiveRejectedViews`
+|views
+|`Integer.MAX_VALUE`
+|1 or greater
+|Rejected views in a row that mean that tracking is lost.
+
+|`minInitialTriangulationAngle`
+|radians
+|0
+|0 to stem:[\pi/2]
+|Minimum median triangulation angle of the initial pair. The floor of 0.0001 degrees always applies.
+
+|`minAdditionalCameraInliers`
+|samples
+|0
+|0 or greater
+|Minimum inliers of the camera of an additional view.
+
+|`minAdditionalCameraInlierRatio`
+|ratio
+|0
+|0 to 1
+|Minimum inlier ratio of that camera.
+
+|`maxAdditionalCameraMedianReprojectionError`
+|pixels
+|`Double.POSITIVE_INFINITY`
+|greater than 0
+|Maximum median reprojection error of that camera.
+
+|`minAdditionalViewPoints`
+|points
+|0
+|0 or greater
+|Minimum inlier points that an additional view creates or updates.
+
+|`nonConvergedAdjustmentDiscarded`
+|
+|`false`
+|
+|Discard adjustment results that did not converge.
+
+|`maxLocalAdjustmentMilliseconds`
+|milliseconds
+|`Integer.MAX_VALUE`
+|1 or greater
+|Time budget of each local adjustment.
+
+|`maxFinalAdjustmentMilliseconds`
+|milliseconds
+|`Integer.MAX_VALUE`
+|1 or greater
+|Time budget of each final adjustment.
+
+|`maxConsecutiveFailedLocalAdjustments`
+|adjustments
+|`Integer.MAX_VALUE`
+|1 or greater
+|Failed local adjustments in a row that withdraw the last view.
+|===
+
+The adjustment settings are described in xref:sfm/bundle-adjustment.adoc#_limits_of_the_adjustments[Bundle adjustment].
+
 === Storage of the reconstruction
 
 `SparseReconstructor` and `KnownBaselineSparseReconstructor` keep cameras, points and samples in a
@@ -564,14 +823,18 @@ classDiagram
 |Interface |Methods, besides `clear()` and `close()`
 
 |`CameraStorage`
-|`putCamera`, `getCamera`, `getViewIds`
+|`putCamera`, `getCamera`, `getViewIds`, `removeCamera`
 
 |`PointStorage`
 |`putPoints`, `removePoint`, `getPointIds`, `getPoints`, `getMaxPointsInMemory`
 
 |`SampleStorage`
-|`putSamples`, `getSample`, `getViewSamples`, `getPointSamples`, `getMaxSamplesInMemory`
+|`putSamples`, `getSample`, `getViewSamples`, `getPointSamples`, `removeViewSamples`, `getMaxSamplesInMemory`
 |===
+
+`removeCamera` and `removeViewSamples` undo a rejected or withdrawn view, and discard a reconstruction of one view.
+`removeViewSamples` also removes those samples from their points. Both do nothing when there is nothing to remove.
+Custom storages written for earlier versions must implement them.
 
 `CompositeReconstructionStorage` clears and closes each different instance once, even if one of them fails.
 
@@ -806,7 +1069,53 @@ public class SerializingPointStorage implements PointStorage {
 }
 ----
 
-It is combined with a storage in memory for the cameras, and one on disk for the samples. The samples of the first view
+A custom `CameraStorage` also implements `removeCamera`. This one keeps the cameras sorted by view id:
+
+[source,java]
+----
+import com.irurueta.ar.sfm.CameraStorage;
+import com.irurueta.ar.sfm.EstimatedCamera;
+
+import java.util.List;
+import java.util.TreeMap;
+
+public class SortedCameraStorage implements CameraStorage {
+
+    private final TreeMap<Integer, EstimatedCamera> cameras = new TreeMap<>();
+
+    @Override
+    public void putCamera(final EstimatedCamera camera) {
+        cameras.put(camera.getViewId(), camera);
+    }
+
+    @Override
+    public EstimatedCamera getCamera(final int viewId) {
+        return cameras.get(viewId);
+    }
+
+    @Override
+    public List<Integer> getViewIds() {
+        return List.copyOf(cameras.keySet());
+    }
+
+    @Override
+    public void removeCamera(final int viewId) {
+        cameras.remove(viewId); // nothing happens when the view has no camera
+    }
+
+    @Override
+    public void clear() {
+        cameras.clear();
+    }
+
+    @Override
+    public void close() {
+        clear();
+    }
+}
+----
+
+The point storage is combined with a storage in memory for the cameras, and one on disk for the samples. The samples of the first view
 are stored when it is accepted, before its camera is known, so a custom `SampleStorage` must accept samples of a view that
 has no camera yet. A custom `BundleAdjuster` is passed as a fourth argument, and can build its `BundleAdjusterResult`
 with the public constructor.
@@ -841,7 +1150,8 @@ public final class CustomPointStorageExample {
 == Failures and rejected views
 
 A *rejection* discards the samples of a view, or of a pair of views, and the process goes on. A *failure* ends the
-process: nothing else is processed until `reset()` is called.
+process: nothing else is processed until `reset()` is called. In the sequence re-constructors, a bad second view is a
+rejection.
 
 [mermaid]
 ....
@@ -851,8 +1161,15 @@ stateDiagram-v2
     [*] --> Idle
     Idle --> Running: onStart
     Running --> Running: view accepted
+    state "Tracking lost" as Lost
     Running --> Rejected: onSamplesRejected
     Rejected --> Running: next view
+    Rejected --> Lost: onTrackingLost
+    Lost --> Running: next view
+    Running --> Running: new reconstruction
+    Lost --> Running: new reconstruction
+    Lost --> Finished: onFinish
+    Lost --> Cancelled: onCancel
     Running --> Failed: onFail
     Running --> Cancelled: onCancel
     Running --> Finished: onFinish
@@ -944,9 +1261,24 @@ fails.
 |The essential matrix method is used and the intrinsic parameters of a pair are not available.
 
 |`INITIAL_CAMERAS_ESTIMATION_FAILED`
-|Failure
+|Rejection in sequence, failure otherwise
 |All
-|The cameras of the initial views, or of a pair, cannot be estimated.
+|The cameras of the initial views, or of a pair, cannot be estimated or, in the sequence re-constructors, are not usable.
+
+|`PARALLAX_TOO_LOW`
+|Rejection
+|Sequence
+|The triangulation angle of the second view is too small.
+
+|`QUALITY_BELOW_MINIMUM`
+|Rejection
+|Sequence
+|An additional view does not reach a <<_quality_of_additional_views,minimum>> of the configuration.
+
+|`ADJUSTMENT_FAILED`
+|Rejection
+|Sequence
+|An accepted view is <<_withdrawn_views,withdrawn>> because local adjustments keep failing.
 
 |`POST_PROCESSING_FAILED`
 |Failure
@@ -956,8 +1288,8 @@ fails.
 |`INVALID_SCALE_OR_BASELINE`
 |Failure
 |Known baseline, paired
-|Such a step does not succeed and the scale is not a finite positive number. An invalid scale that makes no step fail is
-not detected.
+|With a known baseline, the configured one, the estimated one or the scale is not a finite positive number. In the
+paired-views re-constructor, such a step does not succeed and the scale is not a finite positive number.
 
 |`LISTENER_EXCEPTION`
 |Failure
@@ -1149,6 +1481,14 @@ reconstructor.start();
 |`ReconstructionStepException`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionStepException.java[Source]
 |https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ReconstructionStepException.html[Javadoc]
+
+|`ViewStatistics`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ViewStatistics.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/ViewStatistics.html[Javadoc]
+
+|`PreviousReconstruction`
+|https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/PreviousReconstruction.java[Source]
+|https://albertoirurueta.github.io/irurueta-ar/mvn-site/apidocs/com/irurueta/ar/sfm/PreviousReconstruction.html[Javadoc]
 
 |`ReconstructionStorage`
 |https://github.com/albertoirurueta/irurueta-ar/blob/master/src/main/java/com/irurueta/ar/sfm/ReconstructionStorage.java[Source]

@@ -73,6 +73,11 @@ public final class CompositeReconstructionStorage implements ReconstructionStora
     }
 
     @Override
+    public void removeCamera(final int viewId) {
+        cameraStorage.removeCamera(viewId);
+    }
+
+    @Override
     public void putPoints(final List<ReconstructedPoint3D> points) {
         pointStorage.putPoints(points);
     }
@@ -115,6 +120,11 @@ public final class CompositeReconstructionStorage implements ReconstructionStora
     @Override
     public List<List<Sample2D>> getPointSamples(final List<String> pointIds) {
         return sampleStorage.getPointSamples(pointIds);
+    }
+
+    @Override
+    public void removeViewSamples(final int viewId) {
+        sampleStorage.removeViewSamples(viewId);
     }
 
     @Override

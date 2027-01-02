@@ -113,6 +113,11 @@ final class TemporaryFileBundleAdjustmentProcess {
     private static final long SAMPLING_MILLIS = 10;
 
     /**
+     * Time budget of an adjustment without limit.
+     */
+    private static final int NO_LIMIT = Integer.MAX_VALUE;
+
+    /**
      * Logger of the measures.
      */
     private static final Logger LOGGER = Logger.getLogger(TemporaryFileBundleAdjustmentProcess.class.getName());
@@ -165,7 +170,7 @@ final class TemporaryFileBundleAdjustmentProcess {
         sampler.start();
 
         final var start = System.nanoTime();
-        final var changes = adjustment.adjustAll();
+        final var changes = adjustment.adjustAll(NO_LIMIT, false);
         final var elapsed = millisSince(start);
 
         running.set(false);

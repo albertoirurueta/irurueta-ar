@@ -64,7 +64,9 @@ public enum ReconstructionFailureReason {
     /**
      * The cameras of the initial views, or of a pair of views, cannot be estimated.
      * <p>
-     * Used for a failure, never for a rejection.
+     * Used for a rejection of the second view in the re-constructors processing a sequence of views
+     * ({@link SparseReconstructor} and {@link KnownBaselineSparseReconstructor}), and for a failure in the ones
+     * processing pairs of views.
      */
     INITIAL_CAMERAS_ESTIMATION_FAILED,
 
@@ -75,6 +77,29 @@ public enum ReconstructionFailureReason {
      * Used for a rejection, never for a failure.
      */
     ADDITIONAL_CAMERA_ESTIMATION_FAILED,
+
+    /**
+     * An additional view does not reach the minimum quality set in the configuration, such as the number or ratio of
+     * inliers of its camera, its reprojection error or the number of its points.
+     * <p>
+     * Used for a rejection, never for a failure.
+     */
+    QUALITY_BELOW_MINIMUM,
+
+    /**
+     * The triangulation angles of the initial views are too small to obtain reliable points, for example because there
+     * is only a rotation between them.
+     * <p>
+     * Used for a rejection, never for a failure.
+     */
+    PARALLAX_TOO_LOW,
+
+    /**
+     * An accepted view is withdrawn because bundle adjustments keep failing after adding it.
+     * <p>
+     * Used for a rejection, never for a failure.
+     */
+    ADJUSTMENT_FAILED,
 
     /**
      * The processing done after estimating cameras and points, such as obtaining their actual scale, does not succeed.

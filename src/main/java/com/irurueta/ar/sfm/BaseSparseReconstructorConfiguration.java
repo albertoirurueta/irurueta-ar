@@ -22,6 +22,8 @@ import com.irurueta.geometry.estimators.PROSACEPnPPointCorrespondencePinholeCame
 import com.irurueta.geometry.estimators.PinholeCameraRobustEstimator;
 import com.irurueta.numerical.robust.RobustEstimatorMethod;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serial;
 
 /**
@@ -277,6 +279,66 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
     public static final boolean DEFAULT_FINAL_ADJUSTMENT_ENABLED = false;
 
     /**
+     * Default maximum number of consecutive rejected views before tracking is considered lost. Number of views, 1
+     * or greater. Integer.MAX_VALUE disables this setting.
+     */
+    public static final int DEFAULT_MAX_CONSECUTIVE_REJECTED_VIEWS = Integer.MAX_VALUE;
+
+    /**
+     * Default minimum number of inliers required to accept the camera of an additional view. Number of inliers, 0
+     * or greater. 0 disables this setting.
+     */
+    public static final int DEFAULT_MIN_ADDITIONAL_CAMERA_INLIERS = 0;
+
+    /**
+     * Default minimum ratio of inliers over matches required to accept the camera of an additional view. Ratio
+     * without units, from 0 to 1. 0 disables this setting.
+     */
+    public static final double DEFAULT_MIN_ADDITIONAL_CAMERA_INLIER_RATIO = 0.0;
+
+    /**
+     * Default maximum median reprojection error allowed to accept the camera of an additional view. Distance in
+     * pixels, greater than 0. Double.POSITIVE_INFINITY disables this setting.
+     */
+    public static final double DEFAULT_MAX_ADDITIONAL_CAMERA_MEDIAN_REPROJECTION_ERROR = Double.POSITIVE_INFINITY;
+
+    /**
+     * Default minimum number of points required to accept an additional view. Number of points, 0 or greater. 0
+     * disables this setting.
+     */
+    public static final int DEFAULT_MIN_ADDITIONAL_VIEW_POINTS = 0;
+
+    /**
+     * Default value indicating that the result of a bundle adjustment that did not converge is not discarded.
+     * false disables this setting.
+     */
+    public static final boolean DEFAULT_NON_CONVERGED_ADJUSTMENT_DISCARDED = false;
+
+    /**
+     * Default maximum time that a local bundle adjustment can take. Time in milliseconds, 1 or greater.
+     * Integer.MAX_VALUE disables this setting.
+     */
+    public static final int DEFAULT_MAX_LOCAL_ADJUSTMENT_MILLISECONDS = Integer.MAX_VALUE;
+
+    /**
+     * Default maximum time that a final bundle adjustment can take. Time in milliseconds, 1 or greater.
+     * Integer.MAX_VALUE disables this setting.
+     */
+    public static final int DEFAULT_MAX_FINAL_ADJUSTMENT_MILLISECONDS = Integer.MAX_VALUE;
+
+    /**
+     * Default maximum number of consecutive failed local bundle adjustments before the last view is withdrawn.
+     * Number of adjustments, 1 or greater. Integer.MAX_VALUE disables this setting.
+     */
+    public static final int DEFAULT_MAX_CONSECUTIVE_FAILED_LOCAL_ADJUSTMENTS = Integer.MAX_VALUE;
+
+    /**
+     * Default minimum median triangulation angle required to accept the initial pair of views. Angle in radians,
+     * from 0 to pi/2. 0 disables this setting.
+     */
+    public static final double DEFAULT_MIN_INITIAL_TRIANGULATION_ANGLE = 0.0;
+
+    /**
      * Serialization version. It is the value computed for earlier builds, whose data must still be readable.
      */
     @Serial
@@ -286,6 +348,21 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * Minimum number of views of a local bundle adjustment.
      */
     private static final int MIN_LOCAL_ADJUSTMENT_VIEWS = 2;
+
+    /**
+     * Minimum value of the settings that count at least one element.
+     */
+    private static final int MIN_POSITIVE_COUNT = 1;
+
+    /**
+     * Maximum value of a ratio.
+     */
+    private static final double MAX_RATIO = 1.0;
+
+    /**
+     * Maximum value of a triangulation angle, in radians.
+     */
+    private static final double MAX_TRIANGULATION_ANGLE = Math.PI / 2.0;
 
     /**
      * Indicates that additional cameras intrinsics are estimated using the Dual Absolute
@@ -536,6 +613,56 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
      * Indicates whether a final bundle adjustment is run once there are no more views.
      */
     private boolean finalAdjustmentEnabled = DEFAULT_FINAL_ADJUSTMENT_ENABLED;
+
+    /**
+     * Maximum number of consecutive rejected views before tracking is considered lost.
+     */
+    private int maxConsecutiveRejectedViews = DEFAULT_MAX_CONSECUTIVE_REJECTED_VIEWS;
+
+    /**
+     * Minimum number of inliers required to accept the camera of an additional view.
+     */
+    private int minAdditionalCameraInliers = DEFAULT_MIN_ADDITIONAL_CAMERA_INLIERS;
+
+    /**
+     * Minimum ratio of inliers over matches required to accept the camera of an additional view.
+     */
+    private double minAdditionalCameraInlierRatio = DEFAULT_MIN_ADDITIONAL_CAMERA_INLIER_RATIO;
+
+    /**
+     * Maximum median reprojection error allowed to accept the camera of an additional view.
+     */
+    private double maxAdditionalCameraMedianReprojectionError = DEFAULT_MAX_ADDITIONAL_CAMERA_MEDIAN_REPROJECTION_ERROR;
+
+    /**
+     * Minimum number of points required to accept an additional view.
+     */
+    private int minAdditionalViewPoints = DEFAULT_MIN_ADDITIONAL_VIEW_POINTS;
+
+    /**
+     * Whether the result of a bundle adjustment that did not converge is discarded.
+     */
+    private boolean nonConvergedAdjustmentDiscarded = DEFAULT_NON_CONVERGED_ADJUSTMENT_DISCARDED;
+
+    /**
+     * Maximum time that a local bundle adjustment can take.
+     */
+    private int maxLocalAdjustmentMilliseconds = DEFAULT_MAX_LOCAL_ADJUSTMENT_MILLISECONDS;
+
+    /**
+     * Maximum time that a final bundle adjustment can take.
+     */
+    private int maxFinalAdjustmentMilliseconds = DEFAULT_MAX_FINAL_ADJUSTMENT_MILLISECONDS;
+
+    /**
+     * Maximum number of consecutive failed local bundle adjustments before the last view is withdrawn.
+     */
+    private int maxConsecutiveFailedLocalAdjustments = DEFAULT_MAX_CONSECUTIVE_FAILED_LOCAL_ADJUSTMENTS;
+
+    /**
+     * Minimum median triangulation angle required to accept the initial pair of views.
+     */
+    private double minInitialTriangulationAngle = DEFAULT_MIN_INITIAL_TRIANGULATION_ANGLE;
 
     /**
      * Constructor.
@@ -1608,6 +1735,279 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
     }
 
     /**
+     * Gets the maximum number of consecutive rejected views before tracking is considered lost. Number of views, 1
+     * or greater. Integer.MAX_VALUE disables this setting.
+     *
+     * @return maximum number of consecutive rejected views before tracking is considered lost.
+     */
+    public int getMaxConsecutiveRejectedViews() {
+        return maxConsecutiveRejectedViews;
+    }
+
+    /**
+     * Sets the maximum number of consecutive rejected views before tracking is considered lost. Number of views, 1
+     * or greater. Integer.MAX_VALUE disables this setting.
+     *
+     * @param newMaxConsecutiveRejectedViews maximum number of consecutive rejected views before tracking is
+     *     considered lost.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not 1 or greater.
+     */
+    public T setMaxConsecutiveRejectedViews(final int newMaxConsecutiveRejectedViews) {
+        if (newMaxConsecutiveRejectedViews < MIN_POSITIVE_COUNT) {
+            throw new IllegalArgumentException("maxConsecutiveRejectedViews must be 1 or greater");
+        }
+        maxConsecutiveRejectedViews = newMaxConsecutiveRejectedViews;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the minimum number of inliers required to accept the camera of an additional view. Number of inliers, 0
+     * or greater. 0 disables this setting.
+     *
+     * @return minimum number of inliers required to accept the camera of an additional view.
+     */
+    public int getMinAdditionalCameraInliers() {
+        return minAdditionalCameraInliers;
+    }
+
+    /**
+     * Sets the minimum number of inliers required to accept the camera of an additional view. Number of inliers, 0
+     * or greater. 0 disables this setting.
+     *
+     * @param newMinAdditionalCameraInliers minimum number of inliers required to accept the camera of an additional
+     *     view.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not 0 or greater.
+     */
+    public T setMinAdditionalCameraInliers(final int newMinAdditionalCameraInliers) {
+        if (newMinAdditionalCameraInliers < 0) {
+            throw new IllegalArgumentException("minAdditionalCameraInliers must be 0 or greater");
+        }
+        minAdditionalCameraInliers = newMinAdditionalCameraInliers;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the minimum ratio of inliers over matches required to accept the camera of an additional view. Ratio
+     * without units, from 0 to 1. 0 disables this setting.
+     *
+     * @return minimum ratio of inliers over matches required to accept the camera of an additional view.
+     */
+    public double getMinAdditionalCameraInlierRatio() {
+        return minAdditionalCameraInlierRatio;
+    }
+
+    /**
+     * Sets the minimum ratio of inliers over matches required to accept the camera of an additional view. Ratio
+     * without units, from 0 to 1. 0 disables this setting.
+     *
+     * @param newMinAdditionalCameraInlierRatio minimum ratio of inliers over matches required to accept the camera
+     *     of an additional view.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not between 0 and 1.
+     */
+    public T setMinAdditionalCameraInlierRatio(final double newMinAdditionalCameraInlierRatio) {
+        if (!(newMinAdditionalCameraInlierRatio >= 0.0 && newMinAdditionalCameraInlierRatio <= MAX_RATIO)) {
+            throw new IllegalArgumentException("minAdditionalCameraInlierRatio must be between 0 and 1");
+        }
+        minAdditionalCameraInlierRatio = newMinAdditionalCameraInlierRatio;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the maximum median reprojection error allowed to accept the camera of an additional view. Distance in
+     * pixels, greater than 0. Double.POSITIVE_INFINITY disables this setting.
+     *
+     * @return maximum median reprojection error allowed to accept the camera of an additional view.
+     */
+    public double getMaxAdditionalCameraMedianReprojectionError() {
+        return maxAdditionalCameraMedianReprojectionError;
+    }
+
+    /**
+     * Sets the maximum median reprojection error allowed to accept the camera of an additional view. Distance in
+     * pixels, greater than 0. Double.POSITIVE_INFINITY disables this setting.
+     *
+     * @param newMaxAdditionalCameraMedianReprojectionError maximum median reprojection error allowed to accept the
+     *     camera of an additional view.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not greater than 0.
+     */
+    public T setMaxAdditionalCameraMedianReprojectionError(final double newMaxAdditionalCameraMedianReprojectionError) {
+        if (!(newMaxAdditionalCameraMedianReprojectionError > 0.0)) {
+            throw new IllegalArgumentException("maxAdditionalCameraMedianReprojectionError must be greater than 0");
+        }
+        maxAdditionalCameraMedianReprojectionError = newMaxAdditionalCameraMedianReprojectionError;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the minimum number of points required to accept an additional view. Number of points, 0 or greater. 0
+     * disables this setting.
+     *
+     * @return minimum number of points required to accept an additional view.
+     */
+    public int getMinAdditionalViewPoints() {
+        return minAdditionalViewPoints;
+    }
+
+    /**
+     * Sets the minimum number of points required to accept an additional view. Number of points, 0 or greater. 0
+     * disables this setting.
+     *
+     * @param newMinAdditionalViewPoints minimum number of points required to accept an additional view.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not 0 or greater.
+     */
+    public T setMinAdditionalViewPoints(final int newMinAdditionalViewPoints) {
+        if (newMinAdditionalViewPoints < 0) {
+            throw new IllegalArgumentException("minAdditionalViewPoints must be 0 or greater");
+        }
+        minAdditionalViewPoints = newMinAdditionalViewPoints;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Indicates whether the result of a bundle adjustment that did not converge is discarded. false disables this
+     * setting.
+     *
+     * @return true if it is discarded, false otherwise.
+     */
+    public boolean isNonConvergedAdjustmentDiscarded() {
+        return nonConvergedAdjustmentDiscarded;
+    }
+
+    /**
+     * Specifies whether the result of a bundle adjustment that did not converge is discarded. false disables this
+     * setting.
+     *
+     * @param newNonConvergedAdjustmentDiscarded whether the result of a bundle adjustment that did not converge is
+     *     discarded.
+     * @return this instance so that method can be easily chained.
+     */
+    public T setNonConvergedAdjustmentDiscarded(final boolean newNonConvergedAdjustmentDiscarded) {
+        nonConvergedAdjustmentDiscarded = newNonConvergedAdjustmentDiscarded;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the maximum time that a local bundle adjustment can take. Time in milliseconds, 1 or greater.
+     * Integer.MAX_VALUE disables this setting.
+     *
+     * @return maximum time that a local bundle adjustment can take.
+     */
+    public int getMaxLocalAdjustmentMilliseconds() {
+        return maxLocalAdjustmentMilliseconds;
+    }
+
+    /**
+     * Sets the maximum time that a local bundle adjustment can take. Time in milliseconds, 1 or greater.
+     * Integer.MAX_VALUE disables this setting.
+     *
+     * @param newMaxLocalAdjustmentMilliseconds maximum time that a local bundle adjustment can take.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not 1 or greater.
+     */
+    public T setMaxLocalAdjustmentMilliseconds(final int newMaxLocalAdjustmentMilliseconds) {
+        if (newMaxLocalAdjustmentMilliseconds < MIN_POSITIVE_COUNT) {
+            throw new IllegalArgumentException("maxLocalAdjustmentMilliseconds must be 1 or greater");
+        }
+        maxLocalAdjustmentMilliseconds = newMaxLocalAdjustmentMilliseconds;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the maximum time that a final bundle adjustment can take. Time in milliseconds, 1 or greater.
+     * Integer.MAX_VALUE disables this setting.
+     *
+     * @return maximum time that a final bundle adjustment can take.
+     */
+    public int getMaxFinalAdjustmentMilliseconds() {
+        return maxFinalAdjustmentMilliseconds;
+    }
+
+    /**
+     * Sets the maximum time that a final bundle adjustment can take. Time in milliseconds, 1 or greater.
+     * Integer.MAX_VALUE disables this setting.
+     *
+     * @param newMaxFinalAdjustmentMilliseconds maximum time that a final bundle adjustment can take.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not 1 or greater.
+     */
+    public T setMaxFinalAdjustmentMilliseconds(final int newMaxFinalAdjustmentMilliseconds) {
+        if (newMaxFinalAdjustmentMilliseconds < MIN_POSITIVE_COUNT) {
+            throw new IllegalArgumentException("maxFinalAdjustmentMilliseconds must be 1 or greater");
+        }
+        maxFinalAdjustmentMilliseconds = newMaxFinalAdjustmentMilliseconds;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the maximum number of consecutive failed local bundle adjustments before the last view is withdrawn.
+     * Number of adjustments, 1 or greater. Integer.MAX_VALUE disables this setting.
+     *
+     * @return maximum number of consecutive failed local bundle adjustments before the last view is withdrawn.
+     */
+    public int getMaxConsecutiveFailedLocalAdjustments() {
+        return maxConsecutiveFailedLocalAdjustments;
+    }
+
+    /**
+     * Sets the maximum number of consecutive failed local bundle adjustments before the last view is withdrawn.
+     * Number of adjustments, 1 or greater. Integer.MAX_VALUE disables this setting.
+     *
+     * @param newMaxConsecutiveFailedLocalAdjustments maximum number of consecutive failed local bundle adjustments
+     *     before the last view is withdrawn.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not 1 or greater.
+     */
+    public T setMaxConsecutiveFailedLocalAdjustments(final int newMaxConsecutiveFailedLocalAdjustments) {
+        if (newMaxConsecutiveFailedLocalAdjustments < MIN_POSITIVE_COUNT) {
+            throw new IllegalArgumentException("maxConsecutiveFailedLocalAdjustments must be 1 or greater");
+        }
+        maxConsecutiveFailedLocalAdjustments = newMaxConsecutiveFailedLocalAdjustments;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
+     * Gets the minimum median triangulation angle required to accept the initial pair of views. Angle in radians,
+     * from 0 to pi/2. 0 disables this setting.
+     *
+     * @return minimum median triangulation angle required to accept the initial pair of views.
+     */
+    public double getMinInitialTriangulationAngle() {
+        return minInitialTriangulationAngle;
+    }
+
+    /**
+     * Sets the minimum median triangulation angle required to accept the initial pair of views. Angle in radians,
+     * from 0 to pi/2. 0 disables this setting.
+     *
+     * @param newMinInitialTriangulationAngle minimum median triangulation angle required to accept the initial pair
+     *     of views.
+     * @return this instance so that method can be easily chained.
+     * @throws IllegalArgumentException if it is not between 0 and pi/2.
+     */
+    public T setMinInitialTriangulationAngle(final double newMinInitialTriangulationAngle) {
+        if (!(newMinInitialTriangulationAngle >= 0.0 && newMinInitialTriangulationAngle <= MAX_TRIANGULATION_ANGLE)) {
+            throw new IllegalArgumentException("minInitialTriangulationAngle must be between 0 and pi/2");
+        }
+        minInitialTriangulationAngle = newMinInitialTriangulationAngle;
+        //noinspection unchecked
+        return (T) this;
+    }
+
+    /**
      * Copies the whole state of the provided configuration into this instance. Nested objects are deep copied and
      * replace the ones held by this instance. Copying an instance into itself has no effect.
      *
@@ -1708,5 +2108,45 @@ public abstract class BaseSparseReconstructorConfiguration<T extends BaseSparseR
         localAdjustmentEnabled = source.localAdjustmentEnabled;
         localAdjustmentViews = source.localAdjustmentViews;
         finalAdjustmentEnabled = source.finalAdjustmentEnabled;
+        maxConsecutiveRejectedViews = source.maxConsecutiveRejectedViews;
+        minAdditionalCameraInliers = source.minAdditionalCameraInliers;
+        minAdditionalCameraInlierRatio = source.minAdditionalCameraInlierRatio;
+        maxAdditionalCameraMedianReprojectionError = source.maxAdditionalCameraMedianReprojectionError;
+        minAdditionalViewPoints = source.minAdditionalViewPoints;
+        nonConvergedAdjustmentDiscarded = source.nonConvergedAdjustmentDiscarded;
+        maxLocalAdjustmentMilliseconds = source.maxLocalAdjustmentMilliseconds;
+        maxFinalAdjustmentMilliseconds = source.maxFinalAdjustmentMilliseconds;
+        maxConsecutiveFailedLocalAdjustments = source.maxConsecutiveFailedLocalAdjustments;
+        minInitialTriangulationAngle = source.minInitialTriangulationAngle;
+    }
+
+    /**
+     * Reads a serialized configuration. Data written by earlier versions of this class has no value for the newest
+     * settings, which are then read as zero. Zero is not valid for the settings whose default is a maximum, so it
+     * is replaced by their default value.
+     *
+     * @param stream stream to read from.
+     * @throws IOException if the data cannot be read.
+     * @throws ClassNotFoundException if the class of a serialized object cannot be found.
+     */
+    @Serial
+    private void readObject(final ObjectInputStream stream) throws IOException, ClassNotFoundException {
+        stream.defaultReadObject();
+
+        if (maxConsecutiveRejectedViews == 0) {
+            maxConsecutiveRejectedViews = DEFAULT_MAX_CONSECUTIVE_REJECTED_VIEWS;
+        }
+        if (maxAdditionalCameraMedianReprojectionError == 0.0) {
+            maxAdditionalCameraMedianReprojectionError = DEFAULT_MAX_ADDITIONAL_CAMERA_MEDIAN_REPROJECTION_ERROR;
+        }
+        if (maxLocalAdjustmentMilliseconds == 0) {
+            maxLocalAdjustmentMilliseconds = DEFAULT_MAX_LOCAL_ADJUSTMENT_MILLISECONDS;
+        }
+        if (maxFinalAdjustmentMilliseconds == 0) {
+            maxFinalAdjustmentMilliseconds = DEFAULT_MAX_FINAL_ADJUSTMENT_MILLISECONDS;
+        }
+        if (maxConsecutiveFailedLocalAdjustments == 0) {
+            maxConsecutiveFailedLocalAdjustments = DEFAULT_MAX_CONSECUTIVE_FAILED_LOCAL_ADJUSTMENTS;
+        }
     }
 }

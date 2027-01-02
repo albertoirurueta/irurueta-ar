@@ -30,6 +30,7 @@ import com.irurueta.geometry.estimators.*;
 import com.irurueta.geometry.estimators.LockedException;
 import com.irurueta.geometry.estimators.NotReadyException;
 import com.irurueta.numerical.robust.RobustEstimatorException;
+import com.irurueta.sorting.Sorter;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -137,9 +138,12 @@ final class AdditionalCameraEstimation {
             final var result = configuration.areAdditionalCamerasRefined()
                     ? refine(configuration, camera, points3D, points2D, poseOnly, suggested) : camera;
 
-            return StepOutcome.success(new Result(result, configuration.isAdditionalCamerasCovarianceKept()
-                    ? covariance(configuration, result, points3D, points2D, sampleCovariances, poseOnly, suggested)
-                    : null));
+            return StepOutcome.success(measure(configuration, result,
+                    configuration.isAdditionalCamerasCovarianceKept()
+                            ? covariance(configuration, result, points3D, points2D, sampleCovariances, poseOnly,
+                            suggested)
+                            : null,
+                    points3D, points2D));
 
         } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
             // camera estimation failed
@@ -325,9 +329,7 @@ final class AdditionalCameraEstimation {
     private static BitSet selectSamples(
             final BaseSparseReconstructorConfiguration<?> configuration, final PinholeCamera camera,
             final List<Point3D> points3D, final List<Point2D> points2D) {
-        final var errors = IntStream.range(0, points3D.size())
-                .mapToDouble(i -> camera.project(points3D.get(i)).distanceTo(points2D.get(i)))
-                .toArray();
+        final var errors = reprojectionErrors(camera, points3D, points2D);
         final var sortedErrors = errors.clone();
         Arrays.sort(sortedErrors);
         final var limit = Math.max(configuration.getAdditionalCamerasThreshold(),
@@ -336,6 +338,45 @@ final class AdditionalCameraEstimation {
         final var result = new BitSet(errors.length);
         IntStream.range(0, errors.length).filter(i -> errors[i] <= limit).forEach(result::set);
         return result;
+    }
+
+    /**
+     * Computes the reprojection error of each sample.
+     *
+     * @param camera   camera used to project the points.
+     * @param points3D reconstructed 3D points.
+     * @param points2D points of the view matching the 3D points, in the same order.
+     * @return distance, in pixels, between each projected point and its sample, in the same order.
+     */
+    private static double[] reprojectionErrors(
+            final PinholeCamera camera, final List<Point3D> points3D, final List<Point2D> points2D) {
+        return IntStream.range(0, points3D.size())
+                .mapToDouble(i -> camera.project(points3D.get(i)).distanceTo(points2D.get(i)))
+                .toArray();
+    }
+
+    /**
+     * Measures how well the samples agree with an estimated camera. Inliers are the samples whose reprojection error is
+     * finite and at most the threshold of additional cameras.
+     *
+     * @param configuration configuration of the re-constructor.
+     * @param camera        final camera of the view.
+     * @param covariance    covariance of the camera, or null if not available.
+     * @param points3D      reconstructed 3D points.
+     * @param points2D      points of the view matching the 3D points, in the same order.
+     * @return the result of the estimation.
+     */
+    private static Result measure(
+            final BaseSparseReconstructorConfiguration<?> configuration, final PinholeCamera camera,
+            final Matrix covariance, final List<Point3D> points3D, final List<Point2D> points2D) {
+        final var threshold = configuration.getAdditionalCamerasThreshold();
+        final var inlierErrors = Arrays.stream(reprojectionErrors(camera, points3D, points2D))
+                .filter(error -> Double.isFinite(error) && error <= threshold)
+                .toArray();
+        final var inliers = inlierErrors.length;
+        final var median = inliers > 0 ? Sorter.<Double>create().median(inlierErrors) : Double.NaN;
+
+        return new Result(camera, covariance, inliers, median);
     }
 
     /**
@@ -648,9 +689,24 @@ final class AdditionalCameraEstimation {
     /**
      * An estimated additional camera.
      *
-     * @param camera     estimated camera.
-     * @param covariance covariance of the camera, or null if not available.
+     * @param camera                  estimated camera.
+     * @param covariance              covariance of the camera, or null if not available.
+     * @param inliers                 number of samples whose reprojection error with the camera is at most the
+     *                                threshold of additional cameras.
+     * @param medianReprojectionError median reprojection error of the inliers, in pixels, or {@code NaN} when there are
+     *                                no inliers.
      */
-    record Result(PinholeCamera camera, Matrix covariance) {
+    record Result(PinholeCamera camera, Matrix covariance, int inliers, double medianReprojectionError) {
+
+        /**
+         * Computes the quality score of the camera: the ratio of inliers divided by one plus their median reprojection
+         * error.
+         *
+         * @param samples number of samples used to estimate the camera, which is at least the number of inliers.
+         * @return a value from 0 to 1, the higher the better. It is 0 when there are no inliers.
+         */
+        double qualityScore(final int samples) {
+            return inliers > 0 ? (double) inliers / samples / (1.0 + medianReprojectionError) : 0.0;
+        }
     }
 }

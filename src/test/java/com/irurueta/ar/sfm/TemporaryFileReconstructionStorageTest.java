@@ -328,6 +328,35 @@ class TemporaryFileReconstructionStorageTest extends BaseReconstructionStorageTe
         assertThrows(ReconstructionStorageException.class, () -> storage.getPointSamples(ids));
         assertThrows(ReconstructionStorageException.class, storage::getMaxSamplesInMemory);
         assertThrows(ReconstructionStorageException.class, storage::clear);
+        assertThrows(ReconstructionStorageException.class, () -> storage.removeCamera(0));
+        assertThrows(ReconstructionStorageException.class, () -> storage.removeViewSamples(0));
+    }
+
+    /**
+     * The records of removed cameras and samples are reused, so that removing and adding views many times does not make
+     * the files grow.
+     *
+     * @throws IOException if the files cannot be read.
+     */
+    @Test
+    void removeViewSamples_whenViewsAddedAgainRepeatedly_doesNotGrowFiles() throws IOException {
+        try (var storage = new TemporaryFileReconstructionStorage(smallConfiguration())) {
+            for (var view = 0; view < VIEWS; view++) {
+                putView(storage, view);
+            }
+            final var size = sizeOfFiles();
+
+            for (var i = 0; i < BLOCK * VIEWS; i++) {
+                final var view = i % VIEWS;
+                storage.removeCamera(view);
+                storage.removeViewSamples(view);
+                putView(storage, view);
+            }
+
+            assertEquals(size, sizeOfFiles());
+            assertEquals(VIEWS, storage.getViewIds().size());
+            assertEquals(VIEWS, storage.getPointSamples(List.of(POINT_ID)).getFirst().size());
+        }
     }
 
     /**
@@ -803,6 +832,35 @@ class TemporaryFileReconstructionStorageTest extends BaseReconstructionStorageTe
         try (var files = Files.list(directory)) {
             return files.count();
         }
+    }
+
+    /**
+     * Gets the number of bytes of all files of the directory.
+     *
+     * @return size of the files.
+     * @throws IOException if the files cannot be read.
+     */
+    private long sizeOfFiles() throws IOException {
+        var result = 0L;
+        try (var files = Files.list(directory)) {
+            for (final var file : files.toList()) {
+                result += Files.size(file);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Stores the camera and the sample of a view.
+     *
+     * @param storage storage where data is stored.
+     * @param viewId  id of the view.
+     */
+    private static void putView(final ReconstructionStorage storage, final int viewId) {
+        final var camera = new EstimatedCamera();
+        camera.setViewId(viewId);
+        storage.putCamera(camera);
+        storage.putSamples(List.of(sample(viewId)));
     }
 
     /**

@@ -171,6 +171,28 @@ class CompositeReconstructionStorageTest {
     }
 
     /**
+     * A camera is removed from the storage of cameras only.
+     */
+    @Test
+    void removeCamera_whenCalled_delegatesToCameraStorage() {
+        storage.removeCamera(VIEW_ID);
+
+        verify(cameraStorage).removeCamera(VIEW_ID);
+        verifyNoInteractions(pointStorage, sampleStorage);
+    }
+
+    /**
+     * Samples of a view are removed from the storage of samples only.
+     */
+    @Test
+    void removeViewSamples_whenCalled_delegatesToSampleStorage() {
+        storage.removeViewSamples(VIEW_ID);
+
+        verify(sampleStorage).removeViewSamples(VIEW_ID);
+        verifyNoInteractions(cameraStorage, pointStorage);
+    }
+
+    /**
      * Storages that do not override the limits are not limited.
      */
     @Test

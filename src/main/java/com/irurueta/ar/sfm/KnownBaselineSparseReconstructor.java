@@ -27,9 +27,10 @@ import com.irurueta.geometry.NotAvailableException;
  * (camera separation), so that cameras and reconstructed points are obtained with
  * exact scale.
  * <p>
- * The process fails if cameras and points cannot be given that scale, with reason
- * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE} or
- * {@link ReconstructionFailureReason#POST_PROCESSING_FAILED}.
+ * The process fails if cameras and points cannot be given that scale. The reason is
+ * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE} if the configured baseline, the estimated one or the
+ * resulting scale is not finite and greater than zero, in which case no Euclidean camera or point is created, and
+ * {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} otherwise.
  */
 public class KnownBaselineSparseReconstructor extends
         BaseSparseReconstructor<KnownBaselineSparseReconstructorConfiguration, KnownBaselineSparseReconstructor,
@@ -116,10 +117,12 @@ public class KnownBaselineSparseReconstructor extends
      * This can be done to estimate scale on those implementations where scale can be measured or is already known.
      *
      * <p>
-     * If it fails, the reason of the failure of the process is
-     * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE} when the current scale is not a finite positive
-     * number, or {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} otherwise, and its cause is the exception
-     * that made the step fail.
+     * For the initial pair of views, the configured baseline, the estimated one and the resulting scale must be finite
+     * and greater than zero. Otherwise the reason of the failure of the process is
+     * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE}, without a cause, no Euclidean camera or point is
+     * created and the current scale does not change. Any other failure has reason
+     * {@link ReconstructionFailureReason#POST_PROCESSING_FAILED}, and its cause is the exception that made the step
+     * fail.
      *
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if post-processing succeeded, false otherwise.
@@ -144,7 +147,14 @@ public class KnownBaselineSparseReconstructor extends
 
                 final var estimatedBaseline = center1.distanceTo(center2);
 
-                scale = currentScale = baseline / estimatedBaseline;
+                final var initialScale = baseline / estimatedBaseline;
+                if (!isFiniteAndPositive(baseline) || !isFiniteAndPositive(estimatedBaseline)
+                        || !isFiniteAndPositive(initialScale)) {
+                    setFailure(ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, null);
+                    return false;
+                }
+
+                scale = currentScale = initialScale;
             } else {
                 scale = currentScale;
             }
@@ -166,9 +176,18 @@ public class KnownBaselineSparseReconstructor extends
 
             return true;
         } catch (final CameraException | NotAvailableException | AlgebraException | RuntimeException e) {
-            // an initial scale that is not a finite positive number explains the failure
-            setFailure(getScaleFailureReason(currentScale), e);
+            setFailure(ReconstructionFailureReason.POST_PROCESSING_FAILED, e);
             return false;
         }
+    }
+
+    /**
+     * Indicates whether a baseline or a scale can be used to give its units to the reconstruction.
+     *
+     * @param value baseline or scale.
+     * @return true if the value is finite and greater than zero, false otherwise.
+     */
+    private static boolean isFiniteAndPositive(final double value) {
+        return Double.isFinite(value) && value > 0.0;
     }
 }

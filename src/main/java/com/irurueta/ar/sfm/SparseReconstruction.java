@@ -48,6 +48,12 @@ import java.util.stream.Collectors;
  * Points are identified by consecutive numbers as text, which are not reused until the reconstruction is cleared. A
  * sample belongs to at most one point, and a point has at most one sample on each view.
  * <p>
+ * The storage can hold several reconstructions: the current one and those closed earlier, which never mix. Each one has
+ * its own range of consecutive view ids and point ids. The current one starts at the view with the lowest id of its
+ * range, and the view that follows it is the second view.
+ * <p>
+ * Changes can be recorded and undone, as when a view has to be withdrawn.
+ * <p>
  * It also computes the covariances of points and cameras, according to the settings of the configuration. Outlier
  * points have no covariance, and a match removes that of its point until it is computed again. Marking points again
  * does not compute covariances.
@@ -56,16 +62,6 @@ import java.util.stream.Collectors;
  * remembered until they are triangulated again.
  */
 final class SparseReconstruction {
-
-    /**
-     * Id of the view whose camera is the reference of the reconstruction.
-     */
-    private static final int FIRST_VIEW_ID = 0;
-
-    /**
-     * Id of the view whose camera is at a fixed distance of the first one.
-     */
-    private static final int SECOND_VIEW_ID = 1;
 
     /**
      * Storage of the reconstruction.
@@ -97,6 +93,32 @@ final class SparseReconstruction {
      * Number used as id of the next point.
      */
     private long nextPointId;
+
+    /**
+     * Id of the first view of the current reconstruction, whose camera is its reference. The camera of the following
+     * view is at a fixed distance of it.
+     */
+    private int firstViewId;
+
+    /**
+     * Number of the id of the first point of the current reconstruction.
+     */
+    private long firstPointId;
+
+    /**
+     * Closed reconstructions, oldest first.
+     */
+    private final List<ReconstructionRange> closedReconstructions = new ArrayList<>();
+
+    /**
+     * Joined points when recording started, or null if it is not recording.
+     */
+    private Map<String, String> recordedAliases;
+
+    /**
+     * Points moved by an adjustment when recording started, or null if it is not recording.
+     */
+    private BitSet recordedAdjustedPoints;
 
     /**
      * Constructor. The storage is not cleared.
@@ -175,7 +197,8 @@ final class SparseReconstruction {
     }
 
     /**
-     * Removes all data of the storage, forgets its failure and the joined points, and starts point ids again.
+     * Removes all data of the storage, forgets its failure, the joined points, the closed reconstructions and any undo
+     * record, and starts view and point ids again.
      *
      * @throws ReconstructionStorageException if the storage cannot be cleared.
      */
@@ -183,7 +206,177 @@ final class SparseReconstruction {
         aliases.clear();
         adjustedPoints.clear();
         nextPointId = 0;
+        firstViewId = 0;
+        firstPointId = 0;
+        closedReconstructions.clear();
+        recordedAliases = null;
+        recordedAdjustedPoints = null;
         storage.clear();
+    }
+
+    /**
+     * Starts recording changes, so that they can be undone, forgetting any previous record.
+     */
+    void startRecording() {
+        recordedAliases = new HashMap<>(aliases);
+        recordedAdjustedPoints = (BitSet) adjustedPoints.clone();
+        storage.startRecording();
+    }
+
+    /**
+     * Stops recording and forgets the record, so that the changes can no longer be undone.
+     */
+    void stopRecording() {
+        recordedAliases = null;
+        recordedAdjustedPoints = null;
+        storage.stopRecording();
+    }
+
+    /**
+     * Indicates whether changes are being recorded, so that they can be undone.
+     *
+     * @return true if recording, false otherwise.
+     */
+    boolean isRecording() {
+        return recordedAliases != null;
+    }
+
+    /**
+     * Undoes the changes made since recording started to the storage, the joined points and the points moved by
+     * adjustments, and stops recording. Ids of points are not reused. Nothing is done if it is not recording.
+     *
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void rollback() {
+        if (recordedAliases == null) {
+            return;
+        }
+
+        aliases.clear();
+        aliases.putAll(recordedAliases);
+        adjustedPoints.clear();
+        adjustedPoints.or(recordedAdjustedPoints);
+        recordedAliases = null;
+        recordedAdjustedPoints = null;
+        storage.rollback();
+    }
+
+    /**
+     * Closes the current reconstruction, whose data is kept, and starts a new one with the following view and point
+     * ids. Recording stops.
+     *
+     * @param endViewId id following that of the last view of the current reconstruction, which is the first one of the
+     *                  new one.
+     * @param scale     scale of the closed reconstruction.
+     * @return the range of the closed reconstruction.
+     * @throws IllegalArgumentException if the end is lower than the first view of the current reconstruction.
+     */
+    ReconstructionRange closeCurrent(final int endViewId, final double scale) {
+        final var range = new ReconstructionRange(firstViewId, endViewId, firstPointId, nextPointId, scale);
+        stopRecording();
+        closedReconstructions.add(range);
+        firstViewId = endViewId;
+        firstPointId = nextPointId;
+        return range;
+    }
+
+    /**
+     * Discards the current reconstruction, which is not kept among the closed ones, and starts a new one with the
+     * following view and point ids. The samples of its views are removed, so it must only be used before it has cameras
+     * and points. Recording stops.
+     *
+     * @param endViewId id following that of the last view of the current reconstruction, which is the first one of the
+     *                  new one.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    void discardCurrent(final int endViewId) {
+        stopRecording();
+        for (var viewId = firstViewId; viewId < endViewId; viewId++) {
+            storage.removeViewSamples(viewId);
+        }
+        firstViewId = endViewId;
+        firstPointId = nextPointId;
+    }
+
+    /**
+     * Gets the id of the first view of the current reconstruction.
+     *
+     * @return id of the view, which is the following one to those of the previous reconstructions.
+     */
+    int getFirstViewId() {
+        return firstViewId;
+    }
+
+    /**
+     * Gets the closed reconstructions.
+     *
+     * @return ranges of the closed reconstructions, oldest first.
+     */
+    List<ReconstructionRange> getClosedReconstructions() {
+        return List.copyOf(closedReconstructions);
+    }
+
+    /**
+     * Gets the ids of the views of the current reconstruction that have a camera.
+     *
+     * @return ids of the views, in ascending order.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List<Integer> getViewIds() {
+        return storage.getViewIds().stream().filter(viewId -> viewId >= firstViewId).toList();
+    }
+
+    /**
+     * Gets the ids of the views of a reconstruction that have a camera.
+     *
+     * @param range range of the reconstruction.
+     * @return ids of the views, in ascending order.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List<Integer> getViewIds(final ReconstructionRange range) {
+        return storage.getViewIds().stream()
+                .filter(viewId -> viewId >= range.firstViewId() && viewId < range.endViewId())
+                .toList();
+    }
+
+    /**
+     * Gets the ids of the points of the current reconstruction.
+     *
+     * @return ids of the points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List<String> getPointIds() {
+        // no point can follow those of the current reconstruction
+        return getPointIds(firstPointId, Long.MAX_VALUE);
+    }
+
+    /**
+     * Gets the ids of the points of a reconstruction.
+     *
+     * @param range range of the reconstruction.
+     * @return ids of the points, in the order they were created.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    List<String> getPointIds(final ReconstructionRange range) {
+        return getPointIds(range.firstPointId(), range.endPointId());
+    }
+
+    /**
+     * Gets the ids of the stored points within a range.
+     *
+     * @param first number of the first id of the range.
+     * @param end   number following that of the last id of the range.
+     * @return ids of the points, in the numeric order of their ids.
+     * @throws ReconstructionStorageException if the storage fails.
+     */
+    private List<String> getPointIds(final long first, final long end) {
+        return storage.getPointIds().stream()
+                .filter(pointId -> {
+                    final var number = Long.parseLong(pointId);
+                    return number >= first && number < end;
+                })
+                .sorted(Comparator.comparingLong(Long::parseLong))
+                .toList();
     }
 
     /**
@@ -198,11 +391,11 @@ final class SparseReconstruction {
     /**
      * Indicates whether the settings of the configuration keep the covariance of the camera of a view.
      *
-     * @param viewId id of the view.
+     * @param viewId id of a view of the current reconstruction.
      * @return true if it is kept, according to whether the view is one of the first two or an additional one.
      */
     boolean isCameraCovarianceKept(final int viewId) {
-        return viewId <= SECOND_VIEW_ID ? configuration.isInitialCamerasCovarianceKept()
+        return isInitialView(viewId) ? configuration.isInitialCamerasCovarianceKept()
                 : configuration.isAdditionalCamerasCovarianceKept();
     }
 
@@ -234,8 +427,9 @@ final class SparseReconstruction {
      * @param viewSamples samples of the current view by id.
      * @return what the match refers to, or null if it must be ignored. It is ignored when it is null; its samples or
      * view ids are null or have different lengths; it has no sample or several samples of the current view; it has an
-     * unknown sample or point; any of its samples has no coordinates; it names nothing besides the sample of the
-     * current view; or what would be joined has two different samples of the same view.
+     * unknown sample or point; it names a sample or a point of a closed reconstruction; any of its samples has no
+     * coordinates; it names nothing besides the sample of the current view; or what would be joined has two different
+     * samples of the same view.
      * @throws ReconstructionStorageException if the storage fails.
      */
     Resolution resolve(
@@ -332,8 +526,8 @@ final class SparseReconstruction {
      * When there is one estimated point for each match, as with the Dual Image of Absolute Conic and the Dual Absolute
      * Quadric, the point of a match is the one at its position, and points estimated as not valid are kept as outliers.
      * Otherwise, as with the essential matrix, the point of a match is its reconstructed point, and matches without it
-     * get no point. A match gets no point either when it does not name a sample with coordinates of each view, or when
-     * any of those samples already belongs to the point of an earlier match.
+     * get no point. A match gets no point either when its estimated point is not finite, when it does not name a sample
+     * with coordinates of each view, or when any of those samples already belongs to the point of an earlier match.
      * <p>
      * Whatever method estimated the cameras, the samples are marked as inliers or outliers with their reprojection
      * errors, as those of any other point, and so is the point. A point estimated as not valid stays an outlier.
@@ -371,7 +565,7 @@ final class SparseReconstruction {
             final var point = aligned ? estimatedPoints.get(i) : match.getReconstructedPoint();
             final var previous = findSample(match, previousCamera.getViewId(), previousById);
             final var current = findSample(match, currentCamera.getViewId(), currentById);
-            if (point == null || !isFree(previous) || !isFree(current)) {
+            if (point == null || !isFinite(point.getPoint()) || !isFree(previous) || !isFree(current)) {
                 continue;
             }
 
@@ -643,9 +837,9 @@ final class SparseReconstruction {
             final int viewId, final BundleAdjusterConfiguration adjustment) {
         final CameraCovarianceEstimation.Pose pose;
         Point3D referenceCentre = null;
-        if (viewId == FIRST_VIEW_ID) {
+        if (viewId == firstViewId) {
             pose = CameraCovarianceEstimation.Pose.HELD;
-        } else if (viewId == SECOND_VIEW_ID) {
+        } else if (viewId == firstViewId + 1) {
             pose = CameraCovarianceEstimation.Pose.ON_SPHERE;
             referenceCentre = firstCameraCentre();
             if (referenceCentre == null) {
@@ -661,7 +855,7 @@ final class SparseReconstruction {
             intrinsics = adjustment.isSkewnessRefined()
                     ? CameraCovarianceEstimation.Intrinsics.ALL
                     : CameraCovarianceEstimation.Intrinsics.WITHOUT_SKEWNESS;
-        } else if (viewId <= SECOND_VIEW_ID) {
+        } else if (isInitialView(viewId)) {
             intrinsics = configuration.getInitialCamerasEstimatorMethod()
                     == InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX
                     ? CameraCovarianceEstimation.Intrinsics.FIXED
@@ -682,7 +876,7 @@ final class SparseReconstruction {
      * @throws ReconstructionStorageException if the storage fails.
      */
     private Point3D firstCameraCentre() {
-        final var first = storage.getCamera(FIRST_VIEW_ID);
+        final var first = storage.getCamera(firstViewId);
         if (first == null) {
             return null;
         }
@@ -723,6 +917,9 @@ final class SparseReconstruction {
             final var sampleId = samples[i].getId();
             final Sample2D sample;
             if (viewIds[i] != viewId) {
+                if (viewIds[i] < firstViewId) {
+                    return null;
+                }
                 sample = storage.getSample(viewIds[i], sampleId);
                 earlierSamples.add(sample);
             } else if (newSample == null) {
@@ -760,14 +957,17 @@ final class SparseReconstruction {
      * @param newSample      sample of the current view.
      * @param earlierSamples earlier samples of the match.
      * @param pointIds       ids of the points named by the match, without repetitions.
-     * @return the candidate, or null if any point is unknown or there are two different samples of the same view.
+     * @return the candidate, or null if any point is unknown or belongs to a closed reconstruction, or there are two
+     * different samples of the same view.
      * @throws ReconstructionStorageException if the storage fails.
      */
     private Candidate join(
             final Sample2D newSample, final List<Sample2D> earlierSamples, final List<String> pointIds) {
         final var all = new ArrayList<Sample2D>();
         if (!pointIds.isEmpty()) {
-            if (storage.getPoints(pointIds).stream().anyMatch(Objects::isNull)) {
+            // ids are only known to be numbers once the points are known to exist
+            if (storage.getPoints(pointIds).stream().anyMatch(Objects::isNull)
+                    || pointIds.stream().anyMatch(pointId -> Long.parseLong(pointId) < firstPointId)) {
                 return null;
             }
             storage.getPointSamples(pointIds).forEach(all::addAll);
@@ -838,6 +1038,16 @@ final class SparseReconstruction {
     }
 
     /**
+     * Indicates whether a view is one of the first two of the current reconstruction.
+     *
+     * @param viewId id of a view of the current reconstruction.
+     * @return true if it is the first or the second view, false if it is an additional one.
+     */
+    private boolean isInitialView(final int viewId) {
+        return viewId <= firstViewId + 1;
+    }
+
+    /**
      * Gets the id of a new point.
      *
      * @return an id that has not been used since the reconstruction was cleared.
@@ -889,6 +1099,17 @@ final class SparseReconstruction {
             }
         }
         return null;
+    }
+
+    /**
+     * Indicates whether the coordinates of a point are finite, which is not the case of a point at infinity.
+     *
+     * @param point coordinates of a point.
+     * @return true if all inhomogeneous coordinates are finite, false otherwise.
+     */
+    private static boolean isFinite(final Point3D point) {
+        return Double.isFinite(point.getInhomX()) && Double.isFinite(point.getInhomY())
+                && Double.isFinite(point.getInhomZ());
     }
 
     /**

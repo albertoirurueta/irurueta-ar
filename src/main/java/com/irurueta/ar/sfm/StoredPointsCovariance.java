@@ -28,9 +28,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Joint covariance of stored points in the metric stratum, obtained from the reprojection function of all the views,
- * inlier points and inlier samples of a storage, linearized at the stored state. Nothing is held except what an
- * adjustment holds to fix the reference, and nothing is moved: the storage is only read.
+ * Joint covariance of stored points in the metric stratum, obtained from the reprojection function of the views,
+ * inlier points and inlier samples of a reconstruction kept in a storage, linearized at the stored state. Nothing is
+ * held except what an adjustment holds to fix the reference, and nothing is moved: the storage is only read.
  * <p>
  * Instances are not thread safe.
  */
@@ -74,19 +74,23 @@ final class StoredPointsCovariance {
     /**
      * Computes the joint covariance of some points.
      *
-     * @param pointIds ids of stored points, which can be repeated.
+     * @param viewIds                ids of the views of the reconstruction that have a camera.
+     * @param reconstructionPointIds ids of all the points of the reconstruction.
+     * @param pointIds               ids of the requested points, which can be repeated.
      * @return a new matrix of size 3N x 3N, N being the number of ids, in the order given.
-     * @throws NotAvailableException          if a point is an outlier or does not take part, or if the data is not
-     *                                        valid or enough, or the covariance cannot be computed.
+     * @throws NotAvailableException          if a point is an outlier, is not one of the reconstruction or does not
+     *                                        take part, or if the data is not valid or enough, or the covariance cannot
+     *                                        be computed.
      * @throws ReconstructionStorageException if the storage fails.
      */
-    Matrix compute(final List<String> pointIds) throws NotAvailableException {
-        final var inliers = ReconstructionAdjustment.inlierPointIds(storage, storage.getPointIds());
+    Matrix compute(final List<Integer> viewIds, final List<String> reconstructionPointIds,
+                   final List<String> pointIds) throws NotAvailableException {
+        final var inliers = ReconstructionAdjustment.inlierPointIds(storage, reconstructionPointIds);
         if (!new HashSet<>(inliers).containsAll(pointIds)) {
             throw new NotAvailableException("outlier points have no covariance");
         }
 
-        final var problem = createProblem(inliers, pointIds);
+        final var problem = createProblem(viewIds, inliers, pointIds);
         final var requested = problem.getJointCovariancePoints();
         final var selection = new ParticipationSelector(problem).select(new boolean[problem.getNumberOfSamples()]);
         if (!selection.isEnoughData()) {
@@ -103,17 +107,18 @@ final class StoredPointsCovariance {
     }
 
     /**
-     * Creates the problem of all views and inlier points, without anything held by the caller.
+     * Creates the problem of the views and inlier points, without anything held by the caller.
      *
+     * @param viewIds   ids of the views.
      * @param inliers   ids of the inlier points.
      * @param requested ids of the points whose joint covariance is requested.
      * @return the problem.
      * @throws NotAvailableException          if the data is not valid for an adjustment.
      * @throws ReconstructionStorageException if the storage fails.
      */
-    private BundleAdjustmentProblem createProblem(final List<String> inliers, final List<String> requested)
-            throws NotAvailableException {
-        final var input = new StorageBundleAdjusterInput(storage, storage.getViewIds(), inliers, () -> false);
+    private BundleAdjustmentProblem createProblem(final List<Integer> viewIds, final List<String> inliers,
+                                                  final List<String> requested) throws NotAvailableException {
+        final var input = new StorageBundleAdjusterInput(storage, viewIds, inliers, () -> false);
         final var copy = configuration.copy()
                 .setHeldViewIds(Set.of())
                 .setHeldPoints(Set.of())

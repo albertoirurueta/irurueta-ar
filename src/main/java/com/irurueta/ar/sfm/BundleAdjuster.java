@@ -17,11 +17,14 @@ package com.irurueta.ar.sfm;
 
 import com.irurueta.geometry.estimators.LockedException;
 
+import java.util.concurrent.TimeUnit;
+
 /**
  * Base class of a bundle adjustment, which refines all cameras and 3D points together by minimizing the distance
  * between 2D samples and the projections of the points.
  * <p>
- * This class handles the configuration, the listener, locking, progress notification and cancellation. Subclasses
+ * This class handles the configuration, the listener, locking, progress notification, cancellation and the time limit of
+ * an adjustment, which once exceeded cancels it. Subclasses
  * implement the adjustment itself in {@link #doAdjust(BundleAdjusterInput)}.
  */
 public abstract class BundleAdjuster {
@@ -55,6 +58,22 @@ public abstract class BundleAdjuster {
      * Last progress notified during the running adjustment.
      */
     private volatile float lastProgress;
+
+    /**
+     * Maximum duration of an adjustment expressed in milliseconds, or {@link Integer#MAX_VALUE} for no limit.
+     */
+    private volatile int maxMilliseconds = Integer.MAX_VALUE;
+
+    /**
+     * Indicates whether the running adjustment has a time limit.
+     */
+    private volatile boolean timeLimited;
+
+    /**
+     * Value of {@link System#nanoTime()} at which the running adjustment exceeds its time limit. Only meaningful when
+     * {@link #timeLimited} is true.
+     */
+    private volatile long deadline;
 
     /**
      * Constructor with default configuration and no listener.
@@ -162,7 +181,7 @@ public abstract class BundleAdjuster {
      * @return result of the adjustment.
      * @throws LockedException                  if an adjustment is already running.
      * @throws IllegalArgumentException         if input is null or not valid.
-     * @throws CancelledReconstructionException if the adjustment is cancelled.
+     * @throws CancelledReconstructionException if the adjustment is cancelled or exceeds its time limit.
      * @throws ReconstructionException          if the adjustment fails.
      */
     public final BundleAdjusterResult adjust(final BundleAdjusterInput input)
@@ -175,6 +194,8 @@ public abstract class BundleAdjuster {
         // the flag is cleared before locking, so that a cancellation requested once locked is never lost
         cancelled = false;
         lastProgress = 0.0f;
+        timeLimited = maxMilliseconds != Integer.MAX_VALUE;
+        deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxMilliseconds);
         locked = true;
         try {
             if (listener != null) {
@@ -222,23 +243,34 @@ public abstract class BundleAdjuster {
     }
 
     /**
-     * Checks whether cancellation of the running adjustment has been requested.
+     * Checks whether cancellation of the running adjustment has been requested or its time limit has been exceeded.
      *
-     * @throws CancelledReconstructionException if cancellation has been requested.
+     * @throws CancelledReconstructionException if cancellation has been requested or the time limit has been exceeded.
      */
     protected final void checkCancelled() throws CancelledReconstructionException {
-        if (cancelled) {
+        if (isCancelled()) {
             throw new CancelledReconstructionException();
         }
     }
 
     /**
-     * Indicates whether cancellation of the running adjustment has been requested.
+     * Sets the maximum duration of the following adjustments, measured from the moment the instance is locked. An
+     * adjustment exceeding it is cancelled the next time cancellation is checked. It does not change the limit of an
+     * adjustment already running.
      *
-     * @return true if it has been requested.
+     * @param maxMilliseconds maximum duration expressed in milliseconds, or {@link Integer#MAX_VALUE} for no limit.
+     */
+    void setMaxMilliseconds(final int maxMilliseconds) {
+        this.maxMilliseconds = maxMilliseconds;
+    }
+
+    /**
+     * Indicates whether cancellation of the running adjustment has been requested or its time limit has been exceeded.
+     *
+     * @return true if it must stop.
      */
     final boolean isCancelled() {
-        return cancelled;
+        return cancelled || isTimeExceeded();
     }
 
     /**
@@ -253,6 +285,16 @@ public abstract class BundleAdjuster {
             throw new IllegalArgumentException("configuration must not be null");
         }
         return configuration;
+    }
+
+    /**
+     * Indicates whether the running adjustment has exceeded its time limit.
+     *
+     * @return true if it has been exceeded, false if it has not, there is no limit or no adjustment is running.
+     */
+    private boolean isTimeExceeded() {
+        // times are compared by difference because System.nanoTime() can overflow
+        return locked && timeLimited && System.nanoTime() - deadline >= 0;
     }
 
     /**

@@ -55,6 +55,14 @@ public interface CameraStorage extends AutoCloseable {
     List<Integer> getViewIds();
 
     /**
+     * Removes the camera of a view. Nothing is done if the view has no camera.
+     *
+     * @param viewId id of the view.
+     * @throws ReconstructionStorageException if the camera cannot be removed.
+     */
+    void removeCamera(int viewId);
+
+    /**
      * Removes all cameras.
      *
      * @throws ReconstructionStorageException if data cannot be removed.
