@@ -193,6 +193,12 @@ class AlternatingCameraCalibratorTest {
     /** Maximum root mean square reprojection error of a polished calibration, in pixels. */
     private static final double POLISHED_REPROJECTION_ERROR = 0.8;
 
+    /**
+     * Threshold of the homography estimator, in pixels, when the accuracy of a polished calibration is checked. It is
+     * 10 times the noise of the markers, which has no outliers.
+     */
+    private static final double POLISHED_HOMOGRAPHY_THRESHOLD = 5.0;
+
     /** Seed of the scene and of the calibrator of the test where polishing is skipped. */
     private static final long SKIPPED_POLISHING_SEED = 3L;
 
@@ -3636,19 +3642,24 @@ class AlternatingCameraCalibratorTest {
 
     /**
      * Checks that the polishing converges, giving accurate parameters that reproject the markers better than the
-     * robust iterations alone.
+     * robust iterations alone. The default homography estimator discards valid markers of this scene, and which ones
+     * depends on rounding errors that change between platforms, so another one that always selects the same is used.
      */
     @Test
     void calibrate_whenDistortionEstimated_polishingConvergesAndLowersReprojectionError() throws Exception {
         final var simulation = createAcceptanceSimulation(0, 1.0, CalibrationSimulation.K1,
                 CalibrationSimulation.K2);
         final var robust = createAcceptanceCalibrator(simulation);
+        robust.setHomographyMethod(RobustEstimatorMethod.RANSAC);
+        robust.setHomographyEstimatorThreshold(POLISHED_HOMOGRAPHY_THRESHOLD);
         robust.setMaxPolishingIterations(1);
         robust.calibrate();
         final var robustError = reprojectionError(robust, simulation);
 
         final var calibrator = createAcceptanceCalibrator(createAcceptanceSimulation(
                 0, 1.0, CalibrationSimulation.K1, CalibrationSimulation.K2));
+        calibrator.setHomographyMethod(RobustEstimatorMethod.RANSAC);
+        calibrator.setHomographyEstimatorThreshold(POLISHED_HOMOGRAPHY_THRESHOLD);
         calibrator.calibrate();
         final var error = reprojectionError(calibrator, simulation);
 
