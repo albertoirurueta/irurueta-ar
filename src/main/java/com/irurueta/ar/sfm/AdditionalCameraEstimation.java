@@ -42,8 +42,8 @@ import java.util.stream.IntStream;
  * Estimates the camera of an additional view from its correspondences with already reconstructed points, using the
  * EPnP, UPnP or DLT method set in the configuration of the sparse re-constructors.
  * When enabled in the configuration, cameras are then refined to fit all the samples that agree with them.
- * Methods do not write any field of the re-constructors nor notify any listener. Instead, they return their result,
- * or null when it cannot be estimated.
+ * Methods do not write any field of the re-constructors nor notify any listener. Instead, they return an outcome
+ * holding their result, or the reason why it cannot be estimated.
  */
 final class AdditionalCameraEstimation {
     /**
@@ -104,17 +104,18 @@ final class AdditionalCameraEstimation {
      *                            are only used when all the samples that agree with the camera have one.
      * @param qualityScores       quality score of each correspondence, only required by PROSAC and PROMedS.
      * @param intrinsicParameters intrinsic parameters of the camera, only used and required by EPnP.
-     * @return result or null if the camera cannot be estimated.
+     * @return outcome holding the result, or failing if the camera cannot be estimated. The cause of the failure is null
+     * when intrinsic parameters are missing or the estimated camera is not finite.
      */
-    static Result estimate(final BaseSparseReconstructorConfiguration<?> configuration, final List<Point3D> points3D,
-                           final List<Point2D> points2D, final List<Matrix> sampleCovariances,
-                           final double[] qualityScores,
-                           final PinholeCameraIntrinsicParameters intrinsicParameters) {
+    static StepOutcome<Result> estimate(final BaseSparseReconstructorConfiguration<?> configuration,
+                                        final List<Point3D> points3D, final List<Point2D> points2D,
+                                        final List<Matrix> sampleCovariances, final double[] qualityScores,
+                                        final PinholeCameraIntrinsicParameters intrinsicParameters) {
         try {
             final PinholeCameraRobustEstimator cameraEstimator;
             if (configuration.getUseEPnPForAdditionalCamerasEstimation()) {
                 if (intrinsicParameters == null) {
-                    return null;
+                    return failure(null);
                 }
                 cameraEstimator = createEPnPEstimator(configuration, points3D, points2D, qualityScores,
                         intrinsicParameters);
@@ -128,7 +129,7 @@ final class AdditionalCameraEstimation {
 
             final var camera = cameraEstimator.estimate();
             if (camera == null || !isFinite(camera)) {
-                return null;
+                return failure(null);
             }
 
             final var suggested = SuggestedIntrinsics.of(configuration);
@@ -136,13 +137,13 @@ final class AdditionalCameraEstimation {
             final var result = configuration.areAdditionalCamerasRefined()
                     ? refine(configuration, camera, points3D, points2D, poseOnly, suggested) : camera;
 
-            return new Result(result, configuration.isAdditionalCamerasCovarianceKept()
+            return StepOutcome.success(new Result(result, configuration.isAdditionalCamerasCovarianceKept()
                     ? covariance(configuration, result, points3D, points2D, sampleCovariances, poseOnly, suggested)
-                    : null);
+                    : null));
 
         } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
             // camera estimation failed
-            return null;
+            return failure(e);
         }
     }
 
@@ -151,9 +152,9 @@ final class AdditionalCameraEstimation {
      *
      * @param configuration              configuration of the re-constructor.
      * @param estimatedFundamentalMatrix fundamental matrix relating the previous and the additional view.
-     * @return additional camera intrinsics or null if something fails.
+     * @return outcome holding the additional camera intrinsics, or failing with the exception raised by the estimation.
      */
-    static PinholeCameraIntrinsicParameters estimateIntrinsicsDIAC(
+    static StepOutcome<PinholeCameraIntrinsicParameters> estimateIntrinsicsDIAC(
             final BaseSparseReconstructorConfiguration<?> configuration,
             final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
         try {
@@ -166,11 +167,11 @@ final class AdditionalCameraEstimation {
             diacEstimator.setFocalDistanceAspectRatio(configuration.getAdditionalCamerasAspectRatio());
 
             final var diac = diacEstimator.estimate();
-            return diac.getIntrinsicParameters();
+            return StepOutcome.success(diac.getIntrinsicParameters());
 
         } catch (final LockedException | InvalidPinholeCameraIntrinsicParametersException | NotReadyException
                 | KruppaDualImageOfAbsoluteConicEstimatorException | RuntimeException e) {
-            return null;
+            return failure(e);
         }
     }
 
@@ -180,9 +181,9 @@ final class AdditionalCameraEstimation {
      *
      * @param configuration              configuration of the re-constructor.
      * @param estimatedFundamentalMatrix fundamental matrix relating the previous and the additional view.
-     * @return additional camera intrinsics or null if something fails.
+     * @return outcome holding the additional camera intrinsics, or failing with the exception raised by the estimation.
      */
-    static PinholeCameraIntrinsicParameters estimateIntrinsicsDAQ(
+    static StepOutcome<PinholeCameraIntrinsicParameters> estimateIntrinsicsDAQ(
             final BaseSparseReconstructorConfiguration<?> configuration,
             final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
         try {
@@ -195,12 +196,23 @@ final class AdditionalCameraEstimation {
 
             final var camera = estimator.getEstimatedLeftCamera();
             camera.decompose();
-            return camera.getIntrinsicParameters();
+            return StepOutcome.success(camera.getIntrinsicParameters());
 
         } catch (final NotReadyException | LockedException | CameraException | NotAvailableException
                 | InitialCamerasEstimationFailedException | RuntimeException e) {
-            return null;
+            return failure(e);
         }
+    }
+
+    /**
+     * Creates the outcome of a failed estimation of an additional camera or of its intrinsic parameters.
+     *
+     * @param cause exception that made the estimation fail. Can be null.
+     * @param <T>   type of the result of the estimation.
+     * @return the outcome.
+     */
+    private static <T> StepOutcome<T> failure(final Exception cause) {
+        return StepOutcome.failure(ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED, cause);
     }
 
     /**

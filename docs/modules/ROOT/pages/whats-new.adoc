@@ -6,6 +6,15 @@ NOTE: This documentation was generated with the assistance of AI. Please report 
 
 == Unreleased
 
+* ✨ Every failure of a sparse reconstruction and every rejected view now has a
+  xref:sfm/structure-from-motion.adoc#_failures_and_rejected_views[reason and a cause], given by new listener methods and
+  getters, and the sequence re-constructors give the result of every bundle adjustment
+  (https://github.com/albertoirurueta/irurueta-ar/issues/103[#103]).
+* 💥 *Breaking:* the two-views re-constructors also call `onSamplesRejected` for too few samples or matches, and the
+  paired-views and two-views ones end with `onFail` instead of propagating an exception of the listener. Subclasses must
+  not notify failures from their post-processing methods (https://github.com/albertoirurueta/irurueta-ar/issues/103[#103]).
+* 🐛 The paired-views and two-views re-constructors no longer go on processing views after a failure
+  (https://github.com/albertoirurueta/irurueta-ar/issues/103[#103]).
 * ✨ Opt-in benchmarks of the reconstruction and four of its operations, and a recorded
   xref:sfm/performance.adoc[performance baseline] (https://github.com/albertoirurueta/irurueta-ar/issues/102[#102]).
 * ✨ The entities containing data, including the configurations, have copy constructors and implement `Copyable`, to

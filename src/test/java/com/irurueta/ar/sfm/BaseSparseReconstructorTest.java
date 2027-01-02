@@ -160,6 +160,11 @@ class BaseSparseReconstructorTest {
     private static final int MATCHES_ARGUMENT = 6;
 
     /**
+     * Id of a view whose samples are rejected.
+     */
+    private static final int REJECTED_VIEW_ID = 0;
+
+    /**
      * Configuration of the reconstructors under test.
      */
     private final SparseReconstructorConfiguration configuration = new SparseReconstructorConfiguration();
@@ -704,6 +709,70 @@ class BaseSparseReconstructorTest {
     }
 
     /**
+     * Listeners that do not use the reason of a rejection need not implement its notification, which does nothing by
+     * default.
+     */
+    @Test
+    void onSamplesRejected_whenReasonOverloadNotImplemented_doesNothing() {
+        final var defaultListener = mock(BaseSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BaseSparseReconstructor.class);
+
+        assertDoesNotThrow(() -> defaultListener.onSamplesRejected(reconstructor, REJECTED_VIEW_ID,
+                List.of(), List.of(), ReconstructionFailureReason.NOT_ENOUGH_MATCHES, null));
+
+        verifyNoInteractions(reconstructor);
+        verify(defaultListener, never()).onSamplesRejected(reconstructor, REJECTED_VIEW_ID, List.of(), List.of());
+    }
+
+    /**
+     * Listeners that do not use the reason of a failure need not implement its notification, which does nothing by
+     * default.
+     */
+    @Test
+    void onFail_whenReasonOverloadNotImplemented_doesNothing() {
+        final var defaultListener = mock(BaseSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BaseSparseReconstructor.class);
+
+        assertDoesNotThrow(() -> defaultListener.onFail(reconstructor, ReconstructionFailureReason.OTHER,
+                new IllegalStateException()));
+
+        verifyNoInteractions(reconstructor);
+        verify(defaultListener, never()).onFail(reconstructor);
+    }
+
+    /**
+     * Listeners that do not use the result of adjustments need not implement its notification, which does nothing by
+     * default.
+     */
+    @Test
+    void onReconstructionAdjustmentResult_whenNotImplemented_doesNothing() {
+        final var defaultListener = mock(BaseSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BaseSparseReconstructor.class);
+        final var result = mock(BundleAdjusterResult.class);
+
+        assertDoesNotThrow(() -> defaultListener.onReconstructionAdjustmentResult(reconstructor, true, result));
+
+        verifyNoInteractions(reconstructor);
+        verifyNoInteractions(result);
+    }
+
+    /**
+     * Listeners that do not use the cause of a failed adjustment need not implement its notification, which does
+     * nothing by default.
+     */
+    @Test
+    void onReconstructionAdjustmentFailed_whenCauseOverloadNotImplemented_doesNothing() {
+        final var defaultListener = mock(BaseSparseReconstructorListener.class, CALLS_REAL_METHODS);
+        final var reconstructor = mock(BaseSparseReconstructor.class);
+
+        assertDoesNotThrow(() -> defaultListener.onReconstructionAdjustmentFailed(reconstructor, true,
+                new IllegalStateException()));
+
+        verifyNoInteractions(reconstructor);
+        verify(defaultListener, never()).onReconstructionAdjustmentFailed(reconstructor, true);
+    }
+
+    /**
      * Matches that name a point only by its id still give the pairs of samples needed to estimate the fundamental
      * matrix, from which the intrinsic parameters of an additional camera are estimated.
      */
@@ -720,7 +789,7 @@ class BaseSparseReconstructorTest {
 
         try (final var estimation = mockStatic(AdditionalCameraEstimation.class, CALLS_REAL_METHODS)) {
             estimation.when(() -> AdditionalCameraEstimation.estimateIntrinsicsDAQ(any(), any()))
-                    .thenReturn(scene.getIntrinsics());
+                    .thenReturn(StepOutcome.success(scene.getIntrinsics()));
 
             reconstructor.processOneView();
         }
@@ -746,7 +815,8 @@ class BaseSparseReconstructorTest {
         try (final var estimation = mockStatic(AdditionalCameraEstimation.class, CALLS_REAL_METHODS)) {
             estimation.when(() -> AdditionalCameraEstimation.estimate(any(), anyList(), anyList(), anyList(), any(),
                     any()))
-                    .thenReturn(null);
+                    .thenReturn(StepOutcome.failure(
+                            ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED, null));
 
             reconstructor.processOneView();
 
@@ -1073,6 +1143,235 @@ class BaseSparseReconstructorTest {
     }
 
     /**
+     * When the intrinsic parameters of an additional view cannot be estimated with the DAQ method, the view is rejected
+     * with their cause.
+     */
+    @Test
+    void processOneView_whenDaqIntrinsicsFail_rejectsViewWithTheirCause() {
+        final var scene = sequence();
+        SequenceViews.configure(configuration, scene).setUseDAQForAdditionalCamerasIntrinics(true);
+        final var reconstructor = createAccepting(configuration);
+        SequenceViews.supply(listener, scene);
+        processViews(reconstructor, ADDITIONAL_VIEW);
+        final var matrix = reconstructor.getCurrentEstimatedFundamentalMatrix();
+        final var exception = new IllegalStateException();
+
+        try (final var estimation = mockStatic(AdditionalCameraEstimation.class, CALLS_REAL_METHODS)) {
+            estimation.when(() -> AdditionalCameraEstimation.estimateIntrinsicsDAQ(any(), any()))
+                    .thenReturn(StepOutcome.failure(
+                            ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED, exception));
+
+            reconstructor.processOneView();
+        }
+
+        assertSame(matrix, reconstructor.getCurrentEstimatedFundamentalMatrix());
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(ADDITIONAL_VIEW), anyList(), anyList(),
+                eq(ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED), same(exception));
+    }
+
+    /**
+     * When the intrinsic parameters of an additional view cannot be estimated with the DIAC method, the view is rejected
+     * with their cause.
+     */
+    @Test
+    void processOneView_whenDiacIntrinsicsFail_rejectsViewWithTheirCause() {
+        final var scene = sequence();
+        SequenceViews.configure(configuration, scene).setUseDIACForAdditionalCamerasIntrinsics(true);
+        final var reconstructor = createAccepting(configuration);
+        SequenceViews.supply(listener, scene);
+        processViews(reconstructor, ADDITIONAL_VIEW);
+        final var exception = new IllegalStateException();
+
+        try (final var estimation = mockStatic(AdditionalCameraEstimation.class, CALLS_REAL_METHODS)) {
+            estimation.when(() -> AdditionalCameraEstimation.estimateIntrinsicsDIAC(any(), any()))
+                    .thenReturn(StepOutcome.failure(
+                            ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED, exception));
+
+            reconstructor.processOneView();
+        }
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(ADDITIONAL_VIEW), anyList(), anyList(),
+                eq(ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED), same(exception));
+    }
+
+    /**
+     * When the fundamental matrix of an additional view cannot be estimated, the view is rejected because its camera
+     * cannot be estimated, with the cause of the matrix.
+     */
+    @Test
+    void processOneView_whenAdditionalFundamentalMatrixFails_rejectsViewWithItsCause() {
+        final var scene = sequence();
+        SequenceViews.configure(configuration, scene).setUseDAQForAdditionalCamerasIntrinics(true);
+        final var reconstructor = createAccepting(configuration);
+        SequenceViews.supply(listener, scene);
+        processViews(reconstructor, ADDITIONAL_VIEW);
+        final var exception = new IllegalStateException();
+
+        try (final var estimation = mockStatic(FundamentalMatrixEstimation.class, CALLS_REAL_METHODS)) {
+            estimation.when(() -> FundamentalMatrixEstimation.estimate(any(), any(), anyInt(), anyInt(), any()))
+                    .thenReturn(StepOutcome.failure(
+                            ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED, exception));
+
+            reconstructor.processOneView();
+        }
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(ADDITIONAL_VIEW), anyList(), anyList(),
+                eq(ReconstructionFailureReason.ADDITIONAL_CAMERA_ESTIMATION_FAILED), same(exception));
+    }
+
+    /**
+     * An additional view without usable matches is rejected for not having enough of them.
+     */
+    @Test
+    void processOneView_whenAdditionalViewLacksMatches_rejectsWithNotEnoughMatches() {
+        final var scene = sequence();
+        final var reconstructor = createAccepting(SequenceViews.configure(configuration, scene));
+        SequenceViews.supply(listener, scene);
+        processViews(reconstructor, ADDITIONAL_VIEW);
+        doNothing().when(listener).onRequestMatches(any(), anyList(), anyList(), anyList(), anyInt(), anyInt(),
+                anyList());
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(ADDITIONAL_VIEW), anyList(), anyList(),
+                eq(ReconstructionFailureReason.NOT_ENOUGH_MATCHES), isNull());
+    }
+
+    /**
+     * When the step that follows an adjustment returns false, the process fails because of the post-processing.
+     */
+    @Test
+    void start_whenStepAfterAdjustmentFails_reportsPostProcessingFailed() {
+        final var scene = SequenceScene.builder().views(SCENE_VIEWS).noise(NOISE).build();
+        SequenceViews.configure(configuration, scene).setLocalAdjustmentEnabled(true);
+        final var reconstructor = createAccepting(configuration);
+        doReturn(false).when(reconstructor).postProcessOne(false);
+        SequenceViews.supply(listener, scene);
+
+        reconstructor.start();
+
+        assertEquals(ReconstructionFailureReason.POST_PROCESSING_FAILED, reconstructor.getFailureReason());
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.POST_PROCESSING_FAILED, null);
+    }
+
+    /**
+     * When the step after estimating cameras raises an exception, the process fails because of the post-processing,
+     * with that exception as cause.
+     */
+    @Test
+    void start_whenPostProcessingThrows_failsWithPostProcessingFailed() {
+        final var scene = sequence();
+        final var reconstructor = createAccepting(SequenceViews.configure(configuration, scene));
+        final var exception = new IllegalStateException();
+        doThrow(exception).when(reconstructor).postProcessOne(true);
+        SequenceViews.supply(listener, scene);
+
+        reconstructor.start();
+
+        assertEquals(ReconstructionFailureReason.POST_PROCESSING_FAILED, reconstructor.getFailureReason());
+        assertSame(exception, reconstructor.getFailureCause());
+    }
+
+    /**
+     * A storage failure raised inside a callback of the listener is a failure of the storage.
+     */
+    @Test
+    void processOneView_whenStorageFailsInsideCallback_failsWithStorageException() {
+        final var storage = mock(ReconstructionStorage.class, delegatesTo(new InMemoryReconstructionStorage()));
+        doThrow(new IllegalStateException()).when(storage).getViewIds();
+        final var reconstructor = createAccepting(configuration, storage);
+        doAnswer(invocation -> reconstructor.getMetricCameras())
+                .when(listener).onStart(any());
+
+        assertFalse(reconstructor.processOneView());
+
+        assertEquals(ReconstructionFailureReason.STORAGE_EXCEPTION, reconstructor.getFailureReason());
+        assertInstanceOf(ReconstructionStorageException.class, reconstructor.getFailureCause());
+    }
+
+    /**
+     * An exception that comes neither from the storage, the listener nor the post-processing gives the other reason.
+     */
+    @Test
+    void processOneView_whenStepThrows_failsWithOtherReason() {
+        final var scene = sequence();
+        final var reconstructor = createAccepting(SequenceViews.configure(configuration, scene));
+        SequenceViews.supply(listener, scene);
+        processViews(reconstructor, ADDITIONAL_VIEW);
+        final var exception = new IllegalStateException();
+
+        try (final var estimation = mockStatic(AdditionalCameraEstimation.class, CALLS_REAL_METHODS)) {
+            estimation.when(() -> AdditionalCameraEstimation.estimate(any(), anyList(), anyList(), anyList(), any(),
+                    any())).thenThrow(exception);
+
+            assertFalse(reconstructor.processOneView());
+        }
+
+        assertEquals(ReconstructionFailureReason.OTHER, reconstructor.getFailureReason());
+        assertSame(exception, reconstructor.getFailureCause());
+    }
+
+    /**
+     * An adjustment whose result cannot be used notifies its result, then its failure and then its failure with no
+     * cause.
+     *
+     * @throws Exception never.
+     */
+    @Test
+    void processOneView_whenAdjustmentResultUnusable_notifiesResultBeforeFailure() throws Exception {
+        final var scene = sequence();
+        SequenceViews.configure(configuration, scene).setLocalAdjustmentEnabled(true);
+        final var result = mock(BundleAdjusterResult.class);
+        final var adjuster = mock(BundleAdjuster.class);
+        when(adjuster.getConfiguration()).thenReturn(BundleAdjusterConfiguration.make());
+        when(adjuster.adjust(any())).thenReturn(result);
+        final var reconstructor = createReconstructor(new InMemoryReconstructionStorage(), adjuster);
+        doReturn(true).when(reconstructor).postProcessOne(anyBoolean());
+        SequenceViews.supply(listener, scene);
+
+        processViews(reconstructor, ADDITIONAL_VIEW);
+
+        final var order = inOrder(listener);
+        order.verify(listener).onReconstructionAdjustmentResult(reconstructor, false, result);
+        order.verify(listener).onReconstructionAdjustmentFailed(reconstructor, false);
+        order.verify(listener).onReconstructionAdjustmentFailed(reconstructor, false, null);
+    }
+
+    /**
+     * The overload giving the reason of a failure receives it even if the listener resets the re-constructor in the
+     * previous call.
+     */
+    @Test
+    void processOneView_whenListenerResetsOnFailure_stillNotifiesReason() {
+        final var reconstructor = createReconstructor();
+        final var exception = new IllegalStateException();
+        when(listener.hasMoreViewsAvailable(reconstructor)).thenThrow(exception);
+        doAnswer(invocation -> {
+            reconstructor.reset();
+            return null;
+        }).when(listener).onFail(reconstructor);
+
+        reconstructor.processOneView();
+
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.LISTENER_EXCEPTION, exception);
+    }
+
+    /**
+     * A listener implementing only the methods without reasons is still told about rejected views and failures.
+     */
+    @Test
+    void processOneView_whenListenerWithoutReasonMethods_receivesRejectionAndFailure() {
+        final var legacyListener = new LegacyListener();
+        final var reconstructor = createReconstructor(configuration, legacyListener);
+
+        assertTrue(reconstructor.processOneView());
+        assertFalse(reconstructor.processOneView());
+
+        assertEquals(1, legacyListener.rejections);
+        assertEquals(1, legacyListener.failures);
+    }
+
+    /**
      * Creates a reconstructor running the real methods of the abstract class.
      *
      * @return a new reconstructor.
@@ -1352,5 +1651,154 @@ class BaseSparseReconstructorTest {
             cause = cause.getCause();
         }
         return cause != null;
+    }
+
+    /**
+     * Listener implementing only the methods that every listener must implement, which is a real class since its
+     * compilation is what is checked. It gives no samples and fails the second time views are asked for.
+     */
+    private static final class LegacyListener implements BaseSparseReconstructorListener {
+
+        /**
+         * Number of times views have been asked for.
+         */
+        private int requests;
+
+        /**
+         * Number of rejected views.
+         */
+        private int rejections;
+
+        /**
+         * Number of failures.
+         */
+        private int failures;
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasMoreViewsAvailable(final BaseSparseReconstructor reconstructor) {
+            if (requests++ > 0) {
+                throw new IllegalStateException();
+            }
+            return true;
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onRequestSamples(final BaseSparseReconstructor reconstructor, final int previousViewId,
+                final int currentViewId, final List previousViewTrackedSamples, final List currentViewTrackedSamples,
+                final List currentViewNewlySpawnedSamples) {
+            // no samples are given, so that the view is rejected
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onSamplesAccepted(final BaseSparseReconstructor reconstructor, final int viewId,
+                final List previousViewTrackedSamples, final List currentViewTrackedSamples) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onSamplesRejected(final BaseSparseReconstructor reconstructor, final int viewId,
+                final List previousViewTrackedSamples, final List currentViewTrackedSamples) {
+            rejections++;
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onRequestMatches(final BaseSparseReconstructor reconstructor, final List allPreviousViewSamples,
+                final List previousViewTrackedSamples, final List currentViewTrackedSamples, final int previousViewId,
+                final int currentViewId, final List matches) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onFundamentalMatrixEstimated(final BaseSparseReconstructor reconstructor,
+                final EstimatedFundamentalMatrix estimatedFundamentalMatrix) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onMetricCameraEstimated(final BaseSparseReconstructor reconstructor, final int previousViewId,
+                final int currentViewId, final EstimatedCamera previousCamera, final EstimatedCamera currentCamera) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onMetricReconstructedPointsEstimated(final BaseSparseReconstructor reconstructor,
+                final List matches, final List points) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onEuclideanCameraEstimated(final BaseSparseReconstructor reconstructor, final int previousViewId,
+                final int currentViewId, final double scale, final EstimatedCamera previousCamera,
+                final EstimatedCamera currentCamera) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onEuclideanReconstructedPointsEstimated(final BaseSparseReconstructor reconstructor,
+                final double scale, final List points) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onStart(final BaseSparseReconstructor reconstructor) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onFinish(final BaseSparseReconstructor reconstructor) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onCancel(final BaseSparseReconstructor reconstructor) {
+            // not needed
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void onFail(final BaseSparseReconstructor reconstructor) {
+            failures++;
+        }
     }
 }

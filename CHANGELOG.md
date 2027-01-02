@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Added `ReconstructionFailureReason`, the reason why a sparse re-constructor fails or rejects a view, and
+  `ReconstructionStepException`, which wraps a checked exception so that it can be given as the cause. The three base
+  listeners have new overloads of `onFail` and `onSamplesRejected` that receive the reason and the cause, which do
+  nothing by default; the sequence listeners also have `onReconstructionAdjustmentResult`, with the
+  `BundleAdjusterResult` of every adjustment that gives one, and an overload of `onReconstructionAdjustmentFailed` with
+  the cause. All sparse re-constructors have `getFailureReason()`, and the paired-views and two-views ones now also have
+  `getFailureCause()` (#103).
 - Added opt-in benchmarks of the sparse reconstruction (with Java Flight Recorder profiles), the robust estimation of the
   fundamental matrix, triangulation, bundle adjustment and the temporary file storage, and a documentation page with how
   to run them and the recorded performance baseline (#102).
@@ -115,6 +122,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `TwoViewsSparseReconstructor` and `KnownBaselineTwoViewsSparseReconstructor` also call `onSamplesRejected` when a
+  view has too few samples or matches (#103).
+- The paired-views and two-views re-constructors end with `onFail` when their listener, or a step of the process, throws
+  a `RuntimeException`, instead of propagating it or rejecting the pair. Calls to `processOneViewPair()` or
+  `processOneView()` made from a listener callback while a view is processed return true and do nothing (#103).
+- Subclasses of `BaseTwoViewsSparseReconstructor` must not notify failures in `postProcessOne`, and subclasses of
+  `PairedViewsSparseReconstructor` must not do it in `transformPairOfCamerasAndPoints`: returning false is enough,
+  because the re-constructor notifies the failure (#103).
 - **Breaking:** subclasses of `PointColorData` must implement `copy()`, and override `copyFrom`, calling
   `super.copyFrom(other)`, when they have state of their own. Subclasses of `Pattern2D` must implement `copy()` and
   `copyFrom` (#81).
@@ -253,6 +268,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `PairedViewsSparseReconstructor`, `TwoViewsSparseReconstructor` and `KnownBaselineTwoViewsSparseReconstructor` kept
+  processing views after a failure, so that `start()` could loop or notify more than once. A failure is now terminal until
+  `reset()` is called. The paired-views re-constructor also notified missing intrinsic parameters twice (#103).
 - Fixed the low convergence rate of `ErrorOptimizationCameraCalibrator` with harder data (#94). The accurate
   homographies of #89 absorb a slight distortion, so the initial distortion coefficients are almost zero, which exposed
   two defects of the calibrator. The derivatives were estimated with a step relative to the value of each parameter

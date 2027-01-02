@@ -126,6 +126,23 @@ final class FundamentalMatrixEstimation {
     }
 
     /**
+     * Gets the reason to reject a view for which there are not enough samples or matches.
+     * <p>
+     * When the configuration allows neither general nor planar scenes, no number of samples or matches is enough, so
+     * that the problem is not their number.
+     *
+     * @param configuration configuration indicating the type of scenes.
+     * @param shortage      reason to be used when a type of scene is allowed.
+     * @return the given reason, or {@link ReconstructionFailureReason#FUNDAMENTAL_MATRIX_ESTIMATION_FAILED} if no type
+     * of scene is allowed.
+     */
+    static ReconstructionFailureReason getShortageReason(final CommonReconstructorConfiguration<?> configuration,
+                                                         final ReconstructionFailureReason shortage) {
+        return configuration.isGeneralSceneAllowed() || configuration.isPlanarSceneAllowed()
+                ? shortage : ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED;
+    }
+
+    /**
      * Gathers the samples and points of the matches between two views, where each match can refer to any number of
      * views.
      *
@@ -234,9 +251,9 @@ final class FundamentalMatrixEstimation {
      * @param input         gathered samples and points.
      * @param viewId1       id of first view being related by estimated fundamental matrix.
      * @param viewId2       id of second view being related by estimated fundamental matrix.
-     * @return estimated fundamental matrix, or null if estimation failed.
+     * @return outcome holding the estimated fundamental matrix, or failing with the exception raised by the estimation.
      */
-    static EstimatedFundamentalMatrix estimateGeneral(
+    static StepOutcome<EstimatedFundamentalMatrix> estimateGeneral(
             final CommonReconstructorConfiguration<?> configuration, final Input input, final int viewId1,
             final int viewId2) {
         try {
@@ -294,9 +311,9 @@ final class FundamentalMatrixEstimation {
             result.setLeftSamples(input.leftSamples);
             result.setRightSamples(input.rightSamples);
 
-            return result;
-        } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException ignored) {
-            return null;
+            return StepOutcome.success(result);
+        } catch (final LockedException | NotReadyException | RobustEstimatorException | RuntimeException e) {
+            return StepOutcome.failure(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED, e);
         }
     }
 
@@ -308,13 +325,15 @@ final class FundamentalMatrixEstimation {
      * @param viewId1       id of first view being related by estimated fundamental matrix.
      * @param viewId2       id of second view being related by estimated fundamental matrix.
      * @param intrinsics    supplies the known intrinsic parameters of first and second views as a 2 elements array,
-     *                      where unknown parameters are null. It is invoked once the homography estimator has been
-     *                      set up.
-     * @return estimated fundamental matrix, or null if estimation failed.
+     *                      where unknown parameters are null. It is invoked before the estimation, and its
+     *                      exceptions are propagated.
+     * @return outcome holding the estimated fundamental matrix, or failing with the exception raised by the estimation.
      */
-    static EstimatedFundamentalMatrix estimatePlanar(
+    static StepOutcome<EstimatedFundamentalMatrix> estimatePlanar(
             final CommonReconstructorConfiguration<?> configuration, final Input input, final int viewId1,
             final int viewId2, final Supplier<PinholeCameraIntrinsicParameters[]> intrinsics) {
+        // an exception of the supplier is not a failure of the estimation, so it is not caught
+        final var knownIntrinsics = intrinsics.get();
         try {
             final var qualityScores = input.qualityScores;
             final var homographyEstimator = PointCorrespondenceProjectiveTransformation2DRobustEstimator.create(
@@ -363,7 +382,6 @@ final class FundamentalMatrixEstimation {
             fundamentalMatrixEstimator.setLeftAndRightPoints(input.leftPoints, input.rightPoints);
             fundamentalMatrixEstimator.setQualityScores(qualityScores);
 
-            final var knownIntrinsics = intrinsics.get();
             var leftIntrinsic = knownIntrinsics[0];
             var rightIntrinsic = knownIntrinsics[1];
             if (leftIntrinsic == null && rightIntrinsic == null) {
@@ -406,12 +424,57 @@ final class FundamentalMatrixEstimation {
             result.setLeftSamples(input.leftSamples);
             result.setRightSamples(input.rightSamples);
 
-            return result;
+            return StepOutcome.success(result);
         } catch (final LockedException | InvalidPinholeCameraIntrinsicParametersException | NotReadyException
                 | RobustEstimatorException | ImageOfAbsoluteConicEstimatorException
-                | FundamentalMatrixEstimatorException | RuntimeException ignored) {
-            return null;
+                | FundamentalMatrixEstimatorException | RuntimeException e) {
+            return StepOutcome.failure(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED, e);
         }
+    }
+
+    /**
+     * Estimates a fundamental matrix, trying a general scene and then a planar one, as allowed by the configuration.
+     * <p>
+     * When both estimations fail, the cause is that of the general one, with that of the planar one as a suppressed
+     * exception. If only one of them has a cause, that one is used.
+     *
+     * @param configuration configuration containing the estimation settings.
+     * @param input         gathered samples and points, or null if they could not be gathered.
+     * @param viewId1       id of first view being related by estimated fundamental matrix.
+     * @param viewId2       id of second view being related by estimated fundamental matrix.
+     * @param intrinsics    supplies the known intrinsic parameters used for a planar scene, as described in
+     *                      {@link #estimatePlanar}. Its exceptions are propagated.
+     * @return outcome holding the estimated fundamental matrix, or failing with
+     * {@link ReconstructionFailureReason#INVALID_SAMPLES_OR_MATCHES} if there is no input, and with
+     * {@link ReconstructionFailureReason#FUNDAMENTAL_MATRIX_ESTIMATION_FAILED} if the estimation fails.
+     */
+    static StepOutcome<EstimatedFundamentalMatrix> estimate(
+            final CommonReconstructorConfiguration<?> configuration, final Input input, final int viewId1,
+            final int viewId2, final Supplier<PinholeCameraIntrinsicParameters[]> intrinsics) {
+        if (input == null) {
+            return StepOutcome.failure(ReconstructionFailureReason.INVALID_SAMPLES_OR_MATCHES, null);
+        }
+
+        RuntimeException cause = null;
+        if (configuration.isGeneralSceneAllowed()) {
+            final var general = estimateGeneral(configuration, input, viewId1, viewId2);
+            if (!general.isFailure()) {
+                return general;
+            }
+            cause = general.cause();
+        }
+        if (configuration.isPlanarSceneAllowed()) {
+            final var planar = estimatePlanar(configuration, input, viewId1, viewId2, intrinsics);
+            if (!planar.isFailure()) {
+                return planar;
+            }
+            if (cause == null) {
+                cause = planar.cause();
+            } else if (planar.cause() != null && planar.cause() != cause) {
+                cause.addSuppressed(planar.cause());
+            }
+        }
+        return StepOutcome.failure(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED, cause);
     }
 
     /**

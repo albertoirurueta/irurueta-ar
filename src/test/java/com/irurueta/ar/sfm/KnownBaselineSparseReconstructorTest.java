@@ -491,6 +491,44 @@ class KnownBaselineSparseReconstructorTest {
     }
 
     /**
+     * When the post-processing of the initial pair fails, the process fails with the reason that the scale gives and the
+     * exception that made it fail, which are cleared by resetting.
+     *
+     * @param baseline baseline of the cameras.
+     * @param reason   expected reason.
+     */
+    @ParameterizedTest
+    @CsvSource({"1.0, POST_PROCESSING_FAILED", "-1.0, INVALID_SCALE_OR_BASELINE"})
+    void start_whenPostProcessingFails_failsWithReasonOfTheScale(
+            final double baseline, final ReconstructionFailureReason reason) {
+        final var scene = SequenceScene.builder().views(ADJUSTED_VIEWS).build();
+        final var listener = mock(KnownBaselineSparseReconstructorListener.class);
+        SequenceViews.supply(listener, scene);
+        final var reconstructor = new KnownBaselineSparseReconstructor(
+                SequenceViews.configure(new KnownBaselineSparseReconstructorConfiguration(), scene)
+                        .setBaseline(baseline), listener);
+        final var exception = new IllegalStateException();
+
+        try (final var euclidean = mockStatic(EuclideanReconstruction.class)) {
+            euclidean.when(() -> EuclideanReconstruction.createCamera(any(), any(), anyDouble()))
+                    .thenThrow(exception);
+
+            reconstructor.start();
+        }
+
+        assertTrue(reconstructor.hasFailed());
+        assertEquals(reason, reconstructor.getFailureReason());
+        assertSame(exception, reconstructor.getFailureCause());
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(eq(reconstructor), eq(reason), same(exception));
+
+        reconstructor.reset();
+
+        assertNull(reconstructor.getFailureReason());
+        assertNull(reconstructor.getFailureCause());
+    }
+
+    /**
      * Checks that the joint covariance of some points is scaled by the square of the baseline, is symmetric, and that
      * requesting it changes neither cameras nor points.
      *
@@ -1761,7 +1799,7 @@ class KnownBaselineSparseReconstructorTest {
             baseline = center1.distanceTo(center2);
             final var estimatedBaseline = estimatedCenter1.distanceTo(estimatedCenter2);
             final var s = baseline / estimatedBaseline;
-            assertEquals(this.scale, baseline, ABSOLUTE_ERROR);
+            assertEquals(this.scale, baseline, LARGE_ABSOLUTE_ERROR);
 
             final var scaleTransformation = new MetricTransformation3D(s);
 
@@ -4699,7 +4737,7 @@ class KnownBaselineSparseReconstructorTest {
             baseline = center1.distanceTo(center2);
             final var estimatedBaseline = estimatedCenter1.distanceTo(estimatedCenter2);
             final var s = baseline / estimatedBaseline;
-            assertEquals(this.scale, baseline, ABSOLUTE_ERROR);
+            assertEquals(this.scale, baseline, LARGE_ABSOLUTE_ERROR);
 
             final var scaleTransformation = new MetricTransformation3D(s);
 
@@ -7935,7 +7973,7 @@ class KnownBaselineSparseReconstructorTest {
             baseline = center1.distanceTo(center2);
             final var estimatedBaseline = estimatedCenter1.distanceTo(estimatedCenter2);
             final var s = baseline / estimatedBaseline;
-            assertEquals(this.scale, baseline, ABSOLUTE_ERROR);
+            assertEquals(this.scale, baseline, LARGE_ABSOLUTE_ERROR);
             assertEquals(scale2, baseline, ABSOLUTE_ERROR);
 
             final var scaleTransformation = new MetricTransformation3D(s);

@@ -57,14 +57,35 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
     void onSamplesAccepted(R reconstructor, int viewId, List<Sample2D> samples);
 
     /**
-     * Called when requested samples have been rejected.
+     * Called when requested samples have been rejected, which also happens when there are too few samples or matches.
      * This method can be used to remove provided samples.
+     * <p>
+     * The reason of the rejection is given by the overload
+     * {@link #onSamplesRejected(BaseTwoViewsSparseReconstructor, int, List, ReconstructionFailureReason,
+     * RuntimeException)}, which is called right after this method.
      *
      * @param reconstructor re-constructor raising this event.
      * @param viewId        id of view whose samples have been rejected.
      * @param samples       rejected samples.
      */
     void onSamplesRejected(R reconstructor, int viewId, List<Sample2D> samples);
+
+    /**
+     * Called when requested samples have been rejected, giving the reason of the rejection. It is called right after
+     * {@link #onSamplesRejected(BaseTwoViewsSparseReconstructor, int, List)}.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param viewId        id of view whose samples have been rejected.
+     * @param samples       rejected samples.
+     * @param reason        reason why the samples have been rejected.
+     * @param cause         exception causing the rejection, or null when no exception was involved.
+     */
+    default void onSamplesRejected(final R reconstructor, final int viewId, final List<Sample2D> samples,
+                                   final ReconstructionFailureReason reason, final RuntimeException cause) {
+        // listeners that do not use the reason need not implement this method
+    }
 
     /**
      * Finds matches for provided samples.
@@ -139,8 +160,27 @@ public interface BaseTwoViewsSparseReconstructorListener<R extends BaseTwoViewsS
 
     /**
      * Called when reconstruction fails.
+     * <p>
+     * The reason of the failure is given by the overload
+     * {@link #onFail(BaseTwoViewsSparseReconstructor, ReconstructionFailureReason, RuntimeException)}, which is called
+     * right after this method.
      *
      * @param reconstructor re-constructor raising this event.
      */
     void onFail(R reconstructor);
+
+    /**
+     * Called when reconstruction fails, giving the reason of the failure. It is called right after
+     * {@link #onFail(BaseTwoViewsSparseReconstructor)}.
+     * <p>
+     * This implementation does nothing.
+     *
+     * @param reconstructor re-constructor raising this event.
+     * @param reason        reason why reconstruction has failed.
+     * @param cause         exception causing the failure, or null when no exception was involved.
+     */
+    default void onFail(final R reconstructor, final ReconstructionFailureReason reason,
+                        final RuntimeException cause) {
+        // listeners that do not use the reason need not implement this method
+    }
 }

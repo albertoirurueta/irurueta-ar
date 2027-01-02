@@ -43,6 +43,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -763,8 +764,139 @@ class ReconstructionAdjustmentTest {
     @Test
     void failed_whenNoneOrFailed_tellsThemApart() {
         assertFalse(ReconstructionAdjustment.Changes.NONE.failed());
-        assertTrue(ReconstructionAdjustment.Changes.FAILED.failed());
-        assertTrue(ReconstructionAdjustment.Changes.FAILED.isEmpty());
+        final var failed = ReconstructionAdjustment.Changes.failed(null, null);
+        assertTrue(failed.failed());
+        assertTrue(failed.isEmpty());
+    }
+
+    /**
+     * An adjustment that changes the reconstruction gives the result of the adjuster and no cause.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenResultImproves_givesResultWithoutCause() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var given = captureResult(input -> moved(input, INITIAL_ERROR, FINAL_ERROR));
+
+        final var changes = adjustment.adjustAll();
+
+        assertFalse(changes.isEmpty());
+        assertFalse(changes.failed());
+        assertSame(given.get(), changes.result());
+        assertNull(changes.cause());
+    }
+
+    /**
+     * An adjustment that does not reduce the error gives the result of the adjuster and does not fail.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenResultDoesNotImprove_givesResultWithoutFailure() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var given = captureResult(input -> moved(input, FINAL_ERROR, INITIAL_ERROR));
+
+        final var changes = adjustment.adjustAll();
+
+        assertTrue(changes.isEmpty());
+        assertFalse(changes.failed());
+        assertSame(given.get(), changes.result());
+        assertNull(changes.cause());
+    }
+
+    /**
+     * An unusable result is given with the failure, which has no cause.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenResultIsUnusable_givesResultWithFailure() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var given = captureResult(input -> moved(input, INITIAL_ERROR, Double.NaN));
+        doAnswer(invocation -> {
+            final var input = invocation.<BundleAdjusterInput>getArgument(0);
+            final var result = result(cameras(input).subList(1, cameras(input).size()), points(input),
+                    INITIAL_ERROR, FINAL_ERROR);
+            given.set(result);
+            return result;
+        }).when(adjuster).adjust(any());
+
+        final var changes = adjustment.adjustAll();
+
+        assertTrue(changes.failed());
+        assertSame(given.get(), changes.result());
+        assertNull(changes.cause());
+    }
+
+    /**
+     * A runtime exception of the adjuster is the cause of the failure.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenRuntimeException_givesItAsCause() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var exception = new IllegalArgumentException();
+        doThrow(exception).when(adjuster).adjust(any());
+
+        final var changes = adjustment.adjustAll();
+
+        assertTrue(changes.failed());
+        assertNull(changes.result());
+        assertSame(exception, changes.cause());
+    }
+
+    /**
+     * A checked exception of the adjuster is given wrapped as the cause of the failure.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenCheckedException_givesWrappedCause() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var exception = new ReconstructionException();
+        doThrow(exception).when(adjuster).adjust(any());
+
+        final var changes = adjustment.adjustAll();
+
+        assertTrue(changes.failed());
+        assertNull(changes.result());
+        assertInstanceOf(ReconstructionStepException.class, changes.cause());
+        assertSame(exception, changes.cause().getCause());
+    }
+
+    /**
+     * A cancelled adjustment is not a failure, and gives the result of the adjuster.
+     *
+     * @throws Exception if the adjustment fails.
+     */
+    @Test
+    void adjustAll_whenCancelled_givesResultWithoutFailure() throws Exception {
+        load(VIEWS_WITH_ONE_OLDER);
+        final var given = captureResult(input -> {
+            final var result = moved(input, INITIAL_ERROR, FINAL_ERROR);
+            cancelled.set(true);
+            return result;
+        });
+
+        final var changes = adjustment.adjustAll();
+
+        assertFalse(changes.failed());
+        assertSame(given.get(), changes.result());
+        assertNull(changes.cause());
+    }
+
+    /**
+     * Without points, the adjuster is not run and there is neither result nor cause.
+     */
+    @Test
+    void adjustAll_whenNoPoints_givesNeitherResultNorCause() {
+        final var changes = adjustment.adjustAll();
+
+        assertFalse(changes.failed());
+        assertNull(changes.result());
+        assertNull(changes.cause());
     }
 
     /**
@@ -911,8 +1043,8 @@ class ReconstructionAdjustmentTest {
      */
     @Test
     void isEmpty_whenOnlyViews_returnsFalse() {
-        assertFalse(new ReconstructionAdjustment.Changes(List.of(0), List.of(), false).isEmpty());
-        assertFalse(new ReconstructionAdjustment.Changes(List.of(), List.of("0"), false).isEmpty());
+        assertFalse(new ReconstructionAdjustment.Changes(List.of(0), List.of(), false, null, null).isEmpty());
+        assertFalse(new ReconstructionAdjustment.Changes(List.of(), List.of("0"), false, null, null).isEmpty());
         assertTrue(ReconstructionAdjustment.Changes.NONE.isEmpty());
     }
 
@@ -1004,6 +1136,22 @@ class ReconstructionAdjustmentTest {
         };
         doAnswer(answer).when(adjuster).adjust(any());
         return used;
+    }
+
+    /**
+     * Replaces the adjustment of the adjuster, keeping the result that it gives.
+     *
+     * @param results creates the result from the input.
+     * @return a reference to the given result.
+     * @throws Exception never thrown.
+     */
+    private AtomicReference<BundleAdjusterResult> captureResult(final ResultFactory results) throws Exception {
+        final var given = new AtomicReference<BundleAdjusterResult>();
+        captureInput(input -> {
+            given.set(results.create(input));
+            return given.get();
+        });
+        return given;
     }
 
     /**

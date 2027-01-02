@@ -34,10 +34,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /** Tests for {@link TwoViewsSparseReconstructor}. */
 @ExtendWith(MockitoExtension.class)
@@ -126,6 +130,36 @@ class TwoViewsSparseReconstructorTest {
 
     /** Tolerance for less accurate comparisons. */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
+
+    /** Fewer samples than needed to estimate a fundamental matrix. */
+    private static final int FEW_SAMPLES = 3;
+
+    /** Fewer matches than needed to estimate a fundamental matrix. */
+    private static final int FEW_MATCHES = 5;
+
+    /** Number of samples and matches enough to estimate a fundamental matrix. */
+    private static final int ENOUGH_MATCHES = 20;
+
+    /** Coordinates of the samples that fit no fundamental matrix. */
+    private static final double SAMPLE_COORDINATE = 1.0;
+
+    /** Position of the id of the view when its samples are requested. */
+    private static final int VIEW_ARGUMENT = 1;
+
+    /** Position of the samples of the view when they are requested. */
+    private static final int SAMPLES_ARGUMENT = 2;
+
+    /** Position of the samples of the first view when matches are requested. */
+    private static final int FIRST_SAMPLES_ARGUMENT = 1;
+
+    /** Position of the samples of the second view when matches are requested. */
+    private static final int SECOND_SAMPLES_ARGUMENT = 2;
+
+    /** Position of the list of matches when they are requested. */
+    private static final int MATCHES_ARGUMENT = 5;
+
+    /** Maximum time a reconstruction can take before it is considered to be looping forever. */
+    private static final Duration TIMEOUT = Duration.ofMinutes(1);
 
     /** Number of views processed by the listener. */
     private int viewCount = 0;
@@ -4204,6 +4238,201 @@ class TwoViewsSparseReconstructorTest {
         }
 
         assertTrue(numValid > 0);
+    }
+
+    /** A view with fewer samples than needed is rejected for not having enough of them, without any cause. */
+    @Test
+    void processOneView_whenFewSamples_rejectsWithNotEnoughSamples() {
+        supplyIdenticalViews(FEW_SAMPLES);
+        final var reconstructor = new TwoViewsSparseReconstructor(listener);
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(0), anyList());
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(0), anyList(),
+                eq(ReconstructionFailureReason.NOT_ENOUGH_SAMPLES), isNull());
+    }
+
+    /** A view with fewer matches than needed against the previous one is rejected for not having enough of them. */
+    @Test
+    void processOneView_whenFewMatches_rejectsWithNotEnoughMatches() {
+        supplyIdenticalViews(ENOUGH_MATCHES);
+        supplyIdenticalMatches(FEW_MATCHES);
+        final var reconstructor = new TwoViewsSparseReconstructor(listener);
+        assertTrue(reconstructor.processOneView());
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(1), anyList());
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(1), anyList(),
+                eq(ReconstructionFailureReason.NOT_ENOUGH_MATCHES), isNull());
+    }
+
+    /** A view whose matches fit no fundamental matrix is rejected for failing to estimate it. */
+    @Test
+    void processOneView_whenMatchesFitNoFundamentalMatrix_rejectsWithEstimationFailed() {
+        supplyIdenticalViews(ENOUGH_MATCHES);
+        supplyIdenticalMatches(ENOUGH_MATCHES);
+        final var reconstructor = new TwoViewsSparseReconstructor(listener);
+        assertTrue(reconstructor.processOneView());
+
+        assertTrue(reconstructor.processOneView());
+
+        verify(listener).onSamplesRejected(eq(reconstructor), eq(1), anyList(),
+                eq(ReconstructionFailureReason.FUNDAMENTAL_MATRIX_ESTIMATION_FAILED), any());
+        verify(listener, never()).onFail(reconstructor);
+    }
+
+    /**
+     * When the initial cameras cannot be estimated, the process ends with a single failure notification and no more
+     * views are processed until it is reset.
+     */
+    @Test
+    void start_whenInitialCamerasCannotBeEstimated_failsOnceUntilReset() {
+        final var scene = SequenceScene.builder().views(BaseTwoViewsSparseReconstructor.NUMBER_OF_VIEWS).build();
+        supplyScene(scene);
+        final var reconstructor = new TwoViewsSparseReconstructor(createEssentialConfiguration(scene), listener);
+
+        // static mocks only apply to the thread creating them, so that no timeout on another thread can be used here
+        try (final var estimation = mockStatic(InitialCamerasEstimation.class)) {
+            estimation.when(() -> InitialCamerasEstimation.estimateEssential(any(), any(), any(), any(), any()))
+                    .thenReturn(StepOutcome.failure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED,
+                            null));
+
+            reconstructor.start();
+        }
+
+        assertTrue(reconstructor.hasFailed());
+        assertFalse(reconstructor.isRunning());
+        assertFalse(reconstructor.isFinished());
+        assertEquals(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED,
+                reconstructor.getFailureReason());
+        assertNull(reconstructor.getFailureCause());
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, null);
+        verify(listener, never()).onFinish(reconstructor);
+        verify(listener, never()).onCancel(reconstructor);
+
+        assertFalse(reconstructor.processOneView());
+        assertTimeoutPreemptively(TIMEOUT, reconstructor::start);
+
+        reconstructor.reset();
+
+        assertFalse(reconstructor.hasFailed());
+        assertNull(reconstructor.getFailureReason());
+        assertTrue(reconstructor.processOneView());
+        assertEquals(1, reconstructor.getViewCount());
+    }
+
+    /**
+     * A listener raising an exception when samples are requested makes the process fail because of the listener,
+     * instead of propagating the exception.
+     */
+    @Test
+    void start_whenListenerThrowsWhenSamplesRequested_failsOnceWithListenerException() {
+        when(listener.hasMoreViewsAvailable(any())).thenReturn(true);
+        final var exception = new IllegalStateException();
+        doThrow(exception).when(listener).onRequestSamplesForCurrentView(any(), anyInt(), anyList());
+        final var reconstructor = new TwoViewsSparseReconstructor(listener);
+
+        assertTimeoutPreemptively(TIMEOUT, reconstructor::start);
+
+        assertTrue(reconstructor.hasFailed());
+        assertFalse(reconstructor.isRunning());
+        assertSame(exception, reconstructor.getFailureCause());
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.LISTENER_EXCEPTION, exception);
+        verify(listener, never()).onFinish(reconstructor);
+        verify(listener, never()).onCancel(reconstructor);
+    }
+
+    /**
+     * Creates a configuration using the essential matrix with the intrinsic parameters of a scene.
+     *
+     * @param scene the scene.
+     * @return a new configuration.
+     */
+    private static TwoViewsSparseReconstructorConfiguration createEssentialConfiguration(final SequenceScene scene) {
+        return new TwoViewsSparseReconstructorConfiguration()
+                .setInitialCamerasEstimatorMethod(InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX)
+                .setInitialIntrinsic1(scene.getIntrinsics())
+                .setInitialIntrinsic2(scene.getIntrinsics());
+    }
+
+    /**
+     * Makes the listener give the samples and matches of the views of a scene.
+     *
+     * @param scene the scene.
+     */
+    private void supplyScene(final SequenceScene scene) {
+        when(listener.hasMoreViewsAvailable(any())).thenReturn(true);
+        doAnswer(invocation -> {
+            invocation.<List<Sample2D>>getArgument(SAMPLES_ARGUMENT)
+                    .addAll(scene.createViewSamples(invocation.<Integer>getArgument(VIEW_ARGUMENT)));
+            return null;
+        }).when(listener).onRequestSamplesForCurrentView(any(), anyInt(), anyList());
+        doAnswer(invocation -> {
+            final var second = invocation.<List<Sample2D>>getArgument(SECOND_SAMPLES_ARGUMENT);
+            final var matches = invocation.<List<MatchedSamples>>getArgument(MATCHES_ARGUMENT);
+            for (final var sample1 : invocation.<List<Sample2D>>getArgument(FIRST_SAMPLES_ARGUMENT)) {
+                second.stream().filter(sample2 -> sample2.getId().equals(sample1.getId())).findFirst()
+                        .ifPresent(sample2 -> matches.add(createMatch(sample1, sample2)));
+            }
+            return null;
+        }).when(listener).onRequestMatches(any(), anyList(), anyList(), anyInt(), anyInt(), anyList());
+    }
+
+    /**
+     * Makes the listener give views whose samples are all at the same point.
+     *
+     * @param samples number of samples of each view.
+     */
+    private void supplyIdenticalViews(final int samples) {
+        when(listener.hasMoreViewsAvailable(any())).thenReturn(true);
+        doAnswer(invocation -> {
+            IntStream.range(0, samples).forEach(i -> invocation.<List<Sample2D>>getArgument(SAMPLES_ARGUMENT)
+                    .add(createIdenticalSample()));
+            return null;
+        }).when(listener).onRequestSamplesForCurrentView(any(), anyInt(), anyList());
+    }
+
+    /**
+     * Makes the listener match samples that are all at the same point.
+     *
+     * @param matched number of matches.
+     */
+    private void supplyIdenticalMatches(final int matched) {
+        doAnswer(invocation -> {
+            final var matches = invocation.<List<MatchedSamples>>getArgument(MATCHES_ARGUMENT);
+            IntStream.range(0, matched).forEach(
+                    i -> matches.add(createMatch(createIdenticalSample(), createIdenticalSample())));
+            return null;
+        }).when(listener).onRequestMatches(any(), anyList(), anyList(), anyInt(), anyInt(), anyList());
+    }
+
+    /**
+     * Creates a sample at a fixed point.
+     *
+     * @return a new sample.
+     */
+    private static Sample2D createIdenticalSample() {
+        final var result = new Sample2D();
+        result.setPoint(new InhomogeneousPoint2D(SAMPLE_COORDINATE, SAMPLE_COORDINATE));
+        return result;
+    }
+
+    /**
+     * Creates a match between a sample of the first view and one of the second view.
+     *
+     * @param sample1 sample of the first view.
+     * @param sample2 sample of the second view.
+     * @return a new match.
+     */
+    private static MatchedSamples createMatch(final Sample2D sample1, final Sample2D sample2) {
+        final var result = new MatchedSamples();
+        result.setSamples(new Sample2D[]{sample1, sample2});
+        result.setViewIds(new int[]{0, 1});
+        return result;
     }
 
     /** Resets the values received by the listeners before a new attempt. */

@@ -38,6 +38,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * Tests for {@link KnownBaselineTwoViewsSparseReconstructor}.
@@ -169,6 +171,31 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
      * Tolerance of less accurate comparisons.
      */
     private static final double LARGE_ABSOLUTE_ERROR = 1e-3;
+
+    /**
+     * Position of the id of the view when its samples are requested.
+     */
+    private static final int VIEW_ARGUMENT = 1;
+
+    /**
+     * Position of the samples of the view when they are requested.
+     */
+    private static final int SAMPLES_ARGUMENT = 2;
+
+    /**
+     * Position of the samples of the first view when matches are requested.
+     */
+    private static final int FIRST_SAMPLES_ARGUMENT = 1;
+
+    /**
+     * Position of the samples of the second view when matches are requested.
+     */
+    private static final int SECOND_SAMPLES_ARGUMENT = 2;
+
+    /**
+     * Position of the list of matches when they are requested.
+     */
+    private static final int MATCHES_ARGUMENT = 5;
 
     /**
      * Number of views whose samples have been counted.
@@ -5095,6 +5122,112 @@ class KnownBaselineTwoViewsSparseReconstructorTest {
                 // no action needed
             }
         };
+    }
+
+    /**
+     * A post-processing raising an exception makes the process fail once, keeping the exception as its cause.
+     */
+    @Test
+    void start_whenPostProcessingThrows_failsOnceWithPostProcessingFailed() {
+        final var scene = createTwoViewsScene();
+        final var listener = createSceneListener(scene);
+        final var reconstructor = new KnownBaselineTwoViewsSparseReconstructor(createEssentialConfiguration(scene),
+                listener);
+        final var exception = new IllegalStateException();
+
+        try (final var reconstruction = mockStatic(EuclideanReconstruction.class)) {
+            reconstruction.when(() -> EuclideanReconstruction.transformInPlace(any(), any(), anyList(), any()))
+                    .thenThrow(exception);
+
+            reconstructor.start();
+        }
+
+        assertTrue(reconstructor.hasFailed());
+        assertFalse(reconstructor.isFinished());
+        assertEquals(ReconstructionFailureReason.POST_PROCESSING_FAILED, reconstructor.getFailureReason());
+        assertSame(exception, reconstructor.getFailureCause());
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.POST_PROCESSING_FAILED, exception);
+        verify(listener, never()).onFinish(reconstructor);
+    }
+
+    /**
+     * A post-processing failing with a scale that is not a number makes the process fail because of the scale.
+     */
+    @Test
+    void start_whenPostProcessingFailsWithInvalidScale_failsWithInvalidScaleOrBaseline() {
+        final var scene = createTwoViewsScene();
+        final var listener = createSceneListener(scene);
+        final var configuration = createEssentialConfiguration(scene);
+        configuration.setBaseline(Double.NaN);
+        final var reconstructor = new KnownBaselineTwoViewsSparseReconstructor(configuration, listener);
+        final var exception = new IllegalStateException();
+
+        try (final var reconstruction = mockStatic(EuclideanReconstruction.class)) {
+            reconstruction.when(() -> EuclideanReconstruction.transformInPlace(any(), any(), anyList(), any()))
+                    .thenThrow(exception);
+
+            reconstructor.start();
+        }
+
+        assertEquals(ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, reconstructor.getFailureReason());
+        assertSame(exception, reconstructor.getFailureCause());
+        verify(listener).onFail(reconstructor);
+        verify(listener).onFail(reconstructor, ReconstructionFailureReason.INVALID_SCALE_OR_BASELINE, exception);
+    }
+
+    /**
+     * Creates a scene seen by two views.
+     *
+     * @return a new scene.
+     */
+    private static SequenceScene createTwoViewsScene() {
+        return SequenceScene.builder().views(BaseTwoViewsSparseReconstructor.NUMBER_OF_VIEWS).build();
+    }
+
+    /**
+     * Creates a configuration using the essential matrix with the intrinsic parameters of a scene.
+     *
+     * @param scene the scene.
+     * @return a new configuration.
+     */
+    private static KnownBaselineTwoViewsSparseReconstructorConfiguration createEssentialConfiguration(
+            final SequenceScene scene) {
+        return new KnownBaselineTwoViewsSparseReconstructorConfiguration()
+                .setInitialCamerasEstimatorMethod(InitialCamerasEstimatorMethod.ESSENTIAL_MATRIX)
+                .setInitialIntrinsic1(scene.getIntrinsics())
+                .setInitialIntrinsic2(scene.getIntrinsics());
+    }
+
+    /**
+     * Creates a listener giving the samples and matches of the views of a scene.
+     *
+     * @param scene the scene.
+     * @return a mocked listener.
+     */
+    private static KnownBaselineTwoViewsSparseReconstructorListener createSceneListener(final SequenceScene scene) {
+        final var listener = mock(KnownBaselineTwoViewsSparseReconstructorListener.class);
+        when(listener.hasMoreViewsAvailable(any())).thenReturn(true);
+        doAnswer(invocation -> {
+            invocation.<List<Sample2D>>getArgument(SAMPLES_ARGUMENT)
+                    .addAll(scene.createViewSamples(invocation.<Integer>getArgument(VIEW_ARGUMENT)));
+            return null;
+        }).when(listener).onRequestSamplesForCurrentView(any(), anyInt(), anyList());
+        doAnswer(invocation -> {
+            final var second = invocation.<List<Sample2D>>getArgument(SECOND_SAMPLES_ARGUMENT);
+            final var matches = invocation.<List<MatchedSamples>>getArgument(MATCHES_ARGUMENT);
+            for (final var sample1 : invocation.<List<Sample2D>>getArgument(FIRST_SAMPLES_ARGUMENT)) {
+                second.stream().filter(sample2 -> sample2.getId().equals(sample1.getId())).findFirst()
+                        .ifPresent(sample2 -> {
+                            final var match = new MatchedSamples();
+                            match.setSamples(new Sample2D[]{sample1, sample2});
+                            match.setViewIds(new int[]{0, 1});
+                            matches.add(match);
+                        });
+            }
+            return null;
+        }).when(listener).onRequestMatches(any(), anyList(), anyList(), anyInt(), anyInt(), anyList());
+        return listener;
     }
 
     /**

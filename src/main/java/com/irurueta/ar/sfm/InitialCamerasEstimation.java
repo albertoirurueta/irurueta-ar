@@ -36,8 +36,8 @@ import java.util.List;
 /**
  * Estimates the initial pair of cameras and the reconstructed points of two views from an estimated fundamental
  * matrix, using any of the strategies supported by the sparse re-constructors.
- * Estimators do not write any field of the re-constructors. Instead, they return a result object, which each
- * re-constructor stores where it needs to.
+ * Estimators do not write any field of the re-constructors. Instead, they return an outcome holding a result object,
+ * which each re-constructor stores where it needs to, or the cause of the failure.
  */
 final class InitialCamerasEstimation {
     /**
@@ -54,9 +54,9 @@ final class InitialCamerasEstimation {
      * @param estimatedFundamentalMatrix estimated fundamental matrix, which is updated.
      * @param settings                   settings of the estimation.
      * @param wiring                     indicates where the result is wired to.
-     * @return result or null if something failed.
+     * @return outcome holding the result, or failing with the exception raised by the estimation.
      */
-    static Result estimateDAQAndEssential(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+    static StepOutcome<Result> estimateDAQAndEssential(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
                                           final Settings settings, final Wiring wiring) {
         try {
             final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();
@@ -74,8 +74,8 @@ final class InitialCamerasEstimation {
 
             return estimateEssential(estimatedFundamentalMatrix, intrinsic1, intrinsic2, settings, wiring);
         } catch (final LockedException | EpipolarException | NotReadyException | InitialCamerasEstimationFailedException
-                | CameraException | NotAvailableException | RuntimeException ignored) {
-            return null;
+                | CameraException | NotAvailableException | RuntimeException e) {
+            return StepOutcome.failure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, e);
         }
     }
 
@@ -86,9 +86,9 @@ final class InitialCamerasEstimation {
      * @param estimatedFundamentalMatrix estimated fundamental matrix, which is updated.
      * @param settings                   settings of the estimation.
      * @param wiring                     indicates where the result is wired to.
-     * @return result or null if something failed.
+     * @return outcome holding the result, or failing with the exception raised by the estimation.
      */
-    static Result estimateDAQ(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+    static StepOutcome<Result> estimateDAQ(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
                               final Settings settings, final Wiring wiring) {
         try {
             final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();
@@ -181,11 +181,11 @@ final class InitialCamerasEstimation {
                 }
             }
 
-            return new Result(previousCamera, currentCamera, reconstructedPoints);
+            return StepOutcome.success(new Result(previousCamera, currentCamera, reconstructedPoints));
         } catch (final NotReadyException | LockedException | CameraException | EpipolarException
                 | InitialCamerasEstimationFailedException | Point3DTriangulationException | NotAvailableException
-                | RuntimeException ignored) {
-            return null;
+                | RuntimeException e) {
+            return StepOutcome.failure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, e);
         }
     }
 
@@ -196,9 +196,9 @@ final class InitialCamerasEstimation {
      * @param estimatedFundamentalMatrix estimated fundamental matrix.
      * @param settings                   settings of the estimation.
      * @param wiring                     indicates where the result is wired to.
-     * @return result or null if something failed.
+     * @return outcome holding the result, or failing with the exception raised by the estimation.
      */
-    static Result estimateDIAC(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+    static StepOutcome<Result> estimateDIAC(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
                                final Settings settings, final Wiring wiring) {
         final var fundamentalMatrix = estimatedFundamentalMatrix.getFundamentalMatrix();
 
@@ -237,10 +237,10 @@ final class InitialCamerasEstimation {
                 }
             }
 
-            return new Result(previousCamera, currentCamera, reconstructedPoints);
+            return StepOutcome.success(new Result(previousCamera, currentCamera, reconstructedPoints));
         } catch (final LockedException | NotReadyException | InitialCamerasEstimationFailedException
-                | RuntimeException ignored) {
-            return null;
+                | RuntimeException e) {
+            return StepOutcome.failure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, e);
         }
     }
 
@@ -253,9 +253,9 @@ final class InitialCamerasEstimation {
      * @param intrinsic2                 intrinsic parameters of 2nd camera.
      * @param settings                   settings of the estimation.
      * @param wiring                     indicates where the result is wired to.
-     * @return result or null if something failed.
+     * @return outcome holding the result, or failing with the exception raised by the estimation.
      */
-    static Result estimateEssential(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
+    static StepOutcome<Result> estimateEssential(final EstimatedFundamentalMatrix estimatedFundamentalMatrix,
                                     final PinholeCameraIntrinsicParameters intrinsic1,
                                     final PinholeCameraIntrinsicParameters intrinsic2,
                                     final Settings settings, final Wiring wiring) {
@@ -309,10 +309,10 @@ final class InitialCamerasEstimation {
                 }
             }
 
-            return new Result(previousCamera, currentCamera, reconstructedPoints);
+            return StepOutcome.success(new Result(previousCamera, currentCamera, reconstructedPoints));
         } catch (final LockedException | NotReadyException | InitialCamerasEstimationFailedException
-                | RuntimeException ignored) {
-            return null;
+                | RuntimeException e) {
+            return StepOutcome.failure(ReconstructionFailureReason.INITIAL_CAMERAS_ESTIMATION_FAILED, e);
         }
     }
 

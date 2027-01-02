@@ -190,7 +190,16 @@ final class ReconstructionAdjustment {
         configuration.setHeldPoints(Set.of()).setJointCovariancePointIds(List.of());
         final var storage = reconstruction.getStorage();
         final var input = new StorageBundleAdjusterInput(storage, viewIds, pointIds, cancellation);
-        final var result = run(configuration, input);
+        BundleAdjusterResult result = null;
+        RuntimeException cause = null;
+        try {
+            result = run(configuration, input);
+        } catch (final ReconstructionStorageException e) {
+            throw e;
+        } catch (final LockedException | ReconstructionException | RuntimeException e) {
+            // cameras and points are kept as they were
+            cause = ReconstructionStepException.unchecked(e);
+        }
 
         // the adjuster could have hidden a failure of the storage
         final var failure = storage.getFailure();
@@ -198,14 +207,14 @@ final class ReconstructionAdjustment {
             throw failure;
         }
         if (cancellation.getAsBoolean()) {
-            return Changes.NONE;
+            return Changes.unchanged(result);
         }
         if (!isUsable(result, viewIds.size(), pointIds.size())) {
-            return Changes.FAILED;
+            return Changes.failed(result, cause);
         }
         // a NaN error is not an improvement
         if (!(result.getFinalError() < result.getInitialError())) {
-            return Changes.NONE;
+            return Changes.unchanged(result);
         }
 
         final var viewIdsToCompute = new ArrayList<Integer>();
@@ -227,7 +236,7 @@ final class ReconstructionAdjustment {
         reclassified.stream().filter(pointId -> !givenPointIds.contains(pointId)).forEach(pointIdsToCompute::add);
         reconstruction.updatePointCovariances(pointIdsToCompute);
         reconstruction.updateCameraCovariances(viewIdsToCompute, configuration);
-        return new Changes(changedViewIds, List.copyOf(changedPointIds), false);
+        return new Changes(changedViewIds, List.copyOf(changedPointIds), false, result, null);
     }
 
     /**
@@ -235,24 +244,20 @@ final class ReconstructionAdjustment {
      *
      * @param configuration configuration of the adjustment.
      * @param input         input of the adjustment.
-     * @return result of the adjustment, or null if it fails.
+     * @return result of the adjustment.
+     * @throws LockedException                if the adjuster is locked.
+     * @throws ReconstructionException        if the adjustment fails.
      * @throws ReconstructionStorageException if the storage fails.
      */
     private BundleAdjusterResult run(final BundleAdjusterConfiguration configuration,
-                                     final BundleAdjusterInput input) {
+                                     final BundleAdjusterInput input)
+            throws LockedException, ReconstructionException {
+        final var previous = adjuster.getConfiguration();
+        adjuster.setConfiguration(configuration);
         try {
-            final var previous = adjuster.getConfiguration();
-            adjuster.setConfiguration(configuration);
-            try {
-                return adjuster.adjust(input);
-            } finally {
-                adjuster.setConfiguration(previous);
-            }
-        } catch (final ReconstructionStorageException e) {
-            throw e;
-        } catch (final LockedException | ReconstructionException | RuntimeException e) {
-            // cameras and points are kept as they were
-            return null;
+            return adjuster.adjust(input);
+        } finally {
+            adjuster.setConfiguration(previous);
         }
     }
 
@@ -440,18 +445,16 @@ final class ReconstructionAdjustment {
      * @param pointIds ids of the points whose coordinates or mark, or the mark of any of their samples, have changed.
      * @param failed   true if the adjustment could not be run or its result cannot be used, in which case nothing has
      *                 changed.
+     * @param result   result given by the adjuster, or null if it did not run or gave none.
+     * @param cause    exception that made the adjustment fail, or null if it did not fail or no exception was involved.
      */
-    record Changes(List<Integer> viewIds, List<String> pointIds, boolean failed) {
+    record Changes(List<Integer> viewIds, List<String> pointIds, boolean failed, BundleAdjusterResult result,
+                   RuntimeException cause) {
 
         /**
-         * Nothing has changed.
+         * Nothing has changed because no adjustment has been run.
          */
-        static final Changes NONE = new Changes(List.of(), List.of(), false);
-
-        /**
-         * Nothing has changed because the adjustment could not be run or its result cannot be used.
-         */
-        static final Changes FAILED = new Changes(List.of(), List.of(), true);
+        static final Changes NONE = new Changes(List.of(), List.of(), false, null, null);
 
         /**
          * Copies the lists.
@@ -459,6 +462,27 @@ final class ReconstructionAdjustment {
         Changes {
             viewIds = List.copyOf(viewIds);
             pointIds = List.copyOf(pointIds);
+        }
+
+        /**
+         * Creates the changes of an adjustment that has not failed and changes nothing.
+         *
+         * @param result result given by the adjuster, or null if it gave none.
+         * @return the changes.
+         */
+        static Changes unchanged(final BundleAdjusterResult result) {
+            return new Changes(List.of(), List.of(), false, result, null);
+        }
+
+        /**
+         * Creates the changes of an adjustment that could not be run or whose result cannot be used.
+         *
+         * @param result result given by the adjuster, or null if it gave none.
+         * @param cause  exception that made the adjustment fail, or null if no exception was involved.
+         * @return the changes.
+         */
+        static Changes failed(final BundleAdjusterResult result, final RuntimeException cause) {
+            return new Changes(List.of(), List.of(), true, result, cause);
         }
 
         /**

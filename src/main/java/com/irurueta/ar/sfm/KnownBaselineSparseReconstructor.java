@@ -26,6 +26,10 @@ import com.irurueta.geometry.NotAvailableException;
  * image point correspondences from multiple views and known initial camera baseline
  * (camera separation), so that cameras and reconstructed points are obtained with
  * exact scale.
+ * <p>
+ * The process fails if cameras and points cannot be given that scale, with reason
+ * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE} or
+ * {@link ReconstructionFailureReason#POST_PROCESSING_FAILED}.
  */
 public class KnownBaselineSparseReconstructor extends
         BaseSparseReconstructor<KnownBaselineSparseReconstructorConfiguration, KnownBaselineSparseReconstructor,
@@ -111,6 +115,12 @@ public class KnownBaselineSparseReconstructor extends
      * Called when processing one frame is successfully finished, and after an adjustment changes the reconstruction.
      * This can be done to estimate scale on those implementations where scale can be measured or is already known.
      *
+     * <p>
+     * If it fails, the reason of the failure of the process is
+     * {@link ReconstructionFailureReason#INVALID_SCALE_OR_BASELINE} when the current scale is not a finite positive
+     * number, or {@link ReconstructionFailureReason#POST_PROCESSING_FAILED} otherwise, and its cause is the exception
+     * that made the step fail.
+     *
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if post-processing succeeded, false otherwise.
      */
@@ -155,7 +165,9 @@ public class KnownBaselineSparseReconstructor extends
                     activeMetricReconstructedPoints, scaleTransformation, scale);
 
             return true;
-        } catch (final CameraException | NotAvailableException | AlgebraException | RuntimeException ignored) {
+        } catch (final CameraException | NotAvailableException | AlgebraException | RuntimeException e) {
+            // an initial scale that is not a finite positive number explains the failure
+            setFailure(getScaleFailureReason(currentScale), e);
             return false;
         }
     }

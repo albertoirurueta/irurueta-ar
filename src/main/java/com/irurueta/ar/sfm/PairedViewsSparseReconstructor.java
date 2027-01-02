@@ -53,6 +53,9 @@ public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconst
     /**
      * Transforms metric cameras on current pair of views so that they are referred to
      * last kept location and rotation.
+     * <p>
+     * This method does not notify failures: when it returns false or throws an exception, the re-constructor fails and
+     * notifies the listener. Subclasses overriding it must not notify failures either.
      *
      * @param isInitialPairOfViews true if initial pair of views is being processed, false otherwise.
      * @return true if cameras were successfully transformed.
@@ -65,8 +68,8 @@ public class PairedViewsSparseReconstructor extends BasePairedViewsSparseReconst
             return false;
         }
 
-        currentScale = listener.onBaselineRequested(this, previousViewId, currentViewId,
-                previousMetricEstimatedCamera, currentMetricEstimatedCamera);
+        currentScale = requestListener(() -> listener.onBaselineRequested(this, previousViewId, currentViewId,
+                previousMetricEstimatedCamera, currentMetricEstimatedCamera));
 
         final var scaleTransformation = new MetricTransformation3D(currentScale);
 
