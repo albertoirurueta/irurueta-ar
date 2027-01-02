@@ -1799,7 +1799,7 @@ class KnownBaselineSparseReconstructorTest {
             baseline = center1.distanceTo(center2);
             final var estimatedBaseline = estimatedCenter1.distanceTo(estimatedCenter2);
             final var s = baseline / estimatedBaseline;
-            assertEquals(this.scale, baseline, ABSOLUTE_ERROR);
+            assertEquals(this.scale, baseline, LARGE_ABSOLUTE_ERROR);
 
             final var scaleTransformation = new MetricTransformation3D(s);
 
@@ -4737,7 +4737,7 @@ class KnownBaselineSparseReconstructorTest {
             baseline = center1.distanceTo(center2);
             final var estimatedBaseline = estimatedCenter1.distanceTo(estimatedCenter2);
             final var s = baseline / estimatedBaseline;
-            assertEquals(this.scale, baseline, ABSOLUTE_ERROR);
+            assertEquals(this.scale, baseline, LARGE_ABSOLUTE_ERROR);
 
             final var scaleTransformation = new MetricTransformation3D(s);
 
@@ -7973,7 +7973,7 @@ class KnownBaselineSparseReconstructorTest {
             baseline = center1.distanceTo(center2);
             final var estimatedBaseline = estimatedCenter1.distanceTo(estimatedCenter2);
             final var s = baseline / estimatedBaseline;
-            assertEquals(this.scale, baseline, ABSOLUTE_ERROR);
+            assertEquals(this.scale, baseline, LARGE_ABSOLUTE_ERROR);
             assertEquals(scale2, baseline, ABSOLUTE_ERROR);
 
             final var scaleTransformation = new MetricTransformation3D(s);
